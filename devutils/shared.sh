@@ -130,7 +130,8 @@ write_gn_args() {
       echo 'include_branded_entitlements=true' >> "$args"
     fi
     if [ "$mode" = dev ]; then
-      sed s/is_official_build/is_component_build/ "$args" > "$args.tmp"
+      # Helm: no debug symbols in dev builds; saves ~15 GB on a laptop disk
+      sed -e s/is_official_build/is_component_build/ -e 's/^symbol_level=1$/symbol_level=0/' "$args" > "$args.tmp"
       mv "$args.tmp" "$args"
     fi
   fi

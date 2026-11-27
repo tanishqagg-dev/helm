@@ -25,6 +25,8 @@ ___helium_setup_presetup() {
     rm -rf "$_src_dir" && mkdir -p "$_src_dir"
 
     fetch_sources "$download"
+    helm_onboarding
+    helm_core_sources
     mkdir -p "$_out_dir"
     cd "$_src_dir"
     python3 "$_main_repo/utils/prune_binaries.py" --keep-build-dependencies "$_src_dir" "$_main_repo/pruning.list"
@@ -120,13 +122,13 @@ ___helium_build() {
 }
 
 ___helium_run() {
-    local profile="$HOME/Library/Application Support/net.imput.helium.dev"
+    local profile="$HOME/Library/Application Support/company.overboard.helm.dev"
     # .git is a file in linked worktrees, and a directory in the main checkout
     if [ -f "$_root_dir/.git" ]; then
         profile="$profile.wt/${_root_dir#*.wt/}"
     fi
 
-    "$_out_dir/Helium.app/Contents/MacOS/Helium" \
+    "$_out_dir/Helm.app/Contents/MacOS/Helm" \
     --user-data-dir="$profile" \
     --enable-ui-devtools \
     --use-mock-keychain \
