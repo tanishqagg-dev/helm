@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<title>Agent</title>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<header class="ag-head">
+  <div class="who"><b>Agent</b><small id="who">Connecting to Hitch</small></div>
+  <button class="icon-btn" id="stop" title="Stop" aria-label="Stop the task" hidden></button>
+  <button class="icon-btn" id="close" aria-label="Close the agent panel"></button>
+</header>
+<main class="ag-body" id="body" tabindex="-1"></main>
+<form class="composer" id="composer">
+  <textarea id="prompt" rows="2" aria-label="Task for Claude" placeholder="Tell Claude what to do in this tab…"></textarea>
+  <div class="row2">
+    <span class="tabref" id="tabref" title="Claude works in this tab"></span>
+    <span class="model" id="model"></span>
+    <button class="send" id="send" type="submit" aria-label="Send to Claude"></button>
+  </div>
+</form>
+<div class="sr-only" id="announce" role="status" aria-live="polite"></div>
+<div class="boat" id="boat" aria-hidden="true"></div>
+<script src="vendor/mascot-states.js"></script>
+<script src="vendor/mascot.js"></script>
+<script type="module" src="panel.js"></script>
+</body>
+</html>

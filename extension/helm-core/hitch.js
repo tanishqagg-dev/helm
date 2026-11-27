@@ -1,7 +1,7 @@
 // Hitch is Helm's native companion app. It hands browser context to coding
 // agents (Claude, Codex, T3 Code). Every Helm Core feature that talks to Hitch
-// goes through send(), so the transport and error wording live in one place.
-// Message shapes are documented in README.md.
+// goes through this file: sendToHitch() for one-shot hand-offs (screenshots),
+// openHitchSession() for agent tasks. Message shapes are in README.md.
 export const HITCH_HOST = 'company.overboard.hitch'
 // Chrome refuses messages to a native host above 64 MiB of JSON.
 export const HITCH_MAX_BYTES = 64 * 1024 * 1024 - 1024
@@ -23,6 +23,48 @@ export function describeHitchError(error) {
     case 'timeout': return "Hitch didn't answer"
     case 'rejected': return error.message
     default: return "Couldn't reach Hitch"
+  }
+}
+
+const classify = reason => /not found/i.test(reason) ? 'missing' : /forbidden/i.test(reason) ? 'forbidden' : 'closed'
+
+// A long-lived connection for agent tasks (README.md, "Agent protocol"). The
+// worker owns it, so a task keeps running while the panel is closed; an open
+// native port also keeps the service worker alive. onClose(error) runs once:
+// error is null when close() was called, otherwise a HitchError.
+export function openHitchSession({ onMessage, onClose }) {
+  let port = null
+  let closed = false
+  const end = error => {
+    if (closed) return
+    closed = true
+    try { port?.disconnect() } catch {}
+    onClose?.(error)
+  }
+  try {
+    port = chrome.runtime.connectNative(HITCH_HOST)
+  } catch (error) {
+    queueMicrotask(() => end(new HitchError('missing', error.message)))
+    return { post() {}, close() {}, get closed() { return true } }
+  }
+  port.onMessage.addListener(message => { if (!closed) onMessage(message) })
+  port.onDisconnect.addListener(() => {
+    const reason = chrome.runtime.lastError?.message || 'Hitch closed the connection.'
+    end(new HitchError(classify(reason), reason))
+  })
+  return {
+    post(message) {
+      if (closed) return false
+      try {
+        port.postMessage(message)
+        return true
+      } catch (error) {
+        end(new HitchError('closed', error.message))
+        return false
+      }
+    },
+    close: () => end(null),
+    get closed() { return closed }
   }
 }
 
@@ -65,8 +107,7 @@ export function sendToHitch(message, { timeout = TIMEOUT_MS } = {}) {
     })
     port.onDisconnect.addListener(() => {
       const reason = chrome.runtime.lastError?.message || 'Hitch closed the connection.'
-      const code = /not found/i.test(reason) ? 'missing' : /forbidden/i.test(reason) ? 'forbidden' : 'closed'
-      finish(new HitchError(code, reason))
+      finish(new HitchError(classify(reason), reason))
     })
     try {
       port.postMessage(message)

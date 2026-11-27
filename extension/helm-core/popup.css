@@ -1,66 +1,46 @@
-/* Colors from brand/brandkit/BRAND.md: Paper, Midnight, Signal Blue, Ember.
-   Tints are mixes of those colors, nothing else. */
-:root {
-  color-scheme: light dark;
-  --paper: #F7F5F0;
-  --midnight: #0B0F2A;
-  --signal: #1F4BFF;
-  --ember: #FF2D3A;
-  --bg: var(--paper);
-  --fg: var(--midnight);
-  --muted: color-mix(in srgb, var(--midnight) 56%, var(--paper));
-  --line: color-mix(in srgb, var(--midnight) 10%, var(--paper));
-  --selected: color-mix(in srgb, var(--signal) 11%, var(--paper));
-  --key: color-mix(in srgb, var(--midnight) 7%, var(--paper));
-  --error: color-mix(in srgb, var(--ember) 78%, var(--midnight));
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: var(--midnight);
-    --fg: var(--paper);
-    --muted: color-mix(in srgb, var(--paper) 58%, var(--midnight));
-    --line: color-mix(in srgb, var(--paper) 11%, var(--midnight));
-    --selected: color-mix(in srgb, var(--signal) 34%, var(--midnight));
-    --key: color-mix(in srgb, var(--paper) 10%, var(--midnight));
-    --error: color-mix(in srgb, var(--ember) 70%, var(--paper));
-  }
-}
+/* The command bar, from the prototype's ⌘E bar (.cmd-*). A toolbar popup
+   can't draw outside itself, so the bloom lives in a ring around the box. */
+html, body { overflow: hidden; }
+body { position: relative; width: 680px; padding: 20px; background: oklch(0.11 0.008 275); }
 
-* { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--fg); }
-/* Chromium's extension-page stylesheet sets body { font-size: 75% }; override it here. */
-body { width: 560px; font: 13px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+.cmd-bloom { position: absolute; inset: -40px -60px; z-index: 0; filter: blur(34px); opacity: .55; pointer-events: none;
+  background: radial-gradient(40% 60% at 15% 70%, #FF5A10, transparent 70%), radial-gradient(45% 65% at 85% 30%, #1F4BFF, transparent 70%),
+              radial-gradient(35% 50% at 60% 90%, #7B3BFF, transparent 70%);
+  animation: bloom-in var(--t-slow) var(--ease-out); }
+@keyframes bloom-in { from { opacity: 0; transform: scale(.9); } }
 
-.search { border-bottom: 1px solid var(--line); }
-#query {
-  display: block; width: 100%; height: 50px; padding: 0 18px; border: 0; outline: 0;
-  background: transparent; color: inherit; font: inherit; font-size: 16px; caret-color: var(--signal);
-}
-#query::placeholder { color: var(--muted); }
+.cmd-box { position: relative; z-index: 1; border-radius: 14px; background: oklch(0.165 0.009 275 / .96); overflow: hidden;
+  box-shadow: 0 0 0 .5px oklch(1 0 0 / .16), 0 30px 70px -20px #000; animation: cmd-in var(--t-med) var(--ease-out); }
+@keyframes cmd-in { from { opacity: 0; transform: translateY(-6px) scale(.985); } }
 
-#list { list-style: none; margin: 0; padding: 6px; max-height: 360px; overflow-y: auto; }
-#list li[role=option] {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  height: 36px; padding: 0 12px; border-radius: 7px; cursor: default;
-}
-#list li[aria-selected=true] { background: var(--selected); }
-#list li[aria-disabled=true] .title { color: var(--muted); }
-.hint { color: var(--muted); font-size: 12px; white-space: nowrap; }
-.title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.group { padding: 10px 12px 4px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .02em; }
-.group:first-child { padding-top: 4px; }
-.empty { padding: 14px 12px; color: var(--muted); }
+.cmd-in { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 14px 0 16px; border-bottom: .5px solid var(--line); color: var(--text-3); }
+.cmd-in input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 15px; color: var(--text); caret-color: var(--signal); }
+.cmd-in input::placeholder { color: var(--text-3); }
 
-footer {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  min-height: 34px; padding: 0 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px;
-}
-#site { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#site[data-tone=error] { color: var(--error); }
-#site[data-tone=note] { color: var(--fg); }
-.keys { white-space: nowrap; }
-kbd {
-  display: inline-block; min-width: 18px; margin: 0 2px; padding: 1px 4px; border-radius: 4px;
-  background: var(--key); color: var(--fg); font: inherit; font-size: 11px; text-align: center;
-}
+#list { list-style: none; margin: 0; max-height: 380px; overflow-y: auto; padding: 6px; scrollbar-width: none; }
+.cmd-group { padding: 8px 10px 4px; color: var(--text-3); font-size: 11.5px; font-weight: 520; }
+.cmd-item { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: 9px; color: var(--text-2); }
+.cmd-item .ico { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--ink-3); color: var(--text-2); flex: none; }
+.cmd-item .ico img { width: 14px; height: 14px; border-radius: 3px; }
+.cmd-item .ico .boat { width: 24px; height: 24px; }
+.cmd-item.ask-item .ico { background: none; }
+.cmd-item .lbl { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; white-space: nowrap; overflow: hidden; }
+.cmd-item .title { overflow: hidden; text-overflow: ellipsis; }
+.cmd-item .lbl em { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; font-style: normal; color: var(--text-3); }
+.cmd-item .hint { color: var(--text-3); font-size: 12px; white-space: nowrap; }
+.cmd-item .k { display: flex; gap: 3px; flex: none; }
+.cmd-item[aria-selected="true"] { background: var(--ink-3); color: var(--text); }
+.cmd-item[aria-selected="true"] .ico { background: var(--ink-4); color: var(--text); }
+.cmd-item[aria-selected="true"] .hint { color: var(--text-2); }
+.cmd-item.ask-item[aria-selected="true"] .ico { background: none; }
+.cmd-item[aria-disabled="true"] .title { color: var(--text-3); }
+.cmd-item[aria-disabled="true"] .ico { opacity: .6; }
+
+footer { display: flex; align-items: center; gap: 14px; height: 34px; padding: 0 14px; border-top: .5px solid var(--line); color: var(--text-3); font-size: 11.5px; }
+footer > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+footer .brand { margin-right: auto; min-width: 0; gap: 6px; }
+footer svg { flex: none; }
+#site { overflow: hidden; text-overflow: ellipsis; }
+#site[data-tone=error] { color: oklch(0.72 0.19 25); }
+#site[data-tone=note] { color: var(--text); }
 body[data-busy] #list { opacity: .6; }

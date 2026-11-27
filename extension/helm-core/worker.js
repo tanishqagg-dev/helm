@@ -1,5 +1,7 @@
 // Helm Core service worker. The command bar (popup.html) asks for screenshots
 // here because only the worker can use chrome.debugger and chrome.downloads.
+// It also holds the agent panel's Hitch session (agent.js) and the Cmd+J command.
+import { attachPanel, panelOpenIn } from './agent.js'
 import { capturePage } from './capture.js'
 import { describeHitchError, HITCH_MAX_BYTES, HitchError, sendToHitch } from './hitch.js'
 import { siteAccess } from './site.js'
@@ -188,6 +190,31 @@ chrome.storage.onChanged.addListener((changes, area) => {
 })
 chrome.runtime.onInstalled.addListener(queuePrehide)
 chrome.runtime.onStartup.addListener(queuePrehide)
+
+// The agent panel (panel.html) keeps a port open to the worker.
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== 'agent' || port.sender?.id !== chrome.runtime.id) return
+  let page = ''
+  try { page = new URL(port.sender.url).pathname } catch {}
+  if (page !== '/panel.html') return port.disconnect()
+  attachPanel(port)
+})
+
+// Cmd+J (Ctrl+J elsewhere) shows or hides the agent panel in this window.
+// sidePanel.open() needs the shortcut's user gesture, so it runs synchronously.
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command !== 'toggle-agent' || !tab) return
+  const windowId = tab.windowId
+  globalThis.helmLastToggle = { at: Date.now(), windowId, wasOpen: panelOpenIn(windowId) }
+  if (panelOpenIn(windowId) && chrome.sidePanel.close) {
+    chrome.sidePanel.close({ windowId }).catch(error => console.warn('Helm Core panel:', error.message))
+  } else {
+    chrome.sidePanel.open({ windowId }).catch(error => {
+      globalThis.helmLastToggle.error = error.message
+      console.warn('Helm Core panel:', error.message)
+    })
+  }
+})
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id || message?.target === 'offscreen') return

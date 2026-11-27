@@ -1,20 +1,23 @@
 // End-to-end checks for Helm Core in a throwaway Helium profile.
-// Run: node verify.mjs [screenshot] [hitch] [hide] [clean] [bar]
+// Run: node verify.mjs [bar] [screenshot] [fixed] [hitch] [hide] [clean]
+//                      [barstyle] [ntp] [panel] [demo] [agent] [size]
+// screenshot, fixed and hitch write the real clipboard (saved and restored).
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { PNG } from 'pngjs'
-import { delay, extensionPath, session, until } from './session.mjs'
+import { delay, session, until } from './session.mjs'
 import { pasteboardImage, restorePasteboard, snapshotPasteboard } from './pasteboard.mjs'
+import { uiChecks } from './ui.mjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const EXPECTED_ID = 'ienkocggofondbjhechjajhknlmkibgg'
 const only = process.argv.slice(2)
 const wanted = name => !only.length || only.includes(name)
 const results = {}
-const run = await session()
+const run = await session({ windowSize: '1280,860' })
 const { browser, origin, otherOrigin } = run
 const page = (await browser.pages())[0]
 // The test window is not the frontmost app, so tell the page it has focus.
@@ -75,6 +78,7 @@ const barState = popup => popup.evaluate(() => ({
   focused: document.activeElement?.id,
   width: document.body.getBoundingClientRect().width,
   footer: document.getElementById('site').textContent,
+  groups: [...document.querySelectorAll('.cmd-group')].map(group => group.textContent),
   items: [...document.querySelectorAll('[role=option]')].map(item => ({
     id: item.id.replace('action-', ''),
     title: item.querySelector('.title').textContent,
@@ -518,7 +522,9 @@ async function barCheck() {
     await clear()
     await popup.keyboard.type(query)
     const state = await barState(popup)
-    queries[query] = state.empty || state.items.map(item => item.id)
+    // Helm actions only: the Ask row and open tabs are checked in ui.mjs.
+    const helm = state.items.filter(item => item.id !== 'ask' && !item.id.startsWith('tab-')).map(item => item.id)
+    queries[query] = helm.length ? helm : `no action; first row ${state.items[0]?.title}`
   }
   await clear()
   await popup.keyboard.press('ArrowDown')
@@ -536,6 +542,9 @@ async function barCheck() {
   await visit('chrome://version')
   const restrictedPopup = await openBar()
   const restricted = await barState(restrictedPopup)
+  const siteActions = restricted.items.filter(item => item.id !== 'ask' && item.id !== 'agent' && !item.id.startsWith('tab-'))
+  // Row 1 is Ask, which works everywhere; row 2 is the (disabled) screenshot action.
+  await restrictedPopup.keyboard.press('ArrowDown')
   await restrictedPopup.keyboard.press('Enter')
   const afterEnter = (await barState(restrictedPopup)).footer
   await restrictedPopup.close()
@@ -544,7 +553,8 @@ async function barCheck() {
     commands, openedWith: 'Cmd+E accelerator', focusedOnOpen: opened.focused, width: opened.width,
     items: opened.items.map(item => `${item.title} [${item.hint}]`), footer: opened.footer, queries,
     selectedAfterTwoDowns: moved, escClosed: true, contested: { barOpened: contested, pageSawCommandK },
-    restricted: { url: page.url(), footer: restricted.footer, allDisabled: restricted.items.every(item => item.disabled), afterEnter }
+    groups: opened.groups,
+    restricted: { url: page.url(), footer: restricted.footer, allDisabled: siteActions.every(item => item.disabled), afterEnter }
   }
   results.bar = result
   assert.equal(opened.focused, 'query')
@@ -552,21 +562,13 @@ async function barCheck() {
   assert.equal(queries['auto cl'][0], 'clean-toggle')
   assert.match(restricted.footer, /browser pages/)
   assert.equal(queries.shot[0], 'screenshot')
-  assert.equal(queries.pip, 'No matching actions')
+  assert.equal(queries.pip, 'no action; first row Ask Claude: “pip”')
+  assert.deepEqual(opened.groups.slice(0, 2), ['Ask', 'Helm'])
   assert.ok(['pick', 'reveal', 'clean-toggle'].every(id => queries.focus.includes(id)))
   assert.deepEqual(queries.clean.slice(0, 2), ['clean-toggle', 'clean-undo'])
-  assert.equal(moved, 'reveal', 'two ArrowDowns from the first row')
+  assert.equal(moved, 'pick', 'two ArrowDowns from the Ask row')
   assert.equal(result.restricted.allDisabled, true)
   return result
-}
-
-async function sizeCheck() {
-  const files = await readdir(extensionPath)
-  const sizes = Object.fromEntries(await Promise.all(files.map(async file => [file, (await stat(path.join(extensionPath, file))).size])))
-  const total = Object.values(sizes).reduce((sum, size) => sum + size, 0)
-  results.size = { total, files: sizes }
-  assert.ok(total < 100 * 1024)
-  return results.size
 }
 
 try {
@@ -575,7 +577,11 @@ try {
     pid: run.pid, profile: path.relative(here, run.profile)
   }
   assert.equal(run.extensionId, EXPECTED_ID)
-  const checks = { bar: barCheck, screenshot: screenshotSticky, fixed: screenshotFixed, hitch: hitchCheck, hide: hideCheck, clean: cleanCheck, size: sizeCheck }
+  const ui = uiChecks({ run, page, results, openBar, barState, visit, pressClosing })
+  const checks = {
+    bar: barCheck, screenshot: screenshotSticky, fixed: screenshotFixed, hitch: hitchCheck, hide: hideCheck, clean: cleanCheck,
+    barstyle: ui.barstyle, ntp: ui.ntp, panel: ui.panel, demo: ui.demo, agent: ui.agent, size: ui.footprint
+  }
   for (const [name, check] of Object.entries(checks)) {
     if (!wanted(name)) continue
     const started = Date.now()

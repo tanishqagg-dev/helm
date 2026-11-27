@@ -1,5 +1,6 @@
 // Launches a throwaway Helium with Helm Core loaded and serves the fixture pages.
-// Each run gets its own --user-data-dir under test/tmp/. Only the process this
+// Each run gets its own --user-data-dir under test/tmp.nosync/ (the .nosync
+// suffix keeps iCloud from uploading browser profiles). Only the process this
 // file starts is ever signalled, and its profile is deleted on close.
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
@@ -43,8 +44,8 @@ function fixtureServer() {
   })
 }
 
-export async function session({ extraArgs = [] } = {}) {
-  const tmp = path.join(here, 'tmp')
+export async function session({ extraArgs = [], windowSize = '720,900' } = {}) {
+  const tmp = path.join(here, 'tmp.nosync')
   const artifacts = path.join(here, 'artifacts')
   await mkdir(tmp, { recursive: true })
   await mkdir(artifacts, { recursive: true })
@@ -105,7 +106,7 @@ export async function session({ extraArgs = [] } = {}) {
         '--no-default-browser-check',
         '--force-color-profile=srgb',
         '--autoplay-policy=no-user-gesture-required',
-        '--window-size=720,900',
+        `--window-size=${windowSize}`,
         ...extraArgs,
         'about:blank'
       ]

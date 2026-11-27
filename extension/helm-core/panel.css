@@ -1,0 +1,72 @@
+/* Agent side panel, from the prototype's .agent column. The browser sizes
+   the panel, so the column fills it with the prototype's 8 px gutters. */
+html, body { height: 100%; overflow: hidden; }
+body { display: flex; flex-direction: column; padding: 0 var(--gap) var(--gap); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.ag-head { height: 46px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 0 0 6px; }
+.ag-head .who { margin-right: auto; display: flex; flex-direction: column; min-width: 0; }
+.ag-head b { font-weight: 560; }
+.ag-head small { color: var(--text-3); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.ag-body { flex: 1; min-height: 0; overflow-y: auto; border-radius: var(--r-frame); background: var(--ink-1); padding: 14px 14px 18px;
+  scrollbar-width: none; outline: none; }
+.ag-hero { display: flex; align-items: center; gap: 12px; padding: 2px 0 14px; }
+.ag-hero .boat { width: 64px; height: 64px; }
+.ag-hero .task { font-size: 14px; font-weight: 560; letter-spacing: -0.005em; text-wrap: balance; overflow-wrap: anywhere; }
+.ag-hero .status { color: var(--text-3); font-size: 12px; margin-top: 3px; }
+.ag-body > .chips { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin-top: 6px; }
+.ag-body .chip { background: var(--ink-2); backdrop-filter: none; }
+.ag-body .chip:hover { background: var(--ink-3); }
+
+.steps { list-style: none; margin: 4px 0 0; padding: 0; position: relative; }
+.step { position: relative; display: grid; grid-template-columns: 22px 1fr; gap: 10px; padding: 7px 0; animation: step-in var(--t-med) var(--ease-out); }
+.step::before { content: ""; position: absolute; left: 10.5px; top: 28px; bottom: -8px; width: 1px; background: var(--line); }
+.step:last-child::before { display: none; }
+.step .mark { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--ink-2); color: var(--text-3); }
+.step[data-s="done"] .mark { background: oklch(0.78 0.14 160 / .16); color: var(--ok); }
+.step[data-s="run"] .mark { background: var(--signal-soft); color: var(--signal); }
+.step[data-s="run"] .mark svg { animation: spin-r 1.1s linear infinite; }
+@keyframes spin-r { to { transform: rotate(360deg); } }
+.step[data-s="wait"] .mark, .step[data-s="error"] .mark { background: var(--ember-soft); color: var(--ember); }
+.step .what { padding-top: 2px; color: var(--text-2); overflow-wrap: anywhere; }
+.step[data-s="run"] .what, .step[data-s="wait"] .what { color: var(--text); }
+.step .what small { display: block; color: var(--text-3); font-size: 11.5px; margin-top: 2px; font-family: "Geist Mono", ui-monospace, monospace; }
+
+/* Needs you: the one Ember element. */
+.ask { margin: 10px 0 4px 32px; padding: 12px; border-radius: 10px; background: var(--ink-2); box-shadow: inset 0 0 0 1px oklch(0.66 0.23 25 / .55);
+  animation: step-in var(--t-med) var(--ease-out); }
+.ask .need { display: inline-flex; align-items: center; gap: 6px; color: var(--ember); font-size: 11.5px; font-weight: 560; }
+.ask p { margin: 6px 0 4px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.ask .fine { color: var(--text-3); font-size: 11.5px; display: flex; gap: 6px; align-items: flex-start; }
+.ask .fine svg { margin-top: 1px; }
+.ask .acts { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+.summary { margin: 12px 0 0 32px; padding: 12px; border-radius: 10px; background: var(--ink-2); color: var(--text-2); line-height: 1.5;
+  animation: step-in var(--t-med) var(--ease-out); overflow-wrap: anywhere; }
+.summary b { color: var(--text); font-weight: 560; }
+
+/* No Hitch: the sleeping boat. */
+.ag-empty { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 30px 8px 12px; color: var(--text-3); line-height: 1.5; }
+.ag-empty .boat { width: 104px; height: 104px; margin-bottom: 8px; }
+.ag-empty h2 { margin: 0 0 6px; color: var(--text); font-size: 14px; font-weight: 560; letter-spacing: -0.005em; text-wrap: balance; }
+.ag-empty p { margin: 0 0 14px; max-width: 290px; text-wrap: pretty; }
+.ag-empty small { margin-top: 14px; font-size: 11px; }
+
+.composer { flex: none; margin-top: 8px; border-radius: var(--r-frame); background: var(--ink-1); padding: 10px; box-shadow: inset 0 0 0 .5px var(--line);
+  transition: box-shadow var(--t-fast); }
+.composer:focus-within { box-shadow: inset 0 0 0 1.5px var(--signal); }
+.composer textarea { display: block; width: 100%; resize: none; border: 0; outline: 0; background: transparent; height: 40px; line-height: 1.4; }
+.composer textarea::placeholder { color: var(--text-3); }
+.composer .row2 { display: flex; align-items: center; gap: 6px; margin-top: 6px; min-width: 0; }
+.tabref { height: 24px; min-width: 0; max-width: 60%; padding: 0 8px 0 6px; border-radius: 6px; background: var(--ink-3); display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11.5px; color: var(--text-2); }
+.tabref:empty { display: none; }
+.tabref img { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.tabref span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer .model { color: var(--text-3); font-size: 11.5px; white-space: nowrap; }
+.composer .send { margin-left: auto; flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--text); color: #0A0A0C;
+  transition: opacity var(--t-fast); }
+.composer .send:disabled { opacity: .35; }
+
+/* The boat waits here until a view adopts it. */
+body > .boat { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }

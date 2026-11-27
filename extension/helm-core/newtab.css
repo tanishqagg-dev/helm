@@ -1,0 +1,31 @@
+/* New tab page, from the prototype's .ntp. The page fills the tab, so the
+   prototype's card radius and pane-in animation are gone. */
+html, body { height: 100%; overflow: hidden; background: #05060a; }
+.ntp { position: fixed; inset: 0; overflow: hidden; background: #05060a; }
+.ntp canvas { position: absolute; inset: 0; width: 100%; height: 100%; animation: fade var(--t-slow) var(--ease-out); }
+.ntp .veil { position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(60% 55% at 50% 46%, oklch(0.10 0.01 275 / .55), transparent 70%); }
+.ntp .center { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); width: min(620px, 80%); text-align: center; }
+.ntp h1 { margin: 0 0 18px; font-size: 28px; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance;
+  text-shadow: 0 2px 24px oklch(0 0 0 / .35); }
+.ntp .search { display: flex; align-items: center; gap: 6px; height: 52px; padding: 0 8px 0 18px; border-radius: 16px;
+  background: oklch(0.12 0.01 275 / .72); backdrop-filter: blur(20px) saturate(1.3);
+  box-shadow: 0 0 0 .5px oklch(1 0 0 / .16), 0 20px 50px -18px #000; transition: box-shadow var(--t-fast); }
+.ntp .search:focus-within { box-shadow: 0 0 0 1.5px var(--signal), 0 0 0 5px var(--signal-soft), 0 20px 50px -18px #000; }
+.ntp .search input { flex: 1; min-width: 0; margin-right: 4px; border: 0; outline: 0; background: transparent; font-size: 16px; }
+.ntp .search input::placeholder { color: oklch(0.80 0.01 275); }
+.ntp .search .go { flex: none; height: 36px; padding: 0 12px; border-radius: 11px; background: var(--text); color: #0A0A0C;
+  font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.ntp .search .ask { flex: none; height: 36px; padding: 0 8px 0 10px; border-radius: 11px; display: flex; align-items: center; gap: 7px;
+  color: var(--text-2); font-weight: 540; white-space: nowrap; transition: background var(--t-fast), color var(--t-fast); }
+.ntp .search .ask:hover { background: oklch(0.24 0.012 275 / .7); color: var(--text); }
+.ntp .search .ask kbd { background: oklch(0.24 0.012 275 / .8); }
+.ntp .chips { margin-top: 14px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.ntp .recent { position: absolute; left: 50%; bottom: 36px; transform: translateX(-50%); display: flex; gap: 8px;
+  max-width: calc(100% - 300px); }
+.ntp .recent .chip { max-width: 220px; }
+.ntp .boat-wrap { position: absolute; left: 32px; bottom: 18px; width: 96px; height: 96px; }
+@media (max-width: 720px) {
+  .ntp .search .ask kbd { display: none; }
+  .ntp .recent { display: none; }
+}

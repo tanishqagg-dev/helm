@@ -1,6 +1,10 @@
 // The command bar. Opened by the toolbar button or Cmd+E (_execute_action).
+// Three groups, as in the prototype: Ask (hand the query to the agent panel),
+// Helm (actions.js) and Tabs (fuzzy search over open tabs).
 import { collectActions } from './actions.js'
-import { siteAccess } from './site.js'
+import { askClaude } from './ask.js'
+import { icon } from './icons.js'
+import { faviconFor, hostOf, siteAccess } from './site.js'
 
 const CONTENT_SCRIPTS = ['hide-rules.js', 'hide.js', 'clean.js', 'content.js']
 const $ = id => document.getElementById(id)
@@ -9,9 +13,11 @@ const list = $('list')
 const site = $('site')
 let context
 let actions = []
+let tabs = []
 let shown = []
 let selected = 0
 let running = false
+let boatHost = null
 
 // Fuzzy score: exact alias > title prefix > every word prefixed > initials > word prefix >
 // subsequence (three or more characters only, so short queries stay precise).
@@ -45,59 +51,160 @@ function score(query, action) {
   return Math.min(60, 10 + points * 2)
 }
 
+const rank = (items, query, scorer = score) => items
+  .map((item, order) => ({ item, order, points: scorer(query, item) }))
+  .filter(entry => entry.points > 0)
+  .sort((a, b) => b.points - a.points || a.order - b.order)
+  .map(entry => entry.item)
+
+// Tabs match on their title, their host, or the host's parts ("hub" finds github.com).
+const tabScore = (query, item) => Math.max(score(query, item), score(query, { title: item.sub, aliases: [] }))
+
+function tabItem(tab) {
+  const host = hostOf(tab.url)
+  const web = /^https?:/i.test(tab.url || '')
+  return {
+    id: `tab-${tab.id}`,
+    kind: 'tab',
+    title: tab.title || host || tab.url || 'Untitled tab',
+    sub: host,
+    aliases: host ? [host, ...host.split('.')] : [],
+    favicon: web ? faviconFor(tab.url) : null,
+    run: async () => {
+      await chrome.tabs.update(tab.id, { active: true })
+      if (tab.windowId !== context.tab?.windowId) await chrome.windows.update(tab.windowId, { focused: true })
+    }
+  }
+}
+
+function askItem(query) {
+  return {
+    id: 'ask',
+    kind: 'ask',
+    title: query ? `Ask Claude: “${query}”` : 'Ask Claude to do something in this tab',
+    // No await before askClaude: sidePanel.open needs this key press's gesture.
+    run: () => askClaude(query, context.tab.windowId)
+  }
+}
+
+function groups() {
+  const query = input.value.trim()
+  const helm = query ? rank(actions, query) : actions
+  const matchingTabs = query ? rank(tabs, query, tabScore).slice(0, 6) : tabs.slice(0, 4)
+  const ask = askItem(query)
+  // A matching action beats Ask, as in the prototype.
+  const result = query && helm.length ? [['Helm', helm], ['Ask', [ask]]] : [['Ask', [ask]], ['Helm', helm]]
+  if (matchingTabs.length) result.push(['Tabs', matchingTabs])
+  return result.filter(([, items]) => items.length)
+}
+
+function row(item, index) {
+  const element = document.createElement('li')
+  element.id = `action-${item.id}`
+  element.className = `cmd-item${item.kind === 'ask' ? ' ask-item' : ''}`
+  element.setAttribute('role', 'option')
+  element.setAttribute('aria-selected', String(index === selected))
+  if (item.disabled) element.setAttribute('aria-disabled', 'true')
+  const ico = document.createElement('span')
+  ico.className = 'ico'
+  if (item.kind === 'ask') ico.dataset.boat = ''
+  else if (item.kind === 'tab') {
+    if (item.favicon) {
+      const image = document.createElement('img')
+      image.alt = ''
+      image.src = item.favicon
+      ico.append(image)
+    } else ico.innerHTML = icon('globe', 14)
+  } else ico.innerHTML = icon(item.icon || 'sparkles', 14)
+  const label = document.createElement('span')
+  label.className = 'lbl'
+  const title = document.createElement('span')
+  title.className = 'title'
+  title.textContent = item.title
+  label.append(title)
+  if (item.sub) {
+    const sub = document.createElement('em')
+    sub.textContent = item.sub
+    label.append(sub)
+  }
+  const hint = document.createElement('span')
+  hint.className = 'hint'
+  hint.textContent = item.disabled ? 'Unavailable' : item.hint || ''
+  const keys = document.createElement('span')
+  keys.className = 'k'
+  for (const key of item.keys || (index === selected ? ['↵'] : [])) {
+    const kbd = document.createElement('kbd')
+    kbd.textContent = key
+    keys.append(kbd)
+  }
+  element.append(ico, label, hint, keys)
+  element.addEventListener('mousemove', () => select(index))
+  element.addEventListener('click', () => run(item))
+  return element
+}
+
 function render() {
-  const query = input.value
-  shown = actions
-    .map((action, order) => ({ action, order, points: score(query, action) }))
-    .filter(item => item.points > 0)
-    .sort((a, b) => b.points - a.points || a.order - b.order)
-    .map(item => item.action)
+  const all = groups()
+  shown = all.flatMap(([, items]) => items)
   selected = Math.min(selected, Math.max(0, shown.length - 1))
   list.replaceChildren()
-  let group = null
-  shown.forEach((action, index) => {
-    if (!query.trim() && action.group !== group) {
-      group = action.group
-      const label = document.createElement('li')
-      label.className = 'group'
-      label.setAttribute('role', 'presentation')
-      label.textContent = group
-      list.append(label)
-    }
-    const item = document.createElement('li')
-    item.id = `action-${action.id}`
-    item.setAttribute('role', 'option')
-    item.setAttribute('aria-selected', String(index === selected))
-    if (action.disabled) item.setAttribute('aria-disabled', 'true')
-    const title = document.createElement('span')
-    title.className = 'title'
-    title.textContent = action.title
-    const hint = document.createElement('span')
-    hint.className = 'hint'
-    hint.textContent = action.disabled ? 'Unavailable' : action.hint || ''
-    item.append(title, hint)
-    item.addEventListener('mousemove', () => select(index))
-    item.addEventListener('click', () => run(action))
-    list.append(item)
-  })
-  if (!shown.length) {
-    const empty = document.createElement('li')
-    empty.className = 'empty'
-    empty.setAttribute('role', 'presentation')
-    empty.textContent = 'No matching actions'
-    list.append(empty)
+  let index = 0
+  for (const [name, items] of all) {
+    const label = document.createElement('li')
+    label.className = 'cmd-group'
+    label.setAttribute('role', 'presentation')
+    label.textContent = name
+    list.append(label)
+    for (const item of items) list.append(row(item, index++))
   }
   input.setAttribute('aria-activedescendant', shown[selected] ? `action-${shown[selected].id}` : '')
+  placeBoat()
 }
 
 function select(index) {
   if (index === selected || !shown.length) return
+  const previous = shown[selected]
   selected = (index + shown.length) % shown.length
-  for (const item of list.querySelectorAll('[role=option]')) {
-    item.setAttribute('aria-selected', String(item.id === `action-${shown[selected].id}`))
+  for (const item of [previous, shown[selected]]) {
+    const element = item && $(`action-${item.id}`)
+    if (!element) continue
+    const on = item === shown[selected]
+    element.setAttribute('aria-selected', String(on))
+    if (!item.keys) {
+      const keys = element.querySelector('.k')
+      keys.replaceChildren()
+      if (on) {
+        const kbd = document.createElement('kbd')
+        kbd.textContent = '↵'
+        keys.append(kbd)
+      }
+    }
   }
   input.setAttribute('aria-activedescendant', `action-${shown[selected].id}`)
   $(`action-${shown[selected].id}`)?.scrollIntoView({ block: 'nearest' })
+}
+
+// The Ask row's boat. The mascot scripts load after the first render so they
+// never delay the bar; the same boat moves into each new Ask row.
+function placeBoat() {
+  if (boatHost) list.querySelector('[data-boat]')?.append(boatHost)
+}
+
+function loadBoat() {
+  const script = src => new Promise((resolve, reject) => {
+    const element = document.createElement('script')
+    element.src = src
+    element.onload = resolve
+    element.onerror = reject
+    document.head.append(element)
+  })
+  script('vendor/mascot-states.js').then(() => script('vendor/mascot.js')).then(() => {
+    boatHost = document.createElement('span')
+    boatHost.className = 'boat'
+    window.HelmMascot.mount(boatHost, { state: 'still', follow: false, blink: true })
+    boatHost.style.width = ''
+    placeBoat()
+  }).catch(() => {})
 }
 
 function status(text, tone = '') {
@@ -112,16 +219,17 @@ function summary() {
   return `${context.access.host} · ${hidden} hidden · ${cleaned} auto-cleaned`
 }
 
-async function run(action) {
-  if (running) return
-  if (action.disabled) {
-    status(action.disabled, 'note')
+async function run(item) {
+  if (running || !context) return
+  if (item.disabled) {
+    status(item.disabled, 'note')
     return
   }
   running = true
   document.body.dataset.busy = 'true'
   try {
-    const result = await action.run(context)
+    // Called synchronously: some actions need the gesture (sidePanel.open).
+    const result = await item.run(context)
     if (result?.keepOpen) {
       status(result.message || summary())
       running = false
@@ -153,7 +261,7 @@ async function pageState(tab) {
 
 input.addEventListener('input', () => {
   selected = 0
-  render()
+  if (context) render()
 })
 input.addEventListener('keydown', event => {
   if (event.key === 'ArrowDown' || (event.key === 'n' && event.ctrlKey)) {
@@ -173,13 +281,23 @@ input.addEventListener('keydown', event => {
 
 async function start() {
   input.focus()
+  $('search-icon').innerHTML = icon('search', 17)
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
   const access = siteAccess(tab?.url)
-  const state = access.ok ? await pageState(tab) : null
+  const [state, open, stored] = await Promise.all([
+    access.ok ? pageState(tab) : null,
+    chrome.tabs.query({}),
+    chrome.storage.local.get('agent:always')
+  ])
+  // Most recently used first; the tab you're on is not a place to switch to.
+  tabs = open.filter(item => item.id !== tab?.id)
+    .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))
+    .map(tabItem)
   context = {
     tab,
     access,
     state,
+    approvals: stored['agent:always']?.length || 0,
     async page(type) {
       const response = await chrome.tabs.sendMessage(tab.id, { type }, { frameId: 0 })
       if (!response?.ok) throw new Error(response?.error || 'The page did not respond. Reload it and try again.')
@@ -191,6 +309,7 @@ async function start() {
   render()
   status(summary())
   document.body.dataset.ready = 'true'
+  setTimeout(loadBoat, 0)
 }
 
 start().catch(error => status(error.message, 'error'))
