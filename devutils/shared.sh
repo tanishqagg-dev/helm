@@ -17,6 +17,17 @@ helium_resources() {
   helm_resources
 }
 
+# Helm: swap Helium's onboarding (unpacked from deps.ini) for Helm's, which
+# lives in onboarding/. Gated on onboarding/HELM_READY so a half-finished
+# redesign never ships; until then Helium's page ships with Helm strings.
+helm_onboarding() {
+  local src="$_root_dir/onboarding" dest="$_src_dir/components/helium_onboarding"
+  [ -f "$src/HELM_READY" ] || { echo "helm: onboarding not marked ready, keeping Helium's"; return 0; }
+  rsync -a --delete --exclude node_modules --exclude dist "$src/" "$dest/" || return
+  (cd "$dest" && npx --yes pnpm@10 install --frozen-lockfile --shamefully-hoist \
+     --node-linker hoisted) || return
+}
+
 # Helm: brand assets from resources/helm/ (made by utils/make_branding.py)
 # replace Helium's in the same slots. Runs after helium_resources, so Helm wins.
 helm_resources() {
@@ -55,6 +66,7 @@ fetch_sources() {
 prepare_sources() {
   rm -rf "$_src_dir/out"
   fetch_sources "${1:-true}" || return
+  helm_onboarding || return
 
   mkdir -p "$_out_dir"
   python3 "$_main_repo/utils/prune_binaries.py" --keep-build-dependencies "$_src_dir" "$_main_repo/pruning.list"
