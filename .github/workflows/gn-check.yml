@@ -1,0 +1,28 @@
+name: Check Helm build switches (gn gen only)
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  gn-check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-environment
+      - name: Download and patch sources
+        run: |
+          set -o pipefail
+          source ./devutils/shared.sh
+          prepare_sources | tail -50
+      - name: gn gen each switch
+        run: ./gn_check_args.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gn_check_report
+          path: gn_check_report.md
