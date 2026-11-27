@@ -1,0 +1,33 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -147,6 +147,16 @@
+   registry->RegisterBooleanPref(prefs::kHeliumMinimalLocationBar, false);
+ 
+   registry->RegisterBooleanPref(prefs::kHeliumShowProgressBar, true);
++
++  // Helm: choices made in onboarding (helm/onboarding/CONTRACT.md). The
++  // onboarding handler prefixes every name it receives with "helium.".
++  registry->RegisterStringPref("helium.helm.ai.client", "none");
++  registry->RegisterBooleanPref("helium.helm.features.autoclean", true);
++  registry->RegisterBooleanPref("helium.helm.features.auto_pip", true);
++  registry->RegisterBooleanPref("helium.helm.features.command_bar", true);
++  registry->RegisterBooleanPref("helium.helm.look.vertical_tabs", true);
++  registry->RegisterBooleanPref("helium.helm.look.compact", false);
++  registry->RegisterBooleanPref("helium.helm.look.ntp_glow", true);
+ 
+   registry->RegisterBooleanPref(prefs::kHomePageIsNewTabPage, true,
+                                 pref_registration_flags);
+--- a/chrome/browser/ui/tabs/tab_strip_prefs.cc
++++ b/chrome/browser/ui/tabs/tab_strip_prefs.cc
+@@ -35,8 +35,10 @@
+   registry->RegisterTimePref(prefs::kVerticalTabsEverythingMenuLastPressed,
+                              base::Time());
+ 
++  // Helm: tabs live in the sidebar by default (Arc-style). Top tabs remain one
++  // click away in onboarding and settings.
+   registry->RegisterIntegerPref(prefs::kHeliumLayout,
+-                                std::to_underlying(HeliumLayoutType::kClassic));
++                                std::to_underlying(HeliumLayoutType::kVertical));
+   registry->RegisterBooleanPref(prefs::kHeliumVerticalRightAligned, false);
+   registry->RegisterBooleanPref(prefs::kHeliumZenMode, false);
+   registry->RegisterBooleanPref(prefs::kHeliumZenModeSidebarPinned, false);
