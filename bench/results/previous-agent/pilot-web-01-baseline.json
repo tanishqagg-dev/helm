@@ -1,0 +1,996 @@
+{
+  "status": "complete",
+  "config": "baseline",
+  "repeat": 1,
+  "started_at": "2026-11-27T17:30:20.212470+00:00",
+  "machine": {
+    "hardware": "hw.model: Mac17,3\nhw.memsize: 25769803776\nmachdep.cpu.brand_string: Apple M5",
+    "os": "ProductName:\t\tmacOS\nProductVersion:\t\t27.0\nBuildVersion:\t\t26A5368g",
+    "power": "Now drawing from 'AC Power'\n -InternalBattery-0 (id=23658595)\t100%; charged; 0:00 remaining present: true",
+    "load_average": [
+      12.009765625,
+      11.6591796875,
+      10.7509765625
+    ]
+  },
+  "protocol": {
+    "flags": [],
+    "prefs": {},
+    "settle_seconds": 5.0,
+    "background_seconds": 12.0,
+    "timeout_seconds": 24.0,
+    "pages": {
+      "wikipedia": "https://en.wikipedia.org/wiki/History_of_the_Internet",
+      "github": "https://github.com/torvalds/linux",
+      "youtube": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+      "reddit": "https://www.reddit.com/r/programming/",
+      "guardian": "https://www.theguardian.com/international",
+      "stackoverflow": "https://stackoverflow.com/questions/231767/what-does-the-yield-keyword-do-in-python",
+      "amazon": "https://www.amazon.com/s?k=mechanical+keyboard",
+      "python": "https://docs.python.org/3/library/asyncio.html",
+      "bsky": "https://bsky.app/profile/bsky.app",
+      "maps": "https://maps.google.com/"
+    }
+  },
+  "version": "Chrome/158.0.8127.88",
+  "launch": [
+    "/Applications/Helium.app/Contents/MacOS/Helium",
+    "--user-data-dir=/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/tmp/profile-at4w1eid",
+    "--remote-debugging-port=64476",
+    "about:blank"
+  ],
+  "blank": {
+    "timestamp": "2026-11-27T17:30:28.665537+00:00",
+    "bytes": 485731536,
+    "counts": {
+      "browser": 1,
+      "gpu": 1,
+      "utility": 2,
+      "renderer": 3,
+      "extension": 1
+    },
+    "extension_bytes": 245696528,
+    "processes": [
+      {
+        "pid": 34668,
+        "kind": "browser",
+        "bytes": 70616768,
+        "start_abstime": 4095992384053
+      },
+      {
+        "pid": 34700,
+        "kind": "gpu",
+        "bytes": 96404776,
+        "start_abstime": 4096015190593
+      },
+      {
+        "pid": 34701,
+        "kind": "utility",
+        "bytes": 9094320,
+        "start_abstime": 4096015345188
+      },
+      {
+        "pid": 34704,
+        "kind": "utility",
+        "bytes": 6751240,
+        "start_abstime": 4096017703203
+      },
+      {
+        "pid": 34708,
+        "kind": "renderer",
+        "bytes": 27936208,
+        "start_abstime": 4096028823165
+      },
+      {
+        "pid": 34709,
+        "kind": "renderer",
+        "bytes": 15828312,
+        "start_abstime": 4096028867301
+      },
+      {
+        "pid": 34732,
+        "kind": "renderer",
+        "bytes": 13403384,
+        "start_abstime": 4096066285417
+      },
+      {
+        "pid": 34733,
+        "kind": "extension",
+        "bytes": 245696528,
+        "start_abstime": 4096066356249
+      }
+    ]
+  },
+  "initial_targets": [
+    {
+      "url": "chrome-extension://blockjmkbacgjkknlgpkjjiijinjdanf/background.html",
+      "type": "background_page",
+      "title": "uBlock Origin"
+    },
+    {
+      "url": "chrome://setup/",
+      "type": "page",
+      "title": "Helium Setup"
+    },
+    {
+      "url": "about:blank",
+      "type": "page",
+      "title": "about:blank"
+    }
+  ],
+  "first_visit": {
+    "wikipedia": {
+      "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+      "title": "History of the internet - Wikipedia",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "Jump to content\nMain menu\nSearch\nAppearance\nDonate\nCreate account\nLog in\n\t\n\nWiki Loves Food 2026 in India\nDocumenting India's vibrant culinary heritage and food traditions.\n\nToggle the table of contents\nHistory of the internet\n48 languages\nArticle\nTalk\nRead\nView source\nView history\nSave\nTools\nFrom Wikipedia, the free e",
+      "timing": {
+        "responseStart": 3669.800000011921,
+        "domContentLoadedEventEnd": 6864.199999988079,
+        "loadEventEnd": 21821.40000000596,
+        "responseStatus": 200,
+        "transferSize": 223996,
+        "type": "navigate"
+      },
+      "requested_url": "https://en.wikipedia.org/wiki/History_of_the_Internet",
+      "name": "wikipedia"
+    },
+    "github": {
+      "url": "https://github.com/torvalds/linux",
+      "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "text": "Skip to content\nNavigation Menu\nSign in\ntorvalds\nlinux\nRepository navigation\nCode\nActions\nProjects\nSecurity and quality\nInsights\nlinux\nPublic\nNotifications\nFork66.8k\n (66.8k)\nStar257k\n (257k)\nmaster\nGo to file\nCode\nLatest commit\n \nHistory\nFolders and files\nName\tLast commit message\tLast commit date\n\nDocumentation\n\t\n \n\t\n",
+      "timing": {
+        "responseStart": 687.5,
+        "domContentLoadedEventEnd": 3730.199999988079,
+        "loadEventEnd": 3786.9000000059605,
+        "responseStatus": 200,
+        "transferSize": 43341,
+        "type": "navigate"
+      },
+      "requested_url": "https://github.com/torvalds/linux",
+      "name": "github"
+    },
+    "youtube": {
+      "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw&themeRefresh=1",
+      "title": "Me at the zoo - YouTube",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "text": "0:00 / 0:19",
+      "timing": {
+        "responseStart": 236.40000000596046,
+        "domContentLoadedEventEnd": 1550.2000000178814,
+        "loadEventEnd": 1676.300000011921,
+        "responseStatus": 200,
+        "transferSize": 139377,
+        "type": "navigate"
+      },
+      "media": [
+        {
+          "paused": true,
+          "muted": true,
+          "readyState": 0
+        }
+      ],
+      "requested_url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+      "name": "youtube"
+    },
+    "reddit": {
+      "url": "https://www.reddit.com/r/programming/?solution=e7d38026e9b516c8e7d38026e9b516c8&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c33152ce5524c2612ead0a94d229d874f6b6&jsc_orig_r=",
+      "title": "programming",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "text": "Skip to main content\nprogramming\nOpen menu\nLog In\nExpand user menu\nr/programming\nCreate Post\nFeed\nAbout\nHappy Developers Build Better Products… A Message for Management!\nu/Old-Illustrator-8692\n•\n2 hr. ago\nHappy Developers Build Better Products… A Message for Management!\nCarnegie Mellon is putting computer science cours",
+      "timing": {
+        "responseStart": 568.4000000059605,
+        "domContentLoadedEventEnd": 2016.5999999940395,
+        "loadEventEnd": 5538.300000011921,
+        "responseStatus": 200,
+        "transferSize": 102304,
+        "type": "navigate"
+      },
+      "requested_url": "https://www.reddit.com/r/programming/",
+      "name": "reddit"
+    },
+    "guardian": {
+      "url": "https://www.theguardian.com/international",
+      "title": "Latest news, sport and opinion from the Guardian",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "text": "Skip to main content\nSkip to navigation\nTighten your corsets!\nThe greatest period dramas ever made\nArchitecture\nThe dazzling urban ambition of Europe’s new museum\nMad about mara\nDIY dance movement helps young Nigerians escape daily grind\nLightning\nWhat happens when someone is hit?\nExperience\nI snapped my thigh in half ",
+      "timing": {
+        "responseStart": 65.90000000596046,
+        "domContentLoadedEventEnd": 2390.5,
+        "loadEventEnd": 3122.600000023842,
+        "responseStatus": 200,
+        "transferSize": 155983,
+        "type": "navigate"
+      },
+      "requested_url": "https://www.theguardian.com/international",
+      "name": "guardian"
+    },
+    "stackoverflow": {
+      "url": "https://stackoverflow.com/questions/231767/what-does-the-yield-keyword-do-in-python",
+      "title": "Just a moment...",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "text": "",
+      "timing": {
+        "responseStart": 144.72499999403954,
+        "domContentLoadedEventEnd": 171.17999997735023,
+        "loadEventEnd": 400.0499999821186,
+        "responseStatus": 403,
+        "transferSize": 4156,
+        "type": "navigate"
+      },
+      "requested_url": "https://stackoverflow.com/questions/231767/what-does-the-yield-keyword-do-in-python",
+      "name": "stackoverflow"
+    },
+    "amazon": {
+      "url": "https://www.amazon.com/s?k=mechanical+keyboard",
+      "title": "Sorry! Something went wrong!",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "text": "",
+      "timing": {
+        "responseStart": 436.5,
+        "domContentLoadedEventEnd": 447.09999999403954,
+        "loadEventEnd": 553.3000000119209,
+        "responseStatus": 503,
+        "transferSize": 2971,
+        "type": "navigate"
+      },
+      "requested_url": "https://www.amazon.com/s?k=mechanical+keyboard",
+      "name": "amazon"
+    },
+    "python": {
+      "url": "https://docs.python.org/3/library/asyncio.html",
+      "title": "asyncio — Asynchronous I/O — Python 3.15.2 documentation",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "text": "dev (3.16)\n3.15.2\n3.14\n3.13\n3.12\n3.11\n3.10\n3.9\n3.8\n3.7\n3.6\n3.5\n3.4\n3.3\n3.2\n3.1\n3.0\n2.7\n2.6\nGerman | Deutsch\nGreek | Ελληνικά\nEnglish\nSpanish | español\nPersian | فارسی\nFrench | français\nItalian | italiano\nJapanese | 日本語\nKorean | 한국어\nPunjabi | ਪੰਜਾਬੀ\nPolish | polski\nBrazilian Portuguese | Português brasileiro\nRomanian | ",
+      "timing": {
+        "responseStart": 879.2999999821186,
+        "domContentLoadedEventEnd": 1097.5999999940395,
+        "loadEventEnd": 1134.699999988079,
+        "responseStatus": 200,
+        "transferSize": 5931,
+        "type": "navigate"
+      },
+      "requested_url": "https://docs.python.org/3/library/asyncio.html",
+      "name": "python"
+    },
+    "bsky": {
+      "url": "https://bsky.app/profile/bsky.app",
+      "title": "@bsky.app on Bluesky",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "text": "",
+      "timing": {
+        "responseStart": 1094.800000011921,
+        "domContentLoadedEventEnd": 14129.300000011921,
+        "loadEventEnd": 14133.09999999404,
+        "responseStatus": 200,
+        "transferSize": 11394,
+        "type": "navigate"
+      },
+      "requested_url": "https://bsky.app/profile/bsky.app",
+      "name": "bsky"
+    },
+    "maps": {
+      "url": "https://www.google.com/maps",
+      "title": "Google Maps",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "text": "\nSearch Google Maps\n\n",
+      "timing": {
+        "responseStart": 1383.300000011921,
+        "domContentLoadedEventEnd": 3144.4000000059605,
+        "loadEventEnd": 6526.9000000059605,
+        "responseStatus": 200,
+        "transferSize": 62520,
+        "type": "navigate"
+      },
+      "requested_url": "https://maps.google.com/",
+      "name": "maps"
+    }
+  },
+  "settled": {
+    "timestamp": "2026-11-27T17:31:38.812414+00:00",
+    "bytes": 1928558928,
+    "counts": {
+      "browser": 1,
+      "gpu": 1,
+      "utility": 4,
+      "renderer": 12,
+      "extension": 1
+    },
+    "extension_bytes": 125863688,
+    "processes": [
+      {
+        "pid": 34668,
+        "kind": "browser",
+        "bytes": 97732336,
+        "start_abstime": 4095992384053
+      },
+      {
+        "pid": 34700,
+        "kind": "gpu",
+        "bytes": 384009704,
+        "start_abstime": 4096015190593
+      },
+      {
+        "pid": 34701,
+        "kind": "utility",
+        "bytes": 22103240,
+        "start_abstime": 4096015345188
+      },
+      {
+        "pid": 34704,
+        "kind": "utility",
+        "bytes": 9995320,
+        "start_abstime": 4096017703203
+      },
+      {
+        "pid": 34732,
+        "kind": "renderer",
+        "bytes": 123160328,
+        "start_abstime": 4096066285417
+      },
+      {
+        "pid": 34733,
+        "kind": "extension",
+        "bytes": 125863688,
+        "start_abstime": 4096066356249
+      },
+      {
+        "pid": 34795,
+        "kind": "renderer",
+        "bytes": 109741760,
+        "start_abstime": 4096194666335
+      },
+      {
+        "pid": 35247,
+        "kind": "renderer",
+        "bytes": 252479888,
+        "start_abstime": 4096827206576
+      },
+      {
+        "pid": 35248,
+        "kind": "renderer",
+        "bytes": 88721448,
+        "start_abstime": 4096834205615
+      },
+      {
+        "pid": 35260,
+        "kind": "renderer",
+        "bytes": 96552592,
+        "start_abstime": 4096874585746
+      },
+      {
+        "pid": 35322,
+        "kind": "utility",
+        "bytes": 8291336,
+        "start_abstime": 4096892028079
+      },
+      {
+        "pid": 35323,
+        "kind": "utility",
+        "bytes": 14779520,
+        "start_abstime": 4096892045629
+      },
+      {
+        "pid": 36175,
+        "kind": "renderer",
+        "bytes": 82773648,
+        "start_abstime": 4096976872143
+      },
+      {
+        "pid": 36528,
+        "kind": "renderer",
+        "bytes": 18990520,
+        "start_abstime": 4097200985252
+      },
+      {
+        "pid": 36529,
+        "kind": "renderer",
+        "bytes": 33588688,
+        "start_abstime": 4097207427475
+      },
+      {
+        "pid": 36531,
+        "kind": "renderer",
+        "bytes": 111183528,
+        "start_abstime": 4097224932465
+      },
+      {
+        "pid": 36552,
+        "kind": "renderer",
+        "bytes": 114771672,
+        "start_abstime": 4097252785841
+      },
+      {
+        "pid": 36696,
+        "kind": "renderer",
+        "bytes": 221202736,
+        "start_abstime": 4097592443626
+      },
+      {
+        "pid": 36707,
+        "kind": "renderer",
+        "bytes": 12616976,
+        "start_abstime": 4097627054519
+      }
+    ]
+  },
+  "settled_targets": {
+    "wikipedia": {
+      "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+      "title": "History of the internet - Wikipedia"
+    },
+    "github": {
+      "url": "https://github.com/torvalds/linux",
+      "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub"
+    },
+    "youtube": {
+      "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+      "title": "Me at the zoo - YouTube"
+    },
+    "reddit": {
+      "url": "https://www.reddit.com/r/programming/?solution=e7d38026e9b516c8e7d38026e9b516c8&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c33152ce5524c2612ead0a94d229d874f6b6&jsc_orig_r=",
+      "title": "programming"
+    },
+    "guardian": {
+      "url": "https://www.theguardian.com/international",
+      "title": "Latest news, sport and opinion from the Guardian"
+    },
+    "stackoverflow": {
+      "url": "https://stackoverflow.com/questions/231767/what-does-the-yield-keyword-do-in-python",
+      "title": "iterator - What does the &quot;yield&quot; keyword do in Python? - Stack Overflow"
+    },
+    "amazon": {
+      "url": "https://www.amazon.com/s?k=mechanical+keyboard",
+      "title": "Sorry! Something went wrong!"
+    },
+    "python": {
+      "url": "https://docs.python.org/3/library/asyncio.html",
+      "title": "asyncio — Asynchronous I/O — Python 3.15.2 documentation"
+    },
+    "bsky": {
+      "url": "https://bsky.app/profile/bsky.app",
+      "title": "Bluesky (@bsky.app) — Bluesky"
+    },
+    "maps": {
+      "url": "https://www.google.com/maps/@28.688384,77.135872,12z?entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+      "title": "Google Maps"
+    }
+  },
+  "background": {
+    "timestamp": "2026-11-27T17:31:45.862618+00:00",
+    "bytes": 1812199856,
+    "counts": {
+      "browser": 1,
+      "gpu": 1,
+      "utility": 4,
+      "renderer": 12,
+      "extension": 1
+    },
+    "extension_bytes": 125880072,
+    "processes": [
+      {
+        "pid": 34668,
+        "kind": "browser",
+        "bytes": 97732360,
+        "start_abstime": 4095992384053
+      },
+      {
+        "pid": 34700,
+        "kind": "gpu",
+        "bytes": 279332328,
+        "start_abstime": 4096015190593
+      },
+      {
+        "pid": 34701,
+        "kind": "utility",
+        "bytes": 21988552,
+        "start_abstime": 4096015345188
+      },
+      {
+        "pid": 34704,
+        "kind": "utility",
+        "bytes": 9995320,
+        "start_abstime": 4096017703203
+      },
+      {
+        "pid": 34732,
+        "kind": "renderer",
+        "bytes": 123160328,
+        "start_abstime": 4096066285417
+      },
+      {
+        "pid": 34733,
+        "kind": "extension",
+        "bytes": 125880072,
+        "start_abstime": 4096066356249
+      },
+      {
+        "pid": 34795,
+        "kind": "renderer",
+        "bytes": 109758144,
+        "start_abstime": 4096194666335
+      },
+      {
+        "pid": 35247,
+        "kind": "renderer",
+        "bytes": 251185552,
+        "start_abstime": 4096827206576
+      },
+      {
+        "pid": 35248,
+        "kind": "renderer",
+        "bytes": 88721448,
+        "start_abstime": 4096834205615
+      },
+      {
+        "pid": 35260,
+        "kind": "renderer",
+        "bytes": 96274064,
+        "start_abstime": 4096874585746
+      },
+      {
+        "pid": 35322,
+        "kind": "utility",
+        "bytes": 8291336,
+        "start_abstime": 4096892028079
+      },
+      {
+        "pid": 35323,
+        "kind": "utility",
+        "bytes": 14779520,
+        "start_abstime": 4096892045629
+      },
+      {
+        "pid": 36175,
+        "kind": "renderer",
+        "bytes": 82052752,
+        "start_abstime": 4096976872143
+      },
+      {
+        "pid": 36528,
+        "kind": "renderer",
+        "bytes": 18957776,
+        "start_abstime": 4097200985252
+      },
+      {
+        "pid": 36529,
+        "kind": "renderer",
+        "bytes": 33113600,
+        "start_abstime": 4097207427475
+      },
+      {
+        "pid": 36531,
+        "kind": "renderer",
+        "bytes": 105727656,
+        "start_abstime": 4097224932465
+      },
+      {
+        "pid": 36552,
+        "kind": "renderer",
+        "bytes": 111740632,
+        "start_abstime": 4097252785841
+      },
+      {
+        "pid": 36696,
+        "kind": "renderer",
+        "bytes": 220891440,
+        "start_abstime": 4097592443626
+      },
+      {
+        "pid": 36707,
+        "kind": "renderer",
+        "bytes": 12616976,
+        "start_abstime": 4097627054519
+      }
+    ]
+  },
+  "background_targets": {
+    "wikipedia": {
+      "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+      "title": "History of the internet - Wikipedia"
+    },
+    "github": {
+      "url": "https://github.com/torvalds/linux",
+      "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub"
+    },
+    "youtube": {
+      "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+      "title": "Me at the zoo - YouTube"
+    },
+    "reddit": {
+      "url": "https://www.reddit.com/r/programming/?solution=e7d38026e9b516c8e7d38026e9b516c8&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c33152ce5524c2612ead0a94d229d874f6b6&jsc_orig_r=",
+      "title": "programming"
+    },
+    "guardian": {
+      "url": "https://www.theguardian.com/international",
+      "title": "Latest news, sport and opinion from the Guardian"
+    },
+    "stackoverflow": {
+      "url": "https://stackoverflow.com/questions/231767/what-does-the-yield-keyword-do-in-python",
+      "title": "iterator - What does the &quot;yield&quot; keyword do in Python? - Stack Overflow"
+    },
+    "amazon": {
+      "url": "https://www.amazon.com/s?k=mechanical+keyboard",
+      "title": "Sorry! Something went wrong!"
+    },
+    "python": {
+      "url": "https://docs.python.org/3/library/asyncio.html",
+      "title": "asyncio — Asynchronous I/O — Python 3.15.2 documentation"
+    },
+    "bsky": {
+      "url": "https://bsky.app/profile/bsky.app",
+      "title": "Bluesky (@bsky.app) — Bluesky"
+    },
+    "maps": {
+      "url": "https://www.google.com/maps/@28.688384,77.135872,12z?entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+      "title": "Google Maps"
+    }
+  },
+  "discard_rows": [],
+  "reactivation": {
+    "github": {
+      "url": "https://github.com/torvalds/linux",
+      "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "Skip to content\nNavigation Menu\nSign in\ntorvalds\nlinux\nRepository navigation\nCode\nActions\nProjects\nSecurity and quality\nInsights\nlinux\nPublic\nNotifications\nFork66.8k\n (66.8k)\nStar257k\n (257k)\nmaster\nGo to file\nCode\nLatest commit\ntorvalds\nMerge tag 'net-7.4-rc5' of git://git.kernel.org/pub/scm/linux/kernel/…\n9437ee8\n · ",
+      "timing": {
+        "responseStart": 687.5,
+        "domContentLoadedEventEnd": 3730.199999988079,
+        "loadEventEnd": 3786.9000000059605,
+        "responseStatus": 200,
+        "transferSize": 43341,
+        "type": "navigate"
+      },
+      "activation_to_ready_ms": 90
+    },
+    "youtube": {
+      "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+      "title": "Me at the zoo - YouTube",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "0:00 / 0:19\nIntro\nMe at the zoo\njawed\n6.74m subscribers\nSubscribe\n20m\n449m views  21 yr ago  SAN DIEGO ZOO\nMicroplastics are accumulating in human brains at an alarming rate\n   • Microplastics are accumulating in human br...  \n …\nmore\n\n2:17\nI made Flappy Bird into a PLAYABLE YouTube video!\nAtlas Arcade\n1m\n8 mo ago\n11:1",
+      "timing": {
+        "responseStart": 236.40000000596046,
+        "domContentLoadedEventEnd": 1550.2000000178814,
+        "loadEventEnd": 1676.300000011921,
+        "responseStatus": 200,
+        "transferSize": 139377,
+        "type": "navigate"
+      },
+      "activation_to_ready_ms": 150
+    },
+    "reddit": {
+      "url": "https://www.reddit.com/r/programming/?solution=e7d38026e9b516c8e7d38026e9b516c8&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c33152ce5524c2612ead0a94d229d874f6b6&jsc_orig_r=",
+      "title": "programming",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "Skip to main content\nprogramming\nOpen menu\nLog In\nExpand user menu\nr/programming\nCreate Post\nFeed\nAbout\nHappy Developers Build Better Products… A Message for Management!\nu/Old-Illustrator-8692\n•\n2 hr. ago\nHappy Developers Build Better Products… A Message for Management!\nCarnegie Mellon is putting computer science cours",
+      "timing": {
+        "responseStart": 568.4000000059605,
+        "domContentLoadedEventEnd": 2016.5999999940395,
+        "loadEventEnd": 5538.300000011921,
+        "responseStatus": 200,
+        "transferSize": 102304,
+        "type": "navigate"
+      },
+      "activation_to_ready_ms": 358
+    },
+    "guardian": {
+      "url": "https://www.theguardian.com/international",
+      "title": "Latest news, sport and opinion from the Guardian",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "Skip to main content\nSkip to navigation\nSign in\nTighten your corsets!\nThe greatest period dramas ever made\nArchitecture\nThe dazzling urban ambition of Europe’s new museum\nMad about mara\nDIY dance movement helps young Nigerians escape daily grind\nLightning\nWhat happens when someone is hit?\nExperience\nI snapped my thigh ",
+      "timing": {
+        "responseStart": 65.90000000596046,
+        "domContentLoadedEventEnd": 2390.5,
+        "loadEventEnd": 3122.600000023842,
+        "responseStatus": 200,
+        "transferSize": 155983,
+        "type": "navigate"
+      },
+      "activation_to_ready_ms": 483
+    },
+    "stackoverflow": {
+      "url": "https://stackoverflow.com/questions/231767/what-does-the-yield-keyword-do-in-python",
+      "title": "iterator - What does the \"yield\" keyword do in Python? - Stack Overflow",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "Skip to main content\nProducts\nSearch supports filters by tag, author, exact phrase, answer count, score, or accepted status.\nLog in\nSign up\nHome\nQuestions\nAI Assist\nTags\nStack Overflow for Agents\nChallenges\nChat\nArticles\nUsers\nCompanies\nDeveloper Story\nCOLLECTIVES\n\nCommunities for your favorite technologies. Explore al",
+      "timing": {
+        "responseStart": 2533,
+        "domContentLoadedEventEnd": 12083.200000017881,
+        "loadEventEnd": 13015.90000000596,
+        "responseStatus": 200,
+        "transferSize": 144366,
+        "type": "navigate"
+      },
+      "activation_to_ready_ms": 309
+    },
+    "amazon": {
+      "url": "https://www.amazon.com/s?k=mechanical+keyboard",
+      "title": "Sorry! Something went wrong!",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "",
+      "timing": {
+        "responseStart": 436.5,
+        "domContentLoadedEventEnd": 447.09999999403954,
+        "loadEventEnd": 553.3000000119209,
+        "responseStatus": 503,
+        "transferSize": 2971,
+        "type": "navigate"
+      },
+      "activation_to_ready_ms": 216
+    },
+    "python": {
+      "url": "https://docs.python.org/3/library/asyncio.html",
+      "title": "asyncio — Asynchronous I/O — Python 3.15.2 documentation",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "dev (3.16)\n3.15.2\n3.14\n3.13\n3.12\n3.11\n3.10\n3.9\n3.8\n3.7\n3.6\n3.5\n3.4\n3.3\n3.2\n3.1\n3.0\n2.7\n2.6\nGerman | Deutsch\nGreek | Ελληνικά\nEnglish\nSpanish | español\nPersian | فارسی\nFrench | français\nItalian | italiano\nJapanese | 日本語\nKorean | 한국어\nPunjabi | ਪੰਜਾਬੀ\nPolish | polski\nBrazilian Portuguese | Português brasileiro\nRomanian | ",
+      "timing": {
+        "responseStart": 879.2999999821186,
+        "domContentLoadedEventEnd": 1097.5999999940395,
+        "loadEventEnd": 1134.699999988079,
+        "responseStatus": 200,
+        "transferSize": 5931,
+        "type": "navigate"
+      },
+      "activation_to_ready_ms": 147
+    },
+    "bsky": {
+      "url": "https://bsky.app/profile/bsky.app",
+      "title": "Bluesky (@bsky.app) — Bluesky",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "Follow\nBluesky\n \n@bsky.app\n35.8m followers\n44 following\n928 posts\nofficial Bluesky account (check username👆)\n\nBugs, feature requests, feedback: support@bsky.app\nSuggested for you\nSee more\nPosts\nMedia\nVideos\nFeeds\nStarter Packs\nPinned\nBluesky\n @bsky.app\n· 17 Oct 2024\n👋  Bluesky is an open social network that gives cre",
+      "timing": {
+        "responseStart": 1094.800000011921,
+        "domContentLoadedEventEnd": 14129.300000011921,
+        "loadEventEnd": 14133.09999999404,
+        "responseStatus": 200,
+        "transferSize": 11394,
+        "type": "navigate"
+      },
+      "activation_to_ready_ms": 77
+    },
+    "maps": {
+      "url": "https://www.google.com/maps/@28.688384,77.135872,12z?entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+      "title": "Google Maps",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "\nSearch Google Maps\n\n\nThis area\n15°\nLight traffic in this area\nDelays up to 7 min\n\n\nRestaurants\n\nHotels\n\nThings to do\n\nMuseums\n\nTransit\n\nPharmacies\n\nATMs\n\nSign in\n\n\n\n\n Layers\nMap data ©2026 IndiaTermsPrivacySend Product Feedback\n\t2 km",
+      "timing": {
+        "responseStart": 1383.300000011921,
+        "domContentLoadedEventEnd": 3144.4000000059605,
+        "loadEventEnd": 6526.9000000059605,
+        "responseStatus": 200,
+        "transferSize": 62520,
+        "type": "navigate"
+      },
+      "activation_to_ready_ms": 111
+    }
+  },
+  "cold_visit": {
+    "wikipedia": {
+      "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+      "title": "History of the internet - Wikipedia",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "Jump to content\nMain menu\nSearch\nDonate\nCreate account\nLog in\nToggle the table of contents\nHistory of the internet\n48 languages\nArticle\nTalk\nRead\nView source\nView history\nSave\nTools\nFrom Wikipedia, the free encyclopedia\n(Redirected from History of the Internet)\nInternet\n\nAn Opte Project visualization of routing paths t",
+      "timing": {
+        "responseStart": 115.09999999403954,
+        "domContentLoadedEventEnd": 6533.300000011921,
+        "loadEventEnd": 14777.59999999404,
+        "responseStatus": 200,
+        "transferSize": 223996,
+        "type": "navigate"
+      },
+      "requested_url": "https://en.wikipedia.org/wiki/History_of_the_Internet",
+      "name": "wikipedia"
+    },
+    "github": {
+      "url": "https://github.com/torvalds/linux",
+      "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "Skip to content\nNavigation Menu\nSign in\ntorvalds\nlinux\nRepository navigation\nCode\nActions\nProjects\nSecurity and quality\nInsights\nlinux\nPublic\nNotifications\nFork66.8k\n (66.8k)\nStar257k\n (257k)\nmaster\nGo to file\nCode\nLatest commit\n \nHistory\nFolders and files\nName\tLast commit message\tLast commit date\n\nDocumentation\n\t\nMerg",
+      "timing": {
+        "responseStart": 756.2000000178814,
+        "domContentLoadedEventEnd": 1262.2000000178814,
+        "loadEventEnd": 1594.4000000059605,
+        "responseStatus": 200,
+        "transferSize": 43341,
+        "type": "navigate"
+      },
+      "requested_url": "https://github.com/torvalds/linux",
+      "name": "github"
+    },
+    "youtube": {
+      "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+      "title": "Me at the zoo - YouTube",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "0:00 / 0:19",
+      "timing": {
+        "responseStart": 205.09999999403954,
+        "domContentLoadedEventEnd": 1439.5999999940395,
+        "loadEventEnd": 1520.199999988079,
+        "responseStatus": 200,
+        "transferSize": 138904,
+        "type": "navigate"
+      },
+      "media": [
+        {
+          "paused": true,
+          "muted": true,
+          "readyState": 4
+        }
+      ],
+      "requested_url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+      "name": "youtube"
+    },
+    "reddit": {
+      "url": "https://www.reddit.com/r/programming/",
+      "title": "programming",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "Skip to main content\nprogramming\nOpen menu\nLog In\nExpand user menu\nr/programming\nCreate Post\nFeed\nAbout\nBuilding apps is a system design exercise\nu/jacobs-tech-tavern\n•\n6 hr. ago\nBuilding apps is a system design exercise\nhttps://blog.jacobstechtavern.com/p/apps-system-design\nHappy Developers Build Better Products… A Me",
+      "timing": {
+        "responseStart": 323.69999998807907,
+        "domContentLoadedEventEnd": 1341,
+        "loadEventEnd": 2027,
+        "responseStatus": 200,
+        "transferSize": 58074,
+        "type": "navigate"
+      },
+      "requested_url": "https://www.reddit.com/r/programming/",
+      "name": "reddit"
+    },
+    "guardian": {
+      "url": "https://www.theguardian.com/international",
+      "title": "Latest news, sport and opinion from the Guardian",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "Skip to main content\nSkip to navigation\nSign in\nTighten your corsets!\nThe greatest period dramas ever made\nArchitecture\nThe dazzling urban ambition of Europe’s new museum\nMad about mara\nDIY dance movement helps young Nigerians escape daily grind\nLightning\nWhat happens when someone is hit?\nExperience\nI snapped my thigh ",
+      "timing": {
+        "responseStart": 39.099999994039536,
+        "domContentLoadedEventEnd": 335.2999999821186,
+        "loadEventEnd": 499.69999998807907,
+        "responseStatus": 200,
+        "transferSize": 155982,
+        "type": "navigate"
+      },
+      "requested_url": "https://www.theguardian.com/international",
+      "name": "guardian"
+    },
+    "stackoverflow": {
+      "url": "https://stackoverflow.com/questions/231767/what-does-the-yield-keyword-do-in-python",
+      "title": "iterator - What does the \"yield\" keyword do in Python? - Stack Overflow",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "Skip to main content\nAbout\nProducts\nStack Internal\nStack Internal Implement a knowledge platform layer to power your enterprise and AI tools.\nStack Data Licensing Get access to top-class technical expertise with trusted & attributed content.\nStack Ads Connect your brand to the world’s most trusted technologist communit",
+      "timing": {
+        "responseStart": 1269.2000000178814,
+        "domContentLoadedEventEnd": 1561.800000011921,
+        "loadEventEnd": 1836.5,
+        "responseStatus": 200,
+        "transferSize": 144624,
+        "type": "navigate"
+      },
+      "requested_url": "https://stackoverflow.com/questions/231767/what-does-the-yield-keyword-do-in-python",
+      "name": "stackoverflow"
+    },
+    "amazon": {
+      "url": "https://www.amazon.com/s?k=mechanical+keyboard",
+      "title": "Sorry! Something went wrong!",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "",
+      "timing": {
+        "responseStart": 308.40000000596046,
+        "domContentLoadedEventEnd": 320.40000000596046,
+        "loadEventEnd": 363.7000000178814,
+        "responseStatus": 503,
+        "transferSize": 2971,
+        "type": "navigate"
+      },
+      "requested_url": "https://www.amazon.com/s?k=mechanical+keyboard",
+      "name": "amazon"
+    },
+    "python": {
+      "url": "https://docs.python.org/3/library/asyncio.html",
+      "title": "asyncio — Asynchronous I/O — Python 3.15.2 documentation",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "dev (3.16)\n3.15.2\n3.14\n3.13\n3.12\n3.11\n3.10\n3.9\n3.8\n3.7\n3.6\n3.5\n3.4\n3.3\n3.2\n3.1\n3.0\n2.7\n2.6\nGerman | Deutsch\nGreek | Ελληνικά\nEnglish\nSpanish | español\nPersian | فارسی\nFrench | français\nItalian | italiano\nJapanese | 日本語\nKorean | 한국어\nPunjabi | ਪੰਜਾਬੀ\nPolish | polski\nBrazilian Portuguese | Português brasileiro\nRomanian | ",
+      "timing": {
+        "responseStart": 15.199999988079071,
+        "domContentLoadedEventEnd": 237.7999999821186,
+        "loadEventEnd": 241,
+        "responseStatus": 200,
+        "transferSize": 5931,
+        "type": "navigate"
+      },
+      "requested_url": "https://docs.python.org/3/library/asyncio.html",
+      "name": "python"
+    },
+    "bsky": {
+      "url": "https://bsky.app/profile/bsky.app",
+      "title": "@bsky.app on Bluesky",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "",
+      "timing": {
+        "responseStart": 2266.7000000178814,
+        "domContentLoadedEventEnd": 23517.80000001192,
+        "loadEventEnd": 23523.09999999404,
+        "responseStatus": 200,
+        "transferSize": 11396,
+        "type": "navigate"
+      },
+      "requested_url": "https://bsky.app/profile/bsky.app",
+      "name": "bsky"
+    },
+    "maps": {
+      "url": "https://www.google.com/maps",
+      "title": "Google Maps",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "text": "\nSearch Google Maps\n\n",
+      "timing": {
+        "responseStart": 1000.4000000059605,
+        "domContentLoadedEventEnd": 1412,
+        "loadEventEnd": 1920.300000011921,
+        "responseStatus": 200,
+        "transferSize": 62718,
+        "type": "navigate"
+      },
+      "requested_url": "https://maps.google.com/",
+      "name": "maps"
+    }
+  },
+  "finished_at": "2026-11-27T17:32:46.772771+00:00"
+}

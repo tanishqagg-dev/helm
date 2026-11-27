@@ -1,0 +1,143 @@
+# Helium memory flags: what actually saves RAM
+
+Measured 2026-11-27/28 for Helm's built-in defaults. Raw JSON for every run is in `results/`; `analyze.py` regenerates every table below from it (`results/summary-main.json`).
+
+## Read this first
+
+- **Memory numbers are solid. Speed numbers are not.** The Mac was shared with other heavy work for the whole session: iCloud Drive sync (`fileproviderd`, `bird`), Spotlight and other agents. Load average swung between 10 and 290, outside processes used 5 to 8 of the 10 cores, swap was 46 of 47 GB full, and macOS memory pressure flipped between "normal" and "warn". Footprint is a count of pages a process owns, so CPU load barely moves it. Page-load timing and Speedometer were both taken under this load, and I label them that way below.
+- Repeat 3 is incomplete. Between about 02:27 and 02:43 IST, iCloud "Desktop & Documents" sync was switched off and back on, so `~/Documents` was briefly an empty fresh folder. The run in progress (`main-web-03-baseline`) lost its results directory and the campaign stopped. iCloud merged everything back; files I wrote during that window landed in iCloud's backup folder, and I copied my own files back. Most configs therefore have n=2; `pa-sort-active` and `no-ublock` have n=3. A long local Chromium compile was due to start, so I did not restart the campaign.
+- "MB" here means MiB (2^20 bytes).
+
+## Bottom line for Helm
+
+1. **Only tab discarding saves a lot, and no flag in this build can make it happen sooner.** With 7 of 9 background tabs discarded, the instance dropped from 1923 MB to 1224 MB (−699 MB, −36%; runs 1186 and 1262 against 1923 and 1924). The cost is reload-on-return: a median of 673 ms to get a background tab back, p90 1.9 s and worst case 6.2 s, against 100 ms (p90 313 ms) when tabs stay alive. In 158 the Memory Saver timer is hard-coded to 2 h, 4 h or 6 h, and turning Memory Saver on changed nothing in the first 6 minutes (+0 MB). Getting this saving in normal use needs a source patch in Helm (details under "How the discard timer was shortened").
+2. **Keep uBlock Origin on.** Its own extension process is 92 MB (82 to 114 across 31 runs). Turning it off still costs +201 MB in total (median 2129 against 1927; runs 1844, 2129 and 2147) and adds 7 to 10 renderer processes, mostly ad and tracker iframes isolated into their own processes. The 1844 run makes this "noise" under the strict rule, but 2 of 3 runs sit far above every baseline run.
+3. **Helium already ships the two cheap wins.** Background-tab freezing (`InfiniteTabsFreezing`) is on by default in this build: 6 to 7 of 9 background tabs were FROZEN in the plain baseline, and `--disable-features=InfiniteTabsFreezing` left all 9 active. Page preloading is already off: `net.network_prediction_options` is 2, enforced by uBO and still 2 with uBO disabled.
+4. **No other single flag beat the noise.** At settle, every flag landed between −28 and +48 MB on a total of about 1930 MB, while the same config's two or three runs differ by 20 to 180 MB. Shipping any of these as a "memory saver" would be claiming something I couldn't measure.
+
+### Ranked recommendation
+
+| rank | change | how | measured RAM effect | measured speed cost | verdict |
+|---|---|---|---|---|---|
+| 1 | Discard background tabs much sooner than 2 h | Source patch to `MemorySaverModePolicy::GetTimeBeforeDiscardForCurrentMode()`, plus Memory Saver on by default (Local State prefs below) | −699 MB (−36%) once 7 of 9 tabs are discarded | Returning to a discarded tab reloads it: median 673 ms, p90 1.9 s, max 6.2 s (vs 100 / 313 / 499 ms) | real; the cost is the reload |
+| 2 | Keep uBO enabled (current default) | nothing to change | Turning it off: +201 MB, +7 to 10 renderers | Turning it off: second-visit load +37% (noise under the rule; timing unreliable on this host) | keep |
+| 3 | Keep `InfiniteTabsFreezing` (current default) | nothing to change | Turning it off: −126 MB at settle (noise; runs 1711 and 1891) | not measurable here | keep; the lower median with it off is noise (runs 1711 and 1891 against 1909 and 1946: an 18 MB gap inside its own 180 MB spread) |
+| 4 | `MemoryPurgeOnFreeze` | `--enable-features=MemoryPurgeOnFreeze` | −40 MB (−2%) in the 9-background-tab phase; runs 1793 and 1973 against 1923 and 1924 | none measurable | **noise**; reasonable but unproven |
+| - | All other tested flags | - | within noise | - | do not ship as memory savers |
+
+**Exact strings.** My recommended default flag set is empty: nothing beyond Helium's current defaults earned a place. If Helm wants the one plausible but unproven candidate:
+
+```
+--enable-features=MemoryPurgeOnFreeze
+```
+
+Memory Saver is a pref, not a feature flag. To ship it on and set to aggressive, seed Local State:
+
+```json
+{"performance_tuning": {"high_efficiency_mode": {"state": 2, "aggressiveness": 2}}}
+```
+
+On its own this does nothing for 2 hours per tab; the saving in rank 1 needs the timer patch.
+
+## Machine, build, method
+
+- **Machine.** Mac17,3, Apple M5 (10 cores), 24 GB RAM, macOS 27.0 (26A5368g), on AC power at 100%, Low Power Mode off. The main display is 1470×956 points.
+- **Browser.** `/Applications/Helium.app`, Helium 0.22.4.1, `Chrome/158.0.8127.88` (the ungoogled-chromium-based fork). The user's own running Helium was never touched.
+- **Isolation.** Every run used a fresh `--user-data-dir` under `bench/tmp.nosync/` (the `.nosync` suffix keeps iCloud Drive from uploading temp profiles), its own `--remote-debugging-port` checked with `lsof` to belong to our PID, and `--window-size=1440,950`. Cleanup kills only processes whose start time matches ones we launched, then deletes the profile. Two seeded prefs: `helium.completed_onboarding=true` (skips the chrome://setup tab) and Local State `internal_only_uis_enabled=true` (Helium hides chrome://discards otherwise; UI only).
+- **Workload.** 10 tabs: Wikipedia ("History of the Internet"), GitHub `torvalds/linux`, YouTube "Me at the zoo" (muted, then paused, with re-pause on any play event), Reddit `r/programming`, The Guardian international front, docs.python.org asyncio, MDN `Array`, bsky.app `@bsky.app`, Google Maps, and AP News. Tab 1 (Wikipedia) stays in the foreground; the other 9 are created as background tabs. Pages load 5 at a time over CDP `Page.navigate`, waiting for `loadEventEnd`.
+- **Bad pages are detected and never counted.** A page is invalid when there's a navigation error, a non-2xx main-document status, a redirect off the expected host, a challenge or error title (Cloudflare "Just a moment", "Access denied", captcha, "Something went wrong" and similar) or a title that doesn't match the expected page. The pilot's Stack Overflow (403 Cloudflare challenge) and Amazon (503) were replaced with MDN and AP News. eBay (403) and Ars Technica (405 "confirm you are human") were tried and rejected. An invalid page is reloaded up to twice, as a user would. If it stays bad, the run is thrown away and redone with a fresh profile; two runs were rejected for GitHub 504s and are kept as `*-rejected*.json`. Before each run, a pre-flight GETs every site and waits while any returns 5xx. GitHub repo pages returned 504 or 500 from this network for about 30 minutes in total while githubstatus.com showed green. Reddit served a JS challenge on all 34 first visits and then redirected to the real page; that counts for memory (the content is real) and is excluded from timing.
+- **Settle and memory.** 45 s after the last page load, total memory is the **sum of `ri_phys_footprint` (`proc_pid_rusage`, `RUSAGE_INFO_V4`, via ctypes) over every process in that instance**: the browser, GPU, utility, renderer and extension helpers, and its crashpad handler, found by parent PID, process group and `--user-data-dir`. It is never RSS. Each value is the median of 3 samples 2 s apart. Process types come from `--type=` and `--extension-process`.
+- **Second-visit navigation timing.** After the settle snapshot, every URL is opened again in a fresh foreground tab of the same instance (warm HTTP cache), one at a time. The harness records Navigation Timing `responseStart`, `domContentLoadedEventEnd` and `loadEventEnd`. Loads that error, are challenged, or don't reach `loadEventEnd` within 40 s are dropped (16 of 340). Per config, the summary is the geometric mean over pages of (config median / baseline median).
+- **Background phase** (configs marked bg). Starting after the second visits, 1 foreground and 9 background tabs sit for 240 s, with a memory sample every 30 s. By the final snapshot the 9 tabs have been hidden for about 5.5 to 6 minutes, past Chrome's 5-minute intensive-throttling grace period. Then tab states are read from chrome://discards and each background tab is reactivated, timing from `Target.activateTarget` to visible with `readyState=complete`.
+- **Order and repeats.** Configs are shuffled within each repeat (seeded), so slow drifts in host load spread across configs.
+- **Noise rule.** A difference counts only if the config's runs and baseline's runs don't overlap at all **and** the gap between the closest runs is wider than either group's own spread. Everything else is labeled **noise** whatever its median says. At n=2 this is deliberately strict, because non-overlap alone happens by chance 1 time in 3.
+
+## Feature names: verified against this binary
+
+Every feature, feature parameter and switch I used was confirmed with `strings -a ".../Helium Framework.framework/Helium Framework"` before each campaign (`validate_features()`; full list in `results/verified-features.json` and `results/feature-grep-158.txt`). In 158, `BASE_FEATURE(kName, ...)` stores the literal `kName` and the runtime name is `Name`, so a hit on `kSpareRendererForSitePerProcess` verifies `SpareRendererForSitePerProcess`.
+
+- **Confirmed and used:** `SpareRendererForSitePerProcess`, `InfiniteTabsFreezing` (+ `num_protected_tabs`), `MemoryPurgeOnFreeze`, `IntensiveWakeUpThrottling` (+ `grace_period_seconds`), `PartitionAllocMemoryReclaimer` (+ `interval`), `PartitionAllocAdaptiveMemoryReclaimInterval`, `LowerPAMemoryLimitForNonMainRenderers`, `PartitionAllocSortActiveSlotSpans`, `PartitionAllocLargeEmptySlotSpanRing`, `PartitionAllocAdjustSizeWhenInForeground`, `Prerender2`, `DsePreload2`, `OmniboxDuiPrerendering`, `SearchPrefetchServicePrefetching`, `SearchNavigationPrefetch`, `OmniboxSearchPrefetchOnEnterKeyDown`, `NetworkContextPrefetch`, `PreloadTopChromeWebUI`, `ReclaimPrepaintTilesWhenIdle`, `ReclaimOldPrepaintTiles`.
+- **Missing from this build, dropped:** `AggressiveSkiaGpuResourcePurge`, `HighEfficiencyModeTimeBeforeDiscard` (the old discard-timer param), `QuickIntensiveWakeUpThrottlingAfterLoading`, `ReduceGpuPriorityOnBackground`, `SpareRendererProcessPriority`, `V8EfficiencyModeTiering`, `V8LowMemoryModeForSubframes`, `V8MemoryReducerForSmallHeaps`, `PartitionAllocMakeSchedulerLoopQuarantinePurgeNoOp`, and any `time_before_discard` param. `kStopInBackground` is absent as an identifier; the feature exists under its legacy literal `stop-in-background`, which I did not test.
+- **Previous agent's configs I corrected.** `--disable-extensions` does **not** unload uBO: it's a component extension, and its background page was still running. The no-uBO run instead turns uBO off through `chrome.management.setEnabled(id, false)` from chrome://extensions, the same toggle a user has. Its "search-preload-off" pref (`network_prediction_options=2`) is already Helium's state. Its `InfiniteTabsFreezing:num_protected_tabs/2` was testing something Helium already enables.
+- **Excluded by design:** anything that weakens site isolation, the sandbox, or caps renderer process count.
+
+## Results: settled state (10 tabs, 45 s after load)
+
+Baseline: **1927 MB** median (1909 and 1946). Across all 31 uBO-on runs: median 1927, range 1711 to 2029, standard deviation 61 MB. The baseline breakdown is renderers 1252, GPU 424, browser 104, uBO extension 94 and utility 53 MB, across 22 to 23 processes: 15 to 16 renderers, 1 extension, 1 GPU, 4 utility and the browser (the crashpad handler is matched by `--database=` but was not seen running in these runs).
+
+Navigation-timing columns are second-visit deltas against baseline. **All of them were taken under heavy host load and are not trustworthy** (see the next section).
+
+| config | exact switches | n | median MB | delta vs baseline | runs | RAM verdict | renderers / ext / util / total | responseStart | DCL | load | nav verdict | Speedometer 3.1 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| baseline | (none) | 2 | 1927 | - | 1909, 1946 | - | 15.5 / 1 / 4 / 22.5 | - | - | - | - | not measured |
+| freeze-off | `--disable-features=InfiniteTabsFreezing` | 2 | 1801 | −126 (−6.5%) | 1711, 1891 | noise | 15.5 / 1 / 4 / 22.5 | +24% | +91% | +94% | noise | - |
+| memory-saver-forced | Local State Memory Saver aggressive (+ forced discard in the bg phase) | 2 | 1900 | −28 (−1.4%) | 1862, 1937 | noise | 15 / 1 / 4 / 22 | +114% | +84% | +92% | noise | - |
+| pa-reclaim-1s | `--enable-features=PartitionAllocMemoryReclaimer:interval/1s` | 2 | 1902 | −25 (−1.3%) | 1838, 1966 | noise | 15 / 1 / 4 / 22 | +9% | +31% | +37% | noise | not measured |
+| memory-saver-aggressive | Local State `performance_tuning.high_efficiency_mode` state 2, aggressiveness 2 | 2 | 1906 | −22 (−1.1%) | 1887, 1924 | noise | 15.5 / 1 / 4 / 22.5 | −2% | −4% | −6% | noise | not measured |
+| pa-lower-nonmain | `--enable-features=LowerPAMemoryLimitForNonMainRenderers` | 2 | 1925 | −2 (−0.1%) | 1897, 1953 | noise | 16 / 1 / 4 / 23 | +101% | +92% | +75% | "worse" (host load, see below) | 31.8 ± 3.9 (n=1, invalid window) |
+| webui-preload-off | `--disable-features=PreloadTopChromeWebUI` | 2 | 1932 | +4 (+0.2%) | 1878, 1986 | noise | 16 / 1 / 4 / 23 | +22% | +49% | +73% | "worse" (host load) | - |
+| spare-off | `--disable-features=SpareRendererForSitePerProcess` | 2 | 1934 | +7 (+0.4%) | 1883, 1985 | noise | 15 / 1 / 4 / 22 | +18% | +114% | +137% | noise | - |
+| pa-sort-active | `--enable-features=PartitionAllocSortActiveSlotSpans` | 3 | 1943 | +16 (+0.8%) | 1854, 1943, 1968 | noise | 16 / 1 / 4 / 23 | +2% | −7% | −5% | noise | - |
+| tile-reclaim | `--enable-features=ReclaimPrepaintTilesWhenIdle,ReclaimOldPrepaintTiles` | 2 | 1943 | +16 (+0.8%) | 1911, 1976 | noise | 15.5 / 1 / 4 / 22.5 | 0% | +10% | +7% | noise | - |
+| preload-off | `--disable-features=Prerender2,DsePreload2,OmniboxDuiPrerendering,SearchPrefetchServicePrefetching,SearchNavigationPrefetch,OmniboxSearchPrefetchOnEnterKeyDown,NetworkContextPrefetch` | 2 | 1951 | +23 (+1.2%) | 1920, 1981 | noise | 15.5 / 1 / 4 / 22.5 | +64% | +100% | +98% | noise | - |
+| pa-small-ring | `--disable-features=PartitionAllocLargeEmptySlotSpanRing,PartitionAllocAdjustSizeWhenInForeground` | 2 | 1952 | +24 (+1.3%) | 1942, 1962 | noise | 16 / 1 / 4 / 23 | −6% | +25% | +23% | noise | - |
+| pa-adaptive-reclaim | `--enable-features=PartitionAllocAdaptiveMemoryReclaimInterval` | 2 | 1957 | +29 (+1.5%) | 1926, 1987 | noise | 15.5 / 1 / 4 / 22.5 | +17% | +13% | +9% | "worse" (host load) | - |
+| freeze-purge | `--enable-features=MemoryPurgeOnFreeze` | 2 | 1964 | +36 (+1.9%) | 1927, 2001 | noise | 16 / 1 / 4 / 23 | +44% | +107% | +127% | noise | - |
+| throttle-30s | `--enable-features=IntensiveWakeUpThrottling:grace_period_seconds/30` | 2 | 1976 | +48 (+2.5%) | 1922, 2029 | noise | 16 / 1 / 4 / 23 | +18% | +40% | +32% | "worse" (host load) | - |
+| no-ublock | (uBO turned off via chrome.management) | 3 | 2129 | +201 (+10.4%) | 1844, 2129, 2147 | noise (2 of 3 runs far above) | 25 / 0 / 4 / 31 | +8% | +34% | +37% | noise | - |
+
+Process counts: no flag changed the settled renderer count beyond the ±1 that baseline itself shows, except turning uBO off (+7 to 10).
+
+**Idle cost, 8 s after launch with one blank tab.** `spare-off` runs with 1 renderer instead of 2 (314 and 335 MB against baseline's 330 and 340), so the spare renderer costs roughly 10 to 25 MB while idle (n=2; the other 27 runs' median at this point is 345 MB with 2 renderers). Once pages are open the spare doesn't change the total measurably. `webui-preload-off` showed no idle difference (346 and 349 MB, 2 renderers).
+
+## Results: 10 tabs, 9 in the background for about 6 minutes
+
+The background snapshot is taken 240 s after the second visits, when the 9 tabs have been hidden for about 5.5 to 6 minutes.
+
+| config | n | median MB | delta vs baseline | runs | verdict | renderers left | frozen / discarded (of 9) | reactivation median / p90 / max |
+|---|---|---|---|---|---|---|---|---|
+| baseline | 2 | 1923 | - | 1923, 1924 | - | 15, 16 | 6/0, 7/0 | 100 / 313 / 499 ms |
+| memory-saver-forced | 2 | **1224** | **−699 (−36.4%)** | 1186, 1262 | **real** | 8, 8 | 1/7, 1/7 | 673 / 1920 / 6198 ms |
+| freeze-purge | 2 | 1883 | −40 (−2.1%) | 1793, 1973 | noise | 16, 16 | 7/0, 4/0 | 156 / 368 / 435 ms |
+| memory-saver-aggressive | 2 | 1924 | +0 (0.0%) | 1885, 1962 | noise | 15, 16 | 6/0, 6/0 | 227 / 616 / 653 ms |
+| throttle-30s | 2 | 1985 | +62 (+3.2%) | 1949, 2021 | noise | 16, 16 | 6/0, 6/0 | 285 / 523 / 927 ms |
+
+- **Memory saver aggressive (real timer).** Over 6 minutes nothing was discarded, because the timer is 2 h (`MemorySaverModePolicy::GetTimeBeforeDiscardForCurrentMode`: aggressive 2 h, medium 4 h, conservative 6 h, from the 158 source in `sources/`).
+- **How the discard timer was shortened.** No flag or pref does it in 158: the `HighEfficiencyModeTimeBeforeDiscard` param is gone, and the pref `performance_tuning.high_efficiency_mode.time_before_discard_in_minutes` is cleared at startup by `MigrateMultiStateMemorySaverModePref` and never read. Instead, at the start of the background phase, the harness clicks **[Proactive Discard]** on every hidden https tab in chrome://discards. That calls `discardById(id, PROACTIVE)`, the same `DiscardReason::PROACTIVE` that the Memory Saver timer callback uses. So it's equivalent to the timer expiring about 2.5 to 3 minutes after the tabs were hidden. The same eligibility rules apply: in each run, 2 of the 9 tabs refused ("Tab is updating favicon or title in the background", usually YouTube and Bluesky) and stayed alive, and 1 of those was frozen.
+- **Reactivation cost.** Discarded tabs reload when you return to them: median 673 ms, p90 1.9 s, worst 6.2 s. Frozen-only tabs come back in 100 to 300 ms. Reactivation times are wall-clock and were also measured under host load.
+- **What to patch in Helm.** In `chrome/browser/performance_manager/policies/memory_saver_mode_policy.cc`, `GetTimeBeforeDiscardForCurrentMode()` returns `base::Hours(2/4/6)`. Shortening it (for example 30 to 60 minutes for aggressive) and shipping Memory Saver on by default is the only change in this study with a large, measured saving. I measured the steady state after discarding, not any particular timer value.
+
+## Speed: what was measured and how much to trust it
+
+**Sequential navigation timing doesn't separate flag effects from host load.**
+- Per-run geometric-mean second-visit `loadEventEnd` ranged from 735 to 2788 ms across all runs (3.8×) and correlated with host load average (r = 0.6, n = 31).
+- The clearest proof is a built-in A/A pair. `memory-saver-aggressive` and `memory-saver-forced` launch the same browser with the same prefs and follow the same steps through the second visits; the forced discards happen only afterwards. Their load-time deltas still came out at −6% and +92%.
+- The four configs that technically passed the noise rule as "worse" (`pa-lower-nonmain`, `webui-preload-off`, `pa-adaptive-reclaim`, `throttle-30s`) have no plausible way to slow a foreground navigation. `throttle-30s` only touches pages hidden for more than 30 s, and `webui-preload-off` only touches browser UI. They are host-load artifacts.
+- So these numbers support neither "no slowdown" nor "slowdown" for any flag.
+
+**Speedometer 3.1.** The plan was a headed, focused run, interleaving baseline with the three distinct launch configs that had the largest median settled saving: `memory-saver-aggressive` (which covers both memory-saver configs, since Speedometer is a single tab), `pa-reclaim-1s` and `pa-lower-nonmain`, with 3 runs each. The quiet-machine gate never passed on this host, so I started it with the gate disabled and the load logged per run.
+
+**No valid Speedometer comparison exists.**
+- One run completed: `pa-lower-nonmain`, 31.8 ± 3.9 (02:30 to 02:36 IST, load average 40 to 108, outside processes using about 7 cores). That window is one the coordinator flagged as invalid for speed (01:30 to 03:00), and there is no baseline score to compare against.
+- The second run (`memory-saver-aggressive`) stalled at test 35 of 580 after 14 minutes. Its profile directory disappeared from under it during the iCloud toggle. I aborted it (`results/speed-speedometer-01-memory-saver-aggressive-stalled.json`).
+- To run it properly on a quiet machine (load average under about 10), from `bench/`, with the default quiet gate (no outside process at or above 70% CPU, under 300% total):
+
+```
+.venv/bin/python ram_bench.py --mode speedometer --campaign speed --repeats 3 --configs baseline memory-saver-aggressive pa-reclaim-1s pa-lower-nonmain
+.venv/bin/python analyze.py main speed
+```
+
+`bench/pair_bench.py` is ready but was not run before the compile. It runs baseline and a candidate at the same time, side by side, alternating second visits page by page, with an A/A control. That design cancels host drift and is the right way to measure navigation cost on a shared machine. I recommend it for any candidate Helm still cares about (`spare-off`, `MemoryPurgeOnFreeze`, a shorter discard timer) once the Mac is quiet (load average under about 10).
+
+## Which conclusions still hold despite the load
+
+- **Holds:** every memory conclusion (footprint isn't CPU-bound). That covers the −699 MB from discarding, +201 MB without uBO, uBO's own 92 MB, no single flag beating ±40 MB noise at settle, Memory Saver alone doing nothing for 2 h, and Helium already freezing background tabs and disabling preloading. One caveat: macOS memory pressure flipped between normal and warn (recorded per snapshot in the later runs), and Chromium purges a little on moderate pressure, which adds noise but would not create a 700 MB effect.
+- **Holds, with load caveat:** reactivation costs (discarded tabs reload, frozen tabs don't). Absolute milliseconds are inflated by load; the ordering (discarded ≫ frozen) is mechanical.
+- **Does not hold:** any navigation-timing delta, for or against a flag. The main campaign's second visits ran from 00:12 to 02:27 IST, with host load average 10 to 290 throughout, which includes the 01:30 to 03:00 stretch flagged as invalid. There is no Speedometer comparison at all. "Without slowing browsing" is therefore unverified for every flag. The one speed cost I can state is mechanical: a discarded tab reloads when you return to it.
+
+## Files
+
+- `ram_bench.py`: harness (web mode and speedometer mode), feature verification, pre-flight, page validation, discards.
+- `configs.json`: exact configs. `analyze.py`: tables and noise rule. `pair_bench.py`: paired A/B design (not yet run). `ublock_relaunch.py`: uBO first-launch vs relaunch footprint (not yet run). `probe.py`: page and uBO-off probes.
+- `results/main-web-RR-<config>.json`: one file per run (all processes with footprints, per-page first and second visit, timelines, chrome://discards states, reactivation). `*-rejected*.json`: runs thrown out for errored pages. `main-web-03-baseline-crashed.json`: the run lost when ~/Documents was swapped out. `main-console.log` and `speed-console.log`: harness output (the tail of `speed-console.log` went to the backup folder). `speed-speedometer-RR-<config>.json`: Speedometer runs. `summary-main.json`: everything aggregated. `results/previous-agent/`: the earlier pilot, kept but not used.
+- `sources/`: Chromium 158 sources used to confirm defaults (`158-*` files fetched at tag 158.0.8127.88).

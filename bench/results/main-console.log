@@ -1,0 +1,141 @@
+=== relaunch Fri Nov 27 23:47:03 IST 2026
+Verified 22 feature/param/switch literals
+2026-11-27T18:17:04.916849+00:00 main-web-01-memory-saver-forced attempt 1
+  settled 1837 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=['github']
+  background 693 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 3, 'extension': 1}
+  rejected: {'github': 'http 504'}
+2026-11-27T18:23:08.868548+00:00 main-web-01-memory-saver-forced attempt 2
+  settled 2216 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=['github']
+  background 1421 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 5, 'extension': 1}
+  rejected: {'github': 'http 504'}
+2026-11-27T18:30:36.138777+00:00 main-web-01-spare-off attempt 1
+Traceback (most recent call last):
+  File "/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/ram_bench.py", line 929, in <module>
+    
+  File "/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/ram_bench.py", line 897, in main
+    atomic_json(path, result)
+  File "/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/ram_bench.py", line 595, in web_trial
+    pool.submit(navigate, browser, ids[name], name, url, args.timeout, name == "youtube"): name
+  File "/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/ram_bench.py", line 453, in wait_alive
+    browser.close(tab)
+  File "/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/ram_bench.py", line 923, in interrupted
+    log = RESULTS / f"{stem}.log"
+KeyboardInterrupt
+=== relaunch 2 (preflight + in-run reload) Sat Nov 28 00:02:40 IST 2026
+Verified 22 feature/param/switch literals
+  2026-11-27T18:32:46.082046+00:00 preflight: down {'github': 504}; waiting 60s
+  2026-11-27T18:34:04.771536+00:00 preflight: down {'github': 504}; waiting 60s
+  2026-11-27T18:35:30.242284+00:00 preflight: down {'github': 504}; waiting 60s
+  2026-11-27T18:36:55.617272+00:00 preflight: down {'github': 504}; waiting 60s
+  2026-11-27T18:38:19.074707+00:00 preflight: down {'github': 504}; waiting 60s
+  2026-11-27T18:39:38.280537+00:00 preflight: down {'github': 504}; waiting 60s
+  2026-11-27T18:40:57.456939+00:00 preflight: down {'github': 504}; waiting 60s
+2026-11-27T18:42:11.344506+00:00 main-web-01-memory-saver-forced attempt 1
+  settled 1937 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 15, 'extension': 1} invalid=[]
+  background 1262 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 8, 'extension': 1}
+2026-11-27T18:48:46.038085+00:00 main-web-01-spare-off attempt 1
+  settled 1883 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'extension': 1, 'renderer': 15} invalid=[]
+2026-11-27T18:51:57.214721+00:00 main-web-01-preload-off attempt 1
+  settled 1981 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 15, 'extension': 1} invalid=[]
+2026-11-27T18:55:03.929315+00:00 main-web-01-no-ublock attempt 1
+  settled 2129 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 25} invalid=[]
+2026-11-27T18:58:03.259256+00:00 main-web-01-pa-adaptive-reclaim attempt 1
+  settled 1987 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+2026-11-27T18:59:54.883955+00:00 main-web-01-throttle-30s attempt 1
+  settled 2029 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+  background 2021 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1}
+2026-11-27T19:05:48.810706+00:00 main-web-01-pa-sort-active attempt 1
+  settled 1943 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 15, 'extension': 1} invalid=[]
+  2026-11-27T19:08:16.123872+00:00 preflight: down {'github': 500}; waiting 60s
+2026-11-27T19:09:27.444188+00:00 main-web-01-memory-saver-aggressive attempt 1
+  settled 1887 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 15, 'extension': 1} invalid=[]
+  background 1885 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 15, 'extension': 1}
+2026-11-27T19:16:09.057007+00:00 main-web-01-baseline attempt 1
+  settled 1909 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 15, 'extension': 1} invalid=[]
+  background 1923 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 15, 'extension': 1}
+2026-11-27T19:23:22.281830+00:00 main-web-01-tile-reclaim attempt 1
+Traceback (most recent call last):
+  File "/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/ram_bench.py", line 982, in <module>
+    if log.exists():
+  File "/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/ram_bench.py", line 950, in main
+    "background_seconds": args.background,
+  File "/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/ram_bench.py", line 573, in web_trial
+    usage.append((float(percent), Path(command).name))
+  File "/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/ram_bench.py", line 461, in wait_alive
+    deadline = time.monotonic() + seconds
+  File "/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/ram_bench.py", line 976, in interrupted
+    if result["status"] == "complete" and not result.get("invalid_pages"):
+KeyboardInterrupt
+=== relaunch 3 (pressure per snapshot) Sat Nov 28 00:53:35 IST 2026
+Verified 22 feature/param/switch literals
+2026-11-27T19:23:45.684519+00:00 main-web-01-tile-reclaim attempt 1
+  settled 1911 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 15, 'extension': 1} invalid=[]
+2026-11-27T19:25:51.556341+00:00 main-web-01-pa-small-ring attempt 1
+  settled 1942 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+2026-11-27T19:28:19.926148+00:00 main-web-01-webui-preload-off attempt 1
+  settled 1878 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+2026-11-27T19:31:35.627863+00:00 main-web-01-freeze-purge attempt 1
+  settled 1927 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+  background 1793 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1}
+2026-11-27T19:38:24.175355+00:00 main-web-01-pa-reclaim-1s attempt 1
+  settled 1966 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 15, 'extension': 1} invalid=[]
+2026-11-27T19:40:36.317572+00:00 main-web-01-pa-lower-nonmain attempt 1
+  settled 1953 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+2026-11-27T19:43:23.136358+00:00 main-web-01-freeze-off attempt 1
+  settled 1891 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+2026-11-27T19:46:25.215163+00:00 main-web-02-pa-adaptive-reclaim attempt 1
+  settled 1926 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 15, 'extension': 1} invalid=[]
+2026-11-27T19:48:32.084029+00:00 main-web-02-spare-off attempt 1
+  settled 1985 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'extension': 1, 'renderer': 15} invalid=[]
+2026-11-27T19:51:18.247066+00:00 main-web-02-pa-sort-active attempt 1
+  settled 1854 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+2026-11-27T19:53:49.252671+00:00 main-web-02-pa-small-ring attempt 1
+  settled 1962 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+2026-11-27T19:56:16.962173+00:00 main-web-02-baseline attempt 1
+  settled 1946 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+  background 1924 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1}
+2026-11-27T20:02:30.169655+00:00 main-web-02-throttle-30s attempt 1
+  settled 1922 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+  background 1949 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1}
+2026-11-27T20:09:22.546709+00:00 main-web-02-tile-reclaim attempt 1
+  settled 1976 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+2026-11-27T20:11:25.971884+00:00 main-web-02-preload-off attempt 1
+  settled 1920 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+2026-11-27T20:14:03.239587+00:00 main-web-02-memory-saver-aggressive attempt 1
+  settled 1924 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+  background 1962 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1}
+2026-11-27T20:20:50.449219+00:00 main-web-02-pa-lower-nonmain attempt 1
+  settled 1897 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+2026-11-27T20:23:41.370548+00:00 main-web-02-webui-preload-off attempt 1
+  settled 1986 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+2026-11-27T20:25:58.852688+00:00 main-web-02-freeze-purge attempt 1
+  settled 2001 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+  background 1973 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1}
+2026-11-27T20:32:25.322975+00:00 main-web-02-no-ublock attempt 1
+  settled 1844 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 23} invalid=[]
+2026-11-27T20:35:30.401775+00:00 main-web-02-freeze-off attempt 1
+  settled 1711 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 15, 'extension': 1} invalid=[]
+2026-11-27T20:38:13.943116+00:00 main-web-02-memory-saver-forced attempt 1
+  settled 1862 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 15, 'extension': 1} invalid=[]
+  background 1186 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 8, 'extension': 1}
+2026-11-27T20:45:44.081582+00:00 main-web-02-pa-reclaim-1s attempt 1
+  settled 1838 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 15, 'extension': 1} invalid=[]
+2026-11-27T20:48:19.011521+00:00 main-web-03-no-ublock attempt 1
+  settled 2147 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 25} invalid=[]
+2026-11-27T20:51:21.993812+00:00 main-web-03-pa-sort-active attempt 1
+  settled 1968 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+2026-11-27T20:54:42.033471+00:00 main-web-03-baseline attempt 1
+  settled 1955 MiB {'browser': 1, 'gpu': 1, 'utility': 4, 'renderer': 16, 'extension': 1} invalid=[]
+  FAILED FileNotFoundError(2, 'No such file or directory')
+Traceback (most recent call last):
+  File "/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/ram_bench.py", line 995, in <module>
+  File "/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/ram_bench.py", line 975, in main
+  File "/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/ram_bench.py", line 955, in save
+  File "/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/ram_bench.py", line 558, in atomic_json
+  File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/pathlib.py", line 1275, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors) as f:
+  File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/pathlib.py", line 1242, in open
+    return io.open(self, mode, buffering, encoding, errors, newline,
+  File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/pathlib.py", line 1110, in _opener
+    return self._accessor.open(self, flags, mode)
+FileNotFoundError: [Errno 2] No such file or directory: '/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/results/main-web-03-baseline.tmp'

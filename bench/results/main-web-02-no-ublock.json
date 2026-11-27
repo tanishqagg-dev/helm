@@ -1,0 +1,941 @@
+{
+  "status": "complete",
+  "config": "no-ublock",
+  "repeat": 2,
+  "attempt": 1,
+  "mode": "web",
+  "started_at": "2026-11-27T20:32:25.323074+00:00",
+  "machine": {
+    "hardware": "hw.model: Mac17,3\nhw.memsize: 25769803776\nmachdep.cpu.brand_string: Apple M5",
+    "os": "ProductName:\t\tmacOS\nProductVersion:\t\t27.0\nBuildVersion:\t\t26A5368g",
+    "power": "Now drawing from 'AC Power'\n -InternalBattery-0 (id=23658595)\t100%; charged; 0:00 remaining present: true",
+    "load_average": [
+      31.62353515625,
+      44.380859375,
+      38.4892578125
+    ],
+    "memory_pressure_level": "1",
+    "memory_free_percent": "43"
+  },
+  "busy_gate": {
+    "top": 70.0,
+    "total": 300.0
+  },
+  "protocol": {
+    "config": {
+      "disable_ublock": true
+    },
+    "switches": [],
+    "base_prefs": {
+      "helium": {
+        "completed_onboarding": true
+      }
+    },
+    "base_local_state": {
+      "internal_only_uis_enabled": true
+    },
+    "window": "--window-size=1440,950",
+    "settle_seconds": 45.0,
+    "background_seconds": 240.0,
+    "timeout_seconds": 40,
+    "pages": {
+      "wikipedia": "https://en.wikipedia.org/wiki/History_of_the_Internet",
+      "github": "https://github.com/torvalds/linux",
+      "youtube": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+      "reddit": "https://www.reddit.com/r/programming/",
+      "guardian": "https://www.theguardian.com/international",
+      "python": "https://docs.python.org/3/library/asyncio.html",
+      "mdn": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array",
+      "bsky": "https://bsky.app/profile/bsky.app",
+      "maps": "https://www.google.com/maps",
+      "news": "https://apnews.com/"
+    }
+  },
+  "version": "Chrome/158.0.8127.88",
+  "launch": [
+    "/Applications/Helium.app/Contents/MacOS/Helium",
+    "--user-data-dir=/Users/tanishqaggarwal/Documents/T3 Codex/browser/helm/bench/tmp.nosync/profile-kbh9h79f",
+    "--remote-debugging-port=62124",
+    "--window-size=1440,950",
+    "about:blank"
+  ],
+  "blank": {
+    "timestamp": "2026-11-27T20:32:37.809188+00:00",
+    "bytes": 299458360,
+    "system_pressure": 1,
+    "system_swap_used": "total = 48128.00M  used = 47077.38M  free = 1050.62M  (encrypted)",
+    "counts": {
+      "browser": 1,
+      "gpu": 1,
+      "utility": 2,
+      "renderer": 2
+    },
+    "bytes_by_kind": {
+      "browser": 71599976,
+      "gpu": 180405568,
+      "utility": 18483312,
+      "renderer": 28969504
+    },
+    "extension_bytes": 0,
+    "processes": [
+      {
+        "pid": 86205,
+        "kind": "browser",
+        "bytes": 71599976,
+        "start_abstime": 4358191719973
+      },
+      {
+        "pid": 86213,
+        "kind": "gpu",
+        "bytes": 180405568,
+        "start_abstime": 4358204995634
+      },
+      {
+        "pid": 86214,
+        "kind": "utility",
+        "bytes": 11781248,
+        "start_abstime": 4358205206902,
+        "subtype": "network.mojom.NetworkService"
+      },
+      {
+        "pid": 86215,
+        "kind": "utility",
+        "bytes": 6702064,
+        "start_abstime": 4358207378633,
+        "subtype": "storage.mojom.StorageService"
+      },
+      {
+        "pid": 86225,
+        "kind": "renderer",
+        "bytes": 15582504,
+        "start_abstime": 4358216714888
+      },
+      {
+        "pid": 86292,
+        "kind": "renderer",
+        "bytes": 13387000,
+        "start_abstime": 4358341960498
+      }
+    ]
+  },
+  "initial_targets": [
+    {
+      "url": "about:blank",
+      "type": "page",
+      "title": "about:blank"
+    }
+  ],
+  "ublock_loaded": false,
+  "first_visit": {
+    "github": {
+      "url": "https://github.com/torvalds/linux",
+      "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "textLength": 7584,
+      "text": "Skip to content\nNavigation Menu\nProducts\nDevelopers\nBusinesses\nResources\nPricing\nSearch\n/\nSign in\nSign up\ntorvalds\nlinux\nRepository navigation\nCode\nActions\nProjects\nSecurity and quality\nInsights\nlinux\nPublic\nNotifications\nFork66.8k\n (66.8k)",
+      "fcp": null,
+      "timing": {
+        "responseStart": 1177.8999999761581,
+        "domContentLoadedEventEnd": 2492.199999988079,
+        "loadEventEnd": 2512.399999976158,
+        "responseStatus": 200,
+        "transferSize": 43343,
+        "encodedBodySize": 43043,
+        "type": "navigate",
+        "name": "https://github.com/torvalds/linux"
+      },
+      "wall_ms": 2632,
+      "requested_url": "https://github.com/torvalds/linux",
+      "name": "github",
+      "invalid": null,
+      "challenged": false
+    },
+    "python": {
+      "url": "https://docs.python.org/3/library/asyncio.html",
+      "title": "asyncio — Asynchronous I/O — Python 3.15.2 documentation",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "textLength": 4556,
+      "text": "index\nmodules |\nnext |\nprevious |\n Python » \nGerman | Deutsch\nGreek | Ελληνικά\nEnglish\nSpanish | español\nPersian | فارسی\nFrench | français\nItalian | italiano\nJapanese | 日本語\nKorean | 한국어\nPunjabi | ਪੰਜਾਬੀ\nPolish | polski\nBrazilian Portuguese ",
+      "fcp": null,
+      "timing": {
+        "responseStart": 145,
+        "domContentLoadedEventEnd": 561.9000000059605,
+        "loadEventEnd": 650.4000000059605,
+        "responseStatus": 200,
+        "transferSize": 5931,
+        "encodedBodySize": 5631,
+        "type": "navigate",
+        "name": "https://docs.python.org/3/library/asyncio.html"
+      },
+      "wall_ms": 803,
+      "requested_url": "https://docs.python.org/3/library/asyncio.html",
+      "name": "python",
+      "invalid": null,
+      "challenged": false
+    },
+    "guardian": {
+      "url": "https://www.theguardian.com/international",
+      "title": "Latest news, sport and opinion from the Guardian",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "textLength": 17420,
+      "text": "Skip to main content\nSkip to navigation\nPrint subscriptions\nSign in\nTighten your corsets!\nThe greatest period dramas ever made\nArchitecture\nThe dazzling urban ambition of Europe’s new museum\nMad about mara\nDIY dance movement helps young Nig",
+      "fcp": null,
+      "timing": {
+        "responseStart": 88.09999999403954,
+        "domContentLoadedEventEnd": 1353.699999988079,
+        "loadEventEnd": 6161.699999988079,
+        "responseStatus": 200,
+        "transferSize": 146358,
+        "encodedBodySize": 146058,
+        "type": "navigate",
+        "name": "https://www.theguardian.com/international"
+      },
+      "wall_ms": 6279,
+      "requested_url": "https://www.theguardian.com/international",
+      "name": "guardian",
+      "invalid": null,
+      "challenged": false
+    },
+    "mdn": {
+      "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array",
+      "title": "Array - JavaScript | MDN",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "textLength": 28715,
+      "text": "Skip to main content\nSkip to search\nHTML\nCSS\nJavaScript\nWeb APIs\nAll\nLearn\nTools\nAbout\nBlog\nWeb\nJavaScript\nReference\nStandard built-in objects\nArray\nArray\nBaseline\nWIDELY AVAILABLE\n*\n\nThe Array object, as with arrays in other programming la",
+      "fcp": null,
+      "timing": {
+        "responseStart": 58,
+        "domContentLoadedEventEnd": 644.5,
+        "loadEventEnd": 10065.699999988079,
+        "responseStatus": 200,
+        "transferSize": 30703,
+        "encodedBodySize": 30403,
+        "type": "navigate",
+        "name": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array"
+      },
+      "wall_ms": 10528,
+      "requested_url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array",
+      "name": "mdn",
+      "invalid": null,
+      "challenged": false
+    },
+    "youtube": {
+      "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw&themeRefresh=1",
+      "title": "Me at the zoo - YouTube",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "textLength": 11,
+      "text": "0:00 / 0:19",
+      "fcp": null,
+      "timing": {
+        "responseStart": 372.19999998807907,
+        "domContentLoadedEventEnd": 6955.899999976158,
+        "loadEventEnd": 7011.5999999940395,
+        "responseStatus": 200,
+        "transferSize": 137683,
+        "encodedBodySize": 137383,
+        "type": "navigate",
+        "name": "https://www.youtube.com/watch?v=jNQXAC9IVRw&themeRefresh=1"
+      },
+      "wall_ms": 14188,
+      "media": [
+        {
+          "paused": true,
+          "muted": true,
+          "readyState": 0
+        }
+      ],
+      "requested_url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+      "name": "youtube",
+      "invalid": null,
+      "challenged": false
+    },
+    "wikipedia": {
+      "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+      "title": "History of the internet - Wikipedia",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "textLength": 156270,
+      "text": "Jump to content\nMain menu\nSearch\nDonate\nCreate account\nLog in\nContents hide\n(Top)\nFoundations\nToggle Foundations subsection\nNetworks that led to the Internet\nToggle Networks that led to the Internet subsection\n1973–1989: Merging the network",
+      "fcp": 7332,
+      "timing": {
+        "responseStart": 4135.200000017881,
+        "domContentLoadedEventEnd": 7137,
+        "loadEventEnd": 14198,
+        "responseStatus": 200,
+        "transferSize": 224999,
+        "encodedBodySize": 224699,
+        "type": "navigate",
+        "name": "https://en.wikipedia.org/wiki/History_of_the_Internet"
+      },
+      "wall_ms": 14614,
+      "requested_url": "https://en.wikipedia.org/wiki/History_of_the_Internet",
+      "name": "wikipedia",
+      "invalid": null,
+      "challenged": false
+    },
+    "maps": {
+      "url": "https://www.google.com/maps",
+      "title": "Google Maps",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "textLength": 74,
+      "text": "Search Google Maps\n\n\n\n\nSaved\n\nRecents\n\nGet app\nCollapse side panel",
+      "fcp": null,
+      "timing": {
+        "responseStart": 310.59999999403954,
+        "domContentLoadedEventEnd": 1998,
+        "loadEventEnd": 8228.799999982119,
+        "responseStatus": 200,
+        "transferSize": 61777,
+        "encodedBodySize": 61477,
+        "type": "navigate",
+        "name": "https://www.google.com/maps"
+      },
+      "wall_ms": 9259,
+      "requested_url": "https://www.google.com/maps",
+      "name": "maps",
+      "invalid": null,
+      "challenged": false
+    },
+    "reddit": {
+      "url": "https://www.reddit.com/r/programming/?solution=8a8bf6a0aeb22fd48a8bf6a0aeb22fd4&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c331e3e266af33ed14a9f987a4545a434713&jsc_orig_r=",
+      "title": "programming",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "textLength": 2699,
+      "text": "Skip to main content\nprogramming\nSign Up\nLog In\nExpand user menu\nr/programming\nCreate Post\nA Deterministic Subexponential-time Algorithm for the Discrete Logarithm Problem\nu/CircumspectCapybara\n•\n3 hr. ago\nA Deterministic Subexponential-tim",
+      "fcp": null,
+      "timing": {
+        "responseStart": 586.5,
+        "domContentLoadedEventEnd": 2155.2000000178814,
+        "loadEventEnd": 28217.600000023842,
+        "responseStatus": 200,
+        "transferSize": 102350,
+        "encodedBodySize": 102050,
+        "type": "navigate",
+        "name": "https://www.reddit.com/r/programming/?solution=8a8bf6a0aeb22fd48a8bf6a0aeb22fd4&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c331e3e266af33ed14a9f987a4545a434713&jsc_orig_r="
+      },
+      "wall_ms": 28865,
+      "requested_url": "https://www.reddit.com/r/programming/",
+      "name": "reddit",
+      "invalid": null,
+      "challenged": true
+    },
+    "news": {
+      "url": "https://apnews.com/",
+      "title": "Associated Press News: Breaking News, Latest Headlines and Videos | AP News",
+      "readyState": "complete",
+      "visibility": "hidden",
+      "discarded": false,
+      "textLength": 22234,
+      "text": "Enable accessibility\nMenu\nWORLD\nU.S.\nPOLITICS\nSPORTS\nENTERTAINMENT\nBUSINESS\nSCIENCE\nMORE\nSign in\nShow Search\nMake a year-end gift\nThanksgiving weather\nBlack Friday\nAP’s Gift Guides\nCollege football\nAssociated Press News: Breaking News, Late",
+      "fcp": null,
+      "timing": {
+        "responseStart": 269.2000000178814,
+        "domContentLoadedEventEnd": 5668.9000000059605,
+        "loadEventEnd": 26007.20000001788,
+        "responseStatus": 200,
+        "transferSize": 398259,
+        "encodedBodySize": 397959,
+        "type": "navigate",
+        "name": "https://apnews.com/"
+      },
+      "wall_ms": 26216,
+      "requested_url": "https://apnews.com/",
+      "name": "news",
+      "invalid": null,
+      "challenged": false
+    },
+    "bsky": {
+      "url": "https://bsky.app/profile/bsky.app",
+      "title": "@bsky.app on Bluesky",
+      "readyState": "interactive",
+      "visibility": "hidden",
+      "discarded": false,
+      "textLength": 0,
+      "text": "",
+      "fcp": null,
+      "timing": {
+        "responseStart": 1381.5,
+        "domContentLoadedEventEnd": 0,
+        "loadEventEnd": 0,
+        "responseStatus": 200,
+        "transferSize": 11396,
+        "encodedBodySize": 11096,
+        "type": "navigate",
+        "name": "https://bsky.app/profile/bsky.app"
+      },
+      "load_timeout": true,
+      "wall_ms": 40157,
+      "requested_url": "https://bsky.app/profile/bsky.app",
+      "name": "bsky",
+      "invalid": null,
+      "challenged": false
+    }
+  },
+  "invalid_pages": {},
+  "loaded_at": "2026-11-27T20:33:24.801734+00:00",
+  "settled": {
+    "timestamp": "2026-11-27T20:34:13.880556+00:00",
+    "bytes": 1933192680,
+    "system_pressure": 2,
+    "system_swap_used": "total = 48128.00M  used = 47029.38M  free = 1098.62M  (encrypted)",
+    "counts": {
+      "browser": 1,
+      "gpu": 1,
+      "utility": 4,
+      "renderer": 23
+    },
+    "bytes_by_kind": {
+      "browser": 159582248,
+      "gpu": 275121544,
+      "utility": 66916720,
+      "renderer": 1431572168
+    },
+    "extension_bytes": 0,
+    "processes": [
+      {
+        "pid": 86205,
+        "kind": "browser",
+        "bytes": 159582248,
+        "start_abstime": 4358191719973
+      },
+      {
+        "pid": 86213,
+        "kind": "gpu",
+        "bytes": 275121544,
+        "start_abstime": 4358204995634
+      },
+      {
+        "pid": 86214,
+        "kind": "utility",
+        "bytes": 32588952,
+        "start_abstime": 4358205206902,
+        "subtype": "network.mojom.NetworkService"
+      },
+      {
+        "pid": 86215,
+        "kind": "utility",
+        "bytes": 11846688,
+        "start_abstime": 4358207378633,
+        "subtype": "storage.mojom.StorageService"
+      },
+      {
+        "pid": 86292,
+        "kind": "renderer",
+        "bytes": 108283656,
+        "start_abstime": 4358341960498
+      },
+      {
+        "pid": 86342,
+        "kind": "renderer",
+        "bytes": 96028496,
+        "start_abstime": 4358490442230
+      },
+      {
+        "pid": 86344,
+        "kind": "renderer",
+        "bytes": 111806096,
+        "start_abstime": 4358492659508
+      },
+      {
+        "pid": 86345,
+        "kind": "renderer",
+        "bytes": 64898680,
+        "start_abstime": 4358493001580
+      },
+      {
+        "pid": 86346,
+        "kind": "renderer",
+        "bytes": 33474120,
+        "start_abstime": 4358493455487
+      },
+      {
+        "pid": 86347,
+        "kind": "renderer",
+        "bytes": 98108976,
+        "start_abstime": 4358493870234
+      },
+      {
+        "pid": 86348,
+        "kind": "renderer",
+        "bytes": 69224032,
+        "start_abstime": 4358494415486
+      },
+      {
+        "pid": 86350,
+        "kind": "renderer",
+        "bytes": 253200616,
+        "start_abstime": 4358495722902
+      },
+      {
+        "pid": 86351,
+        "kind": "renderer",
+        "bytes": 217040840,
+        "start_abstime": 4358496199694
+      },
+      {
+        "pid": 86359,
+        "kind": "renderer",
+        "bytes": 81987312,
+        "start_abstime": 4358506366670
+      },
+      {
+        "pid": 86388,
+        "kind": "renderer",
+        "bytes": 71436160,
+        "start_abstime": 4358581477314
+      },
+      {
+        "pid": 86415,
+        "kind": "utility",
+        "bytes": 8062008,
+        "start_abstime": 4358639495094,
+        "subtype": "audio.mojom.AudioService"
+      },
+      {
+        "pid": 86416,
+        "kind": "utility",
+        "bytes": 14419072,
+        "start_abstime": 4358639704224,
+        "subtype": "video_capture.mojom.VideoCaptureService"
+      },
+      {
+        "pid": 86492,
+        "kind": "renderer",
+        "bytes": 25724344,
+        "start_abstime": 4358856727497
+      },
+      {
+        "pid": 86503,
+        "kind": "renderer",
+        "bytes": 26297832,
+        "start_abstime": 4358906161156
+      },
+      {
+        "pid": 86507,
+        "kind": "renderer",
+        "bytes": 20972840,
+        "start_abstime": 4358914620151
+      },
+      {
+        "pid": 86509,
+        "kind": "renderer",
+        "bytes": 22889936,
+        "start_abstime": 4358918213064
+      },
+      {
+        "pid": 86510,
+        "kind": "renderer",
+        "bytes": 16074096,
+        "start_abstime": 4358918447291
+      },
+      {
+        "pid": 86511,
+        "kind": "renderer",
+        "bytes": 14665024,
+        "start_abstime": 4358918727031
+      },
+      {
+        "pid": 86512,
+        "kind": "renderer",
+        "bytes": 24872376,
+        "start_abstime": 4358918973132
+      },
+      {
+        "pid": 86546,
+        "kind": "renderer",
+        "bytes": 15189384,
+        "start_abstime": 4359015286389
+      },
+      {
+        "pid": 86548,
+        "kind": "renderer",
+        "bytes": 14501184,
+        "start_abstime": 4359019316455
+      },
+      {
+        "pid": 87509,
+        "kind": "renderer",
+        "bytes": 16237888,
+        "start_abstime": 4359581509794
+      },
+      {
+        "pid": 87547,
+        "kind": "renderer",
+        "bytes": 15402328,
+        "start_abstime": 4359678111238
+      },
+      {
+        "pid": 87777,
+        "kind": "renderer",
+        "bytes": 13255952,
+        "start_abstime": 4360257239771
+      }
+    ],
+    "sample_bytes": [
+      1933209064,
+      1933192680,
+      1932635624
+    ],
+    "sample_pressure": [
+      2,
+      2,
+      2
+    ]
+  },
+  "settled_targets": {
+    "wikipedia": {
+      "id": "67975879703204E0DF78CA2E0CBEEBA8",
+      "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+      "title": "History of the internet - Wikipedia"
+    },
+    "github": {
+      "id": "E5A6ED30488624CE3E5375E2C285391F",
+      "url": "https://github.com/torvalds/linux",
+      "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub"
+    },
+    "youtube": {
+      "id": "0C56BFB1875267B269EED3E306D21CBD",
+      "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw&themeRefresh=1",
+      "title": "Me at the zoo - YouTube"
+    },
+    "reddit": {
+      "id": "2D20E5AF0D331EF287F6DFC77B35CA6E",
+      "url": "https://www.reddit.com/r/programming/?solution=8a8bf6a0aeb22fd48a8bf6a0aeb22fd4&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c331e3e266af33ed14a9f987a4545a434713&jsc_orig_r=",
+      "title": "programming"
+    },
+    "guardian": {
+      "id": "3F7A77C41B22A978E2A76DEA4C36C339",
+      "url": "https://www.theguardian.com/international",
+      "title": "Latest news, sport and opinion from the Guardian"
+    },
+    "python": {
+      "id": "948546B93422933508B7B075939ABD60",
+      "url": "https://docs.python.org/3/library/asyncio.html",
+      "title": "asyncio — Asynchronous I/O — Python 3.15.2 documentation"
+    },
+    "mdn": {
+      "id": "D51E42213643B91564BFBE5386853490",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array",
+      "title": "Array - JavaScript | MDN"
+    },
+    "bsky": {
+      "id": "5887133045B79B973E5C8D101EAE21C6",
+      "url": "https://bsky.app/profile/bsky.app",
+      "title": "@bsky.app on Bluesky"
+    },
+    "maps": {
+      "id": "BDFAD5AEEEC25585171EDFD56DD93966",
+      "url": "https://www.google.com/maps/@28.688384,77.135872,12z?entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+      "title": "Google Maps"
+    },
+    "news": {
+      "id": "A773611FDBB743A9BA6948183C8B62F8",
+      "url": "https://apnews.com/",
+      "title": "Associated Press News: Breaking News, Latest Headlines and Videos | AP News"
+    }
+  },
+  "external_cpu_settled": {
+    "timestamp": "2026-11-27T20:34:17.693944+00:00",
+    "total_core_percent": 799.4,
+    "largest": [
+      [
+        104.6,
+        "Helium Helper (Aperitif)"
+      ],
+      [
+        84.8,
+        "WindowServer"
+      ],
+      [
+        62.2,
+        "Google Chrome for Testing"
+      ],
+      [
+        60.0,
+        "fileproviderd"
+      ],
+      [
+        55.9,
+        "BackgroundShortcutRunner"
+      ],
+      [
+        36.3,
+        "Google Chrome for Testing Helper (Aperitif GPU)"
+      ]
+    ],
+    "load_average": [
+      241.89453125,
+      110.349609375,
+      64.62353515625
+    ],
+    "busy": true
+  },
+  "second_visit": {
+    "wikipedia": {
+      "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+      "title": "History of the internet - Wikipedia",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "textLength": 156197,
+      "text": "Jump to content\nMain menu\nSearch\nDonate\nCreate account\nLog in\nContents hide\n(Top)\nFoundations\nToggle Foundations subsection\nNetworks that led to the Internet\nToggle Networks that led to the Internet subsection\n1973–1989: Merging the network",
+      "fcp": 2240,
+      "timing": {
+        "responseStart": 339.5,
+        "domContentLoadedEventEnd": 2202.7999999821186,
+        "loadEventEnd": 4290.899999976158,
+        "responseStatus": 200,
+        "transferSize": 224999,
+        "encodedBodySize": 224699,
+        "type": "navigate",
+        "name": "https://en.wikipedia.org/wiki/History_of_the_Internet"
+      },
+      "wall_ms": 5028,
+      "requested_url": "https://en.wikipedia.org/wiki/History_of_the_Internet",
+      "name": "wikipedia",
+      "invalid": null,
+      "challenged": false
+    },
+    "github": {
+      "url": "https://github.com/torvalds/linux",
+      "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "textLength": 9927,
+      "text": "Skip to content\nNavigation Menu\nProducts\nDevelopers\nBusinesses\nResources\nPricing\nSearch\n/\nSign in\nSign up\ntorvalds\nlinux\nRepository navigation\nCode\nActions\nProjects\nSecurity and quality\nInsights\nlinux\nPublic\nNotifications\nFork66.8k\n (66.8k)",
+      "fcp": 960,
+      "timing": {
+        "responseStart": 670.9000000059605,
+        "domContentLoadedEventEnd": 1181.300000011921,
+        "loadEventEnd": 1203.0999999940395,
+        "responseStatus": 200,
+        "transferSize": 43343,
+        "encodedBodySize": 43043,
+        "type": "navigate",
+        "name": "https://github.com/torvalds/linux"
+      },
+      "wall_ms": 1919,
+      "requested_url": "https://github.com/torvalds/linux",
+      "name": "github",
+      "invalid": null,
+      "challenged": false
+    },
+    "youtube": {
+      "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+      "title": "Me at the zoo - YouTube",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "textLength": 579,
+      "text": "IN\nSkip navigation\n0:00 / 0:19\nIntro\nMe at the zoo\njawed\n6.74m subscribers\nSubscribe\n20m\n449m views  21 yr ago  SAN DIEGO ZOO\nMicroplastics are accumulating in human brains at an alarming rate\n   • Microplastics are accumulating in human br",
+      "fcp": 1364,
+      "timing": {
+        "responseStart": 200.2000000178814,
+        "domContentLoadedEventEnd": 3247.9000000059605,
+        "loadEventEnd": 3316.7000000178814,
+        "responseStatus": 200,
+        "transferSize": 138131,
+        "encodedBodySize": 137831,
+        "type": "navigate",
+        "name": "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+      },
+      "wall_ms": 5012,
+      "requested_url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+      "name": "youtube",
+      "invalid": null,
+      "challenged": false
+    },
+    "reddit": {
+      "url": "https://www.reddit.com/r/programming/",
+      "title": "programming",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "textLength": 7555,
+      "text": "Skip to main content\nprogramming\nSign Up\nLog In\nExpand user menu\nr/programming\nCreate Post\nA Deterministic Subexponential-time Algorithm for the Discrete Logarithm Problem\nu/CircumspectCapybara\n•\n3 hr. ago\nA Deterministic Subexponential-tim",
+      "fcp": 2176,
+      "timing": {
+        "responseStart": 365.2000000178814,
+        "domContentLoadedEventEnd": 2311.4000000059605,
+        "loadEventEnd": 3892.9000000059605,
+        "responseStatus": 200,
+        "transferSize": 102349,
+        "encodedBodySize": 102049,
+        "type": "navigate",
+        "name": "https://www.reddit.com/r/programming/"
+      },
+      "wall_ms": 4449,
+      "requested_url": "https://www.reddit.com/r/programming/",
+      "name": "reddit",
+      "invalid": null,
+      "challenged": false
+    },
+    "guardian": {
+      "url": "https://www.theguardian.com/international",
+      "title": "Latest news, sport and opinion from the Guardian",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "textLength": 17414,
+      "text": "Skip to main content\nSkip to navigation\nPrint subscriptions\nSign in\nTighten your corsets!\nThe greatest period dramas ever made\nArchitecture\nThe dazzling urban ambition of Europe’s new museum\nMad about mara\nDIY dance movement helps young Nig",
+      "fcp": 252,
+      "timing": {
+        "responseStart": 41.5,
+        "domContentLoadedEventEnd": 321.59999999403954,
+        "loadEventEnd": 936.4000000059605,
+        "responseStatus": 200,
+        "transferSize": 146367,
+        "encodedBodySize": 146067,
+        "type": "navigate",
+        "name": "https://www.theguardian.com/international"
+      },
+      "wall_ms": 1206,
+      "requested_url": "https://www.theguardian.com/international",
+      "name": "guardian",
+      "invalid": null,
+      "challenged": false
+    },
+    "python": {
+      "url": "https://docs.python.org/3/library/asyncio.html",
+      "title": "asyncio — Asynchronous I/O — Python 3.15.2 documentation",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "textLength": 4556,
+      "text": "index\nmodules |\nnext |\nprevious |\n Python » \nGerman | Deutsch\nGreek | Ελληνικά\nEnglish\nSpanish | español\nPersian | فارسی\nFrench | français\nItalian | italiano\nJapanese | 日本語\nKorean | 한국어\nPunjabi | ਪੰਜਾਬੀ\nPolish | polski\nBrazilian Portuguese ",
+      "fcp": 284,
+      "timing": {
+        "responseStart": 16.30000001192093,
+        "domContentLoadedEventEnd": 196.60000002384186,
+        "loadEventEnd": 269.5,
+        "responseStatus": 200,
+        "transferSize": 300,
+        "encodedBodySize": 5631,
+        "type": "navigate",
+        "name": "https://docs.python.org/3/library/asyncio.html"
+      },
+      "wall_ms": 332,
+      "requested_url": "https://docs.python.org/3/library/asyncio.html",
+      "name": "python",
+      "invalid": null,
+      "challenged": false
+    },
+    "mdn": {
+      "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array",
+      "title": "Array - JavaScript | MDN",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "textLength": 40798,
+      "text": "Skip to main content\nSkip to search\nHTML\nCSS\nJavaScript\nWeb APIs\nAll\nLearn\nTools\nAbout\nBlog\nWeb\nJavaScript\nReference\nStandard built-in objects\nArray\nArray\nBaseline\nWIDELY AVAILABLE\n*\n\nThe Array object, as with arrays in other programming la",
+      "fcp": null,
+      "timing": {
+        "responseStart": 4.699999988079071,
+        "domContentLoadedEventEnd": 240.19999998807907,
+        "loadEventEnd": 545.6999999880791,
+        "responseStatus": 200,
+        "transferSize": 0,
+        "encodedBodySize": 30403,
+        "type": "navigate",
+        "name": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array"
+      },
+      "wall_ms": 788,
+      "requested_url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array",
+      "name": "mdn",
+      "invalid": null,
+      "challenged": false
+    },
+    "bsky": {
+      "url": "https://bsky.app/profile/bsky.app",
+      "title": "@bsky.app — Bluesky",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "textLength": 83,
+      "text": "Join the conversation\nCreate account\nSign in\nBritish English\nPrivacy ∙ Terms ∙ Help",
+      "fcp": 1344,
+      "timing": {
+        "responseStart": 1154.800000011921,
+        "domContentLoadedEventEnd": 2211.800000011921,
+        "loadEventEnd": 2217.5,
+        "responseStatus": 200,
+        "transferSize": 11397,
+        "encodedBodySize": 11097,
+        "type": "navigate",
+        "name": "https://bsky.app/profile/bsky.app"
+      },
+      "wall_ms": 2512,
+      "requested_url": "https://bsky.app/profile/bsky.app",
+      "name": "bsky",
+      "invalid": null,
+      "challenged": false
+    },
+    "maps": {
+      "url": "https://www.google.com/maps",
+      "title": "Google Maps",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "textLength": 54,
+      "text": "Search Google Maps\n\n\n\n\nSaved\n\nRecents\n\nGet app",
+      "fcp": 1012,
+      "timing": {
+        "responseStart": 535.2999999821186,
+        "domContentLoadedEventEnd": 1055.2999999821186,
+        "loadEventEnd": 1603.7999999821186,
+        "responseStatus": 200,
+        "transferSize": 61712,
+        "encodedBodySize": 61412,
+        "type": "navigate",
+        "name": "https://www.google.com/maps"
+      },
+      "wall_ms": 1699,
+      "requested_url": "https://www.google.com/maps",
+      "name": "maps",
+      "invalid": null,
+      "challenged": false
+    },
+    "news": {
+      "url": "https://apnews.com/",
+      "title": "Associated Press News: Breaking News, Latest Headlines and Videos | AP News",
+      "readyState": "complete",
+      "visibility": "visible",
+      "discarded": false,
+      "textLength": 22091,
+      "text": "Enable accessibility\nMenu\nWORLD\nU.S.\nPOLITICS\nSPORTS\nENTERTAINMENT\nBUSINESS\nSCIENCE\nMORE\nSign in\nShow Search\nMake a year-end gift\nThanksgiving weather\nBlack Friday\nAP’s Gift Guides\nCollege football\nAssociated Press News: Breaking News, Late",
+      "fcp": 2424,
+      "timing": {
+        "responseStart": 40.400000005960464,
+        "domContentLoadedEventEnd": 1906.4000000059605,
+        "loadEventEnd": 27897.30000001192,
+        "responseStatus": 200,
+        "transferSize": 397827,
+        "encodedBodySize": 397527,
+        "type": "navigate",
+        "name": "https://apnews.com/"
+      },
+      "wall_ms": 28262,
+      "requested_url": "https://apnews.com/",
+      "name": "news",
+      "invalid": null,
+      "challenged": false
+    }
+  },
+  "finished_at": "2026-11-27T20:35:22.099454+00:00"
+}

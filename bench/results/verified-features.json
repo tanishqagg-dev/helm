@@ -1,0 +1,28 @@
+{
+  "framework": "/Applications/Helium.app/Contents/Frameworks/Helium Framework.framework/Helium Framework",
+  "found": {
+    "feature:SpareRendererForSitePerProcess": "kSpareRendererForSitePerProcess",
+    "feature:MemoryPurgeOnFreeze": "kMemoryPurgeOnFreeze",
+    "feature:InfiniteTabsFreezing": "kInfiniteTabsFreezing",
+    "feature:IntensiveWakeUpThrottling": "kIntensiveWakeUpThrottling",
+    "param:grace_period_seconds": "grace_period_seconds",
+    "feature:PartitionAllocMemoryReclaimer": "kPartitionAllocMemoryReclaimer",
+    "param:interval": "interval",
+    "feature:PartitionAllocAdaptiveMemoryReclaimInterval": "kPartitionAllocAdaptiveMemoryReclaimInterval",
+    "feature:LowerPAMemoryLimitForNonMainRenderers": "kLowerPAMemoryLimitForNonMainRenderers",
+    "feature:PartitionAllocSortActiveSlotSpans": "kPartitionAllocSortActiveSlotSpans",
+    "feature:PartitionAllocLargeEmptySlotSpanRing": "kPartitionAllocLargeEmptySlotSpanRing",
+    "feature:PartitionAllocAdjustSizeWhenInForeground": "kPartitionAllocAdjustSizeWhenInForeground",
+    "feature:Prerender2": "Prerender2",
+    "feature:DsePreload2": "kDsePreload2",
+    "feature:OmniboxDuiPrerendering": "kOmniboxDuiPrerendering",
+    "feature:SearchPrefetchServicePrefetching": "kSearchPrefetchServicePrefetching",
+    "feature:SearchNavigationPrefetch": "kSearchNavigationPrefetch",
+    "feature:OmniboxSearchPrefetchOnEnterKeyDown": "kOmniboxSearchPrefetchOnEnterKeyDown",
+    "feature:NetworkContextPrefetch": "kNetworkContextPrefetch",
+    "feature:PreloadTopChromeWebUI": "kPreloadTopChromeWebUI",
+    "feature:ReclaimPrepaintTilesWhenIdle": "kReclaimPrepaintTilesWhenIdle",
+    "feature:ReclaimOldPrepaintTiles": "kReclaimOldPrepaintTiles"
+  },
+  "missing": {}
+}

@@ -1,0 +1,101 @@
+{
+  "baseline": {
+    "background": true
+  },
+  "spare-off": {
+    "disable": [
+      "SpareRendererForSitePerProcess"
+    ]
+  },
+  "freeze-purge": {
+    "enable": [
+      "MemoryPurgeOnFreeze"
+    ],
+    "background": true
+  },
+  "freeze-off": {
+    "disable": [
+      "InfiniteTabsFreezing"
+    ]
+  },
+  "throttle-30s": {
+    "enable": [
+      "IntensiveWakeUpThrottling:grace_period_seconds/30"
+    ],
+    "background": true
+  },
+  "memory-saver-aggressive": {
+    "local_state": {
+      "performance_tuning": {
+        "high_efficiency_mode": {
+          "state": 2,
+          "aggressiveness": 2
+        }
+      }
+    },
+    "background": true
+  },
+  "memory-saver-forced": {
+    "local_state": {
+      "performance_tuning": {
+        "high_efficiency_mode": {
+          "state": 2,
+          "aggressiveness": 2
+        }
+      }
+    },
+    "background": true,
+    "force_discard": true
+  },
+  "pa-reclaim-1s": {
+    "enable": [
+      "PartitionAllocMemoryReclaimer:interval/1s"
+    ]
+  },
+  "pa-adaptive-reclaim": {
+    "enable": [
+      "PartitionAllocAdaptiveMemoryReclaimInterval"
+    ]
+  },
+  "pa-lower-nonmain": {
+    "enable": [
+      "LowerPAMemoryLimitForNonMainRenderers"
+    ]
+  },
+  "pa-sort-active": {
+    "enable": [
+      "PartitionAllocSortActiveSlotSpans"
+    ]
+  },
+  "pa-small-ring": {
+    "disable": [
+      "PartitionAllocLargeEmptySlotSpanRing",
+      "PartitionAllocAdjustSizeWhenInForeground"
+    ]
+  },
+  "preload-off": {
+    "disable": [
+      "Prerender2",
+      "DsePreload2",
+      "OmniboxDuiPrerendering",
+      "SearchPrefetchServicePrefetching",
+      "SearchNavigationPrefetch",
+      "OmniboxSearchPrefetchOnEnterKeyDown",
+      "NetworkContextPrefetch"
+    ]
+  },
+  "no-ublock": {
+    "disable_ublock": true
+  },
+  "webui-preload-off": {
+    "disable": [
+      "PreloadTopChromeWebUI"
+    ]
+  },
+  "tile-reclaim": {
+    "enable": [
+      "ReclaimPrepaintTilesWhenIdle",
+      "ReclaimOldPrepaintTiles"
+    ]
+  }
+}

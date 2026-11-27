@@ -1,0 +1,2701 @@
+{
+  "web": {
+    "baseline": {
+      "n": 2,
+      "files": [
+        "main-web-01-baseline.json",
+        "main-web-02-baseline.json"
+      ],
+      "settled_mib": [
+        1908.970573425293,
+        1945.738624572754
+      ],
+      "settled_median": 1927.3545989990234,
+      "settled_spread": 36.76805114746094,
+      "settled_delta": 0.0,
+      "settled_delta_pct": 0.0,
+      "settled_verdict": "noise",
+      "counts_median": {
+        "renderer": 15.5,
+        "extension": 1.0,
+        "gpu": 1.0,
+        "utility": 4.0,
+        "browser": 1.0,
+        "total": 22.5
+      },
+      "mib_by_kind_median": {
+        "browser": 103.62675094604492,
+        "gpu": 424.2984313964844,
+        "utility": 53.44951248168945,
+        "renderer": 1252.3141250610352,
+        "extension": 93.66577911376953
+      },
+      "extension_mib": [
+        101.87667083740234,
+        85.45488739013672
+      ],
+      "ublock_loaded": [
+        true,
+        true
+      ],
+      "blank_mib": [
+        329.9623489379883,
+        339.7281799316406
+      ],
+      "timing": {
+        "responseStart": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.0,
+          "delta_pct": 0.0,
+          "run_scores": [
+            1.01531678978233,
+            0.9366308709257086
+          ],
+          "baseline_run_scores": [
+            1.01531678978233,
+            0.9366308709257086
+          ],
+          "verdict": "n/a",
+          "per_page_ms": {
+            "bsky": 1857.2999999821186,
+            "github": 695.5,
+            "guardian": 58.54999999701977,
+            "maps": 328.95000000298023,
+            "mdn": 4.200000002980232,
+            "python": 17.400000005960464,
+            "reddit": 461.75,
+            "wikipedia": 520.6500000059605,
+            "youtube": 319.55000001192093
+          }
+        },
+        "domContentLoadedEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.0,
+          "delta_pct": 0.0,
+          "run_scores": [
+            0.8921186872984654,
+            1.058809798335034
+          ],
+          "baseline_run_scores": [
+            0.8921186872984654,
+            1.058809798335034
+          ],
+          "verdict": "n/a",
+          "per_page_ms": {
+            "bsky": 2512.449999988079,
+            "github": 1073.3499999940395,
+            "guardian": 250.0,
+            "maps": 556.9499999880791,
+            "mdn": 103.15000000596046,
+            "python": 83.84999999403954,
+            "reddit": 1190.7000000029802,
+            "wikipedia": 7796.800000011921,
+            "youtube": 991.25
+          }
+        },
+        "loadEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.0,
+          "delta_pct": 0.0,
+          "run_scores": [
+            0.965156317921341,
+            0.994348312835997
+          ],
+          "baseline_run_scores": [
+            0.965156317921341,
+            0.994348312835997
+          ],
+          "verdict": "n/a",
+          "per_page_ms": {
+            "bsky": 2515.5499999821186,
+            "github": 1125.0499999970198,
+            "guardian": 437.5,
+            "maps": 676.9000000059605,
+            "mdn": 113.15000000596046,
+            "python": 137.54999999701977,
+            "reddit": 4983.399999991059,
+            "wikipedia": 8481.40000000596,
+            "youtube": 1032.3499999940395
+          }
+        }
+      },
+      "second_visit_rejected": 1,
+      "second_visit_rejected_detail": [
+        "news: load timeout"
+      ],
+      "background_mib": [
+        1923.0339660644531,
+        1923.676284790039
+      ],
+      "background_median": 1923.355125427246,
+      "background_spread": 0.6423187255859375,
+      "background_delta": 0.0,
+      "background_delta_pct": 0.0,
+      "background_verdict": "noise",
+      "background_renderers": [
+        15,
+        16
+      ],
+      "background_tab_states": [
+        {
+          "frozen": 6,
+          "discarded": 0
+        },
+        {
+          "frozen": 7,
+          "discarded": 0
+        }
+      ],
+      "reactivation_ms_median": 100.5,
+      "reactivation_ms_p90": 313,
+      "reactivation_ms_max": 499,
+      "reactivation_failures": 0
+    },
+    "freeze-off": {
+      "n": 2,
+      "files": [
+        "main-web-01-freeze-off.json",
+        "main-web-02-freeze-off.json"
+      ],
+      "settled_mib": [
+        1891.1446685791016,
+        1711.2516403198242
+      ],
+      "settled_median": 1801.198154449463,
+      "settled_spread": 179.89302825927734,
+      "settled_delta": -126.15644454956055,
+      "settled_delta_pct": -6.54557519488527,
+      "settled_verdict": "noise",
+      "counts_median": {
+        "renderer": 15.5,
+        "extension": 1.0,
+        "gpu": 1.0,
+        "utility": 4.0,
+        "browser": 1.0,
+        "total": 22.5
+      },
+      "mib_by_kind_median": {
+        "browser": 107.14252471923828,
+        "gpu": 357.1030044555664,
+        "utility": 53.14490509033203,
+        "renderer": 1182.2434921264648,
+        "extension": 101.56422805786133
+      },
+      "extension_mib": [
+        88.65801239013672,
+        114.47044372558594
+      ],
+      "ublock_loaded": [
+        true,
+        true
+      ],
+      "blank_mib": [
+        348.5564422607422,
+        313.6500549316406
+      ],
+      "timing": {
+        "responseStart": {
+          "pages": [
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "bsky"
+          ],
+          "geomean_ratio": 1.2434859090612957,
+          "delta_pct": 24.348590906129573,
+          "run_scores": [
+            0.9052277617553987,
+            1.4742395560753172
+          ],
+          "baseline_run_scores": [
+            1.0306311716366607,
+            0.9180699925515189
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "github": 903.9000000208616,
+            "guardian": 157.70000000298023,
+            "maps": 515.4999999850988,
+            "mdn": 10.450000002980232,
+            "python": 19.299999997019768,
+            "reddit": 395.79999999701977,
+            "wikipedia": 239.0,
+            "youtube": 306.6499999910593
+          }
+        },
+        "domContentLoadedEventEnd": {
+          "pages": [
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "bsky"
+          ],
+          "geomean_ratio": 1.9067018901015684,
+          "delta_pct": 90.67018901015685,
+          "run_scores": [
+            1.2389329678822938,
+            2.259117794888363
+          ],
+          "baseline_run_scores": [
+            0.8918853056837758,
+            1.0530529589775735
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "github": 2218.0,
+            "guardian": 374.34999999403954,
+            "maps": 1328.9999999850988,
+            "mdn": 259.54999999701977,
+            "python": 562.0499999970198,
+            "reddit": 1600.8999999910593,
+            "wikipedia": 4616.79999999702,
+            "youtube": 1746.5
+          }
+        },
+        "loadEventEnd": {
+          "pages": [
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "bsky"
+          ],
+          "geomean_ratio": 1.9384970344323147,
+          "delta_pct": 93.84970344323148,
+          "run_scores": [
+            1.3256716711928045,
+            2.1808852761135094
+          ],
+          "baseline_run_scores": [
+            0.9744673384919711,
+            0.9811867606957518
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "github": 2347.800000011921,
+            "guardian": 1209.25,
+            "maps": 1794.2000000029802,
+            "mdn": 309.6499999910593,
+            "python": 661.5999999940395,
+            "reddit": 4288.5999999940395,
+            "wikipedia": 5492.3499999940395,
+            "youtube": 1835.4500000029802
+          }
+        }
+      },
+      "second_visit_rejected": 1,
+      "second_visit_rejected_detail": [
+        "bsky: load timeout"
+      ]
+    },
+    "freeze-purge": {
+      "n": 2,
+      "files": [
+        "main-web-01-freeze-purge.json",
+        "main-web-02-freeze-purge.json"
+      ],
+      "settled_mib": [
+        1926.7066192626953,
+        2000.8792266845703
+      ],
+      "settled_median": 1963.7929229736328,
+      "settled_spread": 74.172607421875,
+      "settled_delta": 36.438323974609375,
+      "settled_delta_pct": 1.8905874400867237,
+      "settled_verdict": "noise",
+      "counts_median": {
+        "renderer": 16.0,
+        "extension": 1.0,
+        "gpu": 1.0,
+        "utility": 4.0,
+        "browser": 1.0,
+        "total": 23.0
+      },
+      "mib_by_kind_median": {
+        "browser": 100.2596321105957,
+        "gpu": 481.6264762878418,
+        "utility": 52.762115478515625,
+        "renderer": 1234.9554824829102,
+        "extension": 94.18921661376953
+      },
+      "extension_mib": [
+        91.75164794921875,
+        96.62678527832031
+      ],
+      "ublock_loaded": [
+        true,
+        true
+      ],
+      "blank_mib": [
+        348.35338592529297,
+        359.16565704345703
+      ],
+      "timing": {
+        "responseStart": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "wikipedia"
+          ],
+          "geomean_ratio": 1.4379122850814317,
+          "delta_pct": 43.79122850814316,
+          "run_scores": [
+            1.0418192313932815,
+            1.6566198881188754
+          ],
+          "baseline_run_scores": [
+            1.0227139796556082,
+            0.9242358123606976
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 3752.1499999910593,
+            "github": 2081.1000000089407,
+            "guardian": 58.8999999910593,
+            "maps": 376.5,
+            "mdn": 9.149999991059303,
+            "python": 17.549999997019768,
+            "reddit": 409.70000000298023,
+            "youtube": 430.34999999403954
+          }
+        },
+        "domContentLoadedEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "wikipedia"
+          ],
+          "geomean_ratio": 2.0715270647343695,
+          "delta_pct": 107.15270647343695,
+          "run_scores": [
+            1.4129011855960623,
+            2.6457057340317234
+          ],
+          "baseline_run_scores": [
+            0.8603683489911533,
+            1.0952250776183319
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 5005.3499999940395,
+            "github": 3458.1000000089407,
+            "guardian": 361.34999999403954,
+            "maps": 738.4500000029802,
+            "mdn": 286.59999999403954,
+            "python": 292.54999999701977,
+            "reddit": 1264.199999988079,
+            "youtube": 2655.0
+          }
+        },
+        "loadEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "wikipedia"
+          ],
+          "geomean_ratio": 2.269082144420635,
+          "delta_pct": 126.90821444206351,
+          "run_scores": [
+            1.39262314862188,
+            3.0261383588003157
+          ],
+          "baseline_run_scores": [
+            0.9408633075458969,
+            1.019145159090089
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 5010.79999999702,
+            "github": 3580.550000011921,
+            "guardian": 948.7999999970198,
+            "maps": 1083.550000011921,
+            "mdn": 334.09999999403954,
+            "python": 391.09999999403954,
+            "reddit": 7240.600000008941,
+            "youtube": 2702.449999988079
+          }
+        }
+      },
+      "second_visit_rejected": 1,
+      "second_visit_rejected_detail": [
+        "wikipedia: timed out"
+      ],
+      "background_mib": [
+        1793.4730224609375,
+        1973.035659790039
+      ],
+      "background_median": 1883.2543411254883,
+      "background_spread": 179.56263732910156,
+      "background_delta": -40.10078430175781,
+      "background_delta_pct": -2.084939165503822,
+      "background_verdict": "noise",
+      "background_renderers": [
+        16,
+        16
+      ],
+      "background_tab_states": [
+        {
+          "frozen": 7,
+          "discarded": 0
+        },
+        {
+          "frozen": 4,
+          "discarded": 0
+        }
+      ],
+      "reactivation_ms_median": 156.5,
+      "reactivation_ms_p90": 368,
+      "reactivation_ms_max": 435,
+      "reactivation_failures": 0
+    },
+    "memory-saver-aggressive": {
+      "n": 2,
+      "files": [
+        "main-web-01-memory-saver-aggressive.json",
+        "main-web-02-memory-saver-aggressive.json"
+      ],
+      "settled_mib": [
+        1887.4869766235352,
+        1923.7542724609375
+      ],
+      "settled_median": 1905.6206245422363,
+      "settled_spread": 36.267295837402344,
+      "settled_delta": -21.73397445678711,
+      "settled_delta_pct": -1.1276583181981512,
+      "settled_verdict": "noise",
+      "counts_median": {
+        "renderer": 15.5,
+        "extension": 1.0,
+        "gpu": 1.0,
+        "utility": 4.0,
+        "browser": 1.0,
+        "total": 22.5
+      },
+      "mib_by_kind_median": {
+        "browser": 101.8299446105957,
+        "gpu": 412.3452835083008,
+        "utility": 54.41056442260742,
+        "renderer": 1244.9550247192383,
+        "extension": 92.07980728149414
+      },
+      "extension_mib": [
+        86.75169372558594,
+        97.40792083740234
+      ],
+      "ublock_loaded": [
+        true,
+        true
+      ],
+      "blank_mib": [
+        339.1654968261719,
+        322.2281799316406
+      ],
+      "timing": {
+        "responseStart": {
+          "pages": [
+            "bsky",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "github"
+          ],
+          "geomean_ratio": 0.9752764113898336,
+          "delta_pct": -2.4723588610166436,
+          "run_scores": [
+            0.8607755879067981,
+            1.0035037097735218
+          ],
+          "baseline_run_scores": [
+            1.0190167092592186,
+            0.927406912810745
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 1856.800000011921,
+            "guardian": 85.1499999910593,
+            "maps": 529.75,
+            "mdn": 3.5999999940395355,
+            "python": 27.049999997019768,
+            "reddit": 348.1000000089407,
+            "wikipedia": 148.1499999910593,
+            "youtube": 390.79999999701977
+          }
+        },
+        "domContentLoadedEventEnd": {
+          "pages": [
+            "bsky",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "github"
+          ],
+          "geomean_ratio": 0.9598858931799685,
+          "delta_pct": -4.011410682003147,
+          "run_scores": [
+            0.7638602771495839,
+            1.099326220949301
+          ],
+          "baseline_run_scores": [
+            0.8811680928279441,
+            1.0643868412237252
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 2372.000000014901,
+            "guardian": 341.5,
+            "maps": 796.7999999970198,
+            "mdn": 135.34999999403954,
+            "python": 106.09999999403954,
+            "reddit": 912.4000000059605,
+            "wikipedia": 2091.449999988079,
+            "youtube": 1134.5499999970198
+          }
+        },
+        "loadEventEnd": {
+          "pages": [
+            "bsky",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "github"
+          ],
+          "geomean_ratio": 0.9361842065820766,
+          "delta_pct": -6.381579341792342,
+          "run_scores": [
+            0.7128146685944973,
+            1.0773542008003292
+          ],
+          "baseline_run_scores": [
+            0.9628860966648327,
+            0.9916149562681112
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 2376.2000000029802,
+            "guardian": 607.0499999970198,
+            "maps": 913.4500000029802,
+            "mdn": 147.29999999701977,
+            "python": 166.99999998509884,
+            "reddit": 1613.050000011921,
+            "wikipedia": 4812.29999999702,
+            "youtube": 1186.4500000029802
+          }
+        }
+      },
+      "second_visit_rejected": 2,
+      "second_visit_rejected_detail": [
+        "github: http 504",
+        "news: load timeout"
+      ],
+      "background_mib": [
+        1885.1433639526367,
+        1962.426399230957
+      ],
+      "background_median": 1923.7848815917969,
+      "background_spread": 77.28303527832031,
+      "background_delta": 0.42975616455078125,
+      "background_delta_pct": 0.02234408814416511,
+      "background_verdict": "noise",
+      "background_renderers": [
+        15,
+        16
+      ],
+      "background_tab_states": [
+        {
+          "frozen": 6,
+          "discarded": 0
+        },
+        {
+          "frozen": 6,
+          "discarded": 0
+        }
+      ],
+      "reactivation_ms_median": 227.0,
+      "reactivation_ms_p90": 616,
+      "reactivation_ms_max": 653,
+      "reactivation_failures": 0
+    },
+    "memory-saver-forced": {
+      "n": 2,
+      "files": [
+        "main-web-01-memory-saver-forced.json",
+        "main-web-02-memory-saver-forced.json"
+      ],
+      "settled_mib": [
+        1937.3778076171875,
+        1862.0172882080078
+      ],
+      "settled_median": 1899.6975479125977,
+      "settled_spread": 75.36051940917969,
+      "settled_delta": -27.65705108642578,
+      "settled_delta_pct": -1.4349747109737638,
+      "settled_verdict": "noise",
+      "counts_median": {
+        "renderer": 15.0,
+        "extension": 1.0,
+        "gpu": 1.0,
+        "utility": 4.0,
+        "browser": 1.0,
+        "total": 22.0
+      },
+      "mib_by_kind_median": {
+        "browser": 105.3690414428711,
+        "gpu": 383.360782623291,
+        "utility": 53.05116653442383,
+        "renderer": 1259.3602333068848,
+        "extension": 98.55632400512695
+      },
+      "extension_mib": [
+        90.45475006103516,
+        106.65789794921875
+      ],
+      "ublock_loaded": [
+        true,
+        true
+      ],
+      "blank_mib": [
+        328.2907028198242,
+        318.3215637207031
+      ],
+      "timing": {
+        "responseStart": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "wikipedia"
+          ],
+          "geomean_ratio": 2.14388477592967,
+          "delta_pct": 114.38847759296702,
+          "run_scores": [
+            1.3517708807898692,
+            2.2040719185894546
+          ],
+          "baseline_run_scores": [
+            1.0227139796556082,
+            0.9242358123606976
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 2339.8499999940395,
+            "github": 2546.6500000059605,
+            "guardian": 162.95000000298023,
+            "maps": 298.1000000089407,
+            "mdn": 59.650000005960464,
+            "python": 57.599999979138374,
+            "reddit": 465.90000000596046,
+            "youtube": 258.3999999910593
+          }
+        },
+        "domContentLoadedEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "wikipedia"
+          ],
+          "geomean_ratio": 1.8371545940659448,
+          "delta_pct": 83.71545940659448,
+          "run_scores": [
+            1.5515169818698238,
+            1.9691238323444524
+          ],
+          "baseline_run_scores": [
+            0.8603683489911533,
+            1.0952250776183319
+          ],
+          "verdict": "worse",
+          "per_page_ms": {
+            "bsky": 3410.1500000059605,
+            "github": 3640.9000000059605,
+            "guardian": 441.04999999701977,
+            "maps": 824.8000000119209,
+            "mdn": 401.09999999403954,
+            "python": 208.5499999821186,
+            "reddit": 1002.5499999970198,
+            "youtube": 1313.2000000029802
+          }
+        },
+        "loadEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "wikipedia"
+          ],
+          "geomean_ratio": 1.9163055351951925,
+          "delta_pct": 91.63055351951925,
+          "run_scores": [
+            1.4401273993767707,
+            2.2285181785918113
+          ],
+          "baseline_run_scores": [
+            0.9408633075458969,
+            1.019145159090089
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 3417.2999999970198,
+            "github": 3739.300000011921,
+            "guardian": 1151.4000000059605,
+            "maps": 1081.7500000149012,
+            "mdn": 468.05000001192093,
+            "python": 313.3499999791384,
+            "reddit": 2531.6500000059605,
+            "youtube": 2065.1000000089407
+          }
+        }
+      },
+      "second_visit_rejected": 1,
+      "second_visit_rejected_detail": [
+        "wikipedia: load timeout"
+      ],
+      "background_mib": [
+        1261.897361755371,
+        1186.25634765625
+      ],
+      "background_median": 1224.0768547058105,
+      "background_spread": 75.6410140991211,
+      "background_delta": -699.2782707214355,
+      "background_delta_pct": -36.35721045358697,
+      "background_verdict": "better",
+      "background_renderers": [
+        8,
+        8
+      ],
+      "background_tab_states": [
+        {
+          "frozen": 1,
+          "discarded": 7
+        },
+        {
+          "frozen": 1,
+          "discarded": 7
+        }
+      ],
+      "reactivation_ms_median": 673.0,
+      "reactivation_ms_p90": 1920,
+      "reactivation_ms_max": 6198,
+      "reactivation_failures": 0,
+      "forced_discard_clicked": [
+        9,
+        9
+      ]
+    },
+    "no-ublock": {
+      "n": 3,
+      "files": [
+        "main-web-01-no-ublock.json",
+        "main-web-02-no-ublock.json",
+        "main-web-03-no-ublock.json"
+      ],
+      "settled_mib": [
+        2128.576889038086,
+        1843.6362075805664,
+        2147.139617919922
+      ],
+      "settled_median": 2128.576889038086,
+      "settled_spread": 303.50341033935547,
+      "settled_delta": 201.2222900390625,
+      "settled_delta_pct": 10.440335688283195,
+      "settled_verdict": "noise",
+      "counts_median": {
+        "renderer": 25,
+        "extension": 0,
+        "gpu": 1,
+        "utility": 4,
+        "browser": 1,
+        "total": 31
+      },
+      "mib_by_kind_median": {
+        "browser": 131.0955581665039,
+        "gpu": 433.2046356201172,
+        "utility": 65.06680297851562,
+        "renderer": 1499.8505630493164
+      },
+      "extension_mib": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ublock_loaded": [
+        false,
+        false,
+        false
+      ],
+      "blank_mib": [
+        279.86720275878906,
+        285.5857467651367,
+        275.78882598876953
+      ],
+      "timing": {
+        "responseStart": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.0787539298646587,
+          "delta_pct": 7.875392986465868,
+          "run_scores": [
+            1.1349773959283247,
+            0.8510953301303578,
+            1.0282653887196465
+          ],
+          "baseline_run_scores": [
+            1.01531678978233,
+            0.9366308709257086
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 1966.0999999940395,
+            "github": 1973.5999999940395,
+            "guardian": 112.90000000596046,
+            "maps": 479.69999998807907,
+            "mdn": 4,
+            "python": 14.599999994039536,
+            "reddit": 365.2000000178814,
+            "wikipedia": 339.5,
+            "youtube": 181.59999999403954
+          }
+        },
+        "domContentLoadedEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.338690674475888,
+          "delta_pct": 33.8690674475888,
+          "run_scores": [
+            1.4073886660134856,
+            1.417946326373886,
+            1.2415068379733967
+          ],
+          "baseline_run_scores": [
+            0.8921186872984654,
+            1.058809798335034
+          ],
+          "verdict": "worse",
+          "per_page_ms": {
+            "bsky": 2953.9000000059605,
+            "github": 3377,
+            "guardian": 321.59999999403954,
+            "maps": 811.6999999880791,
+            "mdn": 182.40000000596046,
+            "python": 196.60000002384186,
+            "reddit": 1285.300000011921,
+            "wikipedia": 2707.300000011921,
+            "youtube": 1270
+          }
+        },
+        "loadEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.3690025433341164,
+          "delta_pct": 36.90025433341164,
+          "run_scores": [
+            1.3846283381172297,
+            1.568184641936288,
+            1.247636213611378
+          ],
+          "baseline_run_scores": [
+            0.965156317921341,
+            0.994348312835997
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 2959.9000000059605,
+            "github": 3393.0999999940395,
+            "guardian": 912.5999999940395,
+            "maps": 969.8000000119209,
+            "mdn": 184.10000002384186,
+            "python": 269.5,
+            "reddit": 3892.9000000059605,
+            "wikipedia": 4290.899999976158,
+            "youtube": 1305
+          }
+        }
+      },
+      "second_visit_rejected": 2,
+      "second_visit_rejected_detail": [
+        "news: load timeout"
+      ]
+    },
+    "pa-adaptive-reclaim": {
+      "n": 2,
+      "files": [
+        "main-web-01-pa-adaptive-reclaim.json",
+        "main-web-02-pa-adaptive-reclaim.json"
+      ],
+      "settled_mib": [
+        1986.9104080200195,
+        1926.2843322753906
+      ],
+      "settled_median": 1956.597370147705,
+      "settled_spread": 60.626075744628906,
+      "settled_delta": 29.24277114868164,
+      "settled_delta_pct": 1.5172491436640123,
+      "settled_verdict": "noise",
+      "counts_median": {
+        "renderer": 15.5,
+        "extension": 1.0,
+        "gpu": 1.0,
+        "utility": 4.0,
+        "browser": 1.0,
+        "total": 22.5
+      },
+      "mib_by_kind_median": {
+        "browser": 102.7284049987793,
+        "gpu": 437.7593002319336,
+        "utility": 54.4809684753418,
+        "renderer": 1277.7676849365234,
+        "extension": 83.86101150512695
+      },
+      "extension_mib": [
+        82.32972717285156,
+        85.39229583740234
+      ],
+      "ublock_loaded": [
+        true,
+        true
+      ],
+      "blank_mib": [
+        352.02503204345703,
+        352.61905670166016
+      ],
+      "timing": {
+        "responseStart": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.1682065980938006,
+          "delta_pct": 16.820659809380057,
+          "run_scores": [
+            1.1868753381659616,
+            0.9114239126048145
+          ],
+          "baseline_run_scores": [
+            1.01531678978233,
+            0.9366308709257086
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 1389.25,
+            "github": 1332.0,
+            "guardian": 163.65000000596046,
+            "maps": 562.6999999880791,
+            "mdn": 4.299999997019768,
+            "python": 53.95000000298023,
+            "reddit": 316.09999999403954,
+            "wikipedia": 264.79999999701977,
+            "youtube": 171.04999999701977
+          }
+        },
+        "domContentLoadedEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.1289942302746836,
+          "delta_pct": 12.899423027468359,
+          "run_scores": [
+            1.1620713104919185,
+            1.0788138538933236
+          ],
+          "baseline_run_scores": [
+            0.8921186872984654,
+            1.058809798335034
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 1837.6000000089407,
+            "github": 2059.2999999970198,
+            "guardian": 423.1499999910593,
+            "maps": 809.6500000059605,
+            "mdn": 128.0,
+            "python": 164.1499999910593,
+            "reddit": 884.7499999850988,
+            "wikipedia": 3336.3999999910593,
+            "youtube": 1107.5999999940395
+          }
+        },
+        "loadEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.0913114034014904,
+          "delta_pct": 9.131140340149035,
+          "run_scores": [
+            1.0740220832317013,
+            1.0873374308426784
+          ],
+          "baseline_run_scores": [
+            0.965156317921341,
+            0.994348312835997
+          ],
+          "verdict": "worse",
+          "per_page_ms": {
+            "bsky": 1840.7000000029802,
+            "github": 2157.999999985099,
+            "guardian": 716.0,
+            "maps": 928.0999999940395,
+            "mdn": 150.25,
+            "python": 218.29999999701977,
+            "reddit": 2981.749999985099,
+            "wikipedia": 4040.3999999910593,
+            "youtube": 1198.0499999970198
+          }
+        }
+      },
+      "second_visit_rejected": 0,
+      "second_visit_rejected_detail": []
+    },
+    "pa-lower-nonmain": {
+      "n": 2,
+      "files": [
+        "main-web-01-pa-lower-nonmain.json",
+        "main-web-02-pa-lower-nonmain.json"
+      ],
+      "settled_mib": [
+        1953.1447372436523,
+        1896.8478164672852
+      ],
+      "settled_median": 1924.9962768554688,
+      "settled_spread": 56.29692077636719,
+      "settled_delta": -2.3583221435546875,
+      "settled_delta_pct": -0.1223605736473967,
+      "settled_verdict": "noise",
+      "counts_median": {
+        "renderer": 16.0,
+        "extension": 1.0,
+        "gpu": 1.0,
+        "utility": 4.0,
+        "browser": 1.0,
+        "total": 23.0
+      },
+      "mib_by_kind_median": {
+        "browser": 101.73608016967773,
+        "gpu": 418.8218460083008,
+        "utility": 53.355751037597656,
+        "renderer": 1256.0496788024902,
+        "extension": 95.03292083740234
+      },
+      "extension_mib": [
+        94.70479583740234,
+        95.36104583740234
+      ],
+      "ublock_loaded": [
+        true,
+        true
+      ],
+      "blank_mib": [
+        350.22801971435547,
+        351.96241760253906
+      ],
+      "timing": {
+        "responseStart": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "wikipedia"
+          ],
+          "geomean_ratio": 2.013795177854951,
+          "delta_pct": 101.37951778549512,
+          "run_scores": [
+            1.8214981891885613,
+            1.583032324526903
+          ],
+          "baseline_run_scores": [
+            1.0227139796556082,
+            0.9242358123606976
+          ],
+          "verdict": "worse",
+          "per_page_ms": {
+            "bsky": 3869.550000011921,
+            "github": 1270.7000000029802,
+            "guardian": 196.74999998509884,
+            "maps": 605.4500000029802,
+            "mdn": 5.8499999940395355,
+            "python": 262.04999999701977,
+            "reddit": 447.95000000298023,
+            "youtube": 180.3999999910593
+          }
+        },
+        "domContentLoadedEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "wikipedia"
+          ],
+          "geomean_ratio": 1.9238044772639937,
+          "delta_pct": 92.38044772639937,
+          "run_scores": [
+            1.6561235990885586,
+            2.0230242189543266
+          ],
+          "baseline_run_scores": [
+            0.8603683489911533,
+            1.0952250776183319
+          ],
+          "verdict": "worse",
+          "per_page_ms": {
+            "bsky": 4640.1500000059605,
+            "github": 1728.5000000149012,
+            "guardian": 492.24999998509884,
+            "maps": 963.0499999970198,
+            "mdn": 184.25,
+            "python": 575.8499999940395,
+            "reddit": 1451.7999999970198,
+            "youtube": 1227.9500000029802
+          }
+        },
+        "loadEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "wikipedia"
+          ],
+          "geomean_ratio": 1.7511861767646513,
+          "delta_pct": 75.11861767646512,
+          "run_scores": [
+            1.632560121570739,
+            1.7622132795909018
+          ],
+          "baseline_run_scores": [
+            0.9408633075458969,
+            1.019145159090089
+          ],
+          "verdict": "worse",
+          "per_page_ms": {
+            "bsky": 4645.500000014901,
+            "github": 1786.9500000029802,
+            "guardian": 877.3999999910593,
+            "maps": 1297.5499999970198,
+            "mdn": 200.79999999701977,
+            "python": 667.5499999970198,
+            "reddit": 3575.5999999940395,
+            "youtube": 1310.300000011921
+          }
+        }
+      },
+      "second_visit_rejected": 2,
+      "second_visit_rejected_detail": [
+        "wikipedia: load timeout"
+      ]
+    },
+    "pa-reclaim-1s": {
+      "n": 2,
+      "files": [
+        "main-web-01-pa-reclaim-1s.json",
+        "main-web-02-pa-reclaim-1s.json"
+      ],
+      "settled_mib": [
+        1966.471420288086,
+        1837.627098083496
+      ],
+      "settled_median": 1902.049259185791,
+      "settled_spread": 128.84432220458984,
+      "settled_delta": -25.305339813232422,
+      "settled_delta_pct": -1.3129571396137907,
+      "settled_verdict": "noise",
+      "counts_median": {
+        "renderer": 15.0,
+        "extension": 1.0,
+        "gpu": 1.0,
+        "utility": 4.0,
+        "browser": 1.0,
+        "total": 22.0
+      },
+      "mib_by_kind_median": {
+        "browser": 99.79080200195312,
+        "gpu": 362.3218116760254,
+        "utility": 51.92613220214844,
+        "renderer": 1298.5244102478027,
+        "extension": 89.48610305786133
+      },
+      "extension_mib": [
+        84.97048950195312,
+        94.00171661376953
+      ],
+      "ublock_loaded": [
+        true,
+        true
+      ],
+      "blank_mib": [
+        343.54054260253906,
+        330.5250549316406
+      ],
+      "timing": {
+        "responseStart": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.093392508698953,
+          "delta_pct": 9.33925086989531,
+          "run_scores": [
+            0.919255278229135,
+            1.1868526461886357
+          ],
+          "baseline_run_scores": [
+            1.01531678978233,
+            0.9366308709257086
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 1707.3499999940395,
+            "github": 640.3500000089407,
+            "guardian": 155.25,
+            "maps": 565.1500000059605,
+            "mdn": 8.399999991059303,
+            "python": 34.849999994039536,
+            "reddit": 357.54999999701977,
+            "wikipedia": 119.84999999403954,
+            "youtube": 259.25000001490116
+          }
+        },
+        "domContentLoadedEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.3071999760905264,
+          "delta_pct": 30.71999760905264,
+          "run_scores": [
+            0.9563473772697001,
+            1.6188952474515934
+          ],
+          "baseline_run_scores": [
+            0.8921186872984654,
+            1.058809798335034
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 2609.2000000029802,
+            "github": 1546.5,
+            "guardian": 406.79999999701977,
+            "maps": 1018.3500000089407,
+            "mdn": 236.6499999910593,
+            "python": 275.69999998807907,
+            "reddit": 1173.0,
+            "wikipedia": 1816.0499999970198,
+            "youtube": 1433.6500000059605
+          }
+        },
+        "loadEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.3748062595836215,
+          "delta_pct": 37.48062595836215,
+          "run_scores": [
+            1.0516512006030772,
+            1.6277555817876466
+          ],
+          "baseline_run_scores": [
+            0.965156317921341,
+            0.994348312835997
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 2905.5499999970198,
+            "github": 1627.6500000059605,
+            "guardian": 1154.2499999850988,
+            "maps": 1239.9000000059605,
+            "mdn": 470.19999998807907,
+            "python": 354.69999998807907,
+            "reddit": 2542.0499999970198,
+            "wikipedia": 2200.75,
+            "youtube": 1581.4000000059605
+          }
+        }
+      },
+      "second_visit_rejected": 0,
+      "second_visit_rejected_detail": []
+    },
+    "pa-small-ring": {
+      "n": 2,
+      "files": [
+        "main-web-01-pa-small-ring.json",
+        "main-web-02-pa-small-ring.json"
+      ],
+      "settled_mib": [
+        1941.89453125,
+        1961.5355224609375
+      ],
+      "settled_median": 1951.7150268554688,
+      "settled_spread": 19.6409912109375,
+      "settled_delta": 24.360427856445312,
+      "settled_delta_pct": 1.2639307716959278,
+      "settled_verdict": "noise",
+      "counts_median": {
+        "renderer": 16.0,
+        "extension": 1.0,
+        "gpu": 1.0,
+        "utility": 4.0,
+        "browser": 1.0,
+        "total": 23.0
+      },
+      "mib_by_kind_median": {
+        "browser": 100.2986831665039,
+        "gpu": 435.3296813964844,
+        "utility": 54.36368942260742,
+        "renderer": 1271.267993927002,
+        "extension": 90.4549789428711
+      },
+      "extension_mib": [
+        84.64238739013672,
+        96.26757049560547
+      ],
+      "ublock_loaded": [
+        true,
+        true
+      ],
+      "blank_mib": [
+        342.9470443725586,
+        335.65037536621094
+      ],
+      "timing": {
+        "responseStart": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 0.9378916424008436,
+          "delta_pct": -6.2108357599156445,
+          "run_scores": [
+            0.7917664400979364,
+            1.0569182774947279
+          ],
+          "baseline_run_scores": [
+            1.01531678978233,
+            0.9366308709257086
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 1700.3999999910593,
+            "github": 1125.4000000059605,
+            "guardian": 166.09999999403954,
+            "maps": 465.34999999403954,
+            "mdn": 3.25,
+            "python": 17.25,
+            "reddit": 323.80000001192093,
+            "wikipedia": 141.7999999821186,
+            "youtube": 206.0
+          }
+        },
+        "domContentLoadedEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.246027113497171,
+          "delta_pct": 24.602711349717097,
+          "run_scores": [
+            1.1227314147087675,
+            1.245224218111553
+          ],
+          "baseline_run_scores": [
+            0.8921186872984654,
+            1.058809798335034
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 4304.75,
+            "github": 1770.7000000029802,
+            "guardian": 399.59999999403954,
+            "maps": 761.9500000029802,
+            "mdn": 171.54999999701977,
+            "python": 164.5,
+            "reddit": 1310.75,
+            "wikipedia": 3030.5999999940395,
+            "youtube": 831.7000000029802
+          }
+        },
+        "loadEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.2307986711965817,
+          "delta_pct": 23.07986711965817,
+          "run_scores": [
+            0.9939576277060651,
+            1.3812768758556542
+          ],
+          "baseline_run_scores": [
+            0.965156317921341,
+            0.994348312835997
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 4308.3499999940395,
+            "github": 1850.25,
+            "guardian": 818.2000000029802,
+            "maps": 960.7000000029802,
+            "mdn": 174.25,
+            "python": 212.95000000298023,
+            "reddit": 4268.899999991059,
+            "wikipedia": 3043.699999988079,
+            "youtube": 1221.1499999910593
+          }
+        }
+      },
+      "second_visit_rejected": 1,
+      "second_visit_rejected_detail": [
+        "news: load timeout"
+      ]
+    },
+    "pa-sort-active": {
+      "n": 3,
+      "files": [
+        "main-web-01-pa-sort-active.json",
+        "main-web-02-pa-sort-active.json",
+        "main-web-03-pa-sort-active.json"
+      ],
+      "settled_mib": [
+        1942.908805847168,
+        1854.019027709961,
+        1967.5198974609375
+      ],
+      "settled_median": 1942.908805847168,
+      "settled_spread": 113.50086975097656,
+      "settled_delta": 15.554206848144531,
+      "settled_delta_pct": 0.8070236196402389,
+      "settled_verdict": "noise",
+      "counts_median": {
+        "renderer": 16,
+        "extension": 1,
+        "gpu": 1,
+        "utility": 4,
+        "browser": 1,
+        "total": 23
+      },
+      "mib_by_kind_median": {
+        "browser": 104.28314971923828,
+        "gpu": 439.51708984375,
+        "utility": 54.89483642578125,
+        "renderer": 1229.415023803711,
+        "extension": 92.45477294921875
+      },
+      "extension_mib": [
+        104.93921661376953,
+        91.34542083740234,
+        92.45477294921875
+      ],
+      "ublock_loaded": [
+        true,
+        true,
+        true
+      ],
+      "blank_mib": [
+        359.2283172607422,
+        345.97804260253906,
+        476.68151092529297
+      ],
+      "timing": {
+        "responseStart": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.0236915732637109,
+          "delta_pct": 2.3691573263710852,
+          "run_scores": [
+            0.7903191035402367,
+            1.1421146709113397,
+            1.0509225970847975
+          ],
+          "baseline_run_scores": [
+            1.01531678978233,
+            0.9366308709257086
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 2076.0999999940395,
+            "github": 811.0999999940395,
+            "guardian": 191,
+            "maps": 462.89999997615814,
+            "mdn": 8.800000011920929,
+            "python": 15.599999994039536,
+            "reddit": 372.30000001192093,
+            "wikipedia": 118.8999999910593,
+            "youtube": 190.59999999403954
+          }
+        },
+        "domContentLoadedEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 0.9311675840400951,
+          "delta_pct": -6.883241595990485,
+          "run_scores": [
+            0.8089909956752943,
+            1.8787774734780105,
+            0.9969753968722934
+          ],
+          "baseline_run_scores": [
+            0.8921186872984654,
+            1.058809798335034
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 2716.5,
+            "github": 1260.4000000059605,
+            "guardian": 433.2000000178814,
+            "maps": 617.2999999821186,
+            "mdn": 124.7000000178814,
+            "python": 132.69999998807907,
+            "reddit": 1156.7000000178814,
+            "wikipedia": 1209.7999999970198,
+            "youtube": 741.9000000059605
+          }
+        },
+        "loadEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 0.9529588757759565,
+          "delta_pct": -4.70411242240435,
+          "run_scores": [
+            0.9214876293596355,
+            1.6481888878753514,
+            0.9618220313470682
+          ],
+          "baseline_run_scores": [
+            0.965156317921341,
+            0.994348312835997
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 2719.9500000029802,
+            "github": 1338.5999999940395,
+            "guardian": 660,
+            "maps": 700.3999999761581,
+            "mdn": 135.40000000596046,
+            "python": 182.39999997615814,
+            "reddit": 3810.5,
+            "wikipedia": 1839.9999999850988,
+            "youtube": 1265.7999999821186
+          }
+        }
+      },
+      "second_visit_rejected": 2,
+      "second_visit_rejected_detail": [
+        "bsky: load timeout",
+        "wikipedia: timed out"
+      ]
+    },
+    "preload-off": {
+      "n": 2,
+      "files": [
+        "main-web-01-preload-off.json",
+        "main-web-02-preload-off.json"
+      ],
+      "settled_mib": [
+        1980.721420288086,
+        1920.4412689208984
+      ],
+      "settled_median": 1950.5813446044922,
+      "settled_spread": 60.2801513671875,
+      "settled_delta": 23.22674560546875,
+      "settled_delta_pct": 1.2051101347687456,
+      "settled_verdict": "noise",
+      "counts_median": {
+        "renderer": 15.5,
+        "extension": 1.0,
+        "gpu": 1.0,
+        "utility": 4.0,
+        "browser": 1.0,
+        "total": 22.5
+      },
+      "mib_by_kind_median": {
+        "browser": 99.15015411376953,
+        "gpu": 455.7671356201172,
+        "utility": 52.37141036987305,
+        "renderer": 1251.5174674987793,
+        "extension": 91.77517700195312
+      },
+      "extension_mib": [
+        86.73613739013672,
+        96.81421661376953
+      ],
+      "ublock_loaded": [
+        true,
+        true
+      ],
+      "blank_mib": [
+        344.71241760253906,
+        342.82179260253906
+      ],
+      "timing": {
+        "responseStart": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "wikipedia"
+          ],
+          "geomean_ratio": 1.6401820708859347,
+          "delta_pct": 64.01820708859347,
+          "run_scores": [
+            1.5738790759534573,
+            1.3967969366417718
+          ],
+          "baseline_run_scores": [
+            1.0227139796556082,
+            0.9242358123606976
+          ],
+          "verdict": "worse",
+          "per_page_ms": {
+            "bsky": 2295.9000000059605,
+            "github": 3136.050000011921,
+            "guardian": 172.70000000298023,
+            "maps": 478.45000000298023,
+            "mdn": 4.149999991059303,
+            "python": 75.8999999910593,
+            "reddit": 332.15000000596046,
+            "youtube": 225.75
+          }
+        },
+        "domContentLoadedEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "wikipedia"
+          ],
+          "geomean_ratio": 2.004063787037074,
+          "delta_pct": 100.40637870370742,
+          "run_scores": [
+            2.3121044685530254,
+            1.4943942860324797
+          ],
+          "baseline_run_scores": [
+            0.8603683489911533,
+            1.0952250776183319
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 3115.9000000059605,
+            "github": 4648.95000000298,
+            "guardian": 1022.1000000089407,
+            "maps": 834.1500000059605,
+            "mdn": 220.54999999701977,
+            "python": 228.3999999910593,
+            "reddit": 1270.0999999940395,
+            "youtube": 1262.2000000029802
+          }
+        },
+        "loadEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "wikipedia"
+          ],
+          "geomean_ratio": 1.981107987584836,
+          "delta_pct": 98.11079875848361,
+          "run_scores": [
+            2.2900527342545844,
+            1.4274568462003074
+          ],
+          "baseline_run_scores": [
+            0.9408633075458969,
+            1.019145159090089
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 6726.100000008941,
+            "github": 4723.95000000298,
+            "guardian": 1344.1500000059605,
+            "maps": 1000.9500000029802,
+            "mdn": 229.29999999701977,
+            "python": 302.8500000089407,
+            "reddit": 4137.050000011921,
+            "youtube": 1296.550000011921
+          }
+        }
+      },
+      "second_visit_rejected": 1,
+      "second_visit_rejected_detail": [
+        "wikipedia: timed out"
+      ]
+    },
+    "spare-off": {
+      "n": 2,
+      "files": [
+        "main-web-01-spare-off.json",
+        "main-web-02-spare-off.json"
+      ],
+      "settled_mib": [
+        1883.4868621826172,
+        1985.2214660644531
+      ],
+      "settled_median": 1934.3541641235352,
+      "settled_spread": 101.73460388183594,
+      "settled_delta": 6.999565124511719,
+      "settled_delta_pct": 0.3631695552103884,
+      "settled_verdict": "noise",
+      "counts_median": {
+        "renderer": 15.0,
+        "extension": 1.0,
+        "gpu": 1.0,
+        "utility": 4.0,
+        "browser": 1.0,
+        "total": 22.0
+      },
+      "mib_by_kind_median": {
+        "browser": 103.1424446105957,
+        "gpu": 409.0639991760254,
+        "utility": 55.05894470214844,
+        "extension": 94.71263122558594,
+        "renderer": 1272.3761444091797
+      },
+      "extension_mib": [
+        99.61106872558594,
+        89.81419372558594
+      ],
+      "ublock_loaded": [
+        true,
+        true
+      ],
+      "blank_mib": [
+        334.61761474609375,
+        313.601806640625
+      ],
+      "timing": {
+        "responseStart": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.1797028282776885,
+          "delta_pct": 17.970282827768848,
+          "run_scores": [
+            1.2076014345523929,
+            0.9410422519904456
+          ],
+          "baseline_run_scores": [
+            1.01531678978233,
+            0.9366308709257086
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 1331.7499999850988,
+            "github": 836.7999999970198,
+            "guardian": 141.04999999701977,
+            "maps": 330.70000000298023,
+            "mdn": 7.4000000059604645,
+            "python": 34.6499999910593,
+            "reddit": 358.75,
+            "wikipedia": 398.79999999701977,
+            "youtube": 324.15000000596046
+          }
+        },
+        "domContentLoadedEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 2.138890783841874,
+          "delta_pct": 113.8890783841874,
+          "run_scores": [
+            2.8801855389402644,
+            1.1842873172318116
+          ],
+          "baseline_run_scores": [
+            0.8921186872984654,
+            1.058809798335034
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 2112.3499999940395,
+            "github": 1392.8999999910593,
+            "guardian": 982.0999999940395,
+            "maps": 909.1500000059605,
+            "mdn": 1268.1500000059605,
+            "python": 486.44999998807907,
+            "reddit": 1394.2999999970198,
+            "wikipedia": 9553.25,
+            "youtube": 1297.1000000089407
+          }
+        },
+        "loadEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 2.3728648249059,
+          "delta_pct": 137.28648249059,
+          "run_scores": [
+            2.9218905667980932,
+            1.5582339262321898
+          ],
+          "baseline_run_scores": [
+            0.965156317921341,
+            0.994348312835997
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 2117.199999988079,
+            "github": 1528.7999999970198,
+            "guardian": 1327.0,
+            "maps": 1269.2000000029802,
+            "mdn": 1270.6499999910593,
+            "python": 559.2999999821186,
+            "reddit": 4911.9000000059605,
+            "wikipedia": 29492.45000000298,
+            "youtube": 2418.550000011921
+          }
+        }
+      },
+      "second_visit_rejected": 0,
+      "second_visit_rejected_detail": []
+    },
+    "throttle-30s": {
+      "n": 2,
+      "files": [
+        "main-web-01-throttle-30s.json",
+        "main-web-02-throttle-30s.json"
+      ],
+      "settled_mib": [
+        2029.2386932373047,
+        1921.7693710327148
+      ],
+      "settled_median": 1975.5040321350098,
+      "settled_spread": 107.46932220458984,
+      "settled_delta": 48.14943313598633,
+      "settled_delta_pct": 2.4982135182074363,
+      "settled_verdict": "noise",
+      "counts_median": {
+        "renderer": 16.0,
+        "extension": 1.0,
+        "gpu": 1.0,
+        "utility": 4.0,
+        "browser": 1.0,
+        "total": 23.0
+      },
+      "mib_by_kind_median": {
+        "browser": 105.2049446105957,
+        "gpu": 423.4624824523926,
+        "utility": 54.17613220214844,
+        "renderer": 1299.143165588379,
+        "extension": 93.51730728149414
+      },
+      "extension_mib": [
+        89.56419372558594,
+        97.47042083740234
+      ],
+      "ublock_loaded": [
+        true,
+        true
+      ],
+      "blank_mib": [
+        369.25940704345703,
+        336.94676971435547
+      ],
+      "timing": {
+        "responseStart": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "wikipedia"
+          ],
+          "geomean_ratio": 1.181880626357753,
+          "delta_pct": 18.188062635775303,
+          "run_scores": [
+            0.9677478065934205,
+            1.3292400863872176
+          ],
+          "baseline_run_scores": [
+            1.0227139796556082,
+            0.9242358123606976
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 1095.8499999940395,
+            "github": 1366.0999999940395,
+            "guardian": 143.20000000298023,
+            "maps": 512.2999999970198,
+            "mdn": 8.550000011920929,
+            "python": 15.599999994039536,
+            "reddit": 321.75000001490116,
+            "youtube": 216.70000000298023
+          }
+        },
+        "domContentLoadedEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "wikipedia"
+          ],
+          "geomean_ratio": 1.398341956068526,
+          "delta_pct": 39.834195606852596,
+          "run_scores": [
+            1.2980840160396998,
+            1.4660814752102393
+          ],
+          "baseline_run_scores": [
+            0.8603683489911533,
+            1.0952250776183319
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 1687.4000000059605,
+            "github": 2067.5499999970198,
+            "guardian": 349.59999999403954,
+            "maps": 839.1000000089407,
+            "mdn": 175.75000001490116,
+            "python": 172.5,
+            "reddit": 1611.2000000029802,
+            "youtube": 1120.9000000059605
+          }
+        },
+        "loadEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "wikipedia"
+          ],
+          "geomean_ratio": 1.3216174313247382,
+          "delta_pct": 32.161743132473816,
+          "run_scores": [
+            1.2295414264575921,
+            1.3450545722702618
+          ],
+          "baseline_run_scores": [
+            0.9408633075458969,
+            1.019145159090089
+          ],
+          "verdict": "worse",
+          "per_page_ms": {
+            "bsky": 1692.3999999910593,
+            "github": 2127.75,
+            "guardian": 715.3500000089407,
+            "maps": 998.5499999970198,
+            "mdn": 185.80000001192093,
+            "python": 249.34999999403954,
+            "reddit": 4479.9000000059605,
+            "youtube": 1170.0
+          }
+        }
+      },
+      "second_visit_rejected": 1,
+      "second_visit_rejected_detail": [
+        "wikipedia: timed out"
+      ],
+      "background_mib": [
+        2020.8484802246094,
+        1948.9102249145508
+      ],
+      "background_median": 1984.87935256958,
+      "background_spread": 71.9382553100586,
+      "background_delta": 61.524227142333984,
+      "background_delta_pct": 3.198797056714487,
+      "background_verdict": "noise",
+      "background_renderers": [
+        16,
+        16
+      ],
+      "background_tab_states": [
+        {
+          "frozen": 6,
+          "discarded": 0
+        },
+        {
+          "frozen": 6,
+          "discarded": 0
+        }
+      ],
+      "reactivation_ms_median": 285.0,
+      "reactivation_ms_p90": 523,
+      "reactivation_ms_max": 927,
+      "reactivation_failures": 0
+    },
+    "tile-reclaim": {
+      "n": 2,
+      "files": [
+        "main-web-01-tile-reclaim.json",
+        "main-web-02-tile-reclaim.json"
+      ],
+      "settled_mib": [
+        1910.6742935180664,
+        1976.3009414672852
+      ],
+      "settled_median": 1943.4876174926758,
+      "settled_spread": 65.62664794921875,
+      "settled_delta": 16.133018493652344,
+      "settled_delta_pct": 0.8370550236075431,
+      "settled_verdict": "noise",
+      "counts_median": {
+        "renderer": 15.5,
+        "extension": 1.0,
+        "gpu": 1.0,
+        "utility": 4.0,
+        "browser": 1.0,
+        "total": 22.5
+      },
+      "mib_by_kind_median": {
+        "browser": 99.44705200195312,
+        "gpu": 438.3687210083008,
+        "utility": 53.21526336669922,
+        "renderer": 1267.3611373901367,
+        "extension": 85.09544372558594
+      },
+      "extension_mib": [
+        83.70481872558594,
+        86.48606872558594
+      ],
+      "ublock_loaded": [
+        true,
+        true
+      ],
+      "blank_mib": [
+        350.41554260253906,
+        345.00940704345703
+      ],
+      "timing": {
+        "responseStart": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 0.9993575372056963,
+          "delta_pct": -0.06424627943036887,
+          "run_scores": [
+            0.7627772695354856,
+            1.0895858970923706
+          ],
+          "baseline_run_scores": [
+            1.01531678978233,
+            0.9366308709257086
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 3073.7000000029802,
+            "github": 2324.8999999910593,
+            "guardian": 48.150000005960464,
+            "maps": 372.75,
+            "mdn": 2.9500000029802322,
+            "python": 23.950000017881393,
+            "reddit": 377.40000000596046,
+            "wikipedia": 149.09999999403954,
+            "youtube": 272.3500000089407
+          }
+        },
+        "domContentLoadedEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.1004480333319286,
+          "delta_pct": 10.044803333192863,
+          "run_scores": [
+            0.8157475961802167,
+            1.3129911239915235
+          ],
+          "baseline_run_scores": [
+            0.8921186872984654,
+            1.058809798335034
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 3533.75,
+            "github": 3955.499999985099,
+            "guardian": 209.0,
+            "maps": 564.0999999940395,
+            "mdn": 106.00000001490116,
+            "python": 105.80000001192093,
+            "reddit": 1487.1499999910593,
+            "wikipedia": 2962.2000000029802,
+            "youtube": 868.75
+          }
+        },
+        "loadEventEnd": {
+          "pages": [
+            "bsky",
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [],
+          "geomean_ratio": 1.0693758228461965,
+          "delta_pct": 6.937582284619648,
+          "run_scores": [
+            0.7321029421164817,
+            1.3548038266247067
+          ],
+          "baseline_run_scores": [
+            0.965156317921341,
+            0.994348312835997
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "bsky": 3537.749999985099,
+            "github": 4058.2000000029802,
+            "guardian": 566.5,
+            "maps": 675.75,
+            "mdn": 118.40000000596046,
+            "python": 151.55000001192093,
+            "reddit": 2419.75,
+            "wikipedia": 4205.0,
+            "youtube": 1037.3500000089407
+          }
+        }
+      },
+      "second_visit_rejected": 0,
+      "second_visit_rejected_detail": []
+    },
+    "webui-preload-off": {
+      "n": 2,
+      "files": [
+        "main-web-01-webui-preload-off.json",
+        "main-web-02-webui-preload-off.json"
+      ],
+      "settled_mib": [
+        1877.8473587036133,
+        1985.8323059082031
+      ],
+      "settled_median": 1931.8398323059082,
+      "settled_spread": 107.98494720458984,
+      "settled_delta": 4.485233306884766,
+      "settled_delta_pct": 0.23271448384299304,
+      "settled_verdict": "noise",
+      "counts_median": {
+        "renderer": 16.0,
+        "extension": 1.0,
+        "gpu": 1.0,
+        "utility": 4.0,
+        "browser": 1.0,
+        "total": 23.0
+      },
+      "mib_by_kind_median": {
+        "browser": 98.66580200195312,
+        "gpu": 442.2359085083008,
+        "utility": 55.16835403442383,
+        "renderer": 1236.0258293151855,
+        "extension": 99.74393844604492
+      },
+      "extension_mib": [
+        104.39238739013672,
+        95.09548950195312
+      ],
+      "ublock_loaded": [
+        true,
+        true
+      ],
+      "blank_mib": [
+        346.16558837890625,
+        348.89996337890625
+      ],
+      "timing": {
+        "responseStart": {
+          "pages": [
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "bsky"
+          ],
+          "geomean_ratio": 1.2179720297685563,
+          "delta_pct": 21.797202976855633,
+          "run_scores": [
+            1.2534456200240531,
+            1.1114797483886178
+          ],
+          "baseline_run_scores": [
+            1.0306311716366607,
+            0.9180699925515189
+          ],
+          "verdict": "noise",
+          "per_page_ms": {
+            "github": 898.6500000059605,
+            "guardian": 66.6499999910593,
+            "maps": 193.04999999701977,
+            "mdn": 7.200000017881393,
+            "python": 72.04999999701977,
+            "reddit": 350.54999999701977,
+            "wikipedia": 847.6000000089407,
+            "youtube": 204.34999999403954
+          }
+        },
+        "domContentLoadedEventEnd": {
+          "pages": [
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "bsky"
+          ],
+          "geomean_ratio": 1.4856080786029708,
+          "delta_pct": 48.56080786029708,
+          "run_scores": [
+            1.4042842407616085,
+            1.4662281772802839
+          ],
+          "baseline_run_scores": [
+            0.8918853056837758,
+            1.0530529589775735
+          ],
+          "verdict": "worse",
+          "per_page_ms": {
+            "github": 1531.7000000178814,
+            "guardian": 285.79999999701977,
+            "maps": 606.3499999940395,
+            "mdn": 251.1000000089407,
+            "python": 260.40000000596046,
+            "reddit": 1093.0,
+            "wikipedia": 11071.85000000894,
+            "youtube": 1343.75
+          }
+        },
+        "loadEventEnd": {
+          "pages": [
+            "github",
+            "guardian",
+            "maps",
+            "mdn",
+            "python",
+            "reddit",
+            "wikipedia",
+            "youtube"
+          ],
+          "excluded_pages": [
+            "bsky"
+          ],
+          "geomean_ratio": 1.730027999036648,
+          "delta_pct": 73.00279990366481,
+          "run_scores": [
+            1.5483577239068662,
+            1.8296373103251768
+          ],
+          "baseline_run_scores": [
+            0.9744673384919711,
+            0.9811867606957518
+          ],
+          "verdict": "worse",
+          "per_page_ms": {
+            "github": 1625.6000000089407,
+            "guardian": 2031.2999999970198,
+            "maps": 767.5,
+            "mdn": 253.50000001490116,
+            "python": 343.04999999701977,
+            "reddit": 3362.800000011921,
+            "wikipedia": 17513.65000000596,
+            "youtube": 1398.7999999970198
+          }
+        }
+      },
+      "second_visit_rejected": 1,
+      "second_visit_rejected_detail": [
+        "bsky: load timeout"
+      ]
+    }
+  },
+  "speedometer": {
+    "pa-lower-nonmain": {
+      "n": 1,
+      "scores": [
+        31.8
+      ],
+      "median": 31.8,
+      "spread": 0.0,
+      "valid_visibility": true,
+      "observed_busy": [
+        false
+      ],
+      "files": [
+        "speed-speedometer-01-pa-lower-nonmain.json"
+      ]
+    }
+  },
+  "pairs": {},
+  "rejected_attempts": [
+    {
+      "file": "main-web-01-memory-saver-forced-rejected1.json",
+      "config": "memory-saver-forced",
+      "invalid_pages": {
+        "github": "http 504"
+      },
+      "error": null
+    },
+    {
+      "file": "main-web-01-memory-saver-forced-rejected2.json",
+      "config": "memory-saver-forced",
+      "invalid_pages": {
+        "github": "http 504"
+      },
+      "error": null
+    }
+  ],
+  "rule": "Summarise ram_bench.py results into results/summary.json and Markdown tables.\n\nDecision rule: a difference is real only when the config's runs and the baseline's runs do\nnot overlap at all AND the gap between the closest runs is wider than either group's own\nspread. Non-overlap alone is the strictest rank test at 3 vs 3 (one-sided p = 1/20) but\nhappens by chance 1 time in 3 at 2 vs 2, hence the extra gap condition. Anything else is\nreported as \"noise\", whatever its median says."
+}
