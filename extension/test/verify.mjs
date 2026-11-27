@@ -26,7 +26,7 @@ const popupUrl = `chrome-extension://${run.extensionId}/popup.html`
 const isPopup = target => target.url() === popupUrl
 
 // Puppeteer's page.evaluate runs with a user gesture, which would hand the page
-// the transient activation a real Cmd+K user never gives it. Screenshot checks
+// the transient activation a real Cmd+E user never gives it. Screenshot checks
 // use this instead, so the copy is tested without activation.
 async function quietEval(expression) {
   const { result, exceptionDetails } = await pageCdp.send('Runtime.evaluate', {
@@ -42,13 +42,13 @@ async function visit(url) {
 }
 
 // A real accelerator: rawKeyDown with modifiers goes through the browser's
-// keyboard shortcut table, the same path as a physical Cmd+K.
+// keyboard shortcut table, the same path as a physical Cmd+E.
 async function pressCommandK(target = page) {
   const session = await target.createCDPSession()
   try {
     for (const type of ['rawKeyDown', 'keyUp']) {
       await session.send('Input.dispatchKeyEvent', {
-        type, modifiers: 4, key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75, nativeVirtualKeyCode: 40
+        type, modifiers: 4, key: 'e', code: 'KeyE', windowsVirtualKeyCode: 69, nativeVirtualKeyCode: 14
       })
     }
   } finally {
@@ -249,7 +249,7 @@ async function screenshotSticky() {
     debuggerAttachedAfter: attached, clipboard: copiedImage, fileBytes: bytes.length
   }
   results.screenshotSticky = result
-  assert.equal(metrics.pageHadActivation, false, 'the copy ran without user activation, like a real Cmd+K')
+  assert.equal(metrics.pageHadActivation, false, 'the copy ran without user activation, like a real Cmd+E')
   assert.equal(png.height, metrics.scrollHeight * dpr, 'PNG height = scrollHeight x DPR')
   assert.equal(png.width, metrics.scrollWidth * dpr, 'PNG width = scrollWidth x DPR')
   assert.equal(wrong, 0, `stitched rows match the stripe pattern ${JSON.stringify(firstWrong)}`)
@@ -528,7 +528,7 @@ async function barCheck() {
   await pressClosing(popup, 'Escape')
   await Promise.race([closed, delay(4000).then(() => { throw new Error('Esc did not close the bar') })])
 
-  // A page that claims Cmd+K for itself: does the browser shortcut still win?
+  // A page that claims Cmd+E for itself: does the browser shortcut still win?
   await visit('/cmdk.html')
   const contested = await openBar().then(async popup => { await popup.close(); return true }, () => false)
   const pageSawCommandK = await page.evaluate(() => window.pageSawCommandK)
@@ -541,7 +541,7 @@ async function barCheck() {
   await restrictedPopup.close()
   const commands = await (await run.worker()).evaluate(() => chrome.commands.getAll())
   const result = {
-    commands, openedWith: 'Cmd+K accelerator', focusedOnOpen: opened.focused, width: opened.width,
+    commands, openedWith: 'Cmd+E accelerator', focusedOnOpen: opened.focused, width: opened.width,
     items: opened.items.map(item => `${item.title} [${item.hint}]`), footer: opened.footer, queries,
     selectedAfterTwoDowns: moved, escClosed: true, contested: { barOpened: contested, pageSawCommandK },
     restricted: { url: page.url(), footer: restricted.footer, allDisabled: restricted.items.every(item => item.disabled), afterEnter }

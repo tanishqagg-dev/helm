@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Page that wants Cmd+K</title>
-<p>This page binds Cmd+K itself, like GitHub, Slack or Linear.</p>
+<title>Page that wants Cmd+E</title>
+<p>This page binds Cmd+E itself.</p>
 <script>
   window.pageSawCommandK = 0
   addEventListener('keydown', event => {
-    if (event.metaKey && event.key.toLowerCase() === 'k') {
+    if (event.metaKey && event.key.toLowerCase() === 'e') {
       event.preventDefault()
       pageSawCommandK++
     }

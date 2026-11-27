@@ -1,6 +1,6 @@
 # Helm Core
 
-Helm's built-in extension: the Cmd+K command bar, full-page screenshots and distraction hiding. Plain Manifest V3, vanilla JS, no build step, no network requests, no telemetry.
+Helm's built-in extension: the Cmd+E command bar, full-page screenshots and distraction hiding. Plain Manifest V3, vanilla JS, no build step, no network requests, no telemetry.
 
 It ships hidden, as a Chromium component extension loaded from the browser's resources.
 
@@ -12,7 +12,7 @@ It ships hidden, as a Chromium component extension loaded from the browser's res
 
 | File | Role |
 | --- | --- |
-| `manifest.json` | Permissions, `_execute_action` on Cmd+K, content scripts |
+| `manifest.json` | Permissions, `_execute_action` on Cmd+E, content scripts |
 | `popup.html`, `popup.css`, `popup.js` | The command bar (the toolbar popup) |
 | `actions.js` | Action registry for the command bar |
 | `site.js` | Which pages Helm Core may act on |
@@ -29,7 +29,7 @@ It ships hidden, as a Chromium component extension loaded from the browser's res
 
 ## Command bar
 
-Cmd+K (Ctrl+K elsewhere) is the suggested key for `_execute_action`, so it opens the popup on every page, `helium://` pages included. The toolbar button opens the same popup. There is no context menu and there are no per-feature shortcuts.
+Cmd+E (Ctrl+E elsewhere) is the suggested key for `_execute_action`, so it opens the popup on every page, `helium://` pages included. The toolbar button opens the same popup. There is no context menu and there are no per-feature shortcuts.
 
 The search field has focus on open. ↑/↓ (or Ctrl+N/Ctrl+P) move, Enter runs, Esc closes. Matching ranks exact aliases first, then title prefix, every-word prefix (`auto cl`), initials, word prefix, and finally loose subsequence for queries of three or more characters. The footer shows `host · N hidden · M auto-cleaned`.
 
@@ -141,7 +141,7 @@ Not requested: `tabs`, `activeTab`, `contextMenus`, `alarms`, `notifications`.
 
 ## Component extension notes (needs C++ in the fork)
 
-- **Toolbar action and Cmd+K.** Helm Core relies on `chrome.action` and `_execute_action`. Chromium keeps component extensions out of the extensions menu, and may also keep them out of the toolbar actions model and the shortcuts page. Check this in the fork. If the action is filtered out, allowlist this ID where `ToolbarActionsModel` and `CommandService` decide which extensions get a toolbar action and a keybinding. Also expect users to have no `helium://extensions/shortcuts` entry for rebinding Cmd+K, because hidden extensions are not listed there.
+- **Toolbar action and Cmd+E.** Helm Core relies on `chrome.action` and `_execute_action`. Chromium keeps component extensions out of the extensions menu, and may also keep them out of the toolbar actions model and the shortcuts page. Check this in the fork. If the action is filtered out, allowlist this ID where `ToolbarActionsModel` and `CommandService` decide which extensions get a toolbar action and a keybinding. Also expect users to have no `helium://extensions/shortcuts` entry for rebinding Cmd+E, because hidden extensions are not listed there.
 - **Debugger infobar.** Chromium shows "Helm Core started debugging this browser" while `chrome.debugger` is attached, unless the browser runs with `--silent-debugger-extension-api`. Exempt this ID from that infobar in `chrome/browser/extensions/api/debugger/debugger_api.cc`. In unpacked testing the page saw no viewport change matching an infobar, but I did not inspect the browser window itself.
 - **Debugger permission.** `debugger` is available to `extension`-type packages at any location. If the fork restricts it for component extensions, allowlist this ID.
 - **Dynamic content scripts.** Chromium clears them when an extension updates. `worker.js` re-registers `prehide.css` on `runtime.onInstalled` and `runtime.onStartup`. Confirm both events fire for the component load in Helm.
@@ -153,7 +153,7 @@ Not requested: `tabs`, `activeTab`, `contextMenus`, `alarms`, `notifications`.
 - Lazy-loaded images far below the fold may be blank in the capture.
 - During each `captureBeyondViewport` call the page sees resize events: `innerHeight` flips to 1 and back, 12 events on the 30,000 px page. Pages that re-layout on resize could differ slightly; the test page did not.
 - Chrome puts both PNG and uncompressed TIFF on the macOS pasteboard, so a 1394 × 60000 capture holds 334 MB of TIFF while it sits there. In testing it landed in about 0.5 s after the copy started. If a copy never finishes, the toast says "Copying…" for up to 60 s and then offers a Copy button; the file is saved either way.
-- Cmd+K belongs to the browser: on a page that binds Cmd+K itself (GitHub, Slack, Linear), the page never sees the key.
+- Cmd+E belongs to Helm. Sites keep Cmd+K (GitHub, Slack, Linear search). Helm takes over Chrome's own Cmd+E ("use selection for find"), and a page that binds Cmd+E itself never sees the key.
 
 ## Testing
 
@@ -165,7 +165,7 @@ node verify.mjs            # or: node verify.mjs bar screenshot fixed hitch hide
 
 Each run starts `/Applications/Helium.app` with a new `--user-data-dir` under `test/tmp/`, `--load-extension`, a pipe and a `--remote-debugging-port`. It only signals the process it started and deletes the profile afterwards.
 
-- **Cmd+K** is sent as a real accelerator (`Input.dispatchKeyEvent` with `rawKeyDown` and the Meta modifier).
+- **Cmd+E** is sent as a real accelerator (`Input.dispatchKeyEvent` with `rawKeyDown` and the Meta modifier).
 - **Clipboard.** The screenshot flow writes the real macOS clipboard. The harness snapshots the clipboard before each copy and restores it after. Restoring loses data the source app had promised but not yet written. The page is put in CDP focus emulation because the test window is not the frontmost app.
 - **Fake Hitch.** The stand-in host lives in a temp folder outside `~/Documents` and is deleted after the check.
 - **Results** go to `test/artifacts/results.json`, with the captured PNGs alongside.

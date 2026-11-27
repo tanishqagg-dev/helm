@@ -1,4 +1,4 @@
-// The command bar. Opened by the toolbar button or Cmd+K (_execute_action).
+// The command bar. Opened by the toolbar button or Cmd+E (_execute_action).
 import { collectActions } from './actions.js'
 import { siteAccess } from './site.js'
 
