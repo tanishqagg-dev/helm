@@ -1,0 +1,19 @@
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -227,12 +227,12 @@
+                           .command_id(IDC_FIND_NEXT),
+                       Item(IDS_EDIT_FIND_PREVIOUS_MAC)
+                           .command_id(IDC_FIND_PREVIOUS),
++                      // Helm: Cmd+E opens the command bar and Cmd+J the
++                      // agent panel (Helm Core), so these keep no shortcut.
+                       Item(IDS_EDIT_USE_SELECTION_MAC)
+-                          .action(@selector(copyToFindPboard:))
+-                          .key_equivalent(@"e", NSEventModifierFlagCommand),
++                          .action(@selector(copyToFindPboard:)),
+                       Item(IDS_EDIT_JUMP_TO_SELECTION_MAC)
+-                          .action(@selector(centerSelectionInVisibleArea:))
+-                          .key_equivalent(@"j", NSEventModifierFlagCommand),
++                          .action(@selector(centerSelectionInVisibleArea:)),
+               }),
+               Item(IDS_EDIT_SPELLING_GRAMMAR_MAC)
+                   .tag(IDC_SPELLCHECK_MENU)
