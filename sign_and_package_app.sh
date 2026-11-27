@@ -8,6 +8,11 @@ _packaging="out/Default/Helm Packaging"
 # signing. Each locale.pak is 0.5-1 MB; the full set is 52 MB on disk and
 # ~10 MB of the compressed DMG. Set HELM_ALL_LOCALES=1 to keep them all.
 "$_root_dir/utils/prune_locales.sh" "$_app" "$_root_dir/helm_locales.txt"
+# Helm: if SwiftShader's Vulkan ICD was still built, don't ship it (16 MB).
+# Chromium only loads it when the Metal GPU path is blocked.
+for f in "$_app"/Contents/Frameworks/*.framework/Versions/Current/Libraries/{libvk_swiftshader.dylib,vk_swiftshader_icd.json}; do
+  [ -e "$f" ] && { echo "helm: removing $(basename "$f")"; rm -f "$f"; }
+done
 
 if [ -n "${MACOS_CERTIFICATE_NAME:-}" ]; then
   if [ -n "${PROD_MACOS_SPECIAL_ENTITLEMENTS_PROFILE_PATH:-}" ]; then

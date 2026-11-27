@@ -1,0 +1,10 @@
+/* Registered by worker.js only for sites that have hidden-item rules. Holds the
+   page invisible until hide.js has applied them, so hidden items never flash.
+   If hide.js never answers, the animation shows the page after 600 ms anyway. */
+html:not([data-helm-core-ready]) {
+  visibility: hidden;
+  animation: helm-core-reveal 0s linear 600ms forwards;
+}
+@keyframes helm-core-reveal {
+  to { visibility: visible; }
+}

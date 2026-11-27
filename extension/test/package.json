@@ -1,0 +1,13 @@
+{
+  "name": "helm-core-test",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node verify.mjs"
+  },
+  "type": "module",
+  "dependencies": {
+    "pngjs": "^7.0.0",
+    "puppeteer-core": "^25.19.0"
+  },
+  "private": "true"
+}

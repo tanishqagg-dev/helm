@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Distraction fixture</title>
+<style>
+  article, aside { display: block; width: 320px; height: 100px; margin: 8px; background: #dedede; }
+</style>
+<button id="render">Re-render</button>
+<section id="host"></section>
+<aside data-testid="promo-rail" class="Rail_root__k2J9x">Trending now rail</aside>
+<script>
+  // Mimics a CSS-module app: every render gets new hashed class names, and the
+  // second render also swaps the order of the two cards.
+  let count = 0
+  const host = document.querySelector('#host')
+  function update() {
+    const promo = document.createElement('article')
+    promo.className = 'Promo_banner__' + (count++ ? 'pT41vLu' : 'gQ93zWx')
+    promo.textContent = 'Sponsored content to hide'
+    const sibling = document.createElement('article')
+    sibling.className = 'Story_card__' + (count > 1 ? 'Zx81q9' : 'Ab12c3')
+    sibling.textContent = 'Keep this other article'
+    host.replaceChildren(...(count > 1 ? [sibling, promo] : [promo, sibling]))
+  }
+  document.querySelector('#render').addEventListener('click', update)
+  update()
+  // What the reader sees in the first frame where the page is visible at all,
+  // to catch a flash of hidden items. An item counts as shown if it is not
+  // display:none while the root is visible.
+  const start = performance.now()
+  let frames = 0
+  const firstVisible = () => {
+    frames++
+    if (getComputedStyle(document.documentElement).visibility !== 'visible') return requestAnimationFrame(firstVisible)
+    window.firstFrame = Object.fromEntries([...document.querySelectorAll('article, aside')]
+      .map(element => [element.textContent, getComputedStyle(element).display === 'none' ? 'hidden' : 'shown']))
+    window.firstVisible = { frames, ms: Math.round(performance.now() - start) }
+  }
+  requestAnimationFrame(firstVisible)
+</script>
+</html>

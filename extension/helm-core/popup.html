@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Helm</title>
+<link rel="stylesheet" href="popup.css">
+<script type="module" src="popup.js"></script>
+<body>
+  <div class="search">
+    <input id="query" type="text" role="combobox" aria-expanded="true" aria-controls="list"
+      aria-autocomplete="list" aria-label="Search Helm actions" placeholder="Search Helm actions"
+      autocomplete="off" spellcheck="false">
+  </div>
+  <ul id="list" role="listbox" aria-label="Actions"></ul>
+  <footer>
+    <span id="site" role="status"></span>
+    <span class="keys"><kbd>↑</kbd><kbd>↓</kbd> move <kbd>↵</kbd> run <kbd>esc</kbd> close</span>
+  </footer>
+</body>
+</html>

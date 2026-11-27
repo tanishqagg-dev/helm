@@ -18,7 +18,7 @@ unmodified. Everything Helm adds sits on top.
 | Picture-in-picture | Sites can't block PiP any more (Netflix, Prime); a playing video pops out on its own when you switch tabs | `patches/helm/media/` |
 | Downloads | Parallel downloading on, with 6 connections instead of Chromium's 3 (which it leaves off on Mac) | `patches/helm/downloads/` |
 | Distractions | uBlock Origin also turns on AdGuard's popup-overlay, app-banner and other-annoyance lists by default | `patches/helm/ublock/` |
-| Download size | No SwiftShader, no Compose/Lens/on-device translation/Screen AI/DBSC/media remoting, no background mode, English UI only | `flags.macos.gn`, `helm_locales.txt`, `utils/prune_locales.sh` |
+| Download size | No SwiftShader Vulkan, Screen AI, DBSC, media remoting or Drive PDF saving; English UI only | `flags.macos.gn`, `helm_locales.txt`, `utils/prune_locales.sh` |
 | Helm Core | Built-in extension: full-page screenshots, hide distractions, Cmd+K command bar, Hitch link | `extension/helm-core/` |
 | RAM | Measured runtime settings (in progress) | `bench/` |
 

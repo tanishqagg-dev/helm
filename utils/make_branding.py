@@ -341,6 +341,12 @@ def main():
         'supported-platforms': {'squares': 'shared'},
     }, indent=2) + '\n')
 
+    # Helm Core (built-in extension) toolbar and extension-page icons
+    icons = ROOT / 'extension' / 'helm-core' / 'icons'
+    icons.mkdir(parents=True, exist_ok=True)
+    for size in (16, 32, 48, 128):
+        tile(glow, glyph_mask(normalize(raw, size, 0.20), size), size).save(icons / f'helm-{size}.png')
+
     # Contact sheet for review
     sheet = Image.new('RGBA', (1100, 300), (20, 20, 24, 255))
     sheet.paste(Image.open(BRANDING / 'app_icon' / 'raw.png'), (20, 22))

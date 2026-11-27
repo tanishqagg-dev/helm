@@ -3,7 +3,7 @@ v8_symbol_level=0
 enable_iterator_debugging=false
 enable_mse_mpeg2ts_stream_parser=true
 enable_rust=true
-enable_swiftshader=false
+enable_swiftshader=true
 enable_updater=false
 fatal_linker_warnings=false
 ffmpeg_branding="Chrome"
@@ -16,18 +16,20 @@ use_sysroot=false
 use_siso=true
 
 # --- Helm: smaller download, fewer background processes ---------------------
-# Each arg below was checked against the Chromium 158 .gni files that declare
-# it. SwiftShader is a software GPU used only when the real GPU is blocked;
-# every Apple Silicon Mac has Metal, and it saves 16 MB on disk.
+# Every switch here passed `gn gen --fail-on-unused-args` on Chromium 158 in
+# the gn-check workflow (2026-11-28). Tried and rejected, because Chromium's
+# own test targets assert they're on: enable_lens_desktop, enable_compose,
+# enable_on_device_translation, enable_background_mode. enable_swiftshader=false
+# leaves unresolved deps. Helium already turns those features off at runtime.
+#
+# SwiftShader's Vulkan backend (libvk_swiftshader.dylib, 16 MB) is only a
+# software fallback for a blocked GPU; every Apple Silicon Mac has Metal.
 enable_swiftshader_vulkan=false
-# Google-only features that Helium already keeps switched off at runtime:
-enable_compose=false
-enable_lens_desktop=false
-enable_on_device_translation=false
+# Screen AI (Google's OCR/main-content model service, downloaded on demand)
 enable_screen_ai_service=false
+# Google device-bound session credentials
 enable_bound_session_credentials=false
+# "Save PDF to Google Drive"
 enable_pdf_save_to_drive=false
 # Cast media remoting (sending a tab's video to a Chromecast)
 enable_media_remoting=false
-# No hidden "keep running in the background" mode: quitting Helm frees all RAM
-enable_background_mode=false

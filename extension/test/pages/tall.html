@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Tall sticky fixture</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  header { position: sticky; top: 0; height: 48px; background: #f00040; z-index: 2; }
+  main { display: flex; height: 29952px; overflow: hidden; }
+  .col { flex: 1; }
+</style>
+<header></header>
+<main><div class="col" id="left"></div><div class="col" id="right"></div></main>
+<script>
+  // Left column repeats every 47 CSS px, right every 61, so a gap or a doubled
+  // row at any tile seam shows up as a wrong color in at least one column.
+  const colors = ['#17416b', '#305484', '#e8bd32', '#228c63']
+  function fill(column, heights) {
+    const fragment = document.createDocumentFragment()
+    for (let y = 0, i = 0; y < 29952; i++) {
+      const stripe = document.createElement('div')
+      stripe.style.cssText = `height:${heights[i % 4]}px;background:${colors[i % 4]}`
+      fragment.append(stripe)
+      y += heights[i % 4]
+    }
+    column.append(fragment)
+  }
+  fill(document.getElementById('left'), [9, 12, 12, 14])
+  fill(document.getElementById('right'), [11, 17, 13, 20])
+  window.resizes = []
+  addEventListener('resize', () => resizes.push(innerHeight))
+</script>
+</html>

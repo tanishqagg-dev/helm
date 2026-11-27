@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Auto-clean fixture</title>
+<style>
+  body { margin: 0; font: 16px/1.4 system-ui, sans-serif; }
+  .Header_root__x7f2 { position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: 1000; display: flex;
+    gap: 16px; align-items: center; padding: 0 16px; background: #0b0f2a; color: #fff; }
+  .Header_root__x7f2 a { color: inherit; }
+  main { padding: 140px 16px 16px; }
+  #player { display: block; width: 480px; height: 270px; background: #000; }
+  .tall { height: 5000px; }
+  #onetrust-banner-sdk { position: fixed; left: 0; right: 0; bottom: 0; padding: 20px; background: #fff;
+    border-top: 1px solid #ccc; z-index: 99999; }
+  .nl-overlay { position: fixed; inset: 0; z-index: 5000; display: grid; place-items: center; }
+  .nl-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / .5); z-index: 4999; }
+  .nl-box { width: 420px; padding: 24px; background: #fff; }
+  .app-banner { position: fixed; top: 56px; left: 0; right: 0; height: 64px; background: #eef; z-index: 900; }
+  #floating { width: 320px; height: 180px; background: #222; }
+  #floating.mini { position: fixed; right: 16px; bottom: 16px; z-index: 800; }
+  .signin { position: fixed; left: 16px; bottom: 140px; width: 260px; padding: 12px; background: #fff;
+    border: 1px solid #ccc; z-index: 700; }
+  .help { position: fixed; right: 16px; top: 140px; width: 240px; padding: 12px; background: #fff;
+    border: 1px solid #ccc; z-index: 700; }
+  body.modal-open { overflow: hidden; }
+</style>
+<header class="Header_root__x7f2"><a href="#">Home</a><a href="#">News</a><a href="#">Sport</a>
+  <a href="#">Get the app</a><a href="#">Subscribe</a></header>
+<main>
+  <h1>Article headline</h1>
+  <video id="player" muted loop playsinline></video>
+  <p>Inline signup, not fixed: <input type="email" placeholder="email"> Subscribe to our newsletter</p>
+  <div class="tall"></div>
+  <div id="floating"><video muted playsinline></video></div>
+</main>
+<div class="signin" id="signin">Subscribers sign in<br>
+  <input type="email" placeholder="Email"><input type="password" placeholder="Password"><button>Sign in</button></div>
+<div class="help" id="help">Subscribe to updates <input id="helpEmail" type="email" placeholder="you@example.com"></div>
+<script>
+  const add = html => document.body.insertAdjacentHTML('beforeend', html)
+  // The reader is typing in this panel, so auto-clean must leave it alone.
+  document.getElementById('helpEmail').focus()
+  setTimeout(() => scrollTo(0, 250), 150)
+  setTimeout(() => {
+    add(`<div class="nl-backdrop"></div><div class="nl-overlay" id="newsletter"><div class="nl-box">
+      <h2>Join our newsletter</h2><p>Get the best stories every morning.</p>
+      <input type="email" placeholder="Enter your email"><button>Subscribe</button></div></div>`)
+    // The position:fixed body trick that modal libraries use to freeze scrolling.
+    document.body.style.top = `-${scrollY}px`
+    document.body.style.position = 'fixed'
+    document.body.style.width = '100%'
+    document.body.classList.add('modal-open')
+  }, 300)
+  setTimeout(() => {
+    add(`<div id="onetrust-banner-sdk" role="region" aria-label="Cookie banner">We use cookies to improve your
+      experience. <button>Accept all</button> <button>Reject all</button> <a href="#">Manage preferences</a></div>`)
+    document.documentElement.style.overflow = 'hidden'
+  }, 600)
+  setTimeout(() => add(`<div class="app-banner" id="appbanner">This story is better in the app.
+    <a href="#">Open in app</a></div>`), 900)
+  // A player that floats into the corner once you scroll past it, and docks back.
+  addEventListener('scroll', () => {
+    const floating = document.getElementById('floating')
+    if (scrollY > 1500) floating.classList.add('mini')
+    else if (scrollY < 600) floating.classList.remove('mini')
+  })
+</script>
+</html>

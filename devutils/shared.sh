@@ -28,6 +28,17 @@ helm_onboarding() {
      --node-linker hoisted) || return
 }
 
+# Helm: copy the Helm Core extension (extension/helm-core) into
+# components/helm_core and generate its BUILD.gn (every file becomes a pak
+# resource) and extension_ids.h. patches/helm/core/helm-core-component.patch
+# registers it as a hidden component extension, like Helium's extstore_fixups.
+helm_core_sources() {
+  local src="$_root_dir/extension/helm-core" dest="$_src_dir/components/helm_core"
+  rm -rf "$dest" && mkdir -p "$dest" || return
+  rsync -a --exclude README.md --exclude .DS_Store "$src/" "$dest/" || return
+  python3 "$_root_dir/utils/helm_core_gn.py" "$dest" || return
+}
+
 # Helm: brand assets from resources/helm/ (made by utils/make_branding.py)
 # replace Helium's in the same slots. Runs after helium_resources, so Helm wins.
 helm_resources() {
@@ -67,6 +78,7 @@ prepare_sources() {
   rm -rf "$_src_dir/out"
   fetch_sources "${1:-true}" || return
   helm_onboarding || return
+  helm_core_sources || return
 
   mkdir -p "$_out_dir"
   python3 "$_main_repo/utils/prune_binaries.py" --keep-build-dependencies "$_src_dir" "$_main_repo/pruning.list"

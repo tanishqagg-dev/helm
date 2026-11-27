@@ -1,0 +1,66 @@
+/* Colors from brand/brandkit/BRAND.md: Paper, Midnight, Signal Blue, Ember.
+   Tints are mixes of those colors, nothing else. */
+:root {
+  color-scheme: light dark;
+  --paper: #F7F5F0;
+  --midnight: #0B0F2A;
+  --signal: #1F4BFF;
+  --ember: #FF2D3A;
+  --bg: var(--paper);
+  --fg: var(--midnight);
+  --muted: color-mix(in srgb, var(--midnight) 56%, var(--paper));
+  --line: color-mix(in srgb, var(--midnight) 10%, var(--paper));
+  --selected: color-mix(in srgb, var(--signal) 11%, var(--paper));
+  --key: color-mix(in srgb, var(--midnight) 7%, var(--paper));
+  --error: color-mix(in srgb, var(--ember) 78%, var(--midnight));
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: var(--midnight);
+    --fg: var(--paper);
+    --muted: color-mix(in srgb, var(--paper) 58%, var(--midnight));
+    --line: color-mix(in srgb, var(--paper) 11%, var(--midnight));
+    --selected: color-mix(in srgb, var(--signal) 34%, var(--midnight));
+    --key: color-mix(in srgb, var(--paper) 10%, var(--midnight));
+    --error: color-mix(in srgb, var(--ember) 70%, var(--paper));
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); }
+/* Chromium's extension-page stylesheet sets body { font-size: 75% }; override it here. */
+body { width: 560px; font: 13px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+
+.search { border-bottom: 1px solid var(--line); }
+#query {
+  display: block; width: 100%; height: 50px; padding: 0 18px; border: 0; outline: 0;
+  background: transparent; color: inherit; font: inherit; font-size: 16px; caret-color: var(--signal);
+}
+#query::placeholder { color: var(--muted); }
+
+#list { list-style: none; margin: 0; padding: 6px; max-height: 360px; overflow-y: auto; }
+#list li[role=option] {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  height: 36px; padding: 0 12px; border-radius: 7px; cursor: default;
+}
+#list li[aria-selected=true] { background: var(--selected); }
+#list li[aria-disabled=true] .title { color: var(--muted); }
+.hint { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.group { padding: 10px 12px 4px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+.group:first-child { padding-top: 4px; }
+.empty { padding: 14px 12px; color: var(--muted); }
+
+footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  min-height: 34px; padding: 0 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px;
+}
+#site { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#site[data-tone=error] { color: var(--error); }
+#site[data-tone=note] { color: var(--fg); }
+.keys { white-space: nowrap; }
+kbd {
+  display: inline-block; min-width: 18px; margin: 0 2px; padding: 1px 4px; border-radius: 4px;
+  background: var(--key); color: var(--fg); font: inherit; font-size: 11px; text-align: center;
+}
+body[data-busy] #list { opacity: .6; }
