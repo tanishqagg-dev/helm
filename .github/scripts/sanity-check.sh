@@ -34,7 +34,8 @@ if [ "$_check" = "substitution" ]; then
         -r "$_main_repo/domain_regex.list" \
         -f "$_main_repo/domain_substitution.list" "$_src_dir"
 
-    grep -q Helium "$_src_dir/components/omnibox_strings.grdp"
+    python3 "$_root_dir/utils/helm_name_substitution.py" --sub -t "$_src_dir"
+    grep -q Helm "$_src_dir/components/omnibox_strings.grdp"
     exit 0
 fi
 

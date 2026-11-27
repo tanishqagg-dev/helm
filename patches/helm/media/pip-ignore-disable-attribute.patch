@@ -1,0 +1,14 @@
+--- a/third_party/blink/renderer/modules/document_picture_in_picture/picture_in_picture_controller_impl.cc
++++ b/third_party/blink/renderer/modules/document_picture_in_picture/picture_in_picture_controller_impl.cc
+@@ -126,8 +126,9 @@
+   if (!video_element.HasVideo())
+     return Status::kVideoTrackNotAvailable;
+ 
+-  if (video_element.FastHasAttribute(html_names::kDisablepictureinpictureAttr))
+-    return Status::kDisabledByAttribute;
++  // Helm: the user decides what plays in picture-in-picture, not the site.
++  // `disablePictureInPicture` is still reflected to script but no longer
++  // blocks the browser's PiP controls (Netflix, Prime Video, etc.).
+ 
+   if (video_element.IsInAutoPIP())
+     return Status::kAutoPipAndroid;

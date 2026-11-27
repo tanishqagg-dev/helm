@@ -14,6 +14,14 @@ helium_resources() {
   python3 "$_main_repo/utils/generate_resources.py" "$_main_repo/resources/generate_resources.txt" "$_main_repo/resources"
   python3 "$_main_repo/utils/replace_resources.py" "$_root_dir/resources/platform_resources.txt" "$_root_dir/resources" "$_src_dir"
   python3 "$_main_repo/utils/replace_resources.py" "$_main_repo/resources/helium_resources.txt" "$_main_repo/resources" "$_src_dir"
+  helm_resources
+}
+
+# Helm: brand assets from resources/helm/ (made by utils/make_branding.py)
+# replace Helium's in the same slots. Runs after helium_resources, so Helm wins.
+helm_resources() {
+  python3 "$_main_repo/utils/generate_resources.py" "$_root_dir/resources/helm_generate.txt" "$_root_dir/resources"
+  python3 "$_main_repo/utils/replace_resources.py" "$_root_dir/resources/helm_resources.txt" "$_root_dir/resources" "$_src_dir"
 }
 
 fetch_sources() {
@@ -54,6 +62,8 @@ prepare_sources() {
   python3 "$_main_repo/utils/patches.py" apply "$_src_dir" "$_main_repo/patches" "$_root_dir/patches"
   python3 "$_main_repo/utils/domain_substitution.py" apply -r "$_main_repo/domain_regex.list" -f "$_main_repo/domain_substitution.list" "$_src_dir"
   python3 "$_main_repo/utils/name_substitution.py" --sub -t "$_src_dir"
+  # Helm: second pass, Helium -> Helm in user-visible strings (keeps .xtb IDs in sync)
+  python3 "$_root_dir/utils/helm_name_substitution.py" --sub -t "$_src_dir"
   python3 "$_main_repo/utils/i18n_apply.py" -t "$_src_dir"
   python3 "$_main_repo/utils/helium_version.py" \
     --tree "$_main_repo" --platform-tree "$_root_dir" --chromium-tree "$_src_dir"

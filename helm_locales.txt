@@ -1,0 +1,6 @@
+# UI languages shipped inside the Helm DMG (macOS .lproj names).
+# Everything else is removed at packaging time to keep the download small.
+# Web pages in any language still work; this only affects Helm's own menus.
+# Add a line to ship another language. HELM_ALL_LOCALES=1 keeps all 55.
+en
+en_GB

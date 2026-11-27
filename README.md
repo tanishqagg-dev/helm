@@ -1,36 +1,97 @@
-# helium-macos
-macOS packaging & development tooling for the
-[Helium Browser](https://github.com/imputnet/helium).
+# Helm
 
-## Building and development
-macOS is our primary development platform, so it's the recommended environment
-for developing new Helium features.
+The browser your agents can steer. Helm by Overboard.
 
-[> See docs/building.md](docs/building.md)
+Helm is a fork of [Helium](https://github.com/imputnet/helium), which itself
+builds on ungoogled-chromium. This repo started as a copy of
+[helium-macos](https://github.com/imputnet/helium-macos) with its full git
+history (remote `upstream`), so Helium releases can be merged in. Helium's
+core patch set comes in as the `helium-chromium` submodule, pinned and
+unmodified. Everything Helm adds sits on top.
 
-## Contributing
-Before contributing to this repo, please read the guidelines in the main repo's
-[CONTRIBUTING.md](https://github.com/imputnet/helium/blob/main/CONTRIBUTING.md).
+## What Helm changes
 
-## Credits
+| Area | Change | Where |
+|---|---|---|
+| Name | Helium → Helm in the UI and translations, `helm://` pages, bundle id `company.overboard.helm`, its own profile folder, Helium's crash server and update feed unhooked | `patches/helm/core/rebrand-helium-to-helm.patch`, `utils/helm_name_substitution.py` |
+| Brand | The h-sail icon in every slot Helium brands (Dock, tab strip, omnibox, settings), plus the macOS 26 Icon Composer icon | `resources/helm/`, `utils/make_branding.py`, `utils/helm_glyph.py`, `utils/compile_mac_icon.sh` |
+| Picture-in-picture | Sites can't block PiP any more (Netflix, Prime); a playing video pops out on its own when you switch tabs | `patches/helm/media/` |
+| Downloads | Parallel downloading on, with 6 connections instead of Chromium's 3 (which it leaves off on Mac) | `patches/helm/downloads/` |
+| Distractions | uBlock Origin also turns on AdGuard's popup-overlay, app-banner and other-annoyance lists by default | `patches/helm/ublock/` |
+| Download size | No SwiftShader, no Compose/Lens/on-device translation/Screen AI/DBSC/media remoting, no background mode, English UI only | `flags.macos.gn`, `helm_locales.txt`, `utils/prune_locales.sh` |
+| Helm Core | Built-in extension: full-page screenshots, hide distractions, Cmd+K command bar, Hitch link | `extension/helm-core/` |
+| RAM | Measured runtime settings (in progress) | `bench/` |
 
-### Depot
-Big thank you to [Depot](https://depot.dev/) for sponsoring our runners,
-which handle the macOS builds of Helium. Their high-performance infrastructure
-lets us compile, package, and release new builds of Helium within hours,
-not days.
+### Size, measured
 
-### ungoogled-chromium-macos
-This repo is based on
-[ungoogled-chromium-macos](https://github.com/ungoogled-software/ungoogled-chromium-macos),
-but heavily modified for Helium. Special thanks to everyone behind
-ungoogled-chromium, they made working with Chromium infinitely easier.
+Measured by repacking the installed Helium 0.22.4.1 (arm64) into a ULMO DMG
+with `hdiutil` (Helium's official DMG, made with `pkg-dmg`, is 118.9 MB, so
+compare the differences, not the absolute numbers):
 
-## License
-All code, patches, modified portions of imported code or patches, and
-any other content that is unique to Helium and not imported from other
-repositories is licensed under GPL-3.0. See [LICENSE](LICENSE).
+| Build | DMG |
+|---|---|
+| Helium, repacked as-is | 130.1 MB |
+| without SwiftShader | 125.2 MB |
+| also English-only UI | 115.1 MB |
 
-Any content imported from other projects retains its original license (for
-example, any original unmodified code imported from ungoogled-chromium remains
-licensed under their [BSD 3-Clause license](LICENSE.ungoogled_chromium)).
+The build-flag removals shrink the main framework binary too, but that can
+only be measured after the first CI build.
+
+## Building
+
+A Chromium build needs about 100 GB of disk and many hours, so Helm builds on
+GitHub Actions. That's Helium's own phased workflow: each job runs up to
+6 hours and the next one resumes. Run **Actions → Build macOS binaries of
+Helm** with `do-release` ticked to publish a DMG. It builds arm64 only and is
+ad-hoc signed until there's an Apple Developer ID, so open it the first time
+with right-click → Open.
+
+On a Mac with enough disk, `./build.sh` still works (see `docs/building.md`).
+
+## Writing Helm patches without a Chromium checkout
+
+`utils/minitree.py` downloads only the Chromium files a patch touches (at the
+version in `helium-chromium/chromium_version.txt`), then applies every Helium
+and platform patch to them in series order:
+
+```bash
+# Get files exactly as Helium leaves them, edit, then diff into patches/helm/
+python3 utils/minitree.py /tmp/tree path/to/file.cc
+# Check that all Helm patches apply on top of Helium
+python3 utils/minitree.py --check-helm /tmp/check
+# Rewrite Helm patches so they apply at exact line numbers (CI rejects offsets)
+python3 utils/minitree.py --refresh-helm /tmp/refresh
+```
+
+## Brand assets
+
+```bash
+python3 utils/make_branding.py      # glyph + glow → every branding slot
+./utils/compile_mac_icon.sh         # Icon Composer → Assets.car + app.icns (Xcode 26)
+```
+
+The glyph is built from geometry in `utils/helm_glyph.py`: one stroke weight,
+concentric arches, and a constant gap between mast and sail. Its proportions
+come from the approved render in `../brand/brandkit/helm-icon.png`. The glow is
+a 36-blob least-squares fit of that render, saved as
+`resources/helm/glow.json` so the onboarding animation can use the same
+colours.
+
+## Before a public release
+
+- Helium services (`services.helium.imput.net`) are still the default for the
+  opt-in extension proxy and filter-list updates. Run Helm's own or turn the
+  default off. Helium's infrastructure isn't ours to lean on at scale.
+- The onboarding page is still Helium's (`components/helium_onboarding`).
+- Get an update feed and a Developer ID for signing and notarisation.
+- Language packs as downloads instead of English-only.
+
+## Credits and license
+
+Helm is built on [Helium](https://github.com/imputnet/helium) by imput and on
+[ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium).
+
+All code, patches and other content unique to Helm or Helium is licensed under
+GPL-3.0; see [LICENSE](LICENSE). Content imported from other projects keeps
+its original license (for example ungoogled-chromium's
+[BSD 3-Clause license](LICENSE.ungoogled_chromium)).

@@ -1,72 +1,54 @@
 {
-  "features" : [
-    "specular-location"
-  ],
-  "fill-specializations" : [
+  "fill": {
+    "solid": "srgb:0.04314,0.05882,0.16471,1.00000"
+  },
+  "groups": [
     {
-      "value" : {
-        "linear-gradient" : [
-          "display-p3:0.05490,0.11373,0.36863,1.00000",
-          "display-p3:0.33333,0.40784,0.85098,1.00000"
-        ]
-      }
-    },
-    {
-      "appearance" : "dark",
-      "value" : "automatic"
-    }
-  ],
-  "groups" : [
-    {
-      "layers" : [
+      "layers": [
         {
-          "fill-specializations" : [
-            {
-              "value" : {
-                "solid" : "srgb:0.98431,0.98824,1.00000,1.00000"
-              }
-            },
-            {
-              "appearance" : "tinted",
-              "value" : {
-                "solid" : "srgb:0.98431,0.98824,1.00000,1.00000"
-              }
-            }
-          ],
-          "glass" : true,
-          "hidden" : false,
-          "image-name" : "logo.svg",
-          "name" : "logo",
-          "opacity-specializations" : [
-            {
-              "value" : 1
-            },
-            {
-              "appearance" : "dark",
-              "value" : 0.96
-            }
-          ],
-          "position" : {
-            "scale" : 1.45,
-            "translation-in-points" : [
+          "glass": true,
+          "image-name": "logo.svg",
+          "name": "glyph",
+          "fill": {
+            "solid": "srgb:0.96863,0.96078,0.94118,1.00000"
+          },
+          "position": {
+            "scale": 2.75,
+            "translation-in-points": [
               0,
               0
             ]
           }
         }
       ],
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.2
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
       },
-      "specular" : "inside",
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.5
+      "specular": "inside",
+      "translucency": {
+        "enabled": false,
+        "value": 0.0
       }
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "glow.png",
+          "name": "glow",
+          "position": {
+            "scale": 1.0,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
     }
   ],
-  "supported-platforms" : {
-    "squares" : "shared"
+  "supported-platforms": {
+    "squares": "shared"
   }
 }

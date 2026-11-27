@@ -9,3 +9,12 @@ build/
 resources/generated/
 
 .direnv/
+
+# Helm
+bench/.venv/
+bench/tmp/
+bench/.bench.lock
+extension/test/node_modules/
+extension/test/tmp/
+extension/keys/
+resources/helm/contact-sheet.png
