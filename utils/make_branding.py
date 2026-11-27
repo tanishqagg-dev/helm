@@ -341,11 +341,37 @@ def main():
         'supported-platforms': {'squares': 'shared'},
     }, indent=2) + '\n')
 
+    # New-tab favicon (replaces Helium's asterisk): the h-sail in the same
+    # neutral grey as Chromium's other page favicons.
+    favs = OUT / 'favicons'
+    favs.mkdir(exist_ok=True)
+    for size in (16, 32):
+        solid_glyph(glyph_mask(normalize(raw, size, 0.06), size), (0x3C, 0x40, 0x43)).save(favs / f'favicon_ntp_{size}.png')
+
     # Helm Core (built-in extension) toolbar and extension-page icons
     icons = ROOT / 'extension' / 'helm-core' / 'icons'
     icons.mkdir(parents=True, exist_ok=True)
     for size in (16, 32, 48, 128):
         tile(glow, glyph_mask(normalize(raw, size, 0.20), size), size).save(icons / f'helm-{size}.png')
+
+    # DMG background: Helium's layout (app on top, arrows down to
+    # Applications) re-coloured with the Helm glow. The blob's shape comes from
+    # Helium's art; the colour comes from the fitted glow.
+    helium_bg = ROOT / 'resources' / 'dmg_background.helium.png'
+    if not helium_bg.exists():
+        shutil.copy(ROOT / 'resources' / 'dmg_background.png', helium_bg)
+    src = np.asarray(Image.open(helium_bg).convert('RGB')).astype(np.float32) / 255
+    h, w, _ = src.shape
+    shape = np.clip((1 - src[..., 0]) * 1.25, 0, 1)            # blue blob: low red
+    g = np.asarray(render_glow(spec, 256).resize((w, h), Image.LANCZOS)).astype(np.float32) / 255
+    lum = g.mean(-1, keepdims=True)
+    g = np.clip(g + (0.42 - lum).clip(0) * 1.6 * np.array([0.55, 0.45, 1.0]), 0, 1)  # lift the night band to violet
+    out = (1 - shape[..., None]) + shape[..., None] * g
+    img = Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8)).convert('RGBA')
+    d = ImageDraw.Draw(img)
+    for cy in (480, 538, 596):                                  # the three chevrons
+        d.line([(322, cy - 12), (350, cy + 14), (378, cy - 12)], fill=(247, 245, 240, 235), width=6, joint='curve')
+    img.convert('RGB').save(ROOT / 'resources' / 'dmg_background.png')
 
     # Contact sheet for review
     sheet = Image.new('RGBA', (1100, 300), (20, 20, 24, 255))
