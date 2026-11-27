@@ -133,6 +133,9 @@ write_gn_args() {
       # Helm: no debug symbols in dev builds; saves ~15 GB on a laptop disk
       sed -e s/is_official_build/is_component_build/ -e 's/^symbol_level=1$/symbol_level=0/' "$args" > "$args.tmp"
       mv "$args.tmp" "$args"
+      # Helm: Chromium 158's precompiled headers break with its clang 24
+      # ("missing 'export module' declaration"); official builds skip PCH too.
+      echo 'enable_precompiled_headers=false' >> "$args"
     fi
   fi
 
