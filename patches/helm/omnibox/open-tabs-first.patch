@@ -1,0 +1,24 @@
+--- a/components/omnibox/browser/autocomplete_controller.cc
++++ b/components/omnibox/browser/autocomplete_controller.cc
+@@ -1915,6 +1915,21 @@
+     bool perform_tab_match = is_android ? done() : true;
+     if (perform_tab_match) {
+       internal_result_.ConvertOpenTabMatches(provider_client_.get(), &input_);
++      // Helm: open tabs first, right under the default suggestion, so the tab
++      // you're after isn't buried under history and searches (UI council).
++      // Only within the first group, so sections keep their order, and the
++      // default match stays where Enter expects it.
++      if (internal_result_.size() > 2) {
++        auto first = internal_result_.begin() + 1;
++        const auto group = internal_result_.begin()->suggestion_group_id;
++        auto last = std::find_if(
++            first, internal_result_.end(), [&](const AutocompleteMatch& m) {
++              return m.suggestion_group_id != group;
++            });
++        std::stable_partition(first, last, [](const AutocompleteMatch& m) {
++          return m.has_tab_match.value_or(false);
++        });
++      }
+     }
+ 
+     internal_result_.AttachPedalsToMatches(input_, *provider_client_);
