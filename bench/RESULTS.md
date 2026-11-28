@@ -128,6 +128,30 @@ getting 60 BeginFrames/s and ticking animations: the visible page itself is anim
 with tabs open is set by what the visible page animates, which is the same for every browser.
 The browser lever left is frame rate (candidate 3).
 
+## Candidate 3: cap frame rate when nobody needs it (campaign `energysaver`, 2026-11-29)
+
+Chromium's Energy Saver caps every frame sink at 30 fps (`content::StartThrottlingAllFrameSinks`;
+Helium adds `--energy-saver-fps-limit`) and puts V8 into battery-saver mode. Helium ships it in its
+default "below 20% battery" state, so on AC power it never runs. Forced on through Local State
+(`performance_tuning.battery_saver_mode.state = 3`) on Helium's own binary, `longidle`, n = 4 each:
+
+| metric | Helium | Helium, Energy Saver on | difference |
+|---|---|---|---|
+| idle CPU power, 6 to 8 min | 49.0 mW | 28.4 mW | **−42% [−54, −21], p = 0.03, real** |
+| idle CPU power, 1 to 3 min | 49.1 mW | 30.2 mW | **−38% [−50, −25], p = 0.03, real** |
+| idle wakeups, 6 to 8 min | 175/s | 161/s | **−8% [−10, −7], real** |
+| idle CPU, 6 to 8 min | 7.3% | 5.3% | −28% [−44, −3], p = 0.06, noise |
+| memory at 8 min | 1929 MB | 1833 MB | −5%, noise |
+
+Where it comes from (medians, 6 to 8 min): GPU process 30.6 → 17.9 mW, renderers 16.5 → 10.2 mW. The
+GPU process still wakes about 115 times a second: its display link keeps ticking at 120 Hz and
+drops the extra frames, which is a further lever.
+
+The cost is real: 30 fps for everything, including scrolling and video, whenever it's on. So
+it's **not shipped as a default**. The shippable form is a Helm policy that caps only while nobody
+is using the browser (no input for a few seconds, no media playing) and lifts the cap on the next
+input. That needs the user's decision on the trade-off and a Helm patch; the 42% above is its ceiling.
+
 # Part 2. Helium memory flags: what actually saves RAM (2026-11-27/28)
 
 Measured 2026-11-27/28 for Helm's built-in defaults. Raw JSON for every run is in `results/`; `analyze.py` regenerates every table below from it (`results/summary-main.json`).
