@@ -97,3 +97,6 @@ addEventListener('storage', event => {
   try { value = event.newValue === null ? undefined : JSON.parse(event.newValue) } catch { return }
   for (const callback of storageListeners) callback({ [k]: { newValue: value } })
 })
+
+// The raw bridge, for other Helm pages (the command bar).
+export { call }

@@ -122,7 +122,7 @@ async function screenshot(tabId) {
     const tab = await chrome.tabs.get(tabId)
     const access = siteAccess(tab.url)
     if (!access.ok) throw new Error(access.reason)
-    chrome.action.setBadgeText({ text: '', tabId }).catch(() => {})
+    chrome.action?.setBadgeText({ text: '', tabId }).catch(() => {})
     toast = await openToast(tabId).catch(() => null)
     toast?.post({ type: 'status', text: 'Capturing page…' })
     const clock = performance.now()
@@ -156,9 +156,9 @@ async function screenshot(tabId) {
   } catch (error) {
     if (toast) toast.post({ type: 'error', text: `Screenshot failed. ${error.message}` })
     else {
-      chrome.action.setBadgeBackgroundColor({ color: '#FF2D3A', tabId }).catch(() => {})
-      chrome.action.setBadgeText({ text: '!', tabId }).catch(() => {})
-      chrome.action.setTitle({ title: `Screenshot failed. ${error.message}`, tabId }).catch(() => {})
+      chrome.action?.setBadgeBackgroundColor({ color: '#FF2D3A', tabId }).catch(() => {})
+      chrome.action?.setBadgeText({ text: '!', tabId }).catch(() => {})
+      chrome.action?.setTitle({ title: `Screenshot failed. ${error.message}`, tabId }).catch(() => {})
     }
   }
 }

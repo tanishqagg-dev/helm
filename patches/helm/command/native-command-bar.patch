@@ -1,0 +1,1114 @@
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -290,6 +290,8 @@
+ 
+ #define IDC_HELIUM_SERVICES_OPEN 40700
+ #define IDC_HELIUM_APPROVE_UPDATE 40701
++// Helm
++#define IDC_HELM_COMMAND_BAR 40710
+ 
+ // Spell-check
+ #define IDC_SPELLCHECK_SUGGESTION_0     41000
+--- a/chrome/browser/global_keyboard_shortcuts_mac.mm
++++ b/chrome/browser/global_keyboard_shortcuts_mac.mm
+@@ -114,6 +114,8 @@
+     std::vector<KeyboardShortcutData> keys({
+     // cmd    shift  cntrl  option vkeycode               command
+     // ---    -----  -----  ------ --------               -------
++      // Helm: the command bar.
++      {true,  false, false, false, kVK_ANSI_E,            IDC_HELM_COMMAND_BAR},
+       {true,  true,  false, false, kVK_ANSI_RightBracket, IDC_SELECT_NEXT_TAB},
+       {true,  true,  false, false, kVK_ANSI_LeftBracket,  IDC_SELECT_PREVIOUS_TAB},
+       {false, false, true,  false, kVK_PageDown,          IDC_SELECT_NEXT_TAB},
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -65,6 +65,7 @@
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_select_file_dialog_controller.h"
+ #include "chrome/browser/ui/browser_window.h"
++#include "chrome/browser/ui/helm/helm_commands.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+@@ -743,6 +744,9 @@
+       break;
+     case IDC_TAB_SEARCH:
+       ShowTabSearch(browser_);
++      break;
++    case IDC_HELM_COMMAND_BAR:
++      helm::ToggleCommandBar(browser_);
+       break;
+     case IDC_TAB_SEARCH_CLOSE:
+       CloseTabSearch(browser_);
+@@ -2185,6 +2189,8 @@
+   const bool enable_tab_search_commands =
+       browser_->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL;
+   command_updater_->UpdateCommandEnabled(IDC_TAB_SEARCH,
++                                         enable_tab_search_commands);
++  command_updater_->UpdateCommandEnabled(IDC_HELM_COMMAND_BAR,
+                                          enable_tab_search_commands);
+   command_updater_->UpdateCommandEnabled(IDC_TAB_SEARCH_CLOSE,
+                                          enable_tab_search_commands);
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -685,6 +685,7 @@
+     sources = [ "browser_command_controller.cc" ]
+     public_deps = [ ":browser_command_controller" ]
+     deps = [
++      "//chrome/browser/ui/helm:helm_commands",
+       ":accelerator_table",
+       ":browser_actions",
+       ":browser_commands",
+--- a/chrome/browser/ui/webui/BUILD.gn
++++ b/chrome/browser/ui/webui/BUILD.gn
+@@ -43,6 +43,7 @@
+   deps = [
+     ":gcm_internals_ui",
+     ":net_export_ui",
++    ":helm_command",
+     ":helm_new_tab",
+     ":ntp_tiles_internals_ui",
+     ":onboarding",
+@@ -706,6 +707,45 @@
+       "//ash/webui/vc_background_ui",
+     ]
+   }
++}
++
++# Helm's command bar (chrome://helm-command.top-chrome).
++source_set("helm_command") {
++  sources = [
++    "helm_command/helm_command_handler.cc",
++    "helm_command/helm_command_ui.cc",
++    "helm_command/helm_screenshot.cc",
++  ]
++  public = [
++    "helm_command/helm_command_handler.h",
++    "helm_command/helm_command_ui.h",
++    "helm_command/helm_screenshot.h",
++  ]
++  public_deps = [
++    "//base",
++    "//chrome/browser/ui/webui/top_chrome",
++    "//content/public/browser",
++  ]
++  deps = [
++    "//chrome/app:command_ids",
++    "//chrome/browser/autocomplete",
++    "//chrome/browser/profiles:profile",
++    "//chrome/browser/search_engines",
++    "//chrome/browser/ui/browser_window",
++    "//components/favicon_base",
++    "//components/helium_services",
++    "//components/helm_core",
++    "//components/helm_pages",
++    "//components/omnibox/browser",
++    "//components/prefs",
++    "//components/search_engines",
++    "//extensions/browser",
++    "//extensions/common",
++    "//skia",
++    "//third_party/metrics_proto",
++    "//ui/base",
++    "//ui/gfx",
++  ]
+ }
+ 
+ # Helm's new tab page (chrome://new-tab-page).
+--- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
++++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
+@@ -47,6 +47,7 @@
+ #include "chrome/browser/ui/webui/notebooks_internals/notebooks_internals_ui_config.h"
+ #include "chrome/browser/ui/webui/ntp_tiles_internals_ui.h"
+ #include "chrome/browser/ui/webui/omnibox_internals/omnibox_internals_ui.h"
++#include "chrome/browser/ui/webui/helm_command/helm_command_ui.h"
+ #include "chrome/browser/ui/webui/helm_new_tab/helm_new_tab_ui.h"
+ #include "chrome/browser/ui/webui/onboarding/onboarding_page_ui.h"
+ #include "chrome/browser/ui/webui/policy/policy_ui.h"
+@@ -409,6 +410,7 @@
+   map.AddWebUIConfig(std::make_unique<SystemInfoUIConfig>());
+   map.AddWebUIConfig(std::make_unique<tabs::TabGroupHomeUIConfig>());
+   map.AddWebUIConfig(std::make_unique<TabSearchUIConfig>());
++  map.AddWebUIConfig(std::make_unique<HelmCommandUIConfig>());
+   map.AddWebUIConfig(std::make_unique<TabsFromOtherDevicesUIConfig>());
+   map.AddWebUIConfig(std::make_unique<TermsUIConfig>());
+   map.AddWebUIConfig(std::make_unique<UserEducationInternalsUIConfig>());
+--- a/chrome/browser/ui/views/chrome_browser_main_extra_parts_views.cc
++++ b/chrome/browser/ui/views/chrome_browser_main_extra_parts_views.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "chrome/browser/ui/views/helm/helm_command_bar.h"
+ #include "chrome/browser/ui/views/chrome_browser_main_extra_parts_views.h"
+ 
+ #include <utility>
+@@ -117,6 +118,7 @@
+ 
+ void ChromeBrowserMainExtraPartsViews::PreProfileInit() {
+   infobars::RegisterPreProfileInitInfoBars();
++  HelmCommandBar::RegisterHandler();
+   if (ui_devtools::UiDevToolsServer::IsUiDevToolsEnabled(
+           ui_devtools::switches::kEnableUiDevTools)) {
+     base::FilePath output_dir;
+--- a/chrome/browser/ui/views/BUILD.gn
++++ b/chrome/browser/ui/views/BUILD.gn
+@@ -1293,6 +1293,7 @@
+     ":chrome_constrained_window_views_client",
+     ":chrome_views_delegate",
+     ":layout_provider",
++    "//chrome/browser/ui/views/helm:helm_command_bar",
+     "//build:branding_buildflags",
+     "//chrome/app:generated_resources",
+     "//chrome/browser:browser_process",
+--- a/tools/metrics/histograms/metadata/page/histograms.xml
++++ b/tools/metrics/histograms/metadata/page/histograms.xml
+@@ -1088,6 +1088,7 @@
+   <variant name=".ExtensionsWebStoreZeroStatePromo"/>
+   <variant name=".Feed"/>
+   <variant name=".Feedback"/>
++  <variant name=".HelmCommand"/>
+   <variant name=".HistoryClustersSidePanel"/>
+   <variant name=".HistorySidePanel"/>
+   <variant name=".LensOverlayUntrusted"/>
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
+@@ -34,6 +34,8 @@
+ 
+ bool ShouldHideBrowserShortcutCommand(int command_id) {
+   switch (command_id) {
++    // Helm: the command bar (⌘E) isn't listed or rebindable yet.
++    case IDC_HELM_COMMAND_BAR:
+     case IDC_COPY:
+     case IDC_CUT:
+     case IDC_DEBUG_TOGGLE_TABLET_MODE:
+--- /dev/null
++++ b/chrome/browser/ui/helm/BUILD.gn
+@@ -0,0 +1,11 @@
++# Copyright 2026 Overboard
++# You can use, redistribute, and/or modify this source code under
++# the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++source_set("helm_commands") {
++  sources = [
++    "helm_commands.cc",
++    "helm_commands.h",
++  ]
++  deps = [ "//base" ]
++}
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_commands.h
+@@ -0,0 +1,24 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_COMMANDS_H_
++#define CHROME_BROWSER_UI_HELM_HELM_COMMANDS_H_
++
++class BrowserWindowInterface;
++
++namespace helm {
++
++// Helm's command bar lives in views code, which chrome/browser/ui can't
++// depend on. The views layer registers the handler at startup and browser
++// commands (IDC_HELM_COMMAND_BAR, ⌘E) call through it.
++using CommandBarHandler = void (*)(BrowserWindowInterface* browser);
++
++void SetCommandBarHandler(CommandBarHandler handler);
++
++// Shows the command bar in `browser`, or hides it if it's open.
++void ToggleCommandBar(BrowserWindowInterface* browser);
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_COMMANDS_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_commands.cc
+@@ -0,0 +1,23 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_commands.h"
++
++namespace helm {
++
++namespace {
++CommandBarHandler g_command_bar_handler = nullptr;
++}  // namespace
++
++void SetCommandBarHandler(CommandBarHandler handler) {
++  g_command_bar_handler = handler;
++}
++
++void ToggleCommandBar(BrowserWindowInterface* browser) {
++  if (g_command_bar_handler && browser) {
++    g_command_bar_handler(browser);
++  }
++}
++
++}  // namespace helm
+--- /dev/null
++++ b/chrome/browser/ui/views/helm/BUILD.gn
+@@ -0,0 +1,20 @@
++# Copyright 2026 Overboard
++# You can use, redistribute, and/or modify this source code under
++# the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++source_set("helm_command_bar") {
++  sources = [
++    "helm_command_bar.cc",
++    "helm_command_bar.h",
++  ]
++  deps = [
++    "//base",
++    "//chrome/app:generated_resources",
++    "//chrome/browser/ui/browser_window",
++    "//chrome/browser/ui/helm:helm_commands",
++    "//chrome/browser/ui/webui:helm_command",
++    "//ui/base",
++    "//ui/views",
++    "//url",
++  ]
++}
+--- /dev/null
++++ b/chrome/browser/ui/views/helm/helm_command_bar.h
+@@ -0,0 +1,39 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_HELM_HELM_COMMAND_BAR_H_
++#define CHROME_BROWSER_UI_VIEWS_HELM_HELM_COMMAND_BAR_H_
++
++#include <memory>
++
++#include "base/memory/raw_ptr.h"
++
++class BrowserView;
++class BrowserWindowInterface;
++class WebUIBubbleManager;
++
++// Helm's command bar (⌘E): a native WebUI bubble near the top centre of the
++// window (chrome://helm-command.top-chrome). One per browser window, owned by
++// its BrowserView.
++class HelmCommandBar {
++ public:
++  explicit HelmCommandBar(BrowserView* browser_view);
++  HelmCommandBar(const HelmCommandBar&) = delete;
++  HelmCommandBar& operator=(const HelmCommandBar&) = delete;
++  ~HelmCommandBar();
++
++  // Registered with helm::SetCommandBarHandler at startup.
++  static void Toggle(BrowserWindowInterface* browser);
++
++  // Call once, early in startup.
++  static void RegisterHandler();
++
++ private:
++  void ToggleImpl();
++
++  const raw_ptr<BrowserView> browser_view_;
++  std::unique_ptr<WebUIBubbleManager> bubble_manager_;
++};
++
++#endif  // CHROME_BROWSER_UI_VIEWS_HELM_HELM_COMMAND_BAR_H_
+--- /dev/null
++++ b/chrome/browser/ui/views/helm/helm_command_bar.cc
+@@ -0,0 +1,65 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/views/helm/helm_command_bar.h"
++
++#include <algorithm>
++
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/helm/helm_commands.h"
++#include "chrome/browser/ui/views/bubble/webui_bubble_manager.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/webui/helm_command/helm_command_ui.h"
++#include "chrome/grit/branded_strings.h"
++#include "ui/base/class_property.h"
++#include "ui/views/bubble/bubble_border.h"
++#include "ui/views/widget/widget.h"
++#include "url/gurl.h"
++
++DEFINE_UI_CLASS_PROPERTY_TYPE(HelmCommandBar*)
++
++namespace {
++DEFINE_OWNED_UI_CLASS_PROPERTY_KEY(HelmCommandBar, kHelmCommandBarKey)
++}  // namespace
++
++HelmCommandBar::HelmCommandBar(BrowserView* browser_view)
++    : browser_view_(browser_view),
++      bubble_manager_(WebUIBubbleManager::Create<HelmCommandUI>(
++          browser_view->browser(),
++          GURL(kHelmCommandURL),
++          IDS_PRODUCT_NAME)) {}
++
++HelmCommandBar::~HelmCommandBar() = default;
++
++// static
++void HelmCommandBar::RegisterHandler() {
++  helm::SetCommandBarHandler(&HelmCommandBar::Toggle);
++}
++
++// static
++void HelmCommandBar::Toggle(BrowserWindowInterface* browser) {
++  BrowserView* browser_view = BrowserView::GetBrowserViewForBrowser(browser);
++  if (!browser_view) {
++    return;
++  }
++  HelmCommandBar* bar = browser_view->GetProperty(kHelmCommandBarKey);
++  if (!bar) {
++    bar = browser_view->SetProperty(
++        kHelmCommandBarKey, std::make_unique<HelmCommandBar>(browser_view));
++  }
++  bar->ToggleImpl();
++}
++
++void HelmCommandBar::ToggleImpl() {
++  if (views::Widget* widget = bubble_manager_->GetBubbleWidget();
++      widget && widget->IsVisible()) {
++    bubble_manager_->CloseBubble();
++    return;
++  }
++  // Centred, a little below the top of the window, like a spotlight.
++  const gfx::Rect window = browser_view_->GetBoundsInScreen();
++  const int top = window.y() + std::clamp(window.height() / 7, 56, 160);
++  bubble_manager_->ShowBubble(gfx::Rect(window.CenterPoint().x(), top, 0, 0),
++                              views::BubbleBorder::TOP_CENTER);
++}
+--- /dev/null
++++ b/chrome/browser/ui/webui/helm_command/helm_command_ui.h
+@@ -0,0 +1,45 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_WEBUI_HELM_COMMAND_HELM_COMMAND_UI_H_
++#define CHROME_BROWSER_UI_WEBUI_HELM_COMMAND_HELM_COMMAND_UI_H_
++
++#include <string_view>
++
++#include "chrome/browser/ui/webui/top_chrome/top_chrome_web_ui_controller.h"
++#include "chrome/browser/ui/webui/top_chrome/top_chrome_webui_config.h"
++#include "content/public/common/url_constants.h"
++
++inline constexpr char kHelmCommandHost[] = "helm-command.top-chrome";
++inline constexpr char kHelmCommandURL[] = "chrome://helm-command.top-chrome/";
++
++class HelmCommandUI;
++
++// Helm's command bar page. A top-chrome WebUI, like tab search: it can be
++// preloaded, so ⌘E shows it at once.
++class HelmCommandUIConfig : public DefaultTopChromeWebUIConfig<HelmCommandUI> {
++ public:
++  HelmCommandUIConfig()
++      : DefaultTopChromeWebUIConfig(content::kChromeUIScheme,
++                                    kHelmCommandHost) {}
++
++  // DefaultTopChromeWebUIConfig:
++  bool ShouldAutoResizeHost() override { return true; }
++  bool IsPreloadable() override { return true; }
++};
++
++class HelmCommandUI : public TopChromeWebUIController {
++ public:
++  explicit HelmCommandUI(content::WebUI* web_ui);
++  HelmCommandUI(const HelmCommandUI&) = delete;
++  HelmCommandUI& operator=(const HelmCommandUI&) = delete;
++  ~HelmCommandUI() override;
++
++  static constexpr std::string_view GetWebUIName() { return "HelmCommand"; }
++
++ private:
++  WEB_UI_CONTROLLER_TYPE_DECL();
++};
++
++#endif  // CHROME_BROWSER_UI_WEBUI_HELM_COMMAND_HELM_COMMAND_UI_H_
+--- /dev/null
++++ b/chrome/browser/ui/webui/helm_command/helm_command_ui.cc
+@@ -0,0 +1,48 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/webui/helm_command/helm_command_ui.h"
++
++#include <memory>
++
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/webui/favicon_source.h"
++#include "chrome/browser/ui/webui/helm_command/helm_command_handler.h"
++#include "components/favicon_base/favicon_url_parser.h"
++#include "components/helm_pages/resources/grit/helm_pages_resources.h"
++#include "components/helm_pages/resources/grit/helm_pages_resources_map.h"
++#include "content/public/browser/url_data_source.h"
++#include "content/public/browser/web_ui.h"
++#include "content/public/browser/web_ui_data_source.h"
++#include "services/network/public/mojom/content_security_policy.mojom.h"
++
++HelmCommandUI::HelmCommandUI(content::WebUI* web_ui)
++    : TopChromeWebUIController(web_ui, /*enable_chrome_send=*/true) {
++  Profile* profile = Profile::FromWebUI(web_ui);
++  content::WebUIDataSource* source =
++      content::WebUIDataSource::CreateAndAdd(profile, kHelmCommandHost);
++  source->AddResourcePaths(kHelmPagesResources);
++  source->SetDefaultResource(IDR_HELM_PAGES_COMMAND_HTML);
++
++  using network::mojom::CSPDirectiveName;
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::ScriptSrc,
++                                        "script-src 'self';");
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::StyleSrc,
++                                        "style-src 'self' 'unsafe-inline';");
++  source->OverrideContentSecurityPolicy(
++      CSPDirectiveName::ImgSrc, "img-src 'self' chrome://favicon2 data: blob:;");
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::FontSrc,
++                                        "font-src 'self';");
++  source->DisableTrustedTypesCSP();
++
++  content::URLDataSource::Add(
++      profile, std::make_unique<FaviconSource>(
++                   profile, chrome::FaviconUrlFormat::kFavicon2));
++
++  web_ui->AddMessageHandler(std::make_unique<HelmCommandHandler>(this));
++}
++
++HelmCommandUI::~HelmCommandUI() = default;
++
++WEB_UI_CONTROLLER_TYPE_IMPL(HelmCommandUI)
+--- /dev/null
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.h
+@@ -0,0 +1,50 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_WEBUI_HELM_COMMAND_HELM_COMMAND_HANDLER_H_
++#define CHROME_BROWSER_UI_WEBUI_HELM_COMMAND_HELM_COMMAND_HANDLER_H_
++
++#include <string>
++
++#include "base/memory/raw_ptr.h"
++#include "base/memory/weak_ptr.h"
++#include "base/values.h"
++#include "content/public/browser/web_ui_message_handler.h"
++
++class BrowserWindowInterface;
++class HelmCommandUI;
++class Profile;
++
++// The command bar's line to the browser (webui/pages/command.js): what's
++// open, opening addresses and searches, switching tabs and running Helm's
++// actions (full-page screenshot, hiding an item with uBlock's picker, the
++// agent panel, layout, app icon and Chromium's own pages).
++class HelmCommandHandler : public content::WebUIMessageHandler {
++ public:
++  explicit HelmCommandHandler(HelmCommandUI* ui);
++  HelmCommandHandler(const HelmCommandHandler&) = delete;
++  HelmCommandHandler& operator=(const HelmCommandHandler&) = delete;
++  ~HelmCommandHandler() override;
++
++  // content::WebUIMessageHandler:
++  void RegisterMessages() override;
++
++ private:
++  void HandleState(const base::ListValue& args);
++  void HandleGo(const base::ListValue& args);
++  void HandleTab(const base::ListValue& args);
++  void HandleRun(const base::ListValue& args);
++  void HandleShow(const base::ListValue& args);
++  void HandleClose(const base::ListValue& args);
++
++  void Close();
++  BrowserWindowInterface* GetBrowser();
++  Profile* GetProfile();
++  void OnScreenshot(std::string callback_id, bool ok, std::string message);
++
++  const raw_ptr<HelmCommandUI> ui_;
++  base::WeakPtrFactory<HelmCommandHandler> weak_factory_{this};
++};
++
++#endif  // CHROME_BROWSER_UI_WEBUI_HELM_COMMAND_HELM_COMMAND_HANDLER_H_
+--- /dev/null
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -0,0 +1,306 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/webui/helm_command/helm_command_handler.h"
++
++#include <string_view>
++#include <utility>
++
++#include "base/functional/bind.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "chrome/app/chrome_command_ids.h"
++#include "chrome/browser/autocomplete/autocomplete_classifier_factory.h"
++#include "chrome/browser/download/download_prefs.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/search_engines/template_url_service_factory.h"
++#include "chrome/browser/ui/browser_commands.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/navigator/browser_navigator.h"
++#include "chrome/browser/ui/navigator/browser_navigator_params.h"
++#include "chrome/browser/ui/side_panel/side_panel_entry_id.h"
++#include "chrome/browser/ui/side_panel/side_panel_entry_key.h"
++#include "chrome/browser/ui/side_panel/side_panel_ui.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/webui/helm_command/helm_command_ui.h"
++#include "chrome/browser/ui/webui/helm_command/helm_screenshot.h"
++#include "chrome/browser/ui/webui/webui_embedding_context.h"
++#include "components/helium_services/extension_ids.h"
++#include "components/helm_core/extension_ids.h"
++#include "components/omnibox/browser/autocomplete_classifier.h"
++#include "components/omnibox/browser/autocomplete_match.h"
++#include "components/prefs/pref_service.h"
++#include "components/search_engines/template_url.h"
++#include "components/search_engines/template_url_service.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_ui.h"
++#include "extensions/browser/event_router.h"
++#include "extensions/browser/extension_event_histogram_value.h"
++#include "extensions/browser/extension_registry.h"
++#include "extensions/common/event_args.h"
++#include "third_party/metrics_proto/omnibox_event.pb.h"
++#include "ui/base/window_open_disposition.h"
++
++namespace {
++
++constexpr char kLayoutPref[] = "helium.browser.layout";
++constexpr char kCompactPref[] = "helium.helm.look.compact";
++constexpr char kAppIconPref[] = "helium.helm.look.app_icon";
++
++// Actions that are a Chromium command.
++struct CommandAction {
++  const char* id;
++  int command;
++};
++constexpr CommandAction kCommandActions[] = {
++    {"new-tab", IDC_NEW_TAB},
++    {"new-window", IDC_NEW_WINDOW},
++    {"incognito", IDC_NEW_INCOGNITO_WINDOW},
++    {"reopen", IDC_RESTORE_TAB},
++    {"duplicate", IDC_DUPLICATE_TAB},
++    {"close-tab", IDC_CLOSE_TAB},
++    {"bookmark", IDC_BOOKMARK_THIS_TAB},
++    {"settings", IDC_OPTIONS},
++    {"history", IDC_SHOW_HISTORY},
++    {"downloads", IDC_SHOW_DOWNLOADS},
++    {"bookmarks", IDC_SHOW_BOOKMARK_MANAGER},
++    {"extensions", IDC_MANAGE_EXTENSIONS},
++    {"print", IDC_PRINT},
++    {"find", IDC_FIND},
++    {"fullscreen", IDC_FULLSCREEN},
++    {"devtools", IDC_DEV_TOOLS_TOGGLE},
++    {"source", IDC_VIEW_SOURCE},
++    {"zoom-in", IDC_ZOOM_PLUS},
++    {"zoom-out", IDC_ZOOM_MINUS},
++    {"zoom-reset", IDC_ZOOM_NORMAL},
++    {"task-manager", IDC_TASK_MANAGER_MAIN_MENU},
++};
++
++constexpr const char* kAppIcons[] = {"glow",  "midnight", "paper",
++                                     "ember", "ocean",    "mono"};
++
++}  // namespace
++
++HelmCommandHandler::HelmCommandHandler(HelmCommandUI* ui) : ui_(ui) {}
++
++HelmCommandHandler::~HelmCommandHandler() = default;
++
++void HelmCommandHandler::RegisterMessages() {
++  web_ui()->RegisterMessageCallback(
++      "helmCmdState", base::BindRepeating(&HelmCommandHandler::HandleState,
++                                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmCmdShow", base::BindRepeating(&HelmCommandHandler::HandleShow,
++                                         base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmCmdGo", base::BindRepeating(&HelmCommandHandler::HandleGo,
++                                       base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmCmdTab", base::BindRepeating(&HelmCommandHandler::HandleTab,
++                                        base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmCmdRun", base::BindRepeating(&HelmCommandHandler::HandleRun,
++                                        base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmCmdClose", base::BindRepeating(&HelmCommandHandler::HandleClose,
++                                          base::Unretained(this)));
++}
++
++BrowserWindowInterface* HelmCommandHandler::GetBrowser() {
++  return webui::GetBrowserWindowInterface(web_ui()->GetWebContents());
++}
++
++Profile* HelmCommandHandler::GetProfile() {
++  return Profile::FromWebUI(web_ui());
++}
++
++void HelmCommandHandler::Close() {
++  if (ui_->embedder()) {
++    ui_->embedder()->CloseUI();
++  }
++}
++
++void HelmCommandHandler::HandleShow(const base::ListValue& args) {
++  if (ui_->embedder()) {
++    ui_->embedder()->ShowUI();
++  }
++}
++
++void HelmCommandHandler::HandleClose(const base::ListValue& args) {
++  Close();
++}
++
++void HelmCommandHandler::HandleState(const base::ListValue& args) {
++  AllowJavascript();
++  base::DictValue state;
++  Profile* profile = GetProfile();
++
++  base::ListValue tabs;
++  if (BrowserWindowInterface* browser = GetBrowser()) {
++    TabStripModel* model = browser->GetTabStripModel();
++    for (int i = 0; i < model->count(); ++i) {
++      content::WebContents* contents = model->GetWebContentsAt(i);
++      tabs.Append(base::DictValue()
++                      .Set("index", i)
++                      .Set("title", contents->GetTitle())
++                      .Set("url", contents->GetVisibleURL().spec())
++                      .Set("active", i == model->active_index()));
++    }
++  }
++  state.Set("tabs", std::move(tabs));
++
++  if (TemplateURLService* service =
++          TemplateURLServiceFactory::GetForProfile(profile)) {
++    if (const TemplateURL* engine = service->GetDefaultSearchProvider()) {
++      state.Set("engine", engine->short_name());
++    }
++  }
++  PrefService* prefs = profile->GetPrefs();
++  state.Set("vertical", prefs->GetInteger(kLayoutPref) == 2);
++  state.Set("compact", prefs->GetBoolean(kCompactPref));
++  state.Set("icon", prefs->GetString(kAppIconPref));
++  state.Set("ublock",
++            extensions::ExtensionRegistry::Get(profile)
++                ->enabled_extensions()
++                .Contains(helium::kUBlockOriginComponentId));
++  ResolveJavascriptCallback(args[0], state);
++}
++
++void HelmCommandHandler::HandleGo(const base::ListValue& args) {
++  BrowserWindowInterface* browser = GetBrowser();
++  if (!browser || args.empty() || !args[0].is_string()) {
++    return;
++  }
++  std::u16string text;
++  base::TrimWhitespace(base::UTF8ToUTF16(args[0].GetString()), base::TRIM_ALL,
++                       &text);
++  if (text.empty()) {
++    return;
++  }
++  const bool new_tab = args.size() > 1 && args[1].is_bool() && args[1].GetBool();
++  // The address bar's own reading of the text: an address, or a search.
++  AutocompleteMatch match;
++  AutocompleteClassifierFactory::GetForProfile(GetProfile())
++      ->Classify(text, false, false, metrics::OmniboxEventProto::OTHER, &match,
++                 nullptr);
++  if (!match.destination_url.is_valid()) {
++    return;
++  }
++  Close();
++  NavigateParams params(browser, match.destination_url, match.transition);
++  params.disposition = new_tab ? WindowOpenDisposition::kNewForegroundTab
++                               : WindowOpenDisposition::kCurrentTab;
++  Navigate(&params);
++}
++
++void HelmCommandHandler::HandleTab(const base::ListValue& args) {
++  BrowserWindowInterface* browser = GetBrowser();
++  if (!browser || args.empty() || !args[0].is_int()) {
++    return;
++  }
++  TabStripModel* model = browser->GetTabStripModel();
++  const int index = args[0].GetInt();
++  if (!model->ContainsIndex(index)) {
++    return;
++  }
++  Close();
++  model->ActivateTabAt(index);
++}
++
++void HelmCommandHandler::HandleRun(const base::ListValue& args) {
++  AllowJavascript();
++  const base::Value& callback_id = args[0];
++  const std::string action =
++      args.size() > 1 && args[1].is_string() ? args[1].GetString() : "";
++  BrowserWindowInterface* browser = GetBrowser();
++  Profile* profile = GetProfile();
++  auto reply = [&](bool ok, std::string message, bool close) {
++    ResolveJavascriptCallback(callback_id, base::DictValue()
++                                               .Set("ok", ok)
++                                               .Set("message", message)
++                                               .Set("close", close));
++  };
++  if (!browser) {
++    reply(false, "No window to act on.", false);
++    return;
++  }
++
++  for (const auto& command : kCommandActions) {
++    if (action == command.id) {
++      Close();
++      chrome::ExecuteCommand(browser, command.command);
++      reply(true, "", true);
++      return;
++    }
++  }
++
++  if (action == "screenshot") {
++    content::WebContents* page =
++        browser->GetTabStripModel()->GetActiveWebContents();
++    HelmScreenshot::Capture(
++        page, DownloadPrefs::FromBrowserContext(profile)->DownloadPath(),
++        base::BindOnce(&HelmCommandHandler::OnScreenshot,
++                       weak_factory_.GetWeakPtr(), callback_id.GetString()));
++    return;  // Answers when the capture is done.
++  }
++
++  // uBlock Origin's own element picker and zapper, in the page.
++  if (action == "hide" || action == "zap") {
++    Close();
++    auto event_args = base::MakeRefCounted<extensions::EventArgs>();
++    event_args->data.Append(action == "hide" ? "launch-element-picker"
++                                             : "launch-element-zapper");
++    auto event = std::make_unique<extensions::Event>(
++        extensions::events::COMMANDS_ON_COMMAND, "commands.onCommand",
++        std::move(event_args), profile);
++    event->user_gesture = extensions::EventRouter::UserGestureState::kEnabled;
++    extensions::EventRouter::Get(profile)->DispatchEventToExtension(
++        helium::kUBlockOriginComponentId, std::move(event));
++    reply(true, "", true);
++    return;
++  }
++
++  if (action == "agent") {
++    Close();
++    if (SidePanelUI* side_panel = SidePanelUI::From(browser)) {
++      side_panel->Show(SidePanelEntryKey(SidePanelEntryId::kExtension,
++                                         helm::kHelmCoreExtensionId));
++    }
++    reply(true, "", true);
++    return;
++  }
++
++  PrefService* prefs = profile->GetPrefs();
++  if (action == "compact") {
++    prefs->SetBoolean(kCompactPref, !prefs->GetBoolean(kCompactPref));
++    reply(true, "", true);
++    return;
++  }
++  if (action == "vertical" || action == "horizontal") {
++    prefs->SetInteger(kLayoutPref, action == "vertical" ? 2 : 0);
++    reply(true, "", true);
++    return;
++  }
++  if (base::StartsWith(action, "icon:")) {
++    const std::string icon = action.substr(5);
++    for (const char* name : kAppIcons) {
++      if (icon == name) {
++        prefs->SetString(kAppIconPref, icon);
++        reply(true, "App icon changed", false);
++        return;
++      }
++    }
++  }
++  reply(false, "Helm doesn't know that action.", false);
++}
++
++void HelmCommandHandler::OnScreenshot(std::string callback_id,
++                                      bool ok,
++                                      std::string message) {
++  ResolveJavascriptCallback(base::Value(callback_id),
++                            base::DictValue()
++                                .Set("ok", ok)
++                                .Set("message", message)
++                                .Set("close", false));
++}
+--- /dev/null
++++ b/chrome/browser/ui/webui/helm_command/helm_screenshot.h
+@@ -0,0 +1,59 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_WEBUI_HELM_COMMAND_HELM_SCREENSHOT_H_
++#define CHROME_BROWSER_UI_WEBUI_HELM_COMMAND_HELM_SCREENSHOT_H_
++
++#include <string>
++
++#include "base/files/file_path.h"
++#include "base/functional/callback.h"
++#include "base/memory/scoped_refptr.h"
++#include "base/values.h"
++#include "content/public/browser/devtools_agent_host_client.h"
++
++namespace content {
++class DevToolsAgentHost;
++class WebContents;
++}  // namespace content
++
++// A full-page screenshot of a tab, taken by the browser itself through the
++// DevTools protocol (no extension, no "being debugged" bar): scroll to the
++// top so sticky headers land once, capture beyond the viewport, put the
++// reader's scroll back, then save a PNG to Downloads and copy it. Owns itself
++// and goes away when done.
++class HelmScreenshot : public content::DevToolsAgentHostClient {
++ public:
++  using Done = base::OnceCallback<void(bool ok, std::string message)>;
++
++  static void Capture(content::WebContents* contents,
++                      base::FilePath folder,
++                      Done done);
++
++ private:
++  HelmScreenshot(scoped_refptr<content::DevToolsAgentHost> host,
++                 base::FilePath folder,
++                 Done done);
++  ~HelmScreenshot() override;
++
++  void Send(const std::string& method, base::DictValue params);
++  void Fail(std::string message);
++  void Finish(bool ok, std::string message);
++  void OnSaved(std::string png, base::FilePath path, bool saved);
++
++  // content::DevToolsAgentHostClient:
++  void DispatchProtocolMessage(content::DevToolsAgentHost* host,
++                               base::span<const uint8_t> message) override;
++  void AgentHostClosed(content::DevToolsAgentHost* host) override;
++
++  scoped_refptr<content::DevToolsAgentHost> host_;
++  base::FilePath folder_;
++  Done done_;
++  int next_id_ = 1;
++  double scroll_x_ = 0;
++  double scroll_y_ = 0;
++  std::string png_;
++};
++
++#endif  // CHROME_BROWSER_UI_WEBUI_HELM_COMMAND_HELM_SCREENSHOT_H_
+--- /dev/null
++++ b/chrome/browser/ui/webui/helm_command/helm_screenshot.cc
+@@ -0,0 +1,204 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/webui/helm_command/helm_screenshot.h"
++
++#include <algorithm>
++#include <utility>
++
++#include "base/base64.h"
++#include "base/files/file_util.h"
++#include "base/functional/bind.h"
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
++#include "base/strings/stringprintf.h"
++#include "base/task/thread_pool.h"
++#include "base/time/time.h"
++#include "content/public/browser/devtools_agent_host.h"
++#include "content/public/browser/web_contents.h"
++#include "third_party/skia/include/core/SkBitmap.h"
++#include "ui/base/clipboard/scoped_clipboard_writer.h"
++#include "ui/gfx/codec/png_codec.h"
++
++namespace {
++
++// Step ids, in order.
++constexpr int kScrollToTop = 1;
++constexpr int kMetrics = 2;
++constexpr int kCapture = 3;
++constexpr int kRestore = 4;
++
++// Device pixels per side stay under the GPU's 16384 texture limit at 2x.
++constexpr double kMaxCssSide = 8000;
++
++bool WritePng(const base::FilePath& path, const std::string& png) {
++  return base::WriteFile(path, png);
++}
++
++base::FilePath ScreenshotPath(const base::FilePath& folder) {
++  base::Time::Exploded t;
++  base::Time::Now().LocalExplode(&t);
++  return folder.AppendASCII(base::StringPrintf(
++      "Helm Screenshot %04d-%02d-%02d at %02d.%02d.%02d.png", t.year, t.month,
++      t.day_of_month, t.hour, t.minute, t.second));
++}
++
++}  // namespace
++
++// static
++void HelmScreenshot::Capture(content::WebContents* contents,
++                             base::FilePath folder,
++                             Done done) {
++  scoped_refptr<content::DevToolsAgentHost> host =
++      contents ? content::DevToolsAgentHost::GetOrCreateFor(contents)
++               : nullptr;
++  if (!host) {
++    std::move(done).Run(false, "There's no page to capture.");
++    return;
++  }
++  auto* shot = new HelmScreenshot(std::move(host), std::move(folder),
++                                  std::move(done));
++  if (!shot->host_->AttachClient(shot)) {
++    shot->Finish(false, "Helm couldn't reach this page.");
++    return;
++  }
++  shot->Send("Runtime.evaluate",
++             base::DictValue()
++                 .Set("expression",
++                      "(() => { const p = [scrollX, scrollY];"
++                      " scrollTo({ left: 0, top: 0, behavior: 'instant' });"
++                      " return p })()")
++                 .Set("returnByValue", true));
++}
++
++HelmScreenshot::HelmScreenshot(scoped_refptr<content::DevToolsAgentHost> host,
++                               base::FilePath folder,
++                               Done done)
++    : host_(std::move(host)),
++      folder_(std::move(folder)),
++      done_(std::move(done)) {}
++
++HelmScreenshot::~HelmScreenshot() = default;
++
++void HelmScreenshot::Send(const std::string& method, base::DictValue params) {
++  std::string json;
++  base::JSONWriter::Write(base::DictValue()
++                              .Set("id", next_id_++)
++                              .Set("method", method)
++                              .Set("params", std::move(params)),
++                          &json);
++  host_->DispatchProtocolMessage(this, base::as_byte_span(json));
++}
++
++void HelmScreenshot::DispatchProtocolMessage(
++    content::DevToolsAgentHost* host,
++    base::span<const uint8_t> message) {
++  std::optional<base::DictValue> reply = base::JSONReader::ReadDict(
++      std::string_view(reinterpret_cast<const char*>(message.data()),
++                       message.size()),
++      base::JSON_PARSE_CHROMIUM_EXTENSIONS);
++  if (!reply) {
++    return;
++  }
++  std::optional<int> id = reply->FindInt("id");
++  if (!id) {
++    return;  // An event, not a reply.
++  }
++  const base::DictValue* result = reply->FindDict("result");
++  if (!result) {
++    const std::string* why = reply->FindStringByDottedPath("error.message");
++    Fail(why ? "This page can't be captured: " + *why
++             : "This page can't be captured.");
++    return;
++  }
++  switch (*id) {
++    case kScrollToTop: {
++      if (const base::ListValue* at =
++              result->FindListByDottedPath("result.value");
++          at && at->size() == 2) {
++        scroll_x_ = (*at)[0].GetIfDouble().value_or(0);
++        scroll_y_ = (*at)[1].GetIfDouble().value_or(0);
++      }
++      Send("Page.getLayoutMetrics", base::DictValue());
++      break;
++    }
++    case kMetrics: {
++      const base::DictValue* size = result->FindDict("cssContentSize");
++      const double width =
++          std::min(kMaxCssSide, size ? size->FindDouble("width").value_or(0) : 0);
++      const double height = std::min(
++          kMaxCssSide, size ? size->FindDouble("height").value_or(0) : 0);
++      if (width <= 0 || height <= 0) {
++        Fail("This page has nothing to capture.");
++        return;
++      }
++      Send("Page.captureScreenshot",
++           base::DictValue()
++               .Set("format", "png")
++               .Set("captureBeyondViewport", true)
++               .Set("fromSurface", true)
++               .Set("clip", base::DictValue()
++                                .Set("x", 0)
++                                .Set("y", 0)
++                                .Set("width", width)
++                                .Set("height", height)
++                                .Set("scale", 1)));
++      break;
++    }
++    case kCapture: {
++      const std::string* data = result->FindString("data");
++      if (!data || !base::Base64Decode(*data, &png_)) {
++        Fail("The capture came back empty.");
++        return;
++      }
++      Send("Runtime.evaluate",
++           base::DictValue().Set(
++               "expression",
++               base::StringPrintf("scrollTo({ left: %f, top: %f, behavior: "
++                                  "'instant' })",
++                                  scroll_x_, scroll_y_)));
++      break;
++    }
++    case kRestore: {
++      host_->DetachClient(this);
++      const base::FilePath path = ScreenshotPath(folder_);
++      base::ThreadPool::PostTaskAndReplyWithResult(
++          FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
++          base::BindOnce(&WritePng, path, png_),
++          base::BindOnce(&HelmScreenshot::OnSaved, base::Unretained(this),
++                         png_, path));
++      break;
++    }
++  }
++}
++
++void HelmScreenshot::OnSaved(std::string png, base::FilePath path,
++                             bool saved) {
++  SkBitmap bitmap = gfx::PNGCodec::Decode(base::as_byte_span(png));
++  if (!bitmap.drawsNothing()) {
++    ui::ScopedClipboardWriter(ui::ClipboardBuffer::kCopyPaste)
++        .WriteImage(bitmap);
++  }
++  if (saved) {
++    Finish(true, "Saved to Downloads and copied");
++  } else {
++    Finish(!bitmap.drawsNothing(), "Copied. Saving to Downloads failed.");
++  }
++}
++
++void HelmScreenshot::Fail(std::string message) {
++  host_->DetachClient(this);
++  Finish(false, std::move(message));
++}
++
++void HelmScreenshot::Finish(bool ok, std::string message) {
++  if (done_) {
++    std::move(done_).Run(ok, std::move(message));
++  }
++  delete this;
++}
++
++void HelmScreenshot::AgentHostClosed(content::DevToolsAgentHost* host) {
++  Finish(false, "The page closed before the capture finished.");
++}

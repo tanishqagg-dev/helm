@@ -12,6 +12,7 @@
 </head>
 <body data-bg="aurora">
 <script src="boot.js"></script>
+<div class="photo" aria-hidden="true"></div>
 <div class="aurora" aria-hidden="true"><canvas id="glow"></canvas></div>
 
 <main class="page">
@@ -51,7 +52,10 @@
     <button type="button" class="swatch" role="radio" data-bg="aurora"><span class="pv pv-aurora"></span>Aurora</button>
     <button type="button" class="swatch" role="radio" data-bg="plain"><span class="pv pv-plain"></span>Plain</button>
     <button type="button" class="swatch" role="radio" data-bg="paper"><span class="pv pv-paper"></span>Paper</button>
+    <button type="button" class="swatch" role="radio" data-bg="photo"><span class="pv pv-photo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M5 21h14"/></svg></span>Your photo</button>
   </div>
+  <div class="photo-acts" hidden><button type="button" class="btn" data-photo="change">Change photo</button><button type="button" class="btn" data-photo="remove">Remove</button></div>
+  <input type="file" class="photo-picker" accept="image/*" hidden>
   <h3>Shortcuts</h3>
   <div class="opts">
     <label><input type="radio" name="mode" value="mine"><span>My shortcuts<small>You choose them</small></span></label>

@@ -235,3 +235,15 @@ body.settled .tile, body.settled .card { animation: none; }
 .sidebar-opt { margin-top: 10px; }
 /* Real favicons sit in the same spot as the brand marks. */
 img.fav { width: 24px; height: 24px; border-radius: 4px; }
+
+/* ---- Helm: your own photo as the background ---- */
+.photo { position: fixed; inset: 0; z-index: 0; background: center / cover no-repeat var(--photo, none); opacity: 0; transition: opacity .4s var(--ease); }
+.photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgb(0 0 0 / .38), rgb(0 0 0 / .22) 45%, rgb(0 0 0 / .45)); }
+body[data-bg="photo"] .photo { opacity: 1; }
+body[data-bg="photo"] .aurora { opacity: 0; }
+body[data-bg="photo"] { --bg: #0b0b0d; }
+body[data-bg="photo"] .logo, body[data-bg="photo"] .tile .name { text-shadow: 0 1px 12px rgb(0 0 0 / .45); }
+.swatches { grid-template-columns: repeat(4, 1fr); }
+.pv.pv-photo { display: grid; place-items: center; color: var(--dim); background: var(--photo, var(--btn)) center / cover no-repeat; }
+body.has-photo .pv.pv-photo svg { display: none; }
+.photo-acts { display: flex; gap: 8px; margin-top: 10px; }

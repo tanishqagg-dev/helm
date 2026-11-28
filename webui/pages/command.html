@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark light">
+<title>Helm</title>
+<link rel="preload" href="fonts/Geist-Variable.subset.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="command.css">
+<link rel="modulepreload" href="command.js">
+<link rel="modulepreload" href="host.js">
+</head>
+<body>
+<div class="bar">
+  <div class="field">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+    <input id="q" type="text" role="combobox" aria-expanded="true" aria-controls="list" aria-autocomplete="list"
+      placeholder="Search tabs, run an action, or type an address" aria-label="Search tabs, run an action, or type an address"
+      autocomplete="off" spellcheck="false" autofocus>
+  </div>
+  <ul id="list" role="listbox" aria-label="Results"></ul>
+  <footer>
+    <span class="status" id="status" role="status"></span>
+    <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
+    <span><kbd>↵</kbd> open</span>
+    <span><kbd>⌘↵</kbd> new tab</span>
+    <span><kbd>esc</kbd> close</span>
+  </footer>
+</div>
+<script type="module" src="command.js"></script>
+</body>
+</html>

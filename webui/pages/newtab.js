@@ -5,6 +5,7 @@
 // from the browser through host.js: most visited sites, history, the search
 // engine's suggestions and Helm's prefs.
 import * as host from './host.js';
+import { deletePhoto, getPhoto, savePhoto } from './photo.js';
 
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
@@ -223,6 +224,7 @@ import * as host from './host.js';
   panel.querySelector('[data-close]').addEventListener('click', closePanel);
   function syncPanel() {
     panel.querySelectorAll('.swatch[data-bg]').forEach(s => s.setAttribute('aria-checked', String(s.dataset.bg === (settings.bg || systemBg()))));
+    panel.querySelector('.photo-acts').hidden = !(hasPhoto && settings.bg === 'photo');
     panel.querySelectorAll('.swatch[data-icon]').forEach(s => s.setAttribute('aria-checked', String(s.dataset.icon === helm.icon)));
     panel.querySelector('.helm-only').hidden = !helm.ready;
     panel.querySelector('.sidebar-opt').hidden = !helm.vertical;
@@ -232,7 +234,13 @@ import * as host from './host.js';
   }
   panel.addEventListener('click', e => {
     const sw = e.target.closest('.swatch');
+    if (sw?.dataset.bg === 'photo' && !hasPhoto) { photoPicker.click(); return; }
     if (sw?.dataset.bg) { settings.bg = sw.dataset.bg; save(); applyBg(); syncPanel(); }
+    const photoAct = e.target.closest('[data-photo]')?.dataset.photo;
+    if (photoAct === 'change') photoPicker.click();
+    if (photoAct === 'remove') {
+      deletePhoto().then(() => { showPhoto(null); settings.bg = null; save(); applyBg(); syncPanel(); toast('Photo removed'); });
+    }
     if (sw?.dataset.icon) { helm.icon = sw.dataset.icon; syncPanel(); host.setPref(ICON_PREF, sw.dataset.icon).catch(() => {}); }
     if (e.target.closest('.reset')) {
       settings = JSON.parse(JSON.stringify(DEFAULTS)); shortcuts = DEFAULT_SHORTCUTS.map(s => ({ ...s })); hidden = []; loadMostVisited();
@@ -247,6 +255,30 @@ import * as host from './host.js';
     save();
   });
   function applyBg() { document.body.dataset.bg = settings.bg || systemBg(); renderTiles(); }
+
+  // Your own photo. The full image comes from IndexedDB; boot.js has already
+  // painted the small preview.
+  const photoPicker = $('.photo-picker');
+  let hasPhoto = false, photoUrl = '';
+  function showPhoto(blob) {
+    if (photoUrl) URL.revokeObjectURL(photoUrl);
+    photoUrl = blob ? URL.createObjectURL(blob) : '';
+    hasPhoto = !!blob;
+    document.body.classList.toggle('has-photo', hasPhoto);
+    if (photoUrl) document.body.style.setProperty('--photo', `url("${photoUrl}")`);
+    else document.body.style.removeProperty('--photo');
+  }
+  getPhoto().then(record => { showPhoto(record?.blob || null); syncPanel(); });
+  photoPicker.addEventListener('change', async () => {
+    const file = photoPicker.files?.[0];
+    photoPicker.value = '';
+    if (!file) return;
+    try {
+      const { blob } = await savePhoto(file);
+      showPhoto(blob);
+      settings.bg = 'photo'; save(); applyBg(); syncPanel();
+    } catch { toast('Helm couldn\'t open that image'); }
+  });
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (!settings.bg) applyBg(); syncPanel(); });
 
   // Helm's own prefs in Customize: the app icon, and the compact sidebar when

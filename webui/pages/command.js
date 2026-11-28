@@ -1,0 +1,275 @@
+// Helm's command bar (⌘E). One field over three groups: Go (open what you
+// typed, or search it), Tabs (this window's tabs) and Actions (Helm's own and
+// Chromium's commands). Served natively at chrome://helm-command.top-chrome;
+// HelmCommandHandler does the work.
+import { call, favicon } from './host.js'
+
+const $ = id => document.getElementById(id)
+const input = $('q')
+const list = $('list')
+const status = $('status')
+const send = (message, ...args) => chrome.send(message, args)
+
+let state = { tabs: [], engine: 'Google', vertical: false, compact: false, icon: 'glow', ublock: false }
+let shown = []
+let selected = 0
+let busy = false
+
+const I = d => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`
+const ICON = {
+  search: I('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>'),
+  globe: I('<circle cx="12" cy="12" r="9"/><path d="M12 3a13 13 0 0 0 0 18 13 13 0 0 0 0-18M3 12h18"/>'),
+  camera: I('<path d="M14 4a2 2 0 0 1 1.76 1.05l.49.9A2 2 0 0 0 18 7h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2a2 2 0 0 0 1.76-1.05l.49-.9A2 2 0 0 1 10 4z"/><circle cx="12" cy="13" r="3"/>'),
+  hide: I('<path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10 10 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.2 3.2M6.6 6.6A17 17 0 0 0 2.5 12S6 19 12 19a9.6 9.6 0 0 0 5.4-1.6"/>'),
+  zap: I('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
+  agent: I('<path d="M12 3v3M5.6 5.6l2.1 2.1M3 12h3M18.4 5.6l-2.1 2.1M21 12h-3"/><circle cx="12" cy="14" r="5"/>'),
+  sidebar: I('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>'),
+  top: I('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/>'),
+  plus: I('<path d="M12 5v14M5 12h14"/>'),
+  window: I('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 9h18"/>'),
+  incognito: I('<circle cx="7" cy="15" r="3"/><circle cx="17" cy="15" r="3"/><path d="M10 15h4M3 10h18M6 10l2-5h8l2 5"/>'),
+  undo: I('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
+  copy: I('<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>'),
+  x: I('<path d="M17 7 7 17M7 7l10 10"/>'),
+  star: I('<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>'),
+  find: I('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6"/>'),
+  print: I('<path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/>'),
+  expand: I('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+  zoomIn: I('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6M11 8v6"/>'),
+  zoomOut: I('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6"/>'),
+  code: I('<path d="m8 8-5 4 5 4M16 8l5 4-5 4M14 4l-4 16"/>'),
+  gear: I('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
+  clock: I('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  download: I('<path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>'),
+  book: I('<path d="M6 3h12v18l-6-4-6 4z"/>'),
+  puzzle: I('<path d="M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z"/>'),
+  palette: I('<path d="M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-1.4 1.1-2.4 2.5-2.4H18a3 3 0 0 0 3-3 9 9 0 0 0-9-9z"/><circle cx="7.5" cy="11" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16.5" cy="11" r="1"/>'),
+  chart: I('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>')
+}
+
+// Helm's and Chromium's actions. `when` hides an action that doesn't apply.
+const ACTIONS = [
+  { id: 'screenshot', title: 'Screenshot full page', words: 'capture image save copy png', icon: 'camera', stay: true },
+  { id: 'hide', title: 'Hide an item on this page', words: 'block element remove clean distraction picker', icon: 'hide', when: s => s.ublock, sub: 'Stays hidden' },
+  { id: 'zap', title: 'Remove an item until reload', words: 'zap element delete', icon: 'zap', when: s => s.ublock },
+  { id: 'agent', title: 'Agent panel', words: 'ai claude assistant side panel', icon: 'agent', keys: ['⌘', 'J'] },
+  { id: 'compact', title: s => s.compact ? 'Normal sidebar' : 'Compact sidebar', words: 'layout toolbar address bar', icon: 'sidebar', when: s => s.vertical },
+  { id: 'horizontal', title: 'Tabs on top', words: 'layout horizontal classic', icon: 'top', when: s => s.vertical },
+  { id: 'vertical', title: 'Vertical tabs', words: 'layout sidebar', icon: 'sidebar', when: s => !s.vertical },
+  { id: 'new-tab', title: 'New tab', words: 'open', icon: 'plus', keys: ['⌘', 'T'] },
+  { id: 'new-window', title: 'New window', words: 'open', icon: 'window', keys: ['⌘', 'N'] },
+  { id: 'incognito', title: 'New incognito window', words: 'private', icon: 'incognito', keys: ['⇧', '⌘', 'N'] },
+  { id: 'reopen', title: 'Reopen closed tab', words: 'restore undo', icon: 'undo', keys: ['⇧', '⌘', 'T'] },
+  { id: 'duplicate', title: 'Duplicate tab', words: 'copy clone', icon: 'copy' },
+  { id: 'close-tab', title: 'Close tab', words: '', icon: 'x', keys: ['⌘', 'W'] },
+  { id: 'bookmark', title: 'Bookmark this page', words: 'save star favourite', icon: 'star', keys: ['⌘', 'D'] },
+  { id: 'find', title: 'Find on page', words: 'search text', icon: 'find', keys: ['⌘', 'F'] },
+  { id: 'print', title: 'Print', words: 'pdf', icon: 'print', keys: ['⌘', 'P'] },
+  { id: 'fullscreen', title: 'Full screen', words: 'present', icon: 'expand' },
+  { id: 'zoom-in', title: 'Zoom in', words: 'bigger larger', icon: 'zoomIn', keys: ['⌘', '+'] },
+  { id: 'zoom-out', title: 'Zoom out', words: 'smaller', icon: 'zoomOut', keys: ['⌘', '−'] },
+  { id: 'zoom-reset', title: 'Actual size', words: 'zoom reset 100', icon: 'zoomIn', keys: ['⌘', '0'] },
+  { id: 'devtools', title: 'Developer tools', words: 'inspect console devtools', icon: 'code', keys: ['⌥', '⌘', 'I'] },
+  { id: 'source', title: 'View page source', words: 'html', icon: 'code' },
+  { id: 'settings', title: 'Settings', words: 'preferences options', icon: 'gear', keys: ['⌘', ','] },
+  { id: 'go:chrome://settings/appearance', title: 'Make Helm yours', words: 'customize theme accent colour color dark light mode corners appearance', icon: 'palette' },
+  { id: 'history', title: 'History', words: 'visited', icon: 'clock', keys: ['⌘', 'Y'] },
+  { id: 'downloads', title: 'Downloads', words: 'files', icon: 'download' },
+  { id: 'bookmarks', title: 'Bookmarks', words: 'favourites', icon: 'book' },
+  { id: 'extensions', title: 'Extensions', words: 'add-ons plugins', icon: 'puzzle' },
+  { id: 'task-manager', title: 'Task manager', words: 'memory cpu processes', icon: 'chart' },
+  ...['glow', 'midnight', 'paper', 'ember', 'ocean', 'mono'].map(name => ({
+    id: `icon:${name}`, title: `App icon: ${name[0].toUpperCase()}${name.slice(1)}`, words: 'dock icon', icon: 'palette', stay: true,
+    when: s => s.icon !== name
+  }))
+]
+
+// Fuzzy score: exact or prefix of the title or a keyword beats word starts,
+// initials and (three or more characters) in-order letters.
+function score(query, title, words = '') {
+  const q = query.trim().toLowerCase()
+  if (!q) return 1
+  const t = title.toLowerCase()
+  const parts = `${t} ${words}`.split(/[^a-z0-9]+/).filter(Boolean)
+  let best = 0
+  if (t === q) best = 100
+  else if (t.startsWith(q)) best = 90
+  const tokens = q.split(/\s+/)
+  if (tokens.length > 1 && tokens.every(token => parts.some(part => part.startsWith(token)))) best = Math.max(best, 85)
+  if (parts.some(part => part === q)) best = Math.max(best, 80)
+  if (t.split(/[^a-z0-9]+/).filter(Boolean).map(w => w[0]).join('').startsWith(q)) best = Math.max(best, 75)
+  if (parts.some(part => part.startsWith(q))) best = Math.max(best, 70)
+  if (!best && q.length >= 2 && `${t} ${words}`.includes(q)) best = 40
+  if (best || q.length < 3) return best
+  let at = 0
+  let points = 0
+  for (const char of q) {
+    const found = t.indexOf(char, at)
+    if (found < 0) return 0
+    points += found === 0 || /[^a-z0-9]/.test(t[found - 1]) ? 3 : 1
+    at = found + 1
+  }
+  return Math.min(60, 10 + points * 2)
+}
+
+const hostOf = url => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } }
+const looksLikeUrl = q => /^(https?:\/\/|chrome:\/\/|helm:\/\/)\S+$/i.test(q) || /^(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?(\/\S*)?$/i.test(q)
+const titleOf = action => typeof action.title === 'function' ? action.title(state) : action.title
+
+function groups() {
+  const q = input.value.trim()
+  const out = []
+  if (q) {
+    out.push(['Go', [looksLikeUrl(q)
+      ? { kind: 'go', text: q, title: q.replace(/^https?:\/\//, ''), sub: 'Open', lead: ICON.globe }
+      : { kind: 'go', text: q, title: q, sub: `${state.engine} Search`, lead: ICON.search }]])
+  }
+  const tabs = state.tabs.filter(tab => !tab.active)
+    .map(tab => ({ kind: 'tab', index: tab.index, title: tab.title || hostOf(tab.url) || tab.url, sub: hostOf(tab.url), url: tab.url,
+      points: score(q, tab.title || '', `${hostOf(tab.url)} ${hostOf(tab.url).split('.').join(' ')}`) }))
+    .filter(tab => tab.points > 0)
+    .sort((a, b) => b.points - a.points)
+    .slice(0, q ? 5 : 4)
+  const actions = ACTIONS.filter(action => !action.when || action.when(state))
+    .map(action => ({ kind: 'action', action, title: titleOf(action), sub: action.sub || '', keys: action.keys, lead: ICON[action.icon] || ICON.gear,
+      points: score(q, titleOf(action), action.words) }))
+    .filter(item => item.points > 0)
+    .sort((a, b) => b.points - a.points)
+    .slice(0, q ? 8 : 6)
+  // A strong action match goes above the Go row.
+  if (q && actions[0]?.points >= 80) out.unshift(['Actions', actions.splice(0, 1)])
+  if (tabs.length) out.push(['Tabs', tabs])
+  if (actions.length) out.push([q ? 'Actions' : 'Suggested', actions])
+  return out
+}
+
+function render() {
+  const all = groups()
+  shown = all.flatMap(([, items]) => items)
+  selected = Math.min(selected, Math.max(0, shown.length - 1))
+  list.replaceChildren()
+  let index = 0
+  for (const [name, items] of all) {
+    const label = document.createElement('li')
+    label.className = 'group'
+    label.setAttribute('role', 'presentation')
+    label.textContent = name
+    list.append(label)
+    for (const item of items) list.append(row(item, index++))
+  }
+  input.setAttribute('aria-activedescendant', shown.length ? `r-${selected}` : '')
+}
+
+function row(item, index) {
+  const li = document.createElement('li')
+  li.className = 'item'
+  li.id = `r-${index}`
+  li.setAttribute('role', 'option')
+  li.setAttribute('aria-selected', String(index === selected))
+  const lead = document.createElement('span')
+  lead.className = 'lead'
+  if (item.kind === 'tab' && /^https?:/i.test(item.url)) {
+    const img = document.createElement('img')
+    img.alt = ''
+    img.src = favicon(item.url, 16)
+    lead.append(img)
+  } else {
+    lead.innerHTML = item.lead || ICON.globe
+  }
+  const title = document.createElement('span')
+  title.className = 't'
+  title.textContent = item.title
+  li.append(lead, title)
+  if (item.sub) {
+    const sub = document.createElement('span')
+    sub.className = 's'
+    sub.textContent = item.sub
+    li.append(sub)
+  }
+  if (item.keys) {
+    const keys = document.createElement('span')
+    keys.className = 'k'
+    for (const key of item.keys) {
+      const kbd = document.createElement('kbd')
+      kbd.textContent = key
+      keys.append(kbd)
+    }
+    li.append(keys)
+  }
+  li.addEventListener('mousemove', () => select(index))
+  li.addEventListener('click', event => run(item, event.metaKey))
+  return li
+}
+
+function select(index) {
+  if (!shown.length || index === selected) return
+  list.querySelector(`#r-${selected}`)?.setAttribute('aria-selected', 'false')
+  selected = (index + shown.length) % shown.length
+  const element = list.querySelector(`#r-${selected}`)
+  element?.setAttribute('aria-selected', 'true')
+  element?.scrollIntoView({ block: 'nearest' })
+  input.setAttribute('aria-activedescendant', `r-${selected}`)
+}
+
+function say(text, tone = '') {
+  status.textContent = text
+  status.dataset.tone = tone
+}
+
+async function run(item, newTab = false) {
+  if (!item || busy) return
+  if (item.kind === 'go') return send('helmCmdGo', item.text, newTab)
+  if (item.kind === 'tab') return send('helmCmdTab', item.index)
+  const id = item.action.id
+  if (id.startsWith('go:')) return send('helmCmdGo', id.slice(3), true)
+  busy = true
+  if (id === 'screenshot') say('Capturing the whole page…')
+  try {
+    const result = await call('helmCmdRun', id)
+    if (result?.message) say(result.message, result.ok ? 'ok' : 'error')
+    if (result?.ok && !result.close) await refresh()
+  } finally {
+    busy = false
+  }
+}
+
+input.addEventListener('input', () => {
+  selected = 0
+  render()
+})
+input.addEventListener('keydown', event => {
+  if (event.key === 'ArrowDown' || (event.key === 'n' && event.ctrlKey)) {
+    event.preventDefault()
+    select(selected + 1)
+  } else if (event.key === 'ArrowUp' || (event.key === 'p' && event.ctrlKey)) {
+    event.preventDefault()
+    select(selected - 1)
+  } else if (event.key === 'Enter') {
+    event.preventDefault()
+    run(shown[selected], event.metaKey || event.ctrlKey)
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    send('helmCmdClose')
+  }
+})
+
+async function refresh() {
+  try { state = { ...state, ...(await call('helmCmdState')) } } catch {}
+  render()
+}
+
+// The bar is preloaded and reused: every time it's shown, start fresh.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return
+  input.value = ''
+  selected = 0
+  say('')
+  refresh()
+  input.focus()
+})
+
+render()
+refresh().then(() => {
+  send('helmCmdShow')
+  input.focus()
+})
