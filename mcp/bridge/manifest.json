@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Helm MCP Bridge",
+  "version": "0.1.0",
+  "description": "Lets the Helm MCP server manage tabs, groups, windows, bookmarks, history, downloads and browsing data. It runs nothing on its own: only the MCP server calls it, over the DevTools protocol.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4ZMgaJ8B0QsjICuQ2bd3OSPnsQPKDkmvSgDPNsUYi0jFZ10eKleK4IrSNJDu6QkJfWd3yyFGKSBnGWmvFYb6/ls2CQst+0w/wYKenmpIuUjnw05PKZd4p1mSsZ4RzsLhS8eqpMub7YRuOL+MRpGWy8wWFgFlSIoZ0boh0wuRYlsQMMw69GAgYE2sHBL0laq2/trFRHYefDDxO9zFUEn4ITDIYGdb4d2zj2pz1GoRzUc/yl0nM1nbFYlyg3m8FM7k46p+tlBsTsFPF4C+9z/tMau7L6ZcDkrAJHSloCICHimwESrki6LgaBC2A2Izh88dNHQ5u7b3gHtya3A0oZWGCQIDAQAB",
+  "minimum_chrome_version": "140",
+  "incognito": "spanning",
+  "permissions": [
+    "bookmarks",
+    "browsingData",
+    "contentSettings",
+    "debugger",
+    "downloads",
+    "history",
+    "management",
+    "sessions",
+    "tabGroups",
+    "tabs",
+    "topSites"
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "name": "helm-mcp",
+  "version": "0.1.0",
+  "description": "MCP server that gives AI agents full control of the Helm browser over the Chrome DevTools Protocol",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "bin": { "helm-mcp": "dist/helm-mcp.mjs" },
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/helm-mcp.mjs",
+    "test": "node build.mjs && node dist/test.mjs",
+    "bench": "node build.mjs && node dist/bench.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^5.9.0"
+  }
+}
