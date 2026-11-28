@@ -1,6 +1,6 @@
 // End-to-end checks for Helm Core in a throwaway Helium profile.
 // Run: node verify.mjs [bar] [screenshot] [fixed] [hitch] [hide] [clean]
-//                      [barstyle] [ntp] [panel] [demo] [agent] [size]
+//                      [barstyle] [ntp] [ntplooks] [motion] [panel] [demo] [agent] [size]
 // screenshot, fixed and hitch write the real clipboard (saved and restored).
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -11,6 +11,7 @@ import { PNG } from 'pngjs'
 import { delay, session, until } from './session.mjs'
 import { pasteboardImage, restorePasteboard, snapshotPasteboard } from './pasteboard.mjs'
 import { uiChecks } from './ui.mjs'
+import { ntpChecks } from './ntp.mjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const EXPECTED_ID = 'ienkocggofondbjhechjajhknlmkibgg'
@@ -578,9 +579,10 @@ try {
   }
   assert.equal(run.extensionId, EXPECTED_ID)
   const ui = uiChecks({ run, page, results, openBar, barState, visit, pressClosing })
+  const ntp = ntpChecks({ run, page, results, visit })
   const checks = {
     bar: barCheck, screenshot: screenshotSticky, fixed: screenshotFixed, hitch: hitchCheck, hide: hideCheck, clean: cleanCheck,
-    barstyle: ui.barstyle, ntp: ui.ntp, panel: ui.panel, demo: ui.demo, agent: ui.agent, size: ui.footprint
+    barstyle: ui.barstyle, ntp: ntp.ntp, ntplooks: ntp.ntplooks, motion: ntp.motion, panel: ui.panel, demo: ui.demo, agent: ui.agent, size: ui.footprint
   }
   for (const [name, check] of Object.entries(checks)) {
     if (!wanted(name)) continue

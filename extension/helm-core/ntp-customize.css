@@ -1,0 +1,100 @@
+/* Customize panel. Loaded with ntp-customize.js on the first pencil click; it
+   grows out of the pencil on a spring (motion.js). */
+.panel { position: fixed; z-index: var(--z-panel); top: 12px; right: 12px; bottom: 12px; width: min(348px, calc(100% - 24px));
+  display: flex; flex-direction: column; border-radius: 30px; overflow: hidden; color: var(--box-text);
+  background: var(--box-solid); box-shadow: 0 0 0 .5px var(--box-line-strong), 0 30px 80px -24px oklch(0 0 0 / .6);
+  transition: background-color 400ms var(--ease-out), color 400ms var(--ease-out); }
+.panel header { display: flex; align-items: center; justify-content: space-between; height: 62px; padding: 0 14px 0 24px; flex: none; }
+.panel h2 { margin: 0; font-size: 17px; font-weight: 640; letter-spacing: -0.012em; }
+.panel .icon-button { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: var(--box-text-2);
+  transition: background-color 160ms, transform 420ms var(--spring-snappy, var(--ease-out)); }
+.panel .icon-button:hover { background: var(--tool-hover); color: var(--box-text); }
+.panel .icon-button:hover svg { transform: rotate(90deg); transition: transform 500ms var(--spring-pop, var(--ease-out)); }
+.panel .icon-button:active { transform: scale(.9); }
+.panel .scroll { flex: 1; overflow-y: auto; padding: 0 24px 8px; scrollbar-width: none; }
+.panel section { padding: 16px 0 18px; border-top: 1px solid var(--box-line); }
+.panel section:first-child { border-top: 0; padding-top: 4px; }
+.panel h3 { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: var(--box-text); }
+.panel .note { margin: 10px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--box-text-2); text-wrap: pretty; }
+.panel footer { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 18px 16px; border-top: 1px solid var(--box-line); }
+.panel .foot-note { margin: 0; font-size: 12px; color: var(--box-text-2); }
+.panel .reset { height: 36px; padding: 0 14px 0 12px; border-radius: 18px; display: inline-flex; align-items: center; gap: 7px; font-weight: 560;
+  font-size: 13px; color: var(--box-text); box-shadow: inset 0 0 0 1px var(--field-line); white-space: nowrap;
+  transition: background-color 160ms, transform 360ms var(--spring-snappy, var(--ease-out)); }
+.panel .reset:hover:not(:disabled) { background: var(--row-hover); }
+.panel .reset:hover:not(:disabled) svg { transform: rotate(-200deg); transition: transform 700ms var(--spring-smooth, var(--ease-out)); }
+.panel .reset:active:not(:disabled) { transform: scale(.95); }
+.panel .reset:disabled { opacity: .5; }
+.panel :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Rows: a label on the left, a control on the right. */
+.panel .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
+.panel .row + .row, .panel .seg + .row, .panel .radios + .note + .row { margin-top: 4px; }
+.panel .row-label { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; color: var(--box-text); }
+.panel .detail { font-size: 12px; color: var(--box-text-2); }
+.panel output { font-size: 13px; color: var(--box-text-2); font-variant-numeric: tabular-nums; }
+
+/* Segmented control from native radios (arrow keys move within the group).
+   One thumb slides under the checked option on a spring. */
+.seg { position: relative; display: flex; padding: 3px; border-radius: 999px; background: var(--row-active); gap: 2px; }
+.panel section > .seg { margin-bottom: 6px; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg-thumb { position: absolute; left: 3px; top: 3px; bottom: 3px; border-radius: 999px; background: var(--box-solid);
+  box-shadow: 0 0 0 .5px var(--box-line-strong), 0 2px 6px oklch(0 0 0 / .2); pointer-events: none; }
+.seg label { position: relative; z-index: 1; flex: 1; min-width: 0; height: 30px; padding: 0 12px; border-radius: 999px; display: grid; place-items: center; font-size: 13px;
+  font-weight: 540; color: var(--box-text-2); white-space: nowrap; transition: color 200ms, transform 320ms var(--spring-snappy, var(--ease-out)); }
+.seg label:hover { color: var(--box-text); }
+.seg label:active { transform: scale(.95); }
+.seg input:checked + label { color: var(--box-text); }
+.seg input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Background swatches */
+.swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 10px; }
+.swatches input { position: absolute; opacity: 0; pointer-events: none; }
+.swatch { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 12px; color: var(--box-text-2); text-align: center; }
+.swatch .preview { display: block; height: 48px; border-radius: 18px; background: center / cover no-repeat;
+  box-shadow: inset 0 0 0 .5px var(--box-line-strong); transition: box-shadow 260ms var(--ease-out), transform 460ms var(--spring-pop, var(--ease-out)); }
+.swatch:hover .preview { transform: translateY(-2px) scale(1.03); }
+.swatch:active .preview { transform: scale(.94); }
+.swatch .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.swatches input:checked + .swatch .preview { box-shadow: 0 0 0 2px var(--box-solid), 0 0 0 4px var(--accent), 0 8px 20px -8px var(--accent); }
+.swatches input:checked + .swatch .name { color: var(--box-text); font-weight: 560; }
+.swatches input:focus-visible + .swatch .preview { outline: 2px solid var(--accent); outline-offset: 4px; }
+.preview.solid { background: linear-gradient(135deg, var(--solid-dark) 62%, var(--solid-light) 62%); }
+[data-theme="light"] .preview.solid { background: linear-gradient(135deg, var(--solid-light) 62%, var(--solid-dark) 62%); }
+.preview.add { display: grid; place-items: center; color: var(--box-text-2); background: var(--row-active); }
+.swatch.upload:hover .preview.add { color: var(--box-text); }
+.swatch.upload:focus-visible { outline: none; }
+.swatch.upload:focus-visible .preview { outline: 2px solid var(--accent); outline-offset: 2px; }
+.spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--box-line-strong); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.panel section > .row:first-of-type { margin-top: 10px; }
+
+/* Dim slider */
+.panel input[type="range"] { width: 100%; height: 22px; margin: 0; background: transparent; accent-color: var(--accent); }
+.panel .buttons { display: flex; gap: 8px; margin-top: 12px; }
+
+/* Switches from native checkboxes */
+.switch { appearance: none; flex: none; position: relative; width: 40px; height: 24px; margin: 0; border-radius: 12px; background: var(--field-line);
+  transition: background-color 240ms var(--ease-out), box-shadow 240ms; cursor: default; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px oklch(0 0 0 / .3); transition: transform 520ms var(--spring-pop, var(--ease-out)), width 200ms var(--ease-out); }
+.switch:active::after { width: 22px; }
+.switch:checked { background: var(--accent); box-shadow: 0 0 12px -2px var(--accent); }
+.switch:checked::after { transform: translateX(16px); }
+.switch:checked:active::after { transform: translateX(12px); }
+[data-theme="dark"] .switch:not(:checked) { background: oklch(1 0 0 / .2); }
+
+/* Engine list */
+.radios { display: flex; flex-direction: column; }
+.radio { display: flex; align-items: center; gap: 12px; min-height: 36px; }
+.radio input { appearance: none; flex: none; width: 18px; height: 18px; margin: 0; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--box-text-2);
+  transition: box-shadow 360ms var(--spring-pop, var(--ease-out)), transform 300ms var(--spring-snappy, var(--ease-out)); }
+.radio input:active { transform: scale(.88); }
+.radio input:checked { box-shadow: inset 0 0 0 5px var(--accent); }
+.radio label { display: flex; flex-direction: column; gap: 1px; font-size: 13.5px; flex: 1; }
+.panel .radios + .note { margin: 6px 0 8px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .swatch:hover .preview { transform: none; }
+}

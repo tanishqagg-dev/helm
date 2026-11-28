@@ -1,0 +1,31 @@
+{
+    "name": "helium-onboarding",
+    "private": true,
+    "version": "0.0.0",
+    "type": "module",
+    "scripts": {
+        "predev": "pnpm i18n",
+        "dev": "vite",
+        "prebuild": "pnpm i18n",
+        "build": "vite build",
+        "i18n": "node ./util/generate-i18n.mts",
+        "preview": "vite preview",
+        "precheck": "pnpm i18n",
+        "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json"
+    },
+    "devDependencies": {
+        "@imput/helium-prism": "0.2.0",
+        "@sveltejs/vite-plugin-svelte": "^6.2.0",
+        "@tsconfig/svelte": "^5.0.5",
+        "@types/node": "^24.3.1",
+        "fast-xml-parser": "^5.8.0",
+        "svelte": "^5.56.7",
+        "svelte-check": "^4.7.3",
+        "typescript": "~6.0.3",
+        "vite": "^7.3.6"
+    },
+    "packageManager": "pnpm@10.11.1+sha512.e519b9f7639869dc8d5c3c5dfef73b3f091094b0a006d7317353c72b124e80e1afd429732e28705ad6bfa1ee879c1fce46c128ccebd3192101f43dd67c667912",
+    "dependencies": {
+        "nonfree-icons": "https://github.com/imputnet/helium-nonfree-assets/releases/download/202610131302/nonfree-onboarding-assets-202610131302.tar.gz"
+    }
+}

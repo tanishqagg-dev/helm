@@ -1,0 +1,422 @@
+/* Helm theme for the onboarding. Built on Helium's prism components; the
+ * variables below re-skin them in Helm's palette. Always dark: the glow is
+ * the light source. */
+
+@font-face {
+    font-family: "Geist";
+    src: url("./fonts/Geist-Variable.subset.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: block;
+}
+
+@font-face {
+    font-family: "Geist Mono";
+    src: url("./fonts/GeistMono-Variable.subset.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: block;
+}
+
+:root {
+    color-scheme: dark;
+
+    --ink: #0a0a0c;
+    --paper: #f7f5f0;
+    --paper-press: #e6e2d8;
+    --ember: #ff2d3a;
+    --signal: #1f4bff;
+    --violet: #7b3bff;
+    --flare: #ff7a1a;
+    --midnight: #0b0f2a;
+
+    --font: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+    /* prism variables */
+    --primary: var(--paper);
+    --secondary: rgb(247 245 240 / 0.7);
+    --tertiary: rgb(247 245 240 / 0.46);
+    --white: var(--paper);
+    --helium-blue: var(--paper);
+    --helium-blue-hover: #ffffff;
+    --helium-blue-press: var(--paper-press);
+    --bg-surface: var(--ink);
+    --bg-gradient-start: var(--ink);
+    --background: var(--ink);
+    --helium-elevated: var(--paper);
+    --tooltip-bg: #17171c;
+    --tooltip-shadow: rgb(0 0 0 / 0.5);
+    --glass-filter: none;
+
+    --card-bg: rgb(10 10 12 / 0.52);
+    --card-bg-hover: rgb(24 24 30 / 0.66);
+    --card-line: rgb(247 245 240 / 0.1);
+    --card-line-hover: rgb(247 245 240 / 0.22);
+
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+    /* Distance of the waterline from the bottom of the window. */
+    --waterline: 108px;
+    /* Distance of the fixed navigation buttons from the bottom of the page. */
+    --navigation-bottom-space: 30px;
+    /* The boat's lane: steps never draw into the band above the waterline. */
+    --boat-lane: 84px;
+    /* Kept for Helium components that still reference it. */
+    --navigation-clearance: 40px;
+
+    --page-scroll-gradient-mask: linear-gradient(
+        to bottom,
+        transparent 0,
+        #000 26px,
+        #000 calc(100% - 48px),
+        transparent 100%
+    );
+
+    font-family: var(--font);
+    font-weight: 420;
+    letter-spacing: -0.005em;
+    color: var(--paper);
+}
+
+html,
+body {
+    background: var(--ink);
+}
+
+body {
+    display: flex;
+    justify-content: center;
+    min-height: 100vh;
+    overflow: hidden;
+    user-select: none;
+}
+
+h1, h2, p {
+    white-space: pre-line;
+}
+
+h1, h2, h3, h4 {
+    font-family: var(--font);
+    color: var(--paper);
+    text-wrap: balance;
+}
+
+h1 {
+    font-size: clamp(44px, 6.4vw, 78px);
+    font-weight: 640;
+    letter-spacing: -0.045em;
+    line-height: 0.98;
+}
+
+h2 {
+    font-size: clamp(32px, 3.6vw, 46px);
+    font-weight: 620;
+    letter-spacing: -0.035em;
+    line-height: 1.02;
+}
+
+h4 {
+    font-weight: 560;
+    letter-spacing: -0.01em;
+}
+
+p, a, li {
+    line-height: 1.42;
+}
+
+/* ---- buttons, re-skinned ---------------------------------------------- */
+
+.button {
+    font-weight: 520;
+    transition:
+        background-color 0.25s var(--ease-out),
+        color 0.25s var(--ease-out),
+        box-shadow 0.25s var(--ease-out),
+        transform 0.25s var(--ease-spring),
+        opacity 0.2s;
+}
+
+.button:not(.transparent):not(.card):not(.primary) {
+    background-color: rgb(10 10 12 / 0.5);
+    box-shadow: inset 0 0 0 1px var(--card-line);
+}
+
+.button.primary {
+    color: var(--ink);
+    background-color: var(--paper);
+    box-shadow: 0 10px 30px -12px rgb(255 255 255 / 0.45);
+
+    & svg {
+        stroke-width: 2.2px;
+    }
+}
+
+@media (hover: hover) {
+    .button:not(.card):not(.primary):hover {
+        background-color: rgb(247 245 240 / 0.12);
+    }
+
+    .button.primary:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 16px 36px -14px rgb(255 255 255 / 0.6);
+    }
+}
+
+.button:disabled.primary {
+    color: rgb(10 10 12 / 0.5);
+    background-color: rgb(247 245 240 / 0.5);
+}
+
+/* Cards: dark glass at rest, folded paper when chosen. */
+.button.card {
+    background-color: var(--card-bg);
+    box-shadow: inset 0 0 0 1px var(--card-line);
+    border-radius: 18px;
+    padding: 16px 18px;
+
+    & h4 {
+        font-size: 17px;
+    }
+
+    & p {
+        color: var(--secondary);
+        font-size: 14.5px;
+    }
+}
+
+@media (hover: hover) {
+    .button.card:hover {
+        background-color: var(--card-bg-hover);
+        box-shadow: inset 0 0 0 1px var(--card-line-hover);
+    }
+}
+
+.button.card.selected {
+    background-color: var(--paper);
+    color: var(--ink);
+    box-shadow: 0 18px 40px -20px rgb(255 255 255 / 0.55);
+    animation: paper-flip 0.55s var(--ease-out);
+
+    & h4, & p, & svg {
+        color: var(--ink);
+    }
+
+    & p {
+        opacity: 0.72;
+    }
+}
+
+@keyframes paper-flip {
+    0% { transform: perspective(700px) rotateX(0); }
+    35% { transform: perspective(700px) rotateX(-14deg) scale(0.985); }
+    100% { transform: perspective(700px) rotateX(0); }
+}
+
+/* Focus that reads on any part of the glow: a paper ring with a blue halo. */
+button:focus-visible,
+.button:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible,
+input:focus-visible + .checkbox-control {
+    outline: 2px solid var(--paper);
+    outline-offset: 3px;
+    box-shadow: 0 0 0 7px rgb(31 75 255 / 0.55);
+}
+
+.button.card.selected:focus-visible {
+    box-shadow: 0 0 0 7px rgb(31 75 255 / 0.55);
+}
+
+/* Toggles and checkboxes in Helm colours. */
+.toggle-button.card {
+    align-items: center;
+}
+
+.toggle-button .toggle {
+    background-color: rgb(247 245 240 / 0.18) !important;
+}
+
+.toggle-button .toggle.enabled {
+    background-color: var(--paper) !important;
+
+    & .runner {
+        background-color: var(--ink) !important;
+    }
+}
+
+.toggle-button .runner {
+    background-color: var(--paper) !important;
+}
+
+label.checkbox .checkbox-control {
+    background-color: rgb(247 245 240 / 0.1);
+}
+
+label.checkbox input:checked + .checkbox-control {
+    background-color: var(--paper);
+    color: var(--ink);
+}
+
+.mono {
+    font-family: var(--mono);
+    font-weight: 450;
+    letter-spacing: 0;
+}
+
+.eyebrow {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--paper);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+
+    &::before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        border-radius: 2px;
+        background: var(--ember);
+        box-shadow: 0 0 12px var(--ember);
+    }
+}
+
+/* ---- pages ------------------------------------------------------------ */
+
+.onboarding-page {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    width: 100%;
+    height: calc(100% - var(--waterline) - var(--boat-lane));
+    top: 0;
+    left: 0;
+    position: absolute;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.onboarding-page.visible {
+    visibility: visible;
+    pointer-events: auto;
+}
+
+/* The sail wipe: the new step appears in the sail's wake, the old one is
+ * cut away ahead of it. --wipe-x is set every frame by SailCross. */
+main[data-wiping] .onboarding-page.visible {
+    -webkit-mask-image: linear-gradient(
+        var(--wipe-angle),
+        #000 calc(var(--wipe-x) - 160px),
+        transparent calc(var(--wipe-x) + 20px)
+    );
+    mask-image: linear-gradient(
+        var(--wipe-angle),
+        #000 calc(var(--wipe-x) - 160px),
+        transparent calc(var(--wipe-x) + 20px)
+    );
+
+    & > * {
+        animation: drift-in 1.15s var(--ease-out) both;
+    }
+}
+
+main[data-wiping] .onboarding-page:not(.visible) {
+    visibility: visible;
+    -webkit-mask-image: linear-gradient(
+        var(--wipe-angle),
+        transparent calc(var(--wipe-x) - 20px),
+        #000 calc(var(--wipe-x) + 160px)
+    );
+    mask-image: linear-gradient(
+        var(--wipe-angle),
+        transparent calc(var(--wipe-x) - 20px),
+        #000 calc(var(--wipe-x) + 160px)
+    );
+
+    & > * {
+        animation: drift-out 1.05s cubic-bezier(0.5, 0, 0.75, 0) both;
+    }
+}
+
+@keyframes drift-in {
+    from {
+        translate: calc(var(--wipe-dir, 1) * 90px) 0;
+        filter: blur(6px);
+    }
+    60% {
+        filter: blur(0);
+    }
+}
+
+@keyframes drift-out {
+    to {
+        translate: calc(var(--wipe-dir, 1) * -60px) 0;
+        filter: blur(4px);
+    }
+}
+
+/* Reduced motion: a plain crossfade. */
+main.calm .onboarding-page.visible {
+    animation: calm-in 0.45s ease both;
+}
+
+main.calm .onboarding-page:not(.visible) {
+    visibility: visible;
+    animation: calm-out 0.3s ease forwards;
+}
+
+@keyframes calm-in {
+    from { opacity: 0; }
+}
+
+@keyframes calm-out {
+    to { opacity: 0; visibility: hidden; }
+}
+
+.scrollable-page {
+    width: 100%;
+    max-width: 620px;
+    max-height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    /* room for focus rings and the fades */
+    padding: 30px 12px 44px;
+    box-sizing: border-box;
+    mask-image: var(--page-scroll-gradient-mask);
+    scrollbar-width: none;
+}
+
+.page-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-2);
+    margin-top: 28px;
+    align-items: center;
+}
+
+@media (max-width: 600px) {
+    body {
+        min-height: 100dvh;
+    }
+
+    .onboarding-page > div {
+        box-sizing: border-box;
+        max-width: 100%;
+    }
+
+    .scrollable-page {
+        padding-inline: 16px;
+    }
+
+    .action-buttons {
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+}

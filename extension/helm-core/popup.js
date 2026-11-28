@@ -4,6 +4,7 @@
 import { collectActions } from './actions.js'
 import { askClaude } from './ask.js'
 import { icon } from './icons.js'
+import { animate, hoverPill, installSprings, ring, stagger } from './motion.js'
 import { faviconFor, hostOf, siteAccess } from './site.js'
 
 const CONTENT_SCRIPTS = ['hide-rules.js', 'hide.js', 'clean.js', 'content.js']
@@ -18,6 +19,15 @@ let shown = []
 let selected = 0
 let running = false
 let boatHost = null
+
+// Helm's motion: springs, the fluid ring round the field (quieter than the
+// new tab's) and the shared highlight pill, which here is the selection.
+installSprings()
+const fieldRing = ring(document.querySelector('.cmd-in'), { intensity: 0.6 })
+const pill = hoverPill(list, { items: () => [...list.querySelectorAll('.cmd-item')], follow: false })
+let firstRender = true
+animate(document.querySelector('.cmd-box'), [{ opacity: 0, transform: 'translateY(-10px) scale(.97)' }, { opacity: 1, transform: 'none' }], { spring: 'pop', fill: 'backwards' })
+input.addEventListener('input', () => fieldRing.type())
 
 // Fuzzy score: exact alias > title prefix > every word prefixed > initials > word prefix >
 // subsequence (three or more characters only, so short queries stay precise).
@@ -147,7 +157,7 @@ function render() {
   const all = groups()
   shown = all.flatMap(([, items]) => items)
   selected = Math.min(selected, Math.max(0, shown.length - 1))
-  list.replaceChildren()
+  list.replaceChildren(pill.element)
   let index = 0
   for (const [name, items] of all) {
     const label = document.createElement('li')
@@ -159,6 +169,13 @@ function render() {
   }
   input.setAttribute('aria-activedescendant', shown[selected] ? `action-${shown[selected].id}` : '')
   placeBoat()
+  const current = shown[selected] && $(`action-${shown[selected].id}`)
+  pill.to(current || null, firstRender)
+  if (firstRender) {
+    firstRender = false
+    stagger(list.querySelectorAll('.cmd-item, .cmd-group'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
+      { spring: 'smooth', each: 14, from: 40, fill: 'backwards' })
+  }
 }
 
 function select(index) {
@@ -181,7 +198,9 @@ function select(index) {
     }
   }
   input.setAttribute('aria-activedescendant', `action-${shown[selected].id}`)
-  $(`action-${shown[selected].id}`)?.scrollIntoView({ block: 'nearest' })
+  const element = $(`action-${shown[selected].id}`)
+  element?.scrollIntoView({ block: 'nearest' })
+  pill.to(element)
 }
 
 // The Ask row's boat. The mascot scripts load after the first render so they

@@ -3,6 +3,7 @@
 import { ASK_KEY } from './ask.js'
 import { createDemo } from './demo.js'
 import { icon } from './icons.js'
+import { animate, hoverPill, installSprings, ring, stagger } from './motion.js'
 import { faviconFor, hostOf } from './site.js'
 
 const $ = id => document.getElementById(id)
@@ -24,6 +25,22 @@ let shown = {}
 let autoSend = false
 let celebrate = 0
 let boatState = null
+
+// Helm's motion: springs, a quiet fluid ring round the composer, and the shared
+// highlight pill gliding between the header's buttons and the idle ideas.
+installSprings()
+const composerRing = ring($('composer'), { intensity: 0.55 })
+prompt.addEventListener('focus', () => composerRing.focus(true))
+prompt.addEventListener('blur', () => composerRing.focus(false))
+prompt.addEventListener('input', () => composerRing.type())
+const head = document.querySelector('.ag-head')
+hoverPill(head, { items: () => [...head.querySelectorAll('button:not([hidden])')] })
+const pillFor = container => {
+  const pill = hoverPill(container, { items: () => [...container.querySelectorAll('button')] })
+  container.addEventListener('focusin', event => pill.to(event.target.closest('button'), 'keep-pointer'))
+  container.addEventListener('focusout', () => pill.to(null, 'keep-pointer'))
+  return pill
+}
 
 const boatHost = $('boat')
 const boat = window.HelmMascot ? HelmMascot.mount(boatHost, { state: 'listening', follow: true, blink: true }) : null
@@ -104,6 +121,8 @@ function renderIdle(state) {
     body.innerHTML = `<div class="ag-hero"><span class="boat-slot"></span><div><div class="task"></div><div class="status"></div></div></div>
       <div class="chips">${ideas.map(([name, text]) => `<button class="chip" type="button" data-ask="${text}">${icon(name, 14)}<span>${text}</span></button>`).join('')}</div>`
     body.querySelector('.boat-slot').replaceWith(boatHost)
+    pillFor(body.querySelector('.chips'))
+    stagger(body.querySelectorAll('.ag-hero, .chips > *'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { spring: 'snappy', each: 30, fill: 'backwards' })
     body.querySelectorAll('[data-ask]').forEach(chip => chip.addEventListener('click', () => {
       prompt.value = chip.dataset.ask
       submit()
@@ -153,6 +172,8 @@ function permissionCard(permission, state) {
   card.querySelector('p span').textContent = permission.username ? `as ${permission.username} with your saved password.` : 'with your saved password.'
   card.querySelector('.fine span').textContent = `Helm types the password into the page. ${who} only sees dots, and the password never leaves this Mac.`
   card.querySelector('[data-a=always]').textContent = `Always for ${host}`
+  pillFor(card.querySelector('.acts'))
+  animate(card, [{ opacity: 0, transform: 'translateY(10px) scale(.96)' }, { opacity: 1, transform: 'none' }], { spring: 'pop', fill: 'backwards' })
   card.addEventListener('click', event => {
     const button = event.target.closest('[data-a]')
     if (!button) return
@@ -259,6 +280,7 @@ function updateSend() {
 // ------------------------------------------------------------ actions
 function submit() {
   const text = prompt.value.trim()
+  if (text) composerRing.flash()
   if (/^\/demo(\s+on)?$/i.test(text)) {
     prompt.value = ''
     return enterDemo({ autoplay: true })

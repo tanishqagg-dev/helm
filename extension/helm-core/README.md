@@ -1,6 +1,6 @@
 # Helm Core
 
-Helm's built-in extension: the Cmd+E command bar, the new tab page, the agent panel (Cmd+J), full-page screenshots and distraction hiding. Plain Manifest V3, vanilla JS, no build step, no network requests, no telemetry.
+Helm's built-in extension: the Cmd+E command bar, the new tab page, the agent panel (Cmd+J), full-page screenshots and distraction hiding. Plain Manifest V3, vanilla JS, no build step, no remote code, no analytics. The new tab page goes online only when you search: suggestions once you type (you can turn them off), the search itself, and an image upload to Google Lens when you press Enter. Everything else makes no network requests.
 
 It ships hidden, as a Chromium component extension loaded from the browser's resources.
 
@@ -13,15 +13,21 @@ It ships hidden, as a Chromium component extension loaded from the browser's res
 | File | Role |
 | --- | --- |
 | `manifest.json` | Permissions, `_execute_action` on Cmd+E, `toggle-agent` on Cmd+J, the new tab override, the side panel, content scripts |
-| `ui.css` | Design tokens and shared controls from the prototype (ink ramp, accents, type, buttons, chips) |
+| `ui.css` | Design tokens and shared controls from the prototype (ink ramp, accents, type, buttons, chips), plus the shared hover pill and fluid ring styles |
+| `motion.js` | Helm's motion system, shared by all three surfaces: springs as CSS `linear()` easings, WAAPI helpers, FLIP, the hover pill, the fluid ring |
 | `fonts/` | Geist and Geist Mono, subset to Latin (SIL OFL, `OFL.txt`) |
 | `icons.js` | The Lucide icons the UI draws |
 | `vendor/mascot.js`, `vendor/mascot-states.js` | The Paper Boat controller and the 10 states Helm Core uses, from `brand/mascot-svg` |
-| `glow.js`, `glow.json` | The live WebGL Helm glow and its fitted spec |
+| `glow.js`, `glow.json` | The live WebGL Helm glow and its fitted spec; colour palettes (Helm, Ocean, Sunset, Mono), the light-mode version, still mode, swatches and snapshots |
 | `popup.html`, `popup.css`, `popup.js` | The command bar (the toolbar popup) |
 | `actions.js` | Action registry for the command bar's Helm group |
 | `ask.js` | Hands text to the agent panel and opens it |
-| `newtab.html`, `newtab.css`, `newtab.js` | The new tab page |
+| `newtab.html`, `newtab.css`, `newtab.js` | The new tab page: layout, looks, the mark, the crossfade |
+| `ntp-boot.js` | Runs before the new tab's first paint and sets the saved look, so it never flashes the default |
+| `ntp-settings.js` | New tab settings (`chrome.storage.sync`), engines, shortcuts storage, the local photo (IndexedDB) and its contrast scrims |
+| `ntp-search.js` | The search pill: suggestions, keyboard, search by image (paste, drop, camera button, image links) and the Lens hand-off |
+| `ntp-tiles.js` | Shortcut tiles: most visited or your own, add/edit/remove with Undo, magnetic hover |
+| `ntp-customize.js`, `ntp-customize.css` | The Customize panel, loaded on the first pencil click |
 | `panel.html`, `panel.css`, `panel.js` | The agent side panel |
 | `demo.js` | The panel's demo mode (scripted, touches no pages) |
 | `agent.js` | Worker side of the agent panel: the Hitch session, state, "Always" approvals |
@@ -40,13 +46,13 @@ It ships hidden, as a Chromium component extension loaded from the browser's res
 
 `helm/extension/tools/vendor.mjs` refreshes the copied files (boat states, glow spec, icons, and with `fonts`, the font subsets). It is not a build step: its output is checked in.
 
-The whole folder is about 385 KB (385,379 bytes on 2026-11-28; budget 400 KB): the boat states are 130 KB, the fonts 34 KB. `dev.sh` turns every file except this README into a pak resource; `patches/helm/core` reserves 60 resource ids for them, and Helm Core uses 41.
+The shipped files total 502,727 bytes on 2026-11-28 (budget 520 KB, raised from 400 KB for the v3 new tab): the boat states are 130 KB, the fonts 34 KB, and the new tab's own files about 152 KB (`motion.js` is shared with the bar and the panel). This README (about 46 KB) is not shipped; with it the folder is about 549 KB. `dev.sh` turns every file except this README into a pak resource; `patches/helm/core` reserves 60 resource ids for them, and Helm Core uses 48.
 
 ## Command bar
 
 Cmd+E (Ctrl+E elsewhere) is the suggested key for `_execute_action`, so it opens the popup on every page, `helium://` pages included. The toolbar button opens the same popup. There is no context menu.
 
-It is the prototype's ⌘E bar (`helm/design/prototype`): ink box, the glow bloom behind it, three groups and a footer.
+It is the prototype's ⌘E bar (`helm/design/prototype`): ink box, the glow bloom behind it, three groups and a footer. Since v3 it shares the new tab's shapes and motion: a 28 px box, the field as a pill with the fluid ring round it (60% intensity, a small surge per keystroke), and the selection drawn by one highlight pill that springs from row to row (`motion.js` `hoverPill`). The box drops in on a spring and the rows arrive a beat apart.
 
 - **Ask.** "Ask Claude to do something in this tab", or `Ask Claude: “<query>”` once you type. Enter opens the agent panel in this window and hands it the query (`ask.js`). The row's icon is the Paper Boat (`still`), loaded after the bar's first render so it never slows the bar down.
 - **Helm.** The actions below. When the query matches an action, Helm moves above Ask, as in the prototype.
@@ -73,20 +79,80 @@ To add folder or other actions, call `registerProvider(context => [...])` in `ac
 
 ## New tab page
 
-`chrome_url_overrides.newtab` is `newtab.html`, the prototype's new tab page filling the whole tab.
+`chrome_url_overrides.newtab` is `newtab.html`. It is a search page in the shape of google.com: the Helm mark where Google's logo would be, one search pill, and shortcut tiles under it, like Chrome's new tab page. There is no AI on this page. Enter searches the web; what the results page shows (Google's AI overview included) is the search engine's business.
 
-- **The glow.** `glow.js` renders `glow.json` (a copy of `helm/resources/helm/glow.json`, 36 Gaussian blobs fitted to the icon glow) in WebGL. It draws at half resolution (`min(devicePixelRatio, 1.5) × 0.5` canvas pixels per CSS pixel), stops drawing while the tab is hidden or the canvas is off screen, leans toward the cursor, and draws one still frame under `prefers-reduced-motion`.
-- **"Where to?"** Enter opens anything address-like (`site.js` `addressFor`: http(s) URLs, `name.tld[:port][/path]`, `localhost`, IP addresses) in this tab. Everything else, including anything with a space, goes to `chrome.search.query`, which uses the user's default engine. `javascript:` and other schemes are searched, never opened.
-- **Ask Claude.** The button in the field, or ⌘↵ (Ctrl+↵), opens the agent panel with the text.
-- **Suggestions.** No demo chips. Under the field: up to four of the user's most visited sites (`chrome.topSites`, one per host). Along the bottom: up to three recently closed tabs (`chrome.sessions`); clicking one reopens it in place of this new tab. Rows with nothing to show stay hidden.
-- **The boat.** The Paper Boat sails at the bottom left (`sailing`).
-- **Fast.** No network: fonts, icons and the glow spec are bundled, and favicons come from the browser's cache. CSS and the Geist preload come first; scripts are deferred. On 2026-11-28, under heavy load, first paint was a median of 60-70 ms (see Testing).
+### Layout
+
+- **The mark.** The sail-h on its glow tile (a 31% squircle showing the glow in the current palette, the app icon's look) next to the "helm" wordmark in Geist 700. The tile is `clamp(56px, 11vh, 84px)`. A blurred copy of the glow breathes behind it (5.6 s), the glow inside drifts (16 s), and the sail is its own path: on load it fills out from the mast on a spring, and on hover it flutters. Logo style in Customize: Wordmark (tile plus name), Glyph (a bigger tile alone) or None.
+- **The pill.** 52 px tall, fully round (radius 26), `min(620px, 80%)` wide, its top edge at `42vh − 20.1px`: exactly where the old "Where to?" pill was, because setup's last frame is drawn to match it. A magnifier, the field, a clear button once you type, and a camera button for search by image.
+- **The fluid ring.** A line of light round the pill in the glow's colours (Ember, Flare, Sun, Violet, Signal Blue, cyan, remapped through the current glow palette so they always match the background). Two conic layers counter-rotate at 9 s and 14 s and a third drifts over 23 s, inside a square stretched to the pill's shape so colour travels evenly round it; a mask keeps a 1.5 px band, and a blurred 3.5 px copy is the bloom. Idle: calm. Hover: brighter. Focus: 2.25 px, the bloom rises, the flow runs 2.6× for 0.9 s and settles at 1.5×. Typing: a small surge of light runs along it (at most every 140 ms). An image attached: one bright sweep all the way round. Submit: it tightens and flashes once. Only transforms animate, the animations pause while the tab is hidden, and reduced motion leaves a still gradient ring.
+- **Tiles.** Up to five per row, one or two rows (Customize). Each is a 68 px squircle (radius 23) with the site's icon from the browser's favicon cache, or a coloured letter when the cache has none, and the title under it. Hover: the squircle leans toward the cursor (up to 5 px and 7°), lifts 3 px and casts a soft shadow; press squishes it to 0.94. Most visited tiles have ✕ to hide a site (with Undo); your own tiles have a menu with Edit and Remove (with Undo), and an Add shortcut tile while there is room. Tiles stagger in when the page opens and slide (FLIP) when the list changes.
+- **Corners.** The Paper Boat sails at the bottom left (96 px box, 32 px from the left, 18 px from the bottom). The round Customize button (pencil) is at the bottom right. An optional clock and greeting sit top left; each digit rolls when it changes.
+- **Fast.** `ntp-boot.js` runs before the first paint and sets the saved look from a `localStorage` copy of the settings, so the page never flashes the default look. The default glow's first frame ships as a 0.75 KB WebP in `newtab.css` and other looks save theirs after the first visit, so the glow is on the first paint before WebGL starts. The shortcut list is cached too. The Customize panel and its CSS load on the first pencil click. On 2026-11-28 the median first paint was 56 ms over five fresh tabs (see Testing).
+
+### Searching
+
+- Enter opens anything address-like (`site.js` `addressFor`) in this tab and searches everything else with the engine picked in Customize: Google (default), DuckDuckGo, Bing, Brave, or Browser default (`chrome.search.query`, whatever engine Helm's settings use; in a fresh Helium profile that was DuckDuckGo). The placeholder names the engine: "Search Google or type a URL".
+- `/` focuses the pill from anywhere on the page, as on google.com, and so does typing with nothing focused.
+- **Suggestions** appear in a floating card under the pill once you type, never before. Requests are debounced (120 ms), aborted when you keep typing, cached for the session, and sent with no cookies and no referrer (`credentials: 'omit'`, `referrerPolicy: 'no-referrer'`). Endpoints: Google `www.google.com/complete/search?client=chrome` (the one Chrome's address bar uses; navigational results show the site's icon), DuckDuckGo `duckduckgo.com/ac/?type=list`, Bing `www.bing.com/osjson.aspx`, Brave `search.brave.com/api/suggest`. Browser default has none, because extensions can't see that engine's suggest URL. Your own shortcuts that match show first, and an address shows an "Open" row. ↑/↓ move a highlight pill that springs between rows and put the row's text in the pill; Enter goes; Esc closes, then clears.
+- **This does not match the address bar out of the box.** Helium turns address-bar suggestions off by default (`search.suggest_enabled` registered `false` in `helium-chromium/patches/inox-patchset/modify-default-prefs.patch`). The new tab has its own switch, "Suggestions while typing" in Customize, on by default because that is what was asked for. To make the two agree, either flip that pref's default in the fork or turn this switch off by default.
+
+### Search by image (Google Lens)
+
+- Ways in: paste an image (Cmd+V) anywhere on the page, including a screenshot copied straight to the clipboard (Cmd+Ctrl+Shift+4) or an image copied from a web page or Finder; drag an image file or an image from another page onto the page (the pill turns into the drop target); click the camera button to pick a file; or paste an image link (`https://….jpg`, `.png`, `.webp` and so on, hosts that only serve images such as `images.unsplash.com`, and `data:image/…` URLs).
+- The pill shows the image as a chip: a round thumbnail with its size, or a link chip with the host, plus ✕. Backspace at the start of the field also removes it. The chip pops in, a scan line passes over the thumbnail while it waits, and the ring sweeps once. The placeholder becomes "Add words to your search".
+- Nothing about the image leaves the Mac until Enter. Then the page builds a hidden `<form method="post" enctype="multipart/form-data">` with the file in the field `encoded_image` and submits it in this tab to `https://lens.google.com/v3/upload?ep=ccm&re=df&s=4&st=<now>`. Those are the parameters Chromium's own "Search image with Google Lens" sends (`components/lens/lens_url_utils.cc`). Words you typed go along as `&q=`, which makes it a multisearch. Lens answers 303 with its results page on `www.google.com/search?…&udm=26` (`udm=24&lns_mode=mu&q=…` with words). Verified end to end on 2026-11-28, see Testing.
+- Better than google.com's own box: paste works anywhere on the page, not only in a Lens dialog; drag from another tab works; image links become chips; words and image go together in one Enter; and images larger than 2000 px or 6 MB are downscaled locally (JPEG 0.9) before upload, so a 5K screenshot uploads in a fraction of the time. Formats Lens may not take (SVG, AVIF, HEIC where the browser can decode them) are converted.
+- Image links: on Enter the page fetches the image itself (no cookies, no referrer, 8 s timeout, at most 20 MB) and uploads it like a pasted one, so words can go with it and pictures behind a login or on `localhost` still work. If that fetch fails, it opens `https://lens.google.com/uploadbyurl?url=…` instead, where Lens fetches the image and the words are dropped. No thumbnail is loaded for a link before Enter.
+- Image search always uses Google Lens, whatever the engine; the Customize panel says so.
+
+### Customize
+
+The pencil opens a panel that grows out of the button on a spring (scale from the button's centre with a clearing blur, sections arriving a beat apart) while the page slides 180 px left to stay centred. Every option applies at once and is saved to `chrome.storage.sync` under `ntp` (your own shortcuts under `ntp:shortcuts`, hidden most-visited sites under `ntp:hidden`). Esc, ✕ or a click outside closes it.
+
+| Option | Choices |
+| --- | --- |
+| Appearance | System (default), Light, Dark. Light and dark apply to the pill, menus and panel; text on the background follows the background |
+| Background | Glow in Helm (default), Ocean, Sunset or Mono, with Motion: Live or Still. Solid: Ink/Paper, Midnight/Mist, Graphite/Fog, Harbor/Sea glass (each a pair: the first in dark mode, the second in light). Your photo |
+| Shortcuts | On/off; Most visited or My shortcuts (seeded from what is showing the first time); 1 or 2 rows |
+| Search engine | Google, DuckDuckGo, Bing, Brave, Browser default; "Searching with an image always uses Google Lens."; Suggestions while typing on/off |
+| On the page | Logo: Wordmark, Glyph, None; Clock and greeting; Paper Boat |
+| Reset to default | Restores every setting. Your shortcuts and photo stay stored |
+
+- **Glow palettes** remap the fitted glow with a 3×3 matrix whose columns say what the fit's red, green and blue become, so the blob layout stays the brand's. Light mode turns each pixel's hue into a tint on Paper as strong as it was saturated.
+- **Your photo** is downscaled to the screen's size (at most 3200 px, JPEG 0.86) and stored in this profile's IndexedDB only, never synced; a 32 px preview in `localStorage` paints first while it loads. On upload the page measures the photo where text will sit (the centre, the clock corner, the button corner) and picks light or dark text, whichever needs less scrim. The scrim (black under light text, Paper under dark text) is sized per region so text keeps 4.5:1 against the brightest (or darkest) tenth of the photo there, after your Dim (0–70%). A photo picked on another device falls back to the glow.
+- **Crossfades.** A change of background is never a cut: the old one is flattened into a ghost layer (the glow copied off its canvas, a colour, or a photo with its scrim) that fades out over 400 ms, while the pill, text and panel colours transition over the same 400 ms.
+
+### From setup
+
+Setup ends on a copy of this page's first frame and then loads `chrome://newtab/#from=setup&theme=dark` (plus `&glow=off` if the user turned the glow off). With `from=setup` the page:
+
+1. Draws the final layout at once: no canvas fade, no sail fill, no mark entrance.
+2. Focuses the search field.
+3. Animates in only the shortcut tiles (staggered, starting 60 ms in).
+4. With `theme=dark`, paints its first frame dark whatever the Mac's appearance, then, two frames after the browser's first-paint entry, blends to the user's theme with the 400 ms crossfade. This is never saved.
+5. With `glow=off`, starts on plain Ink and saves Background: Solid, Ink (the user's choice in setup).
+6. Removes the fragment after a second, so a reload doesn't replay the hand-off.
+
+The new tab can't read setup's `helium.helm.look.ntp_glow` pref (no extension API), which is why the hand-off URL carries it.
+
+## Motion system (`motion.js`)
+
+Shared by the new tab, the ⌘E bar and the agent panel. No dependencies (15 KB, no GSAP).
+
+- **Springs.** `spring({ stiffness, damping, mass })` simulates a damped spring once and writes it out as a CSS `linear()` easing plus the time it takes to settle. `installSprings()` puts the four Helm uses on `:root` as `--spring-<name>` and `--spring-<name>-ms`, so CSS transitions move like springs too: snappy (520/40, settles in 432 ms; highlights, presses), smooth (220/28, 580 ms; surfaces, panels, tiles), pop (380/19, 800 ms with a small overshoot; chips, menus, the toast), soft (120/17).
+- **`animate()`** is WAAPI with a spring, `will-change` set only while it runs. Under reduced motion it drops anything that moves and keeps a 150 ms crossfade.
+- **`flip()`** and **`stagger()`** for layout changes and entrances.
+- **`hoverPill()`**: one highlight element that springs between rows or buttons, for the pointer and the keyboard. It is the signature interaction across the three surfaces: the new tab's suggestions and tile menu, the ⌘E bar's selection, and the agent panel's header buttons, idle ideas and Needs-you buttons. Positions are measured in the container's own pixels, so it stays right while a parent is scaled.
+- **`ring()`**: the fluid line round a field (see New tab page). Intensity 1 on the new tab, 0.6 in the ⌘E bar, 0.55 round the agent composer.
+- Everything animates `transform`, `opacity` or `filter` only. The `motion` check measured no frame over 20 ms in any scripted interaction (see Testing).
 
 ## Agent panel
 
 `side_panel.default_path` is `panel.html`: the prototype's right panel, in the browser's side panel.
 
-- **Open and close.** Cmd+J (Ctrl+J elsewhere) is the `toggle-agent` command: it opens the panel in the current window, or closes it if it is showing there (`chrome.sidePanel.close`, Chrome 141+). The bar's Ask row, the "Agent panel" action and the new tab's Ask Claude button also open it. Text from the bar or new tab is passed through `chrome.storage.session` (`agent:ask`) and lands in the composer; if Hitch is ready, it is sent at once.
+- **Shape and motion.** Rounded like the new tab: a 24 px body, a 24 px composer with the fluid ring round it (55% intensity; it thickens on focus, surges as you type and flashes on send), a round Send button, and the shared hover pill gliding between the header's buttons, the idle ideas and the Needs-you buttons. The Needs-you card and the idle view arrive on springs.
+- **Open and close.** Cmd+J (Ctrl+J elsewhere) is the `toggle-agent` command: it opens the panel in the current window, or closes it if it is showing there (`chrome.sidePanel.close`, Chrome 141+). The bar's Ask row and the "Agent panel" action also open it (the new tab page has no AI since v3). Text from the bar is passed through `chrome.storage.session` (`agent:ask`) and lands in the composer; if Hitch is ready, it is sent at once.
 - **Header.** "Agent" and `<agent> via Hitch · your subscription`, Stop while a task runs, Close.
 - **Hero.** The boat (64 px) with the task and its status line. Boat states: `listening` (ready, eyes follow the cursor), `thinking`, `working`, `permission` (needs you), `done` then `celebrate` 1.4 s later, `shy` (you said no), `still` (stopped or failed), `sleeping` (no Hitch).
 - **Steps.** A list with run (spinning, Signal), wait (hand, Ember), done (check, Ok-green, or a key once a password was filled) and error marks.
@@ -222,21 +288,20 @@ uBlock Origin's annoyance lists are the first line of defense. These heuristics 
 | `clipboardWrite` | Copy the PNG automatically. The copy runs in the page (a content script) after the capture, when the page has no user activation. Without this permission Chrome leaves that write pending forever; with it, a 1394 × 60000 image landed on the pasteboard in 0.4 to 0.5 s in testing |
 | `debugger` | `Page.getLayoutMetrics`, `Page.captureScreenshot` with `captureBeyondViewport`, and `Runtime.evaluate` to scroll to the top and back. Attached only for the capture itself |
 | `downloads` | Save the PNG as `host-YYYYMMDD-HHMMSS.png` |
-| `favicon` | Site icons on the new tab chips, the bar's tab rows and the panel's tab chip, read from the browser's favicon cache (`/_favicon/`). Nothing is fetched |
+| `favicon` | Site icons on the new tab's shortcut tiles and suggestions, the bar's tab rows and the panel's tab chip, read from the browser's favicon cache (`/_favicon/`). Nothing is fetched |
 | `nativeMessaging` | Send to AI and the agent panel, through Hitch (`company.overboard.hitch`) |
 | `offscreen` | Service workers cannot create blob URLs. The offscreen document stitches tiles, makes the blob URL for the download, and holds the PNG for copy and Hitch for 10 minutes |
 | `scripting` | Inject the toast after a capture, add content scripts to tabs opened before Helm Core loaded, and register `prehide.css` for sites with rules |
-| `search` | The new tab page searches with the user's default engine (`chrome.search.query`) |
-| `sessions` | The new tab page lists recently closed tabs and reopens them |
+| `search` | The new tab's "Browser default" engine (`chrome.search.query`) |
 | `sidePanel` | The agent panel |
 | `storage` | Per-site hidden-item rules and auto-clean settings; `storage.session` to hand text to the panel; the agent's "Always" approvals |
 | `tabs` | The bar's tab search needs every tab's title and URL, `helium://` pages included, which host access alone doesn't give. Also the panel's tab chip and the tab sent with a task |
-| `topSites` | The new tab page's most visited sites |
-| `host_permissions`: `http://*/*`, `https://*/*` | Hide and auto-clean run at `document_start` on every site, and the capture, toast and prehide need host access. It also makes tab URLs visible, which is how browser pages are recognized |
+| `topSites` | The new tab's Most visited shortcuts |
+| `host_permissions`: `http://*/*`, `https://*/*` | Hide and auto-clean run at `document_start` on every site, and the capture, toast and prehide need host access. It also makes tab URLs visible, which is how browser pages are recognized. The new tab's suggestion requests and its fetch of a linked image (on Enter) rely on it too, so they needed no new host permissions |
 
 `chrome_url_overrides` and `commands` need no permission.
 
-Not requested: `activeTab`, `history`, `bookmarks`, `contextMenus`, `alarms`, `notifications`.
+Not requested: `activeTab`, `history`, `bookmarks`, `contextMenus`, `alarms`, `notifications`, `clipboardRead` (search by image reads pasted images from the paste event itself), `privacy`. `sessions` was dropped in v3 with the recently-closed row.
 
 ## Component extension notes (needs C++ in the fork)
 
@@ -246,7 +311,7 @@ Not requested: `activeTab`, `history`, `bookmarks`, `contextMenus`, `alarms`, `n
 - **Dynamic content scripts.** Chromium clears them when an extension updates. `worker.js` re-registers `prehide.css` on `runtime.onInstalled` and `runtime.onStartup`. Confirm both events fire for the component load in Helm.
 - **Native messaging.** Uses the stable ID above; no special handling is needed beyond installing the host manifest.
 - **New tab override.** Tested only as an unpacked extension, where Helium used `newtab.html` for Cmd+T and `chrome://newtab`. Check that the component load keeps the override, and that no "new tab page changed" bubble appears for it.
-- **New tab focus.** Chromium usually gives a new tab's focus to the omnibox. In the unpacked test, "Where to?" had focus after Cmd+T, but the test window was never the frontmost app; check it with a real Cmd+T in the fork.
+- **New tab focus.** Chromium usually gives a new tab's focus to the omnibox. In the unpacked test, the search pill had focus after Cmd+T, but the test window was never the frontmost app; check it with a real Cmd+T in the fork.
 - **Side panel.** Check that a hidden component extension's panel still opens through `chrome.sidePanel.open` and Cmd+J. It may not be listed in the side panel's own menu.
 - **Cmd+J and Cmd+E on a real keyboard.** In tests both shortcuts reach Helm Core before the page: a page that binds them never sees them. The tests send the keys through the browser's shortcut handling, not through macOS, so the Mac main menu was not exercised. Chromium's Edit › Find menu has "Use Selection for Find" (⌘E) and "Jump to Selection" (⌘J; the string is in Helium 158's locale pak). If a physical key press goes to the menu instead, drop those two key equivalents in the fork's main menu builder.
 - **Split view** has no extension API in Chromium 158 (see Command bar).
@@ -259,7 +324,12 @@ Not requested: `activeTab`, `history`, `bookmarks`, `contextMenus`, `alarms`, `n
 - Chrome puts both PNG and uncompressed TIFF on the macOS pasteboard, so a 1394 × 60000 capture holds 334 MB of TIFF while it sits there. In testing it landed in about 0.5 s after the copy started. If a copy never finishes, the toast says "Copying…" for up to 60 s and then offers a Copy button; the file is saved either way.
 - Cmd+E belongs to Helm. Sites keep Cmd+K (GitHub, Slack, Linear search). Helm takes over Chrome's own Cmd+E ("use selection for find"), and a page that binds Cmd+E itself never sees the key. The same holds for Cmd+J (Chrome's "jump to selection"; Downloads on Windows and Linux).
 - The agent panel's password approval only carries the decision. Nothing fills the password until the fork adds it (see Agent protocol).
-- Most visited sites come from Chromium's top sites, which update from history on their own schedule, so a new profile can show none for a while (one test run saw none after 20 s, the next saw two). Recently closed tabs show at once.
+- Most visited sites come from Chromium's top sites, which update from history on their own schedule, so a new profile can show none for a while. The row then shows a single Add shortcut tile; adding one switches to My shortcuts.
+- The Lens upload endpoint (`lens.google.com/v3/upload`, field `encoded_image`) is what Chromium itself uses but it is not a documented API. If Google changes it, search by image breaks until `ntp-search.js` follows. `test/lens-live.mjs` checks it for real.
+- A brand-new profile with no Google cookies gets Google's "unusual traffic" page (`/sorry/`, HTTP 429) for every search from this test Mac, Lens or not, even with DevTools detached. After one visit to google.com the same profile searches normally. Real users will rarely hit this, but a first-ever search from a fresh profile might.
+- The suggestion request is made with `credentials: 'omit'`; the test can't independently show the Cookie header is absent, because CDP's Fetch interception doesn't expose cookies even for a request that does include them (the control request in `ntp` shows `null` too).
+- The new tab's suggestions are on by default while Helium's address bar suggestions are off by default (see New tab page).
+- Image links are fetched by the page on Enter (no cookies, no referrer) to upload them like a pasted image; that request goes to the image's own host.
 
 ## Testing
 
@@ -267,10 +337,13 @@ Not requested: `activeTab`, `history`, `bookmarks`, `contextMenus`, `alarms`, `n
 cd helm/extension/test
 npm install
 node verify.mjs            # everything
-node verify.mjs bar hide clean barstyle ntp panel demo agent size   # all but the clipboard checks
+node verify.mjs bar hide clean barstyle ntp ntplooks motion panel demo agent size   # all but the clipboard checks
+node lens-live.mjs         # opt-in, needs the network: a pasted image really opens Lens results
+node lens-live.mjs "a poster"   # the same with words (multisearch)
+node record.mjs            # the interactions video, artifacts/ntp-v3-interactions.mp4
 ```
 
-Each run starts `/Applications/Helium.app` with a new `--user-data-dir` under `test/tmp.nosync/` (so iCloud never uploads a profile), `--load-extension`, a pipe, a `--remote-debugging-port` and a 1280 × 860 window. It only signals the process it started and deletes the profile afterwards.
+Each run starts `/Applications/Helium.app` with a new `--user-data-dir` under `test/tmp.nosync/` (so iCloud never uploads a profile), `--load-extension`, a pipe, a `--remote-debugging-port` and a 1280 × 860 window. It only signals the process it started and deletes the profile afterwards. No check reads or writes the real clipboard except `screenshot`, `fixed` and `hitch`: pastes are synthetic `ClipboardEvent`s with their own `DataTransfer`, and drops go through CDP `Input.dispatchDragEvent`.
 
 | Check | What it proves |
 | --- | --- |
@@ -278,13 +351,17 @@ Each run starts `/Applications/Helium.app` with a new `--user-data-dir` under `t
 | `screenshot`, `fixed`, `hitch` | Full-page capture, stitching, copy, save, Send to AI (these write the real clipboard) |
 | `hide`, `clean` | Hide an item and auto-clean |
 | `barstyle` | Ask / Helm / Tabs groups, the boat, Geist, tab search and switching. Screenshots `bar.png`, `bar-tabs.png`, `bar-ask.png` |
-| `ntp` | First paint over five fresh tabs and three Cmd+T tabs, a baseline page, glow pixels, 60 fps when visible, no frames when hidden, one still frame under reduced motion, half-resolution canvas, address vs search (the search request is intercepted and cancelled, so nothing leaves the Mac), recently closed chips, heading contrast. `ntp.png`, `ntp-reduced-motion.png` |
+| `ntp` | First paint over five fresh tabs and three Cmd+T tabs; no network request before typing; the pill exactly where setup draws it; address vs search with each engine (requests intercepted and cancelled); suggestions only after typing, debounced, none when switched off (answered locally); the keyboard highlight; paste an image anywhere, an image link, Backspace, drop a file; Enter sends a multipart POST with `encoded_image` to `lens.google.com/v3/upload` (intercepted); add, edit, remove and Undo shortcuts; every Customize option and Reset; the setup hand-off (`#from=setup`, `glow=off`) |
+| `ntplooks` | Every background (glow live and still, Ocean, Sunset, Mono, the four solid pairs, in dark and light, and photos: bright, dusk, bright dimmed 60%) shot twice, with and without text, so the contrast of the wordmark (3:1), tile labels and clock (4.5:1) is measured against the real pixels behind them. Close-ups of the ring at idle and focus, tile hover, suggestions, the image chip and the Customize panel, dark and light. `ntp-v3-*.png` |
+| `motion` | rAF frame times and main-thread time (CDP `Performance.getMetrics`) while idle, hovering tiles and the mark, typing, moving the highlight, pasting an image, opening Customize, crossfading backgrounds and closing; fails on any frame over 20 ms. Reduced motion: still ring, no mark entrance, one still glow frame |
 | `panel` | Cmd+J opens and closes the panel, a page that binds Cmd+J never sees it, the Hitch-missing state, Ask Claude from the bar, the Agent panel action. `panel-hitch-missing.png` |
 | `demo` | Every boat state, the Needs-you card and all three buttons, keyboard access to the card. `panel-demo-*.png` |
 | `agent` | With the stand-in host: hello, a task, a password request round trip (`allow_once`), the planted `password` field dropped, "Always" stored and reused, Forget. `panel-hitch-*.png` |
-| `size` | Total under 400 KB, and `helm/utils/helm_core_gn.py` on a copy lists every file and fits the 60 reserved ids |
+| `size` | Total under 520 KB, and `helm/utils/helm_core_gn.py` on a copy lists every file and fits the 60 reserved ids |
 
 - **Shortcuts** are sent as real accelerators (`Input.dispatchKeyEvent` with `rawKeyDown` and the Meta modifier). They pass through the browser's shortcut table, not through macOS menus.
 - **Clipboard.** The screenshot flow writes the real macOS clipboard. The harness snapshots the clipboard before each copy and restores it after. Restoring loses data the source app had promised but not yet written. The page is put in CDP focus emulation because the test window is not the frontmost app.
 - **Fake Hitch.** `hitch-host.mjs` answers screenshots and speaks the agent protocol. It lives in a temp folder outside `~/Documents` and is deleted after the check.
+- **Lens, for real.** `lens-live.mjs` launches its own throwaway profile with a DevTools port, lets it visit google.com once (a cookie-less profile gets Google's bot check for every search), pastes a generated 320 × 200 image, schedules Enter, disconnects DevTools completely while the page talks to Google, then reconnects to read the final URL and title. Results in `artifacts/lens-live.json` and `ntp-v3-lens-result.png`.
+- **Recording.** `record.mjs` runs headless because a screencast of a visible window crashed Helium 158's browser process when interaction started (SIGSEGV on the main thread, four times on 2026-11-28).
 - **Results** go to `test/artifacts/results.json`, with the screenshots alongside.

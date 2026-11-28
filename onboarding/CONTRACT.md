@@ -1,0 +1,317 @@
+# Helm onboarding: browser contract
+
+This is what the onboarding page (`chrome://setup`, built from this folder into
+`components/helium_onboarding`) expects from the browser. It's forked from
+Helium's onboarding, and every message Helium's page sent still goes out
+unchanged. Helm adds new prefs and one optional `chrome.send` message,
+`finishOnboarding`, which is only sent when the browser opts in (see
+"Immersive first run").
+
+## How pref names work (read this first)
+
+`OnboardingMessageHandler` (Helium's `patches/helium/core/onboarding-page.patch`)
+puts `kHeliumPrefPrefix` (`"helium."`) in front of every name it receives:
+
+- `setPref(name, value)` writes `helium.` + `name`, and rejects the call if
+  that pref isn't registered or the value has the wrong type.
+- `getPrefs` and the `helium-prefs-changed` event return every registered pref
+  that starts with `helium.`, with the prefix removed.
+
+So when the page sends `helm.ai.client`, the pref the browser has to register
+is **`helium.helm.ai.client`**. If you register exactly the names in the table
+below, the existing handler works as it is. Change observers come for free
+too: the handler watches every `helium.*` pref it finds when it's created.
+
+If you'd rather store them as plain `helm.*`, the handler has to learn a
+second prefix. Tell me and I'll change the page to match.
+
+## New prefs
+
+All are profile prefs. "Stored as" is the name to register in C++.
+
+| Page sends | Stored as | Type | Default | Values | Set on |
+|---|---|---|---|---|---|
+| `helm.ai.client` | `helium.helm.ai.client` | string | `"none"` | `"none"`, `"claude"`, `"codex"`, `"t3code"` | Connect your AI |
+| `helm.features.autoclean` | `helium.helm.features.autoclean` | bool | `true` | | Pick a few tricks |
+| `helm.features.auto_pip` | `helium.helm.features.auto_pip` | bool | `true` | | Pick a few tricks |
+| `helm.features.command_bar` | `helium.helm.features.command_bar` | bool | `true` | | Pick a few tricks |
+| `helm.look.vertical_tabs` | `helium.helm.look.vertical_tabs` | bool | `false` | | Pick your look |
+| `helm.look.compact` | `helium.helm.look.compact` | bool | `false` | | Pick your look |
+| `helm.look.ntp_glow` | `helium.helm.look.ntp_glow` | bool | `true` | | Pick your look |
+
+What each one means:
+
+- **`helm.ai.client`**: which assistant the user wants to steer Helm through
+  Hitch. Picking one is the whole setup on this page: one tap, no commands.
+  The page only records the pick. It doesn't install, launch or connect
+  anything, because Hitch doesn't exist yet, and it says so ("Coming soon").
+  The copy promises that Hitch will do the rest with one approval and no
+  terminal, so Hitch should read this pref and connect that client itself.
+  `"none"` means the user hasn't picked one or chose "No AI for now".
+- **`helm.features.autoclean`**: Helm Core hides cookie banners, newsletter
+  pop-ups and app nags automatically.
+- **`helm.features.auto_pip`**: picture-in-picture starts when the user leaves
+  a tab with a playing video.
+- **`helm.features.command_bar`**: the ⌘E (Ctrl+E) command bar. It moved off ⌘K so sites keep their own ⌘K.
+- **`helm.look.vertical_tabs`**: tabs in a sidebar instead of a strip.
+- **`helm.look.compact`**: compact toolbars.
+- **`helm.look.ntp_glow`**: the Helm glow as the new tab background.
+
+Pages write each value the moment the user changes it, as Helium's toggles do.
+"Use defaults" on the first screen writes none of these, so the defaults
+registered in C++ are what most people end up with. The defaults in the table
+are my picks; check them before you register anything.
+
+Example registration:
+
+```cpp
+registry->RegisterStringPref("helium.helm.ai.client", "none");
+registry->RegisterBooleanPref("helium.helm.features.autoclean", true);
+registry->RegisterBooleanPref("helium.helm.features.auto_pip", true);
+registry->RegisterBooleanPref("helium.helm.features.command_bar", true);
+registry->RegisterBooleanPref("helium.helm.look.vertical_tabs", false);
+registry->RegisterBooleanPref("helium.helm.look.compact", false);
+registry->RegisterBooleanPref("helium.helm.look.ntp_glow", true);
+```
+
+The page copes with a build that hasn't registered them yet. It keeps the
+user's choices locally, falls back to the defaults above (`HELM_DEFAULTS` in
+`src/lib/browser/prefs.ts`), logs a warning when `setPref` is rejected, and
+carries on. Nothing breaks, but nothing is saved either until the prefs exist.
+
+### Tab layout goes through Helium's own pref
+
+"Pick your look" also writes Helium's existing layout pref, so the choice
+applies at once with no new C++: `setPref("browser.layout", n)`, stored as
+`helium.browser.layout` (integer). Helm sends 0 for top tabs, 1 for top tabs
+plus compact mode, and 2 for vertical tabs. It never sends 3 (dynamic). The
+modes are exclusive, so the compact toggle is disabled under vertical tabs.
+Helm doesn't send `browser.vertical_right_aligned` yet, since there's no
+right-hand sidebar option in the step. `helm.look.vertical_tabs` and
+`helm.look.compact` are still written too. If they aren't registered, the
+step starts from the current `browser.layout`.
+
+## Existing calls (unchanged)
+
+`getPrefs`, `setPref`, `acceptLatestSchema`, `getProfileName`,
+`setProfileName`, `getExtensions`, `installExtension`,
+`openFilesAndFoldersSettings` (macOS), `importData`, `setAsDefaultBrowser`,
+plus the search-engine, default-browser and import-data proxies in
+`src/lib/cr/` (`getSearchEnginesList`, `setDefaultSearchEngine`,
+`requestDefaultBrowserState`, `initializeImportDialog`, …). Listeners:
+`helium-prefs-changed`, `search-engines-changed`,
+`browser-default-state-changed`, `import-data-status-changed`,
+`extension-state-changed`.
+
+Existing prefs keep their behaviour: `services.user_consented` is set when the
+user leaves the services step or picks "Use defaults", and
+`completed_onboarding` is set on Finish (and by "Use defaults").
+
+## Load-time data
+
+Unchanged: `platform` (string) and `showMacImportPermissionNotice` (bool), plus
+the localized strings. New and optional: `helmImmersiveSetup` (bool), see
+"Immersive first run" below. Leave it unset until the browser side exists.
+
+## Hand-off to the new tab page
+
+Setup doesn't cut to the new tab. Its last frame is a copy of the new tab
+page's first frame: `helm/extension/helm-core/newtab.*`, v3, the
+google.com-style page. It copies these, with the page's own formulas:
+
+- the brand glow, plain (no vignette or grain), under the page's veil; with
+  "Glow on new tabs" off, solid Ink `oklch(0.135 0.008 275)` and no veil
+- the Helm badge (glow tile, sheen, glyph) and the "helm" wordmark:
+  `--logo-size: clamp(56px, 11vh, 84px)`, laid out like `.logo`
+- the search pill at `--box-top: max(calc(42vh - 20.1px), calc(var(--logo-size) + 72px))`,
+  `min(620px, 80%)` wide, 52 px tall: focused (magnifier tilted, caret,
+  fluid ring in its focus state), placeholder "Search Google or type a URL",
+  the Lens camera
+- an empty 108 px tile row 34 px under the pill (the page staggers its tiles in)
+- the boat, 96 px, 32 px from the left and 18 px from the bottom, on its
+  `sailing` pose, and the Customize button, 46 px, 20 px from the corner
+
+Measured in Helium at 1440 × 900 against the real page (dark), the badge,
+wordmark, pill, boat and Customize button land on the same pixels. Then the
+page loads **`chrome://newtab/#from=setup&theme=dark`**, plus `&glow=off` when
+the user turned the glow off. The v3 page already skips its entrance for the
+mark, focuses the search, staggers only the tiles and reads `glow=off`.
+
+Still needed from the new tab page:
+
+1. **Theme.** Setup is always dark, but the new tab follows the system theme
+   by default, so on a light-mode Mac the cut shows. Please read
+   `theme=dark` from the hash: paint the first frame dark, then blend to the
+   user's theme with the page's 400 ms crossfade, without saving anything.
+2. **Search engine.** Onboarding has a "Pick a search engine" step, but the
+   new tab always says and uses Google. Someone who picks DuckDuckGo will
+   see "Search Google" on their first new tab. Either the new tab follows
+   the default engine (then `NTP_PLACEHOLDER` needs the engine name as a
+   placeholder) or the step should explain that the new tab searches Google.
+   This is a product decision for Tanishq, not a layout fix.
+3. **Strings.** Setup's copy of the placeholder is `NTP_PLACEHOLDER` in
+   `helium_onboarding_strings.grdp`. If the page's wording changes, change it
+   there too.
+
+## Immersive first run (request for the browser side)
+
+You chose to have first run take over the whole window, with Helm's sidebar
+and toolbar sliding in at the very end. The page side is done. The browser
+needs to:
+
+1. Open `chrome://setup` in a window without the sidebar and toolbar, so the
+   page fills it (keep the traffic lights).
+2. Set the load-time boolean `helmImmersiveSetup` to `true` for that page.
+3. Register one new message, **`finishOnboarding`** (one argument: the URL to
+   open, `chrome://newtab/#from=setup&theme=dark`, plus `&glow=off` when
+   the glow is off). When it arrives, navigate the tab to
+   that URL. When the new tab paints its first frame, animate the chrome in:
+   the sidebar slides in from the left, the toolbar drops in from the top
+   (60 ms later), and the page area shrinks from the full window to the page
+   frame (radius 0 → 10 px, 8 px gaps). Use 560 ms with ease-out-quint
+   (`cubic-bezier(0.22, 1, 0.36, 1)`). With reduced motion, skip the slide
+   and crossfade in 150 ms.
+
+The page only sends `finishOnboarding` when `helmImmersiveSetup` is true.
+That matters: an unregistered `chrome.send` message is a hard error in
+current Chromium, so never set the flag without registering the handler.
+Without the flag the page navigates itself, exactly as before.
+
+`src/lib/dev/reveal-chrome.ts` is a dev-only mock of step 3, built from the
+prototype's tokens (sidebar 264 px, toolbar 46 px). Run `pnpm dev`, open
+`http://127.0.0.1:5199/?immersive` and finish setup to see it; add `&slow` to
+play it at quarter speed. The mock is never part of a production build.
+
+## Import: browser work needed
+
+Importing is now one tap. The step lists every detected profile in one list,
+puts the likeliest one first and preselects it, and the main button ("Bring
+everything from Chrome") imports every kind of data that profile has in one
+`importData` call: bookmarks, history, passwords, autofill, search engines
+and extensions (Helium's `import_dialog_extensions`). Per-type checkboxes sit
+behind "Choose what to bring". Importing starts on that tap, with live
+progress; it no longer happens on Next, and Next waits while it runs. Finding
+browsers is still one consent tap first ("Find my browsers"), as in Helium.
+
+What the current importer can't tell or do, and what would fill each gap.
+The page already uses every field below if `initializeImportDialog` starts
+returning it:
+
+| Gap | What I need from the browser | What the page does today |
+|---|---|---|
+| Which profile was used last | `lastUsed` (ms since epoch) on each `BrowserProfile`, from the profile folder's mtime | Sorts by it if present; otherwise Chrome, Arc, Brave, Edge, Safari, Firefox, Helium, then the rest |
+| How much there is | `counts` on each profile: `{ bookmarks, history, savedPasswords, autofillFormData, searchEngine, extensions }` | Shows counts if present; otherwise the kinds of data the profile has. Real counts also need plural-aware strings, which I'll add when they exist |
+| Profile avatar and display name | `avatar` (an image URL the page may load) and the profile's display name, from the browser's Local State | Shows the browser's icon and the importer's profile name |
+| Progress per data type | Forward `ImporterProgressObserver::ImportItemStarted/Ended` as a WebUI event `helm-import-item-changed` with `{ item: "import_dialog_bookmarks" \| …, status: "inProgress" \| "succeeded" \| "failed" }` | Listens for it and ticks each type as it lands. Without it, every type follows its profile's single status |
+| Opening Full Disk Access for Safari | A way to open Privacy & Security → Full Disk Access (a new message, or an argument to `openFilesAndFoldersSettings`) | "Open System Settings" calls `openFilesAndFoldersSettings`, which opens Files and Folders |
+
+Not importable at all yet, shown in the step as one line marked "Coming
+soon":
+
+- **Open tabs and windows.** Chromium's importer doesn't read another
+  browser's session files. It would need a session reader per browser
+  (Chrome-family `Sessions/`, Safari's `LastSession.plist`, Firefox's
+  `sessionstore`).
+- **Sign-ins and cookies.** The importer doesn't move cookies, and moving
+  another browser's encrypted cookie store is a security decision, not just
+  plumbing. Needs your call before any work.
+- **Arc spaces and sidebar.** Arc keeps them in `StorableSidebar.json`. Mapping
+  spaces to Helm's spaces and pinned tabs to its sidebar needs a dedicated
+  Arc importer.
+
+Extensions come across through Helium's own `import_dialog_extensions` path,
+which downloads them through Helm services. If the user turned services or
+the extension proxy off, the page leaves extensions out of the import and
+shows them as unavailable in "Choose what to bring".
+
+## Strings
+
+All copy goes through `helium_onboarding_strings.grdp` and
+`util/generate-i18n.mts`, as before. Message IDs keep the
+`IDS_HELIUM_ONBOARDING_` prefix; it's an internal identifier and the
+generator needs it. Regenerating `helium_onboarding_localized_strings.h` picks
+up the new messages automatically.
+
+New messages: `INTRO_SKIP`, `PROGRESS_LABEL`, `WELCOME_TAGLINE`, everything
+under `AI_*` (including `AI_READY`, which takes the client name as `$1`),
+`FEATURES_*`, `LOOK_*` and `NTP_*` (copies of the new tab page's own strings,
+see "Hand-off to the new tab page"). User-facing "Helium" is now "Helm",
+except the partner badge and its tooltip, which credit Helium.
+
+Product names (Claude, Codex, T3 Code, Hitch) live in
+`src/pages/ConnectAI.svelte` and are not translated.
+
+## Assets added
+
+| File | What | License |
+|---|---|---|
+| `src/fonts/Geist-Variable.subset.woff2` | Geist, Latin subset | SIL OFL 1.1 (`src/fonts/OFL.txt`) |
+| `src/fonts/GeistMono-Variable.subset.woff2` | Geist Mono, ASCII subset | SIL OFL 1.1 |
+| `src/lib/glow/glow.json` | Copy of `helm/resources/helm/glow.json` | Helm |
+| `public/favicon.png` | 64 px Helm icon from `resources/helm/branding/app_icon/raw.png` | Helm |
+| `src/assets/ai/claude.webp` | Claude app icon (from Claude.app) | Anthropic trademark |
+| `src/assets/ai/codex.webp` | Codex app icon (the cloud in Codex.app's `app.icns`) | OpenAI trademark |
+| `src/assets/ai/t3code.webp` | T3 Code's "T3" mark (its web client's touch icon) | T3 Code / Ping trademark |
+| `src/lib/mascot/vendor/` | Paper Boat: `mascot.js` plus 12 states, from `brand/mascot-svg` | Helm; props are Phosphor icons, MIT (`LICENSE-phosphor.txt`) |
+
+The three AI logos are third-party trademarks, used only to name the product
+the user is picking. Treat them like Helium's nonfree browser and
+search-engine icons: they are not GPL, so ship them the same way and check
+each maker's brand rules before release.
+
+The mascot is vendored by `node util/vendor-mascot.mts`. It copies only the
+states the onboarding uses and converts them into element trees, because
+`mascot.js` parses SVG strings with `DOMParser`, which this page's Trusted
+Types policy blocks. Re-run it whenever `brand/mascot-svg` changes. The state
+art needs inline `<style>`; if the page's CSP ever blocks that,
+`src/lib/mascot/index.ts` falls back to a simple placeholder boat
+(`placeholder.ts`).
+
+The OFL needs the license to travel with the fonts. For about:credits, add a
+`README.chromium` entry for Geist (https://github.com/vercel/geist-font) next
+to the onboarding.
+
+If the glow is refitted, copy the new `glow.json` over the one in
+`src/lib/glow/`. The onboarding keeps its own copy so it still builds once it
+has been moved to `components/helium_onboarding`.
+
+No new npm dependencies. `@fontsource-variable/instrument-sans` was removed,
+so regenerate the node_modules tarball (`util/generate-package-tarball.sh`).
+
+## Size
+
+Production build: 669 KB raw, 264 KB after the brotli compression `BUILD.gn`
+applies in the `.pak`. That covers both fonts, the Paper Boat (14 states,
+about 215 KB raw), the three AI logos (13 KB) and Helium's browser and
+password-manager icons. No network requests, remote assets or analytics.
+
+## Before a public release
+
+1. **Privacy and terms links.** Welcome still links to
+   `helium.computer/privacy` and `/terms` (`src/lib/links.ts`), because Helm
+   has no policies of its own yet. Replace them.
+2. **Helm services.** The services step now calls them "Helm services", as
+   asked. The default origin is still Helium's (`services.helium.imput.net`,
+   see the Helm README), so the wording only becomes true once Helm runs its
+   own instance or changes the default.
+3. **Hitch.** The AI step only records a pick. Once Hitch exists, drop the
+   "Coming soon" tag (`AI_SOON_TAG`) and reword `AI_READY` to match what
+   actually happens.
+4. **Logos.** Check Anthropic's, OpenAI's and T3 Code's brand rules for the
+   three icons in `src/assets/ai/`.
+
+## Working on it
+
+```bash
+pnpm install
+pnpm dev        # polyfilled chrome.send, all prefs fake
+pnpm check
+pnpm build
+```
+
+Dev builds expose `__helm` (glow engine, boat, intro phase), `__launch` (the
+launch timeline; set `timeScale` or `paused`) and `__go('ConnectAI')` (jump to
+a step). They are stripped from production builds.
+
+Credit: built on [Helium](https://github.com/imputnet/helium)'s onboarding by
+imput, GPL-3.0.
