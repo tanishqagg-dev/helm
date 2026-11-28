@@ -1,0 +1,107 @@
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.h
+@@ -71,6 +71,7 @@
+   void RemovedFromWidget() override;
+   void OnMouseEntered(const ui::MouseEvent& event) override;
+   void OnMouseExited(const ui::MouseEvent& event) override;
++  void OnBoundsChanged(const gfx::Rect& previous_bounds) override;
+ 
+   // views::WidgetObserver:
+   void OnWidgetActivationChanged(views::Widget* widget, bool active) override;
+@@ -151,6 +152,11 @@
+   raw_ptr<TabScrollButtonContainer> tab_scroll_button_container_ = nullptr;
+   bool is_collapsed_ = false;
+   int leading_overlap_ = 0;
++  // Helm: while the vertical strip collapses or expands, its lists keep the
++  // expanded width and the strip's masking layer clips them, so the rows
++  // don't relayout and repaint on every frame (TabStripViewLayout).
++  bool helm_animating_size_ = false;
++  int helm_expanded_width_ = 0;
+ 
+   // Used for seek time metrics from the time the mouse enters the tabstrip.
+   std::optional<base::TimeTicks> mouse_entered_tabstrip_time_;
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
+@@ -473,6 +473,10 @@
+ }
+ 
+ void TabStripView::SetIsAnimatingSize(bool is_animating) {
++  if (helm_animating_size_ != is_animating) {
++    helm_animating_size_ = is_animating;
++    InvalidateLayout();
++  }
+   for (views::ScrollView* scroll_view :
+        {pinned_tabs_scroll_view_, unpinned_tabs_scroll_view_}) {
+     // Scrollbars are not visible in the horizontal orientation so only update
+@@ -486,6 +490,15 @@
+   }
+ }
+ 
++void TabStripView::OnBoundsChanged(const gfx::Rect& previous_bounds) {
++  views::View::OnBoundsChanged(previous_bounds);
++  // Remember the settled, expanded width for the next collapse or expand.
++  if (orientation_ == TabStripOrientation::kVertical && !helm_animating_size_ &&
++      !is_collapsed_) {
++    helm_expanded_width_ = width();
++  }
++}
++
+ bool TabStripView::IsPositionInWindowCaption(const gfx::Point& point) {
+   for (views::View* child : children()) {
+     if (!child->GetVisible()) {
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
+@@ -276,6 +276,18 @@
+     return layouts;
+   }
+ 
++  // Helm: while the strip collapses or expands, lay the lists out at the
++  // settled expanded width; the strip masks to its bounds and clips them.
++  // The rows slide under the edge instead of relaying out and repainting on
++  // every frame (the favicons don't move either way).
++  const int host_width = size_bounds.width().value();
++  views::SizeBounds helm_bounds = size_bounds;
++  if (tab_strip_view->helm_animating_size_ && !tab_strip_view->is_collapsed_ &&
++      tab_strip_view->helm_expanded_width_ > host_width) {
++    helm_bounds.set_width(tab_strip_view->helm_expanded_width_);
++  }
++  const views::SizeBounds& layout_bounds = helm_bounds;
++
+   const int region_horizontal_padding =
+       GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding);
+ 
+@@ -294,13 +306,13 @@
+ 
+   // Determine container preferred heights.
+   views::SizeBounds pinned_tab_container_size_bounds =
+-      size_bounds.Inset(gfx::Insets::VH(0, pinned_horizontal_padding));
++      layout_bounds.Inset(gfx::Insets::VH(0, pinned_horizontal_padding));
+   const int pinned_preferred_height =
+       pinned_tabs_scroll_view
+           ->GetPreferredSize(pinned_tab_container_size_bounds)
+           .height();
+   const int unpinned_preferred_height =
+-      unpinned_tabs_scroll_view->GetPreferredSize(size_bounds).height();
++      unpinned_tabs_scroll_view->GetPreferredSize(layout_bounds).height();
+ 
+   // Without unpinned tabs, the pins are spaced from the new tab button, which
+   // already has a gap above it.
+@@ -347,7 +359,7 @@
+   // inset the x value by `region_horizontal_padding` here because, when the tab
+   // strip is collapsed, tab groups need to draw the group colored line in this
+   // space.
+-  gfx::Rect unpinned_container_bounds(0, y, size_bounds.width().value(),
++  gfx::Rect unpinned_container_bounds(0, y, layout_bounds.width().value(),
+                                       unpinned_preferred_height);
+   if (size_bounds.height().is_bounded()) {
+     int min_unpinned_height = 0;
+@@ -363,8 +375,7 @@
+                                      unpinned_tabs_scroll_view->GetVisible(),
+                                      unpinned_container_bounds);
+ 
+-  layouts.host_size = gfx::Size(size_bounds.width().value(),
+-                                unpinned_container_bounds.bottom());
++  layouts.host_size = gfx::Size(host_width, unpinned_container_bounds.bottom());
+   return layouts;
+ }
+ 
