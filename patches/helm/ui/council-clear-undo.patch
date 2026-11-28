@@ -1,0 +1,498 @@
+--- a/chrome/browser/ui/views/tabs/common/helm_clear_row.h
++++ b/chrome/browser/ui/views/tabs/common/helm_clear_row.h
+@@ -6,34 +6,61 @@
+ 
+ #include "base/functional/callback.h"
+ #include "base/memory/raw_ptr.h"
++#include "base/timer/timer.h"
+ #include "ui/base/metadata/metadata_header_macros.h"
+ #include "ui/views/view.h"
+ 
+ namespace views {
++class Label;
+ class LabelButton;
+-}
++}  // namespace views
+ 
+ // Helm's Arc-style divider between the pins and today's tabs: a hairline
+-// with a quiet "Clear" at its end that closes today's tabs.
++// with a quiet "Clear" at its end that closes today's tabs. Afterwards the
++// row says how many tabs went and offers Undo for a few seconds (UI council
++// round 1: Clear must be reversible as one batch).
+ class HelmClearRow : public views::View {
+   METADATA_HEADER(HelmClearRow, views::View)
+ 
+  public:
+-  static constexpr int kHeight = 26;
++  // Tall enough for a 28 pt click target (Apple's default control size).
++  static constexpr int kHeight = 28;
++  // In the collapsed rail the row is only a short divider between the
++  // favourites and today's tabs, with 8 pt above and below.
++  static constexpr int kRailHeight = 17;
+ 
+-  explicit HelmClearRow(base::RepeatingClosure on_clear);
++  // `on_clear` closes today's tabs and returns how many it closed;
++  // `on_undo` brings them back.
++  HelmClearRow(base::RepeatingCallback<int()> on_clear,
++               base::RepeatingClosure on_undo);
+   HelmClearRow(const HelmClearRow&) = delete;
+   HelmClearRow& operator=(const HelmClearRow&) = delete;
+   ~HelmClearRow() override;
+ 
++  // True while the row offers Undo; it stays visible then even if nothing is
++  // left to clear.
++  bool showing_undo() const { return undo_timer_.IsRunning(); }
++  // Drops the Undo offer (the tabs it would restore changed).
++  void EndUndo();
++
+   // views::View:
+   void Layout(PassKey) override;
+   void OnPaint(gfx::Canvas* canvas) override;
++  void OnBoundsChanged(const gfx::Rect& previous_bounds) override;
++  void OnThemeChanged() override;
+   gfx::Size CalculatePreferredSize(
+       const views::SizeBounds& available_size) const override;
+ 
+  private:
+-  raw_ptr<views::LabelButton> clear_ = nullptr;
++  void OnPressed();
++  void ApplyColors();
++  bool IsRail() const;
++
++  base::RepeatingCallback<int()> on_clear_;
++  base::RepeatingClosure on_undo_;
++  raw_ptr<views::Label> status_ = nullptr;
++  raw_ptr<views::LabelButton> button_ = nullptr;
++  base::OneShotTimer undo_timer_;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_CLEAR_ROW_H_
+--- a/chrome/browser/ui/views/tabs/common/helm_clear_row.cc
++++ b/chrome/browser/ui/views/tabs/common/helm_clear_row.cc
+@@ -7,71 +7,186 @@
+ #include <string>
+ #include <utility>
+ 
++#include "base/no_destructor.h"
++#include "base/strings/string_number_conversions.h"
+ #include "cc/paint/paint_flags.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
++#include "chrome/browser/ui/views/tabs/common/helm_tab_pills.h"
++#include "ui/accessibility/ax_enums.mojom.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/color/color_id.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/color/color_variant.h"
+ #include "ui/gfx/canvas.h"
+ #include "ui/views/controls/button/label_button.h"
++#include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/controls/label.h"
+ 
+ namespace {
+-// Space between the hairline and the word.
++
++// Space between the hairline and the words.
+ constexpr int kGap = 8;
++// Horizontal padding inside the button, so its click target is wider than
++// the word.
++constexpr int kButtonPadding = 6;
++// Rows narrower than this are the collapsed rail's divider.
++constexpr int kRailMaxWidth = 80;
++// The rail divider's length.
++constexpr int kRailLineWidth = 16;
++// How long Undo stays on offer.
++constexpr base::TimeDelta kUndoWindow = base::Seconds(8);
+ 
+-// "Clear" sits on the sidebar's non-opaque layer (over the theme gradient),
++const gfx::FontList& RowFont() {
++  static const base::NoDestructor<gfx::FontList> font(
++      views::Label::GetDefaultFontList().DeriveWithSizeDelta(-1));
++  return *font;
++}
++
++// The row sits on the sidebar's non-opaque layer (over the theme gradient),
+ // so its text can't use subpixel rendering, like the tab titles.
+-class ClearButton : public views::LabelButton {
+-  METADATA_HEADER(ClearButton, views::LabelButton)
++class RowButton : public views::LabelButton {
++  METADATA_HEADER(RowButton, views::LabelButton)
+ 
+  public:
+-  ClearButton(PressedCallback callback, const std::u16string& text)
++  RowButton(PressedCallback callback, const std::u16string& text)
+       : views::LabelButton(std::move(callback), text) {
+     label()->SetSubpixelRenderingEnabled(false);
++    label()->SetFontList(RowFont());
+   }
+ };
+ 
+-BEGIN_METADATA(ClearButton)
++BEGIN_METADATA(RowButton)
+ END_METADATA
+ 
+ }  // namespace
+ 
+-HelmClearRow::HelmClearRow(base::RepeatingClosure on_clear) {
+-  auto clear = std::make_unique<ClearButton>(
+-      base::BindRepeating(
+-          [](base::RepeatingClosure callback, const ui::Event&) {
+-            callback.Run();
+-          },
+-          std::move(on_clear)),
++HelmClearRow::HelmClearRow(base::RepeatingCallback<int()> on_clear,
++                           base::RepeatingClosure on_undo)
++    : on_clear_(std::move(on_clear)), on_undo_(std::move(on_undo)) {
++  auto status = std::make_unique<views::Label>();
++  status->SetSubpixelRenderingEnabled(false);
++  status->SetFontList(RowFont());
++  status->SetVisible(false);
++  status_ = AddChildView(std::move(status));
++
++  auto button = std::make_unique<RowButton>(
++      base::BindRepeating(&HelmClearRow::OnPressed, base::Unretained(this)),
+       u"Clear");
+-  clear->SetEnabledTextColors(
+-      ui::ColorVariant(kColorTabForegroundInactiveFrameActive));
+-  clear->SetTextColor(views::Button::STATE_HOVERED,
+-                      ui::ColorVariant(kColorTabForegroundActiveFrameActive));
+-  clear->SetTextColor(views::Button::STATE_PRESSED,
+-                      ui::ColorVariant(kColorTabForegroundActiveFrameActive));
+-  clear->SetBorder(nullptr);
+-  clear->SetTooltipText(u"Close today's tabs (pins and folders stay)");
+-  clear_ = AddChildView(std::move(clear));
++  button->SetBorder(nullptr);
++  button->SetMinSize(gfx::Size(0, kHeight));
++  button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
++  button->SetTooltipText(u"Close today's tabs (pins and folders stay)");
++  button->GetViewAccessibility().SetName(u"Close today's tabs");
++  button_ = AddChildView(std::move(button));
+ }
+ 
+ HelmClearRow::~HelmClearRow() = default;
+ 
++void HelmClearRow::OnPressed() {
++  if (showing_undo()) {
++    EndUndo();
++    on_undo_.Run();
++    return;
++  }
++  const int closed = on_clear_.Run();
++  if (closed <= 0) {
++    return;
++  }
++  const std::u16string count = base::NumberToString16(closed);
++  status_->SetText(closed == 1 ? u"Closed 1 tab"
++                               : u"Closed " + count + u" tabs");
++  status_->SetVisible(true);
++  button_->SetText(u"Undo");
++  button_->SetTooltipText(u"Reopen the tabs Clear closed");
++  button_->GetViewAccessibility().SetName(
++      u"Undo: reopen " + count + (closed == 1 ? u" tab" : u" tabs"));
++  undo_timer_.Start(FROM_HERE, kUndoWindow,
++                    base::BindOnce(&HelmClearRow::EndUndo,
++                                   base::Unretained(this)));
++  GetViewAccessibility().AnnounceText(status_->GetText());
++  ApplyColors();
++  InvalidateLayout();
++  SchedulePaint();
++}
++
++void HelmClearRow::EndUndo() {
++  undo_timer_.Stop();
++  status_->SetVisible(false);
++  button_->SetText(u"Clear");
++  button_->SetTooltipText(u"Close today's tabs (pins and folders stay)");
++  button_->GetViewAccessibility().SetName(u"Close today's tabs");
++  ApplyColors();
++  InvalidateLayout();
++  SchedulePaint();
++}
++
++void HelmClearRow::OnThemeChanged() {
++  views::View::OnThemeChanged();
++  ApplyColors();
++}
++
++void HelmClearRow::ApplyColors() {
++  if (!GetColorProvider() || !GetWidget()) {
++    return;
++  }
++  // 4.5:1 on the gradient (the stock secondary colour measured 2.9:1);
++  // hovering or pressing brings the word up to the title colour.
++  const SkColor secondary = HelmSidebarSecondaryForeground(this);
++  status_->SetEnabledColor(secondary);
++  // Undo is the thing to press, so it reads at the title colour.
++  button_->SetEnabledTextColors(
++      showing_undo() ? ui::ColorVariant(kColorTabForegroundActiveFrameActive)
++                     : ui::ColorVariant(secondary));
++  button_->SetTextColor(views::Button::STATE_HOVERED,
++                        ui::ColorVariant(kColorTabForegroundActiveFrameActive));
++  button_->SetTextColor(views::Button::STATE_PRESSED,
++                        ui::ColorVariant(kColorTabForegroundActiveFrameActive));
++}
++
++bool HelmClearRow::IsRail() const {
++  return width() > 0 && width() < kRailMaxWidth;
++}
++
++void HelmClearRow::OnBoundsChanged(const gfx::Rect& previous_bounds) {
++  const bool rail = IsRail();
++  button_->SetVisible(!rail);
++  status_->SetVisible(!rail && showing_undo());
++}
++
+ gfx::Size HelmClearRow::CalculatePreferredSize(
+     const views::SizeBounds& available_size) const {
+   return gfx::Size(available_size.width().value_or(0), kHeight);
+ }
+ 
+ void HelmClearRow::Layout(PassKey) {
+-  const gfx::Size size = clear_->GetPreferredSize();
+-  clear_->SetBounds(width() - size.width(), (height() - size.height()) / 2,
+-                    size.width(), size.height());
++  const gfx::Size text = button_->GetPreferredSize();
++  const int button_width = text.width() + 2 * kButtonPadding;
++  // The word stays where it was: the padding hangs past the row's end.
++  button_->SetBounds(width() - button_width + kButtonPadding, 0, button_width,
++                     height());
++  if (status_->GetVisible()) {
++    const gfx::Size status = status_->GetPreferredSize();
++    status_->SetBounds(button_->x() + kButtonPadding - kGap - status.width(),
++                       (height() - status.height()) / 2, status.width(),
++                       status.height());
++  }
+ }
+ 
+ void HelmClearRow::OnPaint(gfx::Canvas* canvas) {
+-  const int line_end = clear_->x() - kGap;
++  if (!GetColorProvider()) {
++    return;
++  }
++  if (IsRail()) {
++    cc::PaintFlags flags;
++    flags.setColor(GetColorProvider()->GetColor(ui::kColorSeparator));
++    canvas->DrawRect(gfx::RectF((width() - kRailLineWidth) / 2.f,
++                                height() / 2.f, kRailLineWidth, 1),
++                     flags);
++    return;
++  }
++  const int words_start =
++      (status_->GetVisible() ? status_->x() : button_->x() + kButtonPadding);
++  const int line_end = words_start - kGap;
+   if (line_end <= 0 || !GetColorProvider()) {
+     return;
+   }
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.h
+@@ -5,16 +5,21 @@
+ #ifndef CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TAB_STRIP_VIEW_H_
+ #define CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TAB_STRIP_VIEW_H_
+ 
++#include <vector>
++
+ #include "base/memory/raw_ptr.h"
+ #include "base/scoped_observation.h"
+ #include "chrome/browser/ui/views/tabs/shared/tab_strip_types.h"
+ #include "components/prefs/pref_change_registrar.h"
++#include "components/sessions/core/session_id.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "ui/base/metadata/metadata_header_macros.h"
+ #include "ui/views/view.h"
+ #include "ui/views/widget/widget_observer.h"
+ 
++class HelmClearRow;
+ class PrefService;
++class TabStripModel;
+ class TabCollectionNode;
+ class PinnedTabContainerView;
+ class UnpinnedTabContainerView;
+@@ -159,8 +164,18 @@
+   int helm_expanded_width_ = 0;
+   // Helm: the Arc-style divider with "Clear" between pins and today's tabs
+   // (vertical only).
+-  raw_ptr<views::View> helm_clear_row_ = nullptr;
+-  void HelmClearToday();
++  raw_ptr<HelmClearRow> helm_clear_row_ = nullptr;
++  // The window's tab strip model, through the active tab.
++  TabStripModel* HelmTabStripModel() const;
++  // Whether Clear would close anything (an unpinned, ungrouped tab other
++  // than the active one).
++  bool HelmHasClearableTabs() const;
++  // Closes today's tabs; returns how many closed.
++  int HelmClearToday();
++  // Reopens what the last Clear closed.
++  void HelmUndoClear();
++  // The restore entries the last Clear made, lowest tab index first.
++  std::vector<SessionID> helm_cleared_entries_;
+ 
+   // Used for seek time metrics from the time the mouse enters the tabstrip.
+   std::optional<base::TimeTicks> mouse_entered_tabstrip_time_;
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
+@@ -5,6 +5,12 @@
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_view.h"
+ 
+ #include "chrome/browser/ui/views/tabs/common/helm_clear_row.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/sessions/tab_restore_service_factory.h"
++#include "chrome/browser/ui/browser_live_tab_context.h"
++#include "components/sessions/core/tab_restore_service.h"
++#include "components/sessions/core/tab_restore_types.h"
++#include "ui/base/window_open_disposition.h"
+ #include "chrome/browser/ui/tabs/tab_enums.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "components/tab_groups/tab_group_id.h"
+@@ -189,6 +195,8 @@
+   if (orientation_ == TabStripOrientation::kVertical) {
+     helm_clear_row_ = AddChildView(std::make_unique<HelmClearRow>(
+         base::BindRepeating(&TabStripView::HelmClearToday,
++                            base::Unretained(this)),
++        base::BindRepeating(&TabStripView::HelmUndoClear,
+                             base::Unretained(this))));
+   }
+   unpinned_tabs_scroll_view_ = AddChildView(std::make_unique<views::ScrollView>(
+@@ -475,21 +483,46 @@
+   }
+ }
+ 
+-void TabStripView::HelmClearToday() {
+-  // Arc's Clear: today's tabs go (they can come back with Cmd+Shift+T). The
+-  // tab you're on stays, so the window is never left empty, and so do pins
+-  // and tabs in folders (groups).
++TabStripModel* TabStripView::HelmTabStripModel() const {
+   const tabs::TabInterface* const active =
+       collection_node_ && collection_node_->GetController()
+           ? collection_node_->GetController()->GetActiveTab()
+           : nullptr;
+-  if (!active) {
+-    return;
++  return active ? const_cast<tabs::TabInterface*>(active)
++                      ->GetBrowserWindowInterface()
++                      ->GetTabStripModel()
++                : nullptr;
++}
++
++bool TabStripView::HelmHasClearableTabs() const {
++  TabStripModel* const model = HelmTabStripModel();
++  if (!model) {
++    return false;
+   }
+-  TabStripModel* const model =
+-      const_cast<tabs::TabInterface*>(active)
+-          ->GetBrowserWindowInterface()
+-          ->GetTabStripModel();
++  for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
++    if (i != model->active_index() &&
++        !model->GetTabGroupForTab(i).has_value()) {
++      return true;
++    }
++  }
++  return false;
++}
++
++int TabStripView::HelmClearToday() {
++  // Arc's Clear: today's tabs go. The tab you're on stays, so the window is
++  // never left empty, and so do pins and tabs in folders (groups). The row
++  // offers Undo afterwards (HelmUndoClear), and Cmd+Shift+T works too.
++  TabStripModel* const model = HelmTabStripModel();
++  if (!model) {
++    return 0;
++  }
++  sessions::TabRestoreService* const restore =
++      TabRestoreServiceFactory::GetForProfile(model->profile());
++  const std::optional<SessionID> newest_before =
++      restore && !restore->entries().empty()
++          ? std::optional<SessionID>(restore->entries().front()->id)
++          : std::nullopt;
++  const int count_before = model->count();
+   const int active_index = model->active_index();
+   for (int i = model->count() - 1; i >= model->IndexOfFirstNonPinnedTab();
+        --i) {
+@@ -497,6 +530,46 @@
+       model->CloseWebContentsAt(i, TabCloseTypes::CLOSE_USER_GESTURE |
+                                        TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
+     }
++  }
++  const int closed = count_before - model->count();
++  // The entries Clear just made, newest (the lowest index) first.
++  helm_cleared_entries_.clear();
++  if (restore) {
++    for (const auto& entry : restore->entries()) {
++      if ((newest_before && entry->id == *newest_before) ||
++          static_cast<int>(helm_cleared_entries_.size()) >= closed) {
++        break;
++      }
++      if (entry->type == sessions::tab_restore::Type::TAB) {
++        helm_cleared_entries_.push_back(entry->id);
++      }
++    }
++  }
++  return closed;
++}
++
++void TabStripView::HelmUndoClear() {
++  TabStripModel* const model = HelmTabStripModel();
++  if (!model || helm_cleared_entries_.empty()) {
++    return;
++  }
++  sessions::TabRestoreService* const restore =
++      TabRestoreServiceFactory::GetForProfile(model->profile());
++  content::WebContents* const keep = model->GetActiveWebContents();
++  sessions::LiveTabContext* const context =
++      keep ? BrowserLiveTabContext::FindContextForWebContents(keep) : nullptr;
++  if (!restore || !context) {
++    return;
++  }
++  // Lowest index first, so every tab goes back to the index it had.
++  for (const SessionID id : helm_cleared_entries_) {
++    restore->RestoreEntryById(context, id, WindowOpenDisposition::kUnknown);
++  }
++  helm_cleared_entries_.clear();
++  // Restoring selects each tab; stay on the one you were on.
++  const int index = model->GetIndexOfWebContents(keep);
++  if (index != TabStripModel::kNoTab) {
++    model->ActivateTabAt(index);
+   }
+ }
+ 
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
+@@ -359,15 +359,29 @@
+ 
+   // Helm: the divider with Clear, above today's tabs, while there are any and
+   // the sidebar is wide enough to read it.
+-  if (views::View* clear_row = tab_strip_view->helm_clear_row_) {
+-    const bool show = !tab_strip_view->is_collapsed_ &&
+-                      unpinned_preferred_height > 0 &&
+-                      layout_bounds.width().value() >= 120;
+-    const gfx::Rect clear_bounds(
+-        region_horizontal_padding + 4, y,
+-        std::max(0, layout_bounds.width().value() -
+-                        2 * region_horizontal_padding - 8),
+-        show ? HelmClearRow::kHeight : 0);
++  if (HelmClearRow* clear_row = tab_strip_view->helm_clear_row_) {
++    gfx::Rect clear_bounds;
++    bool show = false;
++    if (tab_strip_view->is_collapsed_) {
++      // The rail: a short divider between the favourites and today's tabs
++      // (UI council round 1).
++      show = pinned_container_bounds.height() > 0 &&
++             unpinned_preferred_height > 0;
++      clear_bounds = gfx::Rect(0, y, layout_bounds.width().value(),
++                               show ? HelmClearRow::kRailHeight : 0);
++    } else {
++      // Hidden when Clear would do nothing (UI council round 1), except
++      // while it offers Undo.
++      show = layout_bounds.width().value() >= 120 &&
++             (clear_row->showing_undo() ||
++              (unpinned_preferred_height > 0 &&
++               tab_strip_view->HelmHasClearableTabs()));
++      clear_bounds = gfx::Rect(
++          region_horizontal_padding + 4, y,
++          std::max(0, layout_bounds.width().value() -
++                          2 * region_horizontal_padding - 8),
++          show ? HelmClearRow::kHeight : 0);
++    }
+     layouts.child_layouts.emplace_back(clear_row, show, clear_bounds);
+     if (show) {
+       y += clear_bounds.height();

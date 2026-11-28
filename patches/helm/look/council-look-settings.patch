@@ -1,0 +1,62 @@
+--- a/ui/views/layout/helm_corner_style.h
++++ b/ui/views/layout/helm_corner_style.h
+@@ -25,6 +25,21 @@
+ // Picks the radius for the current style.
+ VIEWS_EXPORT int HelmCornerRadius(int round, int standard, int sharp);
+ 
++// Helm's Look settings that layout and paint code reads (profile prefs under
++// `helium.helm.look.*`, set by the location bar as they change; the last
++// window to report wins).
++// Sidebar density: 0 compact (28 pt row pitch), 1 standard (32), 2 spacious
++// (36).
++VIEWS_EXPORT void SetHelmSidebarDensity(int density);
++VIEWS_EXPORT int GetHelmSidebarDensity();
++// Tab close buttons: 0 on the selected and hovered rows, 1 selected only,
++// 2 always.
++VIEWS_EXPORT void SetHelmCloseButtons(int mode);
++VIEWS_EXPORT int GetHelmCloseButtons();
++// Window tint strength: 0 soft, 1 standard, 2 rich.
++VIEWS_EXPORT void SetHelmTint(int tint);
++VIEWS_EXPORT int GetHelmTint();
++
+ }  // namespace views
+ 
+ #endif  // UI_VIEWS_LAYOUT_HELM_CORNER_STYLE_H_
+--- a/ui/views/layout/layout_provider.cc
++++ b/ui/views/layout/layout_provider.cc
+@@ -192,8 +192,35 @@
+ 
+ namespace {
+ HelmCornerStyle g_helm_corner_style = HelmCornerStyle::kRound;
++int g_helm_sidebar_density = 1;
++int g_helm_close_buttons = 0;
++int g_helm_tint = 1;
+ }  // namespace
+ 
++void SetHelmSidebarDensity(int density) {
++  g_helm_sidebar_density = std::clamp(density, 0, 2);
++}
++
++int GetHelmSidebarDensity() {
++  return g_helm_sidebar_density;
++}
++
++void SetHelmCloseButtons(int mode) {
++  g_helm_close_buttons = std::clamp(mode, 0, 2);
++}
++
++int GetHelmCloseButtons() {
++  return g_helm_close_buttons;
++}
++
++void SetHelmTint(int tint) {
++  g_helm_tint = std::clamp(tint, 0, 2);
++}
++
++int GetHelmTint() {
++  return g_helm_tint;
++}
++
+ void SetHelmCornerStyle(HelmCornerStyle style) {
+   g_helm_corner_style = style;
+ }

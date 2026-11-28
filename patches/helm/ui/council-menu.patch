@@ -1,0 +1,25 @@
+--- a/ui/views/controls/menu/menu_config.cc
++++ b/ui/views/controls/menu/menu_config.cc
+@@ -91,14 +91,17 @@
+   submenu_horizontal_overlap = 0;
+   item_vertical_margin = 6;
+   item_horizontal_border_padding = 12;
+-  // Helm (round corner style): taller rows whose hover highlight is an
+-  // inset pill inside the popover, like the prototype's menus.
++  // Helm (round corner style): rows whose hover highlight is an inset pill
++  // inside the popover, like the prototype's menus. UI council round 1: 28 pt
++  // rows (was 32) and separators inset 12 pt from the popover's sides, closer
++  // to a Mac menu.
+   if (GetHelmCornerStyle() == HelmCornerStyle::kRound) {
+-    item_vertical_margin = 8;
+-    item_corner_radius = 10;
++    item_vertical_margin = 6;
++    item_corner_radius = 8;
++    separator_horizontal_border_padding = 12;
+   }
+   arrow_size = 16;
+-  separator_height = 17;
++  separator_height = 13;
+   separator_spacing_height = 4;
+   use_outer_border = false;
+ }

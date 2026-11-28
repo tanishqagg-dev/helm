@@ -1,0 +1,635 @@
+--- a/chrome/browser/ui/views/frame/themed_background.h
++++ b/chrome/browser/ui/views/frame/themed_background.h
+@@ -10,6 +10,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "third_party/skia/include/core/SkColor.h"
++#include "ui/gfx/geometry/point.h"
+ #include "ui/views/background.h"
+ 
+ class BrowserView;
+@@ -86,6 +87,16 @@
+                                 const BrowserView* browser_view,
+                                 SkColor frame_color);
+ 
++  // The colour PaintHelmGradient() paints at `point` (in `view`'s
++  // coordinates), so foreground colours can be checked against what's
++  // actually behind them. nullopt when there's no gradient (ink, image
++  // themes, no accent).
++  static std::optional<SkColor> GetHelmGradientColorAt(
++      const views::View* view,
++      const BrowserView* browser_view,
++      SkColor frame_color,
++      const gfx::Point& point);
++
+   static std::optional<SkColor> GetBackgroundColor(
+       const views::View* view,
+       const BrowserView* browser_view,
+--- a/chrome/browser/ui/views/frame/themed_background.cc
++++ b/chrome/browser/ui/views/frame/themed_background.cc
+@@ -25,6 +25,7 @@
+ #include "ui/color/color_provider.h"
+ #include "ui/gfx/canvas.h"
+ #include "ui/gfx/color_utils.h"
++#include "ui/views/layout/helm_corner_style.h"
+ 
+ namespace {
+ 
+@@ -132,13 +133,28 @@
+   }
+ }
+ 
+-// static
+-void ThemedBackground::PaintHelmGradient(gfx::Canvas* canvas,
+-                                         const views::View* view,
+-                                         const BrowserView* browser_view,
+-                                         SkColor frame_color) {
++namespace {
++
++// Helm's Arc-style backdrop for one window: a vertical three-stop gradient
++// from the theme's seed colour, toned into the frame colour, plus a soft
++// light in the window's top-left corner. Positions are in root-view
++// coordinates, so every frame-themed view lines up with the others.
++// UI council round 1 (2026-11-29): softer than the first cut so sidebar text
++// keeps 4.5:1. Hue shifts +22/-20 degrees (was +36/-29), blend 22% dark /
++// 30% light (was 28/45), corner light at half its old strength.
++struct HelmGradient {
++  std::array<SkColor, 3> stops;
++  std::array<SkScalar, 3> positions = {0, 0.55f, 1};
++  float height = 0;
++  SkColor glow = SK_ColorTRANSPARENT;  // Alpha is the peak opacity.
++  float glow_radius = 0;
++};
++
++std::optional<HelmGradient> GetHelmGradient(const views::View* view,
++                                            const BrowserView* browser_view,
++                                            SkColor frame_color) {
+   if (!browser_view || !view->GetWidget() || !browser_view->GetProfile()) {
+-    return;
++    return std::nullopt;
+   }
+   ThemeService* const theme_service =
+       ThemeServiceFactory::GetForProfile(browser_view->GetProfile());
+@@ -146,58 +162,117 @@
+       theme_service ? theme_service->GetUserColor() : std::nullopt;
+   if (!seed || theme_service->GetIsGrayscale() ||
+       theme_service->UsingExtensionTheme()) {
+-    return;
++    return std::nullopt;
+   }
+   const views::View* const root = view->GetWidget()->GetRootView();
+-  gfx::Point origin;
+-  views::View::ConvertPointToTarget(view, root, &origin);
+-  const gfx::RectF bounds(view->GetLocalBounds());
+-
+   const bool dark = color_utils::IsDark(frame_color);
+   // Two neighbours of the seed on the colour wheel, like the two ends of an
+   // Arc space gradient: warmer at the top, cooler at the bottom.
+   color_utils::HSL hsl;
+   color_utils::SkColorToHSL(*seed, &hsl);
+   color_utils::HSL warm = hsl;
+-  warm.h = std::fmod(hsl.h + 0.10, 1.0);
++  warm.h = std::fmod(hsl.h + 0.06, 1.0);
+   color_utils::HSL cool = hsl;
+-  cool.h = std::fmod(hsl.h + 0.92, 1.0);
++  cool.h = std::fmod(hsl.h + 0.945, 1.0);
+   // Mixed into the frame: pastel in light mode, deep in dark mode, so text
+   // on the sidebar keeps its contrast.
+-  const float strength = dark ? 0.28f : 0.45f;
++  // Look > Tint: soft, standard or rich.
++  constexpr float kTintScale[] = {0.6f, 1.0f, 1.45f};
++  const float strength =
++      (dark ? 0.22f : 0.30f) * kTintScale[views::GetHelmTint()];
+   auto tone = [&](SkColor c, float amount) {
+-    return SkColor4f::FromColor(
+-        color_utils::AlphaBlend(c, frame_color, amount));
++    return color_utils::AlphaBlend(c, frame_color, amount);
+   };
++  HelmGradient gradient;
++  gradient.stops = {tone(color_utils::HSLToSkColor(warm, SK_AlphaOPAQUE),
++                         strength),
++                    tone(*seed, strength * 0.8f),
++                    tone(color_utils::HSLToSkColor(cool, SK_AlphaOPAQUE),
++                         strength)};
++  gradient.height = root->height();
++  gradient.glow = SkColorSetA(
++      color_utils::AlphaBlend(
++          dark ? color_utils::HSLToSkColor(warm, SK_AlphaOPAQUE)
++               : SK_ColorWHITE,
++          frame_color, dark ? 0.5f : 0.6f),
++      dark ? 0x24 : 0x40);
++  gradient.glow_radius = 0.6f * std::max(root->width(), root->height());
++  return gradient;
++}
++
++}  // namespace
++
++// static
++void ThemedBackground::PaintHelmGradient(gfx::Canvas* canvas,
++                                         const views::View* view,
++                                         const BrowserView* browser_view,
++                                         SkColor frame_color) {
++  const std::optional<HelmGradient> gradient =
++      GetHelmGradient(view, browser_view, frame_color);
++  if (!gradient) {
++    return;
++  }
++  gfx::Point origin;
++  views::View::ConvertPointToTarget(view, view->GetWidget()->GetRootView(),
++                                    &origin);
++  const gfx::RectF bounds(view->GetLocalBounds());
++
+   const std::array<SkColor4f, 3> colors = {
+-      tone(color_utils::HSLToSkColor(warm, SK_AlphaOPAQUE), strength),
+-      tone(*seed, strength * 0.8f),
+-      tone(color_utils::HSLToSkColor(cool, SK_AlphaOPAQUE), strength)};
+-  const std::array<SkScalar, 3> positions = {0, 0.55f, 1};
++      SkColor4f::FromColor(gradient->stops[0]),
++      SkColor4f::FromColor(gradient->stops[1]),
++      SkColor4f::FromColor(gradient->stops[2])};
+   const std::array<SkPoint, 2> points = {
+       SkPoint::Make(0, -origin.y()),
+-      SkPoint::Make(0, root->height() - origin.y())};
++      SkPoint::Make(0, gradient->height - origin.y())};
+   cc::PaintFlags flags;
+   flags.setShader(cc::PaintShader::MakeLinearGradient(
+-      points.data(), colors.data(), positions.data(),
++      points.data(), colors.data(), gradient->positions.data(),
+       static_cast<int>(colors.size()), SkTileMode::kClamp));
+   canvas->DrawRect(bounds, flags);
+ 
+   // A soft light in the window's top-left corner, where the sidebar begins.
+-  const SkColor glow = color_utils::AlphaBlend(
+-      dark ? color_utils::HSLToSkColor(warm, SK_AlphaOPAQUE) : SK_ColorWHITE,
+-      frame_color, dark ? 0.5f : 0.6f);
+   const std::array<SkColor4f, 2> glow_colors = {
+-      SkColor4f::FromColor(SkColorSetA(glow, dark ? 0x48 : 0x66)),
+-      SkColor4f::FromColor(SkColorSetA(glow, 0))};
+-  const float radius = 0.6f * std::max(root->width(), root->height());
++      SkColor4f::FromColor(gradient->glow),
++      SkColor4f::FromColor(SkColorSetA(gradient->glow, 0))};
+   cc::PaintFlags glow_flags;
+   glow_flags.setShader(cc::PaintShader::MakeRadialGradient(
+-      SkPoint::Make(-origin.x(), -origin.y()), radius, glow_colors.data(),
+-      nullptr, static_cast<int>(glow_colors.size()), SkTileMode::kClamp));
++      SkPoint::Make(-origin.x(), -origin.y()), gradient->glow_radius,
++      glow_colors.data(), nullptr, static_cast<int>(glow_colors.size()),
++      SkTileMode::kClamp));
+   canvas->DrawRect(bounds, glow_flags);
+ }
+ 
++// static
++std::optional<SkColor> ThemedBackground::GetHelmGradientColorAt(
++    const views::View* view,
++    const BrowserView* browser_view,
++    SkColor frame_color,
++    const gfx::Point& point) {
++  const std::optional<HelmGradient> gradient =
++      GetHelmGradient(view, browser_view, frame_color);
++  if (!gradient || gradient->height <= 0) {
++    return std::nullopt;
++  }
++  gfx::Point p = point;
++  views::View::ConvertPointToTarget(view, view->GetWidget()->GetRootView(),
++                                    &p);
++  const float t = std::clamp(p.y() / gradient->height, 0.f, 1.f);
++  const auto& pos = gradient->positions;
++  const auto& stops = gradient->stops;
++  const SkColor base =
++      t <= pos[1]
++          ? color_utils::AlphaBlend(stops[1], stops[0], t / pos[1])
++          : color_utils::AlphaBlend(stops[2], stops[1],
++                                    (t - pos[1]) / (pos[2] - pos[1]));
++  const float distance = std::hypot(static_cast<float>(p.x()),
++                                    static_cast<float>(p.y()));
++  const float glow =
++      SkColorGetA(gradient->glow) / 255.f *
++      std::max(0.f, 1.f - distance / gradient->glow_radius);
++  return color_utils::AlphaBlend(SkColorSetA(gradient->glow, SK_AlphaOPAQUE),
++                                 base, glow);
++}
++
+ std::optional<SkColor> ThemedBackground::GetBackgroundColor(
+     const views::View* view,
+     const BrowserView* browser_view,
+--- a/chrome/browser/ui/views/tabs/common/helm_tab_pills.h
++++ b/chrome/browser/ui/views/tabs/common/helm_tab_pills.h
+@@ -25,16 +25,27 @@
+ class View;
+ }
+ 
++// The sidebar backdrop behind the middle of `view`: the window's Helm
++// gradient where it's painted, the frame colour otherwise.
++SkColor HelmSidebarBackdrop(const views::View* view);
++
+ // Helm (Arc-style): sidebar highlights are translucent white, so the theme's
+-// gradient glows through them; stronger in light mode. `selected` is the
+-// active row or tile, otherwise hover.
++// gradient glows through them; stronger in light mode. On a near-white
++// backdrop (ink in light mode) they're a faint grey instead. `selected` is
++// the active row or tile, otherwise hover.
+ SkColor HelmSidebarHighlight(const views::View* view, bool selected);
+ 
+-// Helm's signature list interaction (MOTION.md, "The hover pill"): one
+-// selection pill and one hover pill per vertical tab list, painted under the
+-// rows. Rows stop painting their own active and hover fills. The pills move
+-// on `snap` springs that keep their velocity when retargeted, so the
+-// highlight slides between rows instead of blinking.
++// Secondary text and glyphs on the sidebar ("New tab", "Clear", shortcut
++// keycaps): the theme's secondary foreground, adjusted to at least 4.5:1
++// against the backdrop behind `view`.
++SkColor HelmSidebarSecondaryForeground(const views::View* view);
++
++// Helm's list highlights (MOTION.md, "The hover pill"), painted under a
++// vertical tab list's rows; rows stop painting their own active and hover
++// fills. The selection pill moves on a `snap` spring that keeps its velocity
++// when retargeted, so the selection slides from row to row. Hover stays
++// local: it fades in on the row under the pointer and out on the row it
++// left, and never travels (UI council round 1).
+ //
+ // The pills paint in the host's (the tab container's) OnPaint, which is below
+ // every row whether or not the row has a layer, and they scroll with the
+@@ -109,6 +120,8 @@
+   // springs otherwise.
+   void MoveToItem(Pill& pill, bool animate, base::TimeTicks now);
+   void HoverLeft();
++  // Hands the hover fill to `hover_out_` to fade out where it is.
++  void RetireHover(base::TimeTicks now);
+   void Tick(base::TimeTicks now);
+   void EnsureTicking();
+   void StopTicking();
+@@ -117,10 +130,10 @@
+   const raw_ptr<views::View> host_;
+   Pill selection_;
+   Pill hover_;
++  // The fill of the row the pointer just left, fading out in place.
++  Pill hover_out_;
+   SkColor selection_color_ = SK_ColorTRANSPARENT;
+   SkColor hover_color_ = SK_ColorTRANSPARENT;
+-  // When the hover pill last finished hiding.
+-  base::TimeTicks hover_hidden_at_;
+   // Rows have gaps; a short delay keeps moving between rows from reading as
+   // leaving the list.
+   base::OneShotTimer leave_timer_;
+--- a/chrome/browser/ui/views/tabs/common/helm_tab_pills.cc
++++ b/chrome/browser/ui/views/tabs/common/helm_tab_pills.cc
+@@ -8,7 +8,10 @@
+ 
+ #include "base/functional/bind.h"
+ #include "cc/paint/paint_flags.h"
++#include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/layout_constants.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/frame/themed_background.h"
+ #include "third_party/skia/include/core/SkRRect.h"
+ #include "ui/compositor/compositor.h"
+ #include "ui/gfx/animation/animation.h"
+@@ -23,14 +26,13 @@
+ 
+ namespace {
+ 
+-// MOTION.md, "The hover pill".
++// Hover is local (UI council round 1, 2026-11-29): a row's fill fades in
++// where the pointer is and out where it was; it never travels, so hover can't
++// be mistaken for the selection moving. Only the selection pill slides.
+ constexpr base::TimeDelta kHoverFadeIn = base::Milliseconds(90);
+-constexpr base::TimeDelta kHoverFadeOut = base::Milliseconds(160);
++constexpr base::TimeDelta kHoverFadeOut = base::Milliseconds(100);
+ constexpr base::TimeDelta kSelectionFadeIn = base::Milliseconds(120);
+ constexpr base::TimeDelta kSelectionFadeOut = base::Milliseconds(140);
+-// A hover pill hidden for longer than this reappears in place instead of
+-// travelling from where it was.
+-constexpr base::TimeDelta kHoverReappearInPlace = base::Milliseconds(260);
+ // Rows have small gaps between them; leaving one row for the next within
+ // this time is a move, not leaving the list.
+ constexpr base::TimeDelta kLeaveDelay = base::Milliseconds(45);
+@@ -45,14 +47,55 @@
+ 
+ }  // namespace
+ 
+-SkColor HelmSidebarHighlight(const views::View* view, bool selected) {
++SkColor HelmSidebarBackdrop(const views::View* view) {
+   const ui::ColorProvider* const colors = view->GetColorProvider();
+-  const bool dark =
+-      !colors || color_utils::IsDark(colors->GetColor(ui::kColorFrameActive));
++  const views::Widget* const widget = view->GetWidget();
++  if (!colors || !widget) {
++    return SK_ColorBLACK;
++  }
++  const SkColor frame = colors->GetColor(
++      widget->ShouldPaintAsActive() ? ui::kColorFrameActive
++                                    : ui::kColorFrameInactive);
++  const BrowserView* const browser_view =
++      BrowserView::GetBrowserViewForNativeWindow(
++          widget->GetTopLevelWidget()->GetNativeWindow());
++  // Opaque, so callers can measure contrast against it (the frame can be
++  // translucent with native frame materials).
++  return SkColorSetA(
++      ThemedBackground::GetHelmGradientColorAt(
++          view, browser_view, frame, view->GetLocalBounds().CenterPoint())
++          .value_or(frame),
++      SK_AlphaOPAQUE);
++}
++
++SkColor HelmSidebarHighlight(const views::View* view, bool selected) {
++  const SkColor backdrop = HelmSidebarBackdrop(view);
++  // Near-white backdrops (Ink in light mode, pale accents): white can't lift
++  // a row off white, so rows darken instead, like Finder's sidebar
++  // (UI council round 1: the Ink Light selection measured 1.00:1).
++  if (color_utils::GetRelativeLuminance(backdrop) > 0.75f) {
++    return SkColorSetA(SK_ColorBLACK, selected ? 0x17 : 0x0A);
++  }
++  const bool dark = color_utils::IsDark(backdrop);
+   return SkColorSetA(SK_ColorWHITE, selected ? (dark ? 0x26 : 0xBE)
+                                              : (dark ? 0x13 : 0x66));
++}
++
++SkColor HelmSidebarSecondaryForeground(const views::View* view) {
++  const ui::ColorProvider* const colors = view->GetColorProvider();
++  if (!colors) {
++    return SK_ColorGRAY;
++  }
++  // A little over 4.5:1, so it still holds where the gradient is lighter
++  // than at the view's centre.
++  constexpr float kMinContrast = 4.8f;
++  return color_utils::BlendForMinContrast(
++             colors->GetColor(kColorTabForegroundInactiveFrameActive),
++             HelmSidebarBackdrop(view), std::nullopt, kMinContrast)
++      .color;
+ }
+ 
++
+ HelmTabPills::Pill::Pill() = default;
+ HelmTabPills::Pill::~Pill() = default;
+ 
+@@ -114,6 +157,7 @@
+   StopTicking();
+   SetItem(selection_, nullptr);
+   SetItem(hover_, nullptr);
++  SetItem(hover_out_, nullptr);
+ }
+ 
+ void HelmTabPills::OnHoverChanged(views::View* item, bool hovered) {
+@@ -127,28 +171,35 @@
+     return;
+   }
+   leave_timer_.Stop();
+-  const bool showing = hover_.opacity_to > 0;
+-  const bool hidden_long =
+-      !showing && now - hover_hidden_at_ > kHoverReappearInPlace;
++  if (hover_.item != item) {
++    RetireHover(now);
++  }
+   SetItem(hover_, item);
+-  MoveToItem(hover_, /*animate=*/!hidden_long, now);
++  MoveToItem(hover_, /*animate=*/false, now);
+   hover_.FadeTo(1, kHoverFadeIn, now);
+   Tick(now);
+   EnsureTicking();
++}
++
++void HelmTabPills::RetireHover(base::TimeTicks now) {
++  // The fill under the row the pointer left fades out in place while the
++  // next row's fades in.
++  const double opacity = hover_.placed ? hover_.OpacityAt(now) : 0;
++  if (opacity > 0.001) {
++    SetItem(hover_out_, hover_.item);
++    hover_out_.SnapTo(hover_.RectAt(now), now);
++    hover_out_.opacity_from = hover_out_.opacity_to = opacity;
++    hover_out_.fade_duration = base::TimeDelta();
++    hover_out_.FadeTo(0, kHoverFadeOut, now);
++  }
++  hover_.opacity_from = hover_.opacity_to = 0;
++  hover_.fade_duration = base::TimeDelta();
++  SetItem(hover_, nullptr);
+ }
+ 
+ void HelmTabPills::HoverLeft() {
+   const base::TimeTicks now = base::TimeTicks::Now();
+-  // The hover pill melts into the selection: it springs toward the selected
+-  // row while it fades out.
+-  if (selection_.item) {
+-    const gfx::RectF target = TargetRect(selection_.item);
+-    if (!target.IsEmpty()) {
+-      hover_.SpringTo(target, now);
+-    }
+-  }
+   hover_.FadeTo(0, kHoverFadeOut, now);
+-  hover_hidden_at_ = now + kHoverFadeOut;
+   SetItem(hover_, nullptr);
+   EnsureTicking();
+ }
+@@ -191,7 +242,6 @@
+   if (hover_.item == item) {
+     leave_timer_.Stop();
+     hover_.FadeTo(0, kHoverFadeOut, now);
+-    hover_hidden_at_ = now + kHoverFadeOut;
+     SetItem(hover_, nullptr);
+     EnsureTicking();
+   }
+@@ -202,7 +252,7 @@
+ 
+ void HelmTabPills::OnLayoutChanged() {
+   const base::TimeTicks now = base::TimeTicks::Now();
+-  for (Pill* pill : {&selection_, &hover_}) {
++  for (Pill* pill : {&selection_, &hover_, &hover_out_}) {
+     if (!pill->item) {
+       continue;
+     }
+@@ -234,7 +284,8 @@
+       GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius);
+   // Hover first: on the selected row, the selection covers it.
+   for (const auto& [pill, color] :
+-       {std::pair<const Pill*, SkColor>{&hover_, hover_color_},
++       {std::pair<const Pill*, SkColor>{&hover_out_, hover_color_},
++        std::pair<const Pill*, SkColor>{&hover_, hover_color_},
+         std::pair<const Pill*, SkColor>{&selection_, selection_color_}}) {
+     if (pill->painted_opacity <= 0.001 || pill->painted.IsEmpty()) {
+       continue;
+@@ -268,6 +319,9 @@
+   if (hover_.item == observed_view) {
+     hover_.item = nullptr;
+   }
++  if (hover_out_.item == observed_view) {
++    hover_out_.item = nullptr;
++  }
+ }
+ 
+ gfx::RectF HelmTabPills::TargetRect(const views::View* item) const {
+@@ -289,7 +343,7 @@
+   views::View* const old = pill.item;
+   pill.item = item;
+   if (old && old != selection_.item && old != hover_.item &&
+-      old->HasObserver(this)) {
++      old != hover_out_.item && old->HasObserver(this)) {
+     old->RemoveObserver(this);
+   }
+   if (item && !item->HasObserver(this)) {
+@@ -311,7 +365,7 @@
+ }
+ 
+ void HelmTabPills::Tick(base::TimeTicks now) {
+-  for (Pill* pill : {&selection_, &hover_}) {
++  for (Pill* pill : {&selection_, &hover_, &hover_out_}) {
+     if (!pill->placed) {
+       continue;
+     }
+@@ -337,7 +391,7 @@
+ }
+ 
+ bool HelmTabPills::IsAnimating(base::TimeTicks now) const {
+-  for (const Pill* pill : {&selection_, &hover_}) {
++  for (const Pill* pill : {&selection_, &hover_, &hover_out_}) {
+     if (!pill->AtRest()) {
+       return true;
+     }
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.h
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.h
+@@ -22,6 +22,10 @@
+   // shows its shortcut as a faint keycap, like the prototype.
+   void OnPaintBackground(gfx::Canvas* canvas) override;
+   void PaintButtonContents(gfx::Canvas* canvas) override;
++  // The label, the plus and the keycap use the sidebar's secondary
++  // foreground, which holds 4.5:1 on the gradient (the stock disabled-icon
++  // colour measured 2.2-2.9:1; UI council round 1).
++  void OnThemeChanged() override;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_VERTICAL_NEW_TAB_BUTTON_H_
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.cc
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.cc
+@@ -89,8 +89,7 @@
+   const std::u16string text = accelerator.GetShortcutText();
+   const gfx::FontList font =
+       views::Label::GetDefaultFontList().DeriveWithSizeDelta(-2);
+-  const SkColor color =
+-      GetColorProvider()->GetColor(kColorToolbarButtonIconDisabled);
++  const SkColor color = HelmSidebarSecondaryForeground(this);
+   constexpr int kKeyPaddingX = 5;
+   constexpr int kKeyHeight = 18;
+   constexpr int kTrailingInset = 8;
+@@ -106,5 +105,12 @@
+                                   gfx::Canvas::TEXT_ALIGN_CENTER);
+ }
+ 
++void VerticalNewTabButton::OnThemeChanged() {
++  shared::NewTabButton::OnThemeChanged();
++  if (GetWidget()) {
++    SetForegroundColorOverride(HelmSidebarSecondaryForeground(this));
++  }
++}
++
+ BEGIN_METADATA(VerticalNewTabButton)
+ END_METADATA
+--- a/chrome/browser/ui/views/tabs/shared/tab_strip_flat_edge_button.h
++++ b/chrome/browser/ui/views/tabs/shared/tab_strip_flat_edge_button.h
+@@ -8,7 +8,9 @@
+ #include <optional>
+ 
+ #include "ui/base/metadata/metadata_impl_macros.h"
++#include "third_party/skia/include/core/SkColor.h"
+ #include "ui/color/color_id.h"
++#include "ui/color/color_variant.h"
+ #include "ui/gfx/geometry/insets.h"
+ #include "ui/views/controls/button/label_button.h"
+ #include "ui/views/layout/layout_types.h"
+@@ -48,6 +50,9 @@
+   void SetLabelInsets(const gfx::Insets& insets_with_label,
+                       const gfx::Insets& insets_without_label);
+   void SetForegroundColorId(ui::ColorId color_id);
++  // Helm: a fixed foreground colour that wins over the colour id (one checked
++  // for contrast against the sidebar's gradient, say). nullopt clears it.
++  void SetForegroundColorOverride(std::optional<SkColor> color);
+   void SetIconOpacity(float opacity);
+   void SetPaintTransparent(bool paint_transparent);
+ 
+@@ -81,6 +86,7 @@
+   void OnBoundsChanged(const gfx::Rect& previous_bounds) override;
+ 
+   ui::ColorId GetForegroundColor() const;
++  ui::ColorVariant GetForegroundColorVariant() const;
+   ui::ColorId GetBackgroundColor() const;
+   SkRRect GetButtonShape() const;
+   gfx::RoundedCornersF GetButtonCornerRadii() const;
+@@ -98,6 +104,7 @@
+   gfx::Insets insets_without_label_;
+   std::u16string label_text_;
+   std::optional<ui::ColorId> foreground_color_id_;
++  std::optional<SkColor> foreground_color_override_;
+   int icon_size_ = 0;
+   float expansion_factor_ = 1.0f;
+   views::LayoutOrientation expansion_orientation_ =
+--- a/chrome/browser/ui/views/tabs/shared/tab_strip_flat_edge_button.cc
++++ b/chrome/browser/ui/views/tabs/shared/tab_strip_flat_edge_button.cc
+@@ -104,7 +104,7 @@
+ 
+   const ui::ImageModel image_model =
+       ui::ImageModel::FromVectorIcon(*icon_image.GetVectorIcon().vector_icon(),
+-                                     GetForegroundColor(), icon_size_);
++                                     GetForegroundColorVariant(), icon_size_);
+ 
+   SetImageModel(views::Button::STATE_NORMAL, image_model);
+   SetImageModel(views::Button::STATE_HOVERED, image_model);
+@@ -301,6 +301,29 @@
+   paint_as_active_subscription_ = {};
+ }
+ 
++void TabStripFlatEdgeButton::SetForegroundColorOverride(
++    std::optional<SkColor> color) {
++  if (foreground_color_override_ == color) {
++    return;
++  }
++  foreground_color_override_ = color;
++  const std::optional<ui::ImageModel>& model =
++      GetImageModel(views::Button::STATE_NORMAL);
++  if (model && model->IsVectorIcon()) {
++    UpdateIcon(*model);
++  }
++  if (should_show_label_) {
++    UpdateLabelColor();
++  }
++}
++
++ui::ColorVariant TabStripFlatEdgeButton::GetForegroundColorVariant() const {
++  if (foreground_color_override_) {
++    return ui::ColorVariant(*foreground_color_override_);
++  }
++  return ui::ColorVariant(GetForegroundColor());
++}
++
+ ui::ColorId TabStripFlatEdgeButton::GetForegroundColor() const {
+   if (foreground_color_id_.has_value()) {
+     return foreground_color_id_.value();
+@@ -367,7 +390,7 @@
+ }
+ 
+ void TabStripFlatEdgeButton::UpdateLabelColor() {
+-  const ui::ColorId color_id = GetForegroundColor();
++  const ui::ColorVariant color_id = GetForegroundColorVariant();
+   SetTextColor(views::Button::STATE_NORMAL, color_id);
+   SetTextColor(views::Button::STATE_HOVERED, color_id);
+   SetTextColor(views::Button::STATE_PRESSED, color_id);
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -1792,10 +1792,19 @@
+ 
+   const bool compact_sidebar =
+       display_mode_ == DisplayMode::kNormal && IsCompactSidebar();
+-  // Helm: in the compact sidebar the toolbar shows the sidebar's backdrop.
++  // Helm: with the sidebar (compact or not) the toolbar shows the sidebar's
++  // backdrop, so the window reads as one material (UI council round 1: the
++  // flat toolbar met the sidebar's gradient on a hard seam). Top tabs keep
++  // the toolbar colour their selected tab joins.
++  auto* vertical_tabs =
++      browser_view_
++          ? tabs::VerticalTabStripStateController::From(browser_view_->browser())
++          : nullptr;
++  const bool sidebar_layout =
++      vertical_tabs && vertical_tabs->ShouldDisplayVerticalTabs();
+   if (display_mode_ == DisplayMode::kNormal && background()) {
+     if (auto* corners = background()->AsA<CustomCornersBackground>()) {
+-      if (compact_sidebar) {
++      if (compact_sidebar || sidebar_layout) {
+         corners->SetPrimaryColor(CustomCornersBackground::FrameTheme());
+       } else {
+         corners->SetPrimaryColor(CustomCornersBackground::ToolbarTheme());
