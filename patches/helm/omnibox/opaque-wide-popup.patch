@@ -1,0 +1,43 @@
+--- a/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.cc
++++ b/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.cc
+@@ -4,10 +4,12 @@
+ 
+ #include "chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.h"
+ 
++#include <algorithm>
+ #include <memory>
+ #include <utility>
+ 
+ #include "base/functional/bind.h"
++#include "base/i18n/rtl.h"
+ #include "base/memory/raw_ptr.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/themes/theme_service.h"
+@@ -160,6 +162,9 @@
+  public:
+   explicit TopBackgroundView(const LocationBar* location_bar)
+       : location_bar_(location_bar) {}
++
++  // Helm: the field's width, so the cutout can match it exactly.
++  int GetFieldWidth() const { return location_bar_->Bounds().width(); }
+ 
+   void OnThemeChanged() override {
+     views::View::OnThemeChanged();
+@@ -384,6 +389,17 @@
+     gfx::Rect top_bounds(contents_host_->GetContentsBounds());
+     top_bounds.set_height(GetNonResultSectionHeight(true));
+     top_bounds.Inset(GetLocationBarAlignmentInsets());
++    // Helm: the list lines up with the field's edge (no wrap-around inset)
++    // and can be wider than the field (the compact sidebar), so the see-through
++    // cutout is exactly the field. Everything beside it is the list's own
++    // opaque background, never the page (UI council round 4).
++    const gfx::Rect host = contents_host_->GetContentsBounds();
++    const int field_width = std::min(
++        host.width(),
++        static_cast<TopBackgroundView*>(top_background_.get())->GetFieldWidth());
++    top_bounds.set_x(base::i18n::IsRTL() ? host.right() - field_width
++                                         : host.x());
++    top_bounds.set_width(field_width);
+     top_background_->SetBoundsRect(top_bounds);
+   }
+ 
