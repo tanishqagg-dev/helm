@@ -1,0 +1,88 @@
+--- a/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
++++ b/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
+@@ -213,6 +213,11 @@
+     return false;
+   }
+ 
++  // Helm: pinned tabs are favourite tiles, filled even when inactive.
++  if (delegate_->IsPinned()) {
++    return true;
++  }
++
+   if (hovered) {
+     return true;
+   }
+@@ -233,6 +238,21 @@
+     return color_utils::AlphaBlend(
+         color, SK_ColorTRANSPARENT,
+         static_cast<float>(delegate_->GetHoverAnimationValue()));
++  }
++  // Helm: an inactive favourite tile is the selection fill at 50%, rising to
++  // 80% on hover.
++  if (delegate_->IsPinned() &&
++      selection_state == TabStyle::TabSelectionState::kInactive) {
++    const SkColor active = tab_style()->GetTabBackgroundColor(
++        TabStyle::TabSelectionState::kActive, /*hovered=*/false,
++        delegate_->GetView()->GetWidget()
++            ? delegate_->GetView()->GetWidget()->ShouldPaintAsActive()
++            : true,
++        delegate_->GetView()->GetColorProvider());
++    const float alpha =
++        0.5f + 0.3f * static_cast<float>(delegate_->GetHoverAnimationValue());
++    return SkColorSetA(active,
++                       static_cast<U8CPU>(SkColorGetA(active) * alpha));
+   }
+   const bool frame_glass = delegate_->IsGlassFrame();
+   return tab_style()->GetCurrentTabBackgroundColor(
+--- a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.h
++++ b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.h
+@@ -58,7 +58,8 @@
+   friend class PinnedTabContainerViewVerticalLayout;
+   friend class PinnedTabContainerViewHorizontalLayout;
+ 
+-  static constexpr int kTabPadding = 2;
++  // Helm: favourite tiles sit 6 px apart.
++  static constexpr int kTabPadding = 6;
+ 
+   // The minimum width of a pin in the uncollapsed vertical tab strip.
+   static constexpr int kUncollapsedTabMinWidth = 42;
+--- a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.cc
++++ b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.cc
+@@ -31,8 +31,6 @@
+ namespace {
+ 
+ // The outline around the pins of the vertical tab strip.
+-constexpr int kBorderThickness = 1;
+-constexpr int kBorderPadding = 2;
+ 
+ std::unique_ptr<PinnedTabContainerView::LayoutManager>
+ CreatePinnedTabContainerViewLayout(TabStripOrientation orientation) {
+@@ -83,13 +81,8 @@
+   if (orientation_ == TabStripOrientation::kVertical) {
+     // The pins are outlined like the contents of the window. The outline
+     // follows the corners of the pins inside it.
+-    const int corner_radius =
+-        GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius) +
+-        kBorderPadding + kBorderThickness;
+-    SetBorder(views::CreatePaddedBorder(
+-        views::CreateRoundedRectBorder(kBorderThickness, corner_radius,
+-                                       kColorToolbarContentAreaSeparator),
+-        gfx::Insets(kBorderPadding)));
++    // Helm: no outline; each pin is its own filled favourite tile
++    // (VerticalTabStyleViews), like the prototype's favourites grid.
+ 
+     auto* state_controller =
+         collection_node_->GetController()->GetStateController();
+--- a/chrome/browser/ui/layout_constants.cc
++++ b/chrome/browser/ui/layout_constants.cc
+@@ -221,8 +221,8 @@
+                                  36)
+                       : 34;
+     case LayoutConstant::kVerticalTabPinnedHeight:
+-      // Pinned tabs are square.
+-      return GetLayoutConstant(LayoutConstant::kVerticalTabMinWidth);
++      // Helm: pinned tabs are favourite tiles, taller than a row.
++      return spacious ? 44 : 40;
+     case LayoutConstant::kVerticalTabMinWidth:
+       return spacious ? 32 : 30;
+     case LayoutConstant::kVerticalTabStripHorizontalPadding:

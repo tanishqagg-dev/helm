@@ -1,0 +1,28 @@
+--- a/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
+@@ -653,8 +653,23 @@
+   if (!GetColorProvider()) {
+     return;
+   }
+-  const SkColor background_color = GetBackgroundColor();
+-  const SkColor foreground_color = GetForegroundColor();
++  SkColor background_color = GetBackgroundColor();
++  SkColor foreground_color = GetForegroundColor();
++  // Helm: in the sidebar a group reads like a folder: a quiet tint of its
++  // colour with the name in that colour, instead of a saturated bar.
++  if (orientation_ == TabStripOrientation::kVertical &&
++      !(delegate_->IsValid() && delegate_->GetTabGroup().is_ephemeral())) {
++    const SkColor group = background_color;
++    const bool frame_active =
++        GetWidget() && GetWidget()->ShouldPaintAsActive();
++    const SkColor sidebar = GetColorProvider()->GetColor(
++        frame_active ? ui::kColorFrameActive : ui::kColorFrameInactive);
++    // Pre-blended, so the label still paints on an opaque background.
++    background_color =
++        color_utils::GetResultingPaintColor(SkColorSetA(group, 0x2E), sidebar);
++    foreground_color =
++        color_utils::BlendForMinContrast(group, background_color).color;
++  }
+ 
+   // Update label.
+   group_header_label_->SetEnabledColor(foreground_color);
