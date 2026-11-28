@@ -25,7 +25,8 @@ Helm's MCP server lets an AI agent on your Mac, such as Claude Code, Codex, Curs
 
 - **Its own profile (the default).** The server starts Helm with a separate profile, so the agent can't see your everyday tabs, cookies or history. Sign-ins you make there are kept.
 - **Your everyday Helm.** Turn on **Settings** > **System** > **Let AI agents control Helm**, then add `--attach-user` to the server's command. Helm asks before the app connects, and **Always allow** skips the question next time. See [[let-ai-agents-control-helm]].
-- **One space per agent.** Add `--isolated` and each agent gets its own cookies, storage and cache.
+- **Your everyday profile, with Helm closed.** Add `--use-my-profile` and the server starts Helm with your own tabs, sign-ins and extensions, and leaves Helm open when it stops. If Helm is already open, use `--attach-user` instead.
+- **One space per agent.** Add `--isolated` and each agent gets its own cookies, storage and cache. Tabs there don't show the agent marks, and can't be pinned or grouped.
 
 ## What agents can do
 
