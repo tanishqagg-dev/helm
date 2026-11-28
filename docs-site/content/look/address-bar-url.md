@@ -17,6 +17,7 @@ source: chrome/browser/ui/views/omnibox/omnibox_view_views.cc:994
 source: chrome/browser/ui/views/omnibox/omnibox_context_menu_mixin.cc:440
 source: chrome/browser/ui/cocoa/main_menu_builder.mm:301
 source: chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc:319
+source: patches/helm/omnibox/compact-pill-shows-site.patch
 ---
 
 You can make the address bar show just the site's name, or always the whole address. Helm starts in between, showing the address without `https://` and `www.`.
@@ -35,3 +36,7 @@ The address bar then shows `example.com` in the middle instead of `example.com/s
 2. Click **Always Show Full URLs**.
 
 The same item is in the menu bar under **View** > **Always Show Full URLs**.
+
+## Good to know
+
+- With the toolbar in the sidebar, the address bar shows only the site until you click it. **Always Show Full URLs** turns that off too. See [[compact-sidebar]].
