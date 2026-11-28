@@ -1,0 +1,120 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -170,6 +170,13 @@
+   registry->RegisterIntegerPref("helium.helm.look.address_ring", 0);
+   // Tab close buttons: 0 hover and selected, 1 selected only, 2 always.
+   registry->RegisterIntegerPref("helium.helm.look.close_buttons", 0);
++  // Council round 4. Motion: 0 follow the system, 1 subtle (no springs or
++  // travel, short fades), 2 off. The system's Reduce Motion always wins.
++  registry->RegisterIntegerPref("helium.helm.look.motion", 0);
++  // Favourites at the top of the sidebar: 0 grid, 1 strip, 2 hidden.
++  registry->RegisterIntegerPref("helium.helm.look.favourites", 0);
++  // The sidebar's New Tab row (⌘T works either way).
++  registry->RegisterBooleanPref("helium.helm.look.new_tab_row", true);
+   // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
+   registry->RegisterStringPref("helium.helm.look.app_icon", "glow");
+ 
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -269,7 +269,15 @@
+   (*s_allowlist)["helium.helm.look.address_ring"] =
+       settings_api::PrefType::kNumber;
+   (*s_allowlist)["helium.helm.look.close_buttons"] =
++      settings_api::PrefType::kNumber;
++  (*s_allowlist)["helium.helm.look.motion"] = settings_api::PrefType::kNumber;
++  (*s_allowlist)["helium.helm.look.favourites"] =
+       settings_api::PrefType::kNumber;
++  (*s_allowlist)["helium.helm.look.new_tab_row"] =
++      settings_api::PrefType::kBoolean;
++  // Helium's sidebar side, for Make Helm yours > Sidebar.
++  (*s_allowlist)[::prefs::kHeliumVerticalRightAligned] =
++      settings_api::PrefType::kBoolean;
+   // Helm: so AI agents can also change keyboard shortcuts and "Always show
+   // full URLs".
+   (*s_allowlist)["helium.browser.custom_accelerators"] =
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -36,6 +36,8 @@
+   sub: string;
+   fallback: number;
+   choices: Array<Choice<number>>;
++  // A boolean pref shown as two choices: 0 is false, 1 is true.
++  bool?: boolean;
+ }
+ 
+ export interface Choice<T> {
+@@ -138,6 +140,39 @@
+         {value: 2, label: 'Always'},
+       ],
+     },
++    {
++      pref: 'helium.helm.look.motion',
++      label: 'Motion',
++      sub: 'How much Helm animates. Reduce motion in macOS always wins.',
++      fallback: 0,
++      choices: [
++        {value: 0, label: 'System'},
++        {value: 1, label: 'Subtle'},
++        {value: 2, label: 'Off'},
++      ],
++    },
++    {
++      pref: 'helium.helm.look.favourites',
++      label: 'Favourites',
++      sub: 'How pinned sites show at the top of the sidebar',
++      fallback: 0,
++      choices: [
++        {value: 0, label: 'Grid'},
++        {value: 1, label: 'Strip'},
++        {value: 2, label: 'Hidden'},
++      ],
++    },
++    {
++      pref: 'helium.browser.vertical_right_aligned',
++      label: 'Sidebar',
++      sub: 'Which side of the window the sidebar sits on',
++      fallback: 0,
++      bool: true,
++      choices: [
++        {value: 0, label: 'Left'},
++        {value: 1, label: 'Right'},
++      ],
++    },
+   ];
+ 
+   private lookObservers_: number[] = [];
+@@ -148,7 +183,10 @@
+ 
+   protected onLookClick_(e: Event) {
+     const target = e.currentTarget as HTMLElement;
+-    this.set_(target.dataset['pref']!, Number(target.dataset['value']));
++    const pref = target.dataset['pref']!;
++    const value = Number(target.dataset['value']);
++    const row = this.lookRows_.find(r => r.pref === pref);
++    this.set_(pref, row?.bool ? value === 1 : value);
+   }
+ 
+   protected accessor colorSchemePref_: PrefObject<number>|undefined =
+@@ -211,7 +249,8 @@
+     const readLook = () => {
+       const values: Record<string, number> = {};
+       for (const row of this.lookRows_) {
+-        values[row.pref] = prefs.getPref<number>(row.pref).value;
++        const value = prefs.getPref<number|boolean>(row.pref).value;
++        values[row.pref] = typeof value === 'boolean' ? Number(value) : value;
+       }
+       this.lookValues_ = values;
+     };
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -119,6 +119,10 @@
+           </button>`)}
+       </div>
+     </div>`)}
++  <settings-toggle-button class="hr" pref-key="helium.helm.look.new_tab_row"
++      label="New Tab row in the sidebar"
++      sub-label="⌘T opens a new tab either way">
++  </settings-toggle-button>
+   <settings-toggle-button class="hr" pref-key="helium.helm.look.compact"
+       label="Toolbar in the sidebar"
+       sub-label="With vertical tabs, the address field and buttons sit at the top of the sidebar, so pages get the full height">
