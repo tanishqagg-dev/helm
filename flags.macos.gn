@@ -21,15 +21,14 @@ use_siso=true
 # own test targets assert they're on: enable_lens_desktop, enable_compose,
 # enable_on_device_translation, enable_background_mode. enable_swiftshader=false
 # leaves unresolved deps. Helium already turns those features off at runtime.
+# Also rejected (2026-11-28): enable_bound_session_credentials=false and
+# enable_media_remoting=false pass gn but fail to link: chrome/browser calls
+# into both unconditionally on macOS.
 #
 # SwiftShader's Vulkan backend (libvk_swiftshader.dylib, 16 MB) is only a
 # software fallback for a blocked GPU; every Apple Silicon Mac has Metal.
 enable_swiftshader_vulkan=false
 # Screen AI (Google's OCR/main-content model service, downloaded on demand)
 enable_screen_ai_service=false
-# Google device-bound session credentials
-enable_bound_session_credentials=false
 # "Save PDF to Google Drive"
 enable_pdf_save_to_drive=false
-# Cast media remoting (sending a tab's video to a Chromecast)
-enable_media_remoting=false
