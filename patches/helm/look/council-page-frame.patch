@@ -1,0 +1,174 @@
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+@@ -1227,9 +1227,8 @@
+       top_container_layout.AddChild(views().top_container_separator,
+                                     gfx::Rect(), false);
+     }
+-    // Same gap above the page as beside and below it.
+-    params.SetTop(params.visual_client_area.y() +
+-                  GetLayoutConstant(LayoutConstant::kHeliumBasePadding));
++    // The page's own inset gives the same gap above it as beside and below
++    // it (its top edge counts as a window edge; see below).
+   }
+ 
+   // When the tabstrip isn't at the top or in constrained widths, the top
+@@ -1518,9 +1517,13 @@
+   // especially obvious in split view, where turning the separator off provides
+   // the required top padding.
+   const auto& separator_info = layout_data_->separator_info;
++  // Helm: in the compact sidebar nothing sits above the page, so its top edge
++  // is a window edge: it gets the same inset as the other free edges, and its
++  // top corner follows the window's (UI council round 2: the 8 pt corner sat
++  // inside a 17 pt window corner).
+   views().multi_contents_view->SetTopChromeAttachmentState(
+       infobar_visible && should_use_rounded_frame,
+-      separator_info.multi_contents_separator &&
++      !compact_sidebar && separator_info.multi_contents_separator &&
+           (infobar_visible || !zen.enabled || zen.TopChromeVisible()));
+ 
+   // Updating the top, left and right insets for contents container view when
+@@ -1927,18 +1930,15 @@
+     return;
+   }
+ 
+-  // Helm: in the compact sidebar the toolbar's two rows sit on the sidebar's
+-  // backdrop (the frame theme, with Helm's gradient), like Arc's, rather
+-  // than on a toolbar-coloured block.
+-  if (layout_data_->tab_strip_type == TabStripType::kVertical &&
+-      !delegate().IsVerticalTabStripCollapsed()) {
+-    HeliumLayoutStateController* const controller =
+-        GetHelmLayoutController(views().browser_view.get());
+-    if (controller && controller->IsCompactSidebarEnabled()) {
+-      background->SetPrimaryColor(CustomCornersBackground::FrameTheme());
+-      background->SetCorners({});
+-      return;
+-    }
++  // Helm: with the sidebar (compact or not) the top of the window sits on the
++  // sidebar's backdrop (the frame theme, with Helm's gradient), like Arc's,
++  // rather than on a toolbar-coloured block. This includes the strip behind
++  // the traffic lights, left of the toolbar (UI council round 2: a 74 x 34 pt
++  // block of flat colour there, 3/3).
++  if (layout_data_->tab_strip_type == TabStripType::kVertical) {
++    background->SetPrimaryColor(CustomCornersBackground::FrameTheme());
++    background->SetCorners({});
++    return;
+   }
+ 
+   // In immersive mode and ChromeOS touch UI mode, the top Chrome UI is
+--- a/chrome/browser/ui/views/frame/multi_contents_background_view.h
++++ b/chrome/browser/ui/views/frame/multi_contents_background_view.h
+@@ -5,6 +5,7 @@
+ #ifndef CHROME_BROWSER_UI_VIEWS_FRAME_MULTI_CONTENTS_BACKGROUND_VIEW_H_
+ #define CHROME_BROWSER_UI_VIEWS_FRAME_MULTI_CONTENTS_BACKGROUND_VIEW_H_
+ 
++#include "chrome/browser/ui/views/frame/themed_background.h"
+ #include "ui/views/view.h"
+ class BrowserView;
+ 
+@@ -35,6 +36,9 @@
+ 
+  private:
+   ui::LayerType CalculateLayerType() const;
++  // Helm: the frame theme (the window's gradient) beside the sidebar, the
++  // toolbar theme with top tabs.
++  ThemedBackground::ThemeChoice GetThemeChoice() const;
+ 
+   void UpdateSolidLayerColor();
+ 
+--- a/chrome/browser/ui/views/frame/multi_contents_background_view.cc
++++ b/chrome/browser/ui/views/frame/multi_contents_background_view.cc
+@@ -4,9 +4,12 @@
+ 
+ #include "chrome/browser/ui/views/frame/multi_contents_background_view.h"
+ 
++#include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/frame/themed_background.h"
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/color/color_id.h"
++#include "ui/color/color_provider.h"
+ #include "ui/compositor/layer_solid_color.h"
+ #include "ui/gfx/geometry/rounded_corners_f.h"
+ 
+@@ -24,6 +27,17 @@
+ 
+ MultiContentsBackgroundView::~MultiContentsBackgroundView() = default;
+ 
++ThemedBackground::ThemeChoice MultiContentsBackgroundView::GetThemeChoice()
++    const {
++  // Helm: with the sidebar, the frame around the page is the same material
++  // as the sidebar and toolbar (the window's gradient), not a toolbar-coloured
++  // gutter (UI council round 1, Opus F4). Top tabs keep the toolbar colour
++  // their selected tab joins.
++  return browser_view_ && browser_view_->ShouldDrawVerticalTabStrip()
++             ? ThemedBackground::kFrameTheme
++             : ThemedBackground::kToolbarTheme;
++}
++
+ void MultiContentsBackgroundView::SetRoundedCorners(
+     const gfx::RoundedCornersF& radii) {
+   layer()->SetRoundedCornerRadius(radii);
+@@ -52,21 +66,33 @@
+   if (helium::ShouldUseNativeFrameMaterials(browser_view_)) {
+     return;
+   }
+-  ThemedBackground::PaintBackground(canvas, this, browser_view_);
++  ThemedBackground::PaintBackground(canvas, this, browser_view_,
++                                    GetThemeChoice());
+ }
+ 
+ ui::LayerType MultiContentsBackgroundView::CalculateLayerType() const {
++  const ThemedBackground::ThemeChoice choice = GetThemeChoice();
+   const bool has_custom_image =
+-      !ThemedBackground::GetBackgroundColor(this, browser_view_).has_value();
++      !ThemedBackground::GetBackgroundColor(this, browser_view_, choice)
++           .has_value();
+   const bool use_native_materials =
+       helium::ShouldUseNativeFrameMaterials(browser_view_);
+-  return has_custom_image || use_native_materials ? ui::LAYER_TEXTURED
+-                                                 : ui::LAYER_SOLID_COLOR;
++  // The Helm gradient needs a painted layer.
++  const bool has_helm_gradient =
++      choice == ThemedBackground::kFrameTheme && GetColorProvider() &&
++      ThemedBackground::GetHelmGradientColorAt(
++          this, browser_view_,
++          GetColorProvider()->GetColor(ui::kColorFrameActive), gfx::Point())
++          .has_value();
++  return has_custom_image || use_native_materials || has_helm_gradient
++             ? ui::LAYER_TEXTURED
++             : ui::LAYER_SOLID_COLOR;
+ }
+ 
+ void MultiContentsBackgroundView::UpdateSolidLayerColor() {
+   CHECK(layer()->AsSolidColor());
+-  if (auto color = ThemedBackground::GetBackgroundColor(this, browser_view_)) {
++  if (auto color = ThemedBackground::GetBackgroundColor(this, browser_view_,
++                                                        GetThemeChoice())) {
+     layer()->AsSolidColor()->SetColor(SkColor4f::FromColor(*color));
+   }
+ }
+--- a/chrome/browser/ui/views/frame/multi_contents_view.h
++++ b/chrome/browser/ui/views/frame/multi_contents_view.h
+@@ -62,7 +62,8 @@
+     int end = 0;
+   };
+ 
+-  static constexpr int kSplitViewContentInset = 3;
++  // Helm: 4 pt, on the 4/8 rhythm (UI council round 2; Helium used 3).
++  static constexpr int kSplitViewContentInset = 4;
+ 
+   MultiContentsView(BrowserView* browser_view,
+                     std::unique_ptr<MultiContentsViewDelegate> delegate);
+--- a/chrome/browser/ui/views/helium/frame_corner_radius.cc
++++ b/chrome/browser/ui/views/helium/frame_corner_radius.cc
+@@ -18,6 +18,8 @@
+ #endif
+ 
+ int GetPaddedFrameRadius() {
+-  return GetSystemWindowRadius() -
+-         GetLayoutConstant(LayoutConstant::kHeliumBasePadding);
++  // Helm: concentric with the window corner at the page's 4 pt inset
++  // (MultiContentsView::kSplitViewContentInset; UI council round 2).
++  constexpr int kPageInset = 4;
++  return GetSystemWindowRadius() - kPageInset;
+ }

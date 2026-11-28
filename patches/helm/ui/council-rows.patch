@@ -1,12 +1,13 @@
 --- a/chrome/browser/ui/views/tabs/common/tab_view.h
 +++ b/chrome/browser/ui/views/tabs/common/tab_view.h
-@@ -257,6 +257,11 @@
+@@ -257,6 +257,12 @@
    bool collapsed_ = false;
    // Helm: the glow wake / Ember ring for agent states (helm_tab_wake.h).
    raw_ptr<HelmTabWake> helm_wake_ = nullptr;
 +  // Helm: a favourite's icon colour, to decide whether it needs a contrast
 +  // plate (PaintHelmFaviconPlate).
-+  std::optional<SkColor> helm_favicon_tone_;
++  // Unset until measured; the inner nullopt means "no tone" (a vector icon).
++  std::optional<std::optional<SkColor>> helm_favicon_tone_;
 +  void PaintHelmFaviconPlate(gfx::Canvas* canvas);
 +  static std::optional<SkColor> HelmFaviconTone(const ui::ImageModel& favicon);
    // Helm swipe-to-close: the horizontal distance so far, and whether this
@@ -14,7 +15,7 @@
    float helm_swipe_dx_ = 0;
 --- a/chrome/browser/ui/views/tabs/common/tab_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
-@@ -3,6 +3,10 @@
+@@ -3,6 +3,11 @@
  // found in the LICENSE file.
  
  #include "chrome/browser/ui/views/tabs/common/tab_view.h"
@@ -22,10 +23,11 @@
 +#include "ui/base/models/image_model.h"
 +#include "ui/gfx/image/image.h"
 +#include "ui/gfx/image/image_skia.h"
++#include "ui/gfx/image/image_skia_rep.h"
  
  #include <algorithm>
  #include <cmath>
-@@ -375,6 +379,11 @@
+@@ -375,6 +380,11 @@
    }
  
    title_->SetProperty(views::kElementIdentifierKey, kVerticalTabTitleElementId);
@@ -37,7 +39,7 @@
    SetProperty(views::kElementIdentifierKey, kTabElementId);
    // Layout manager must be set after child views are created because the
    // vertical layout stores pointers to those children.
-@@ -593,6 +602,21 @@
+@@ -593,6 +603,21 @@
      helm_wake_->SetBoundsRect(GetLocalBounds());
      helm_wake_->SetCornerRadius(
          GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius));
@@ -59,7 +61,18 @@
    }
    alert_indicator_->UpdateAlertIndicatorAnimation();
    // Click-to-mute depends on the tab width and the close button, which can
-@@ -960,10 +984,76 @@
+@@ -685,6 +710,10 @@
+   const ui::ListSelectionModel original_selection_model =
+       controller->GetSelectionModel();
+ 
++  // Helm: the row answers the press in the same frame.
++  if (event.IsOnlyLeftMouseButton() && IsHelmPillManaged()) {
++    FindHelmPills()->OnPressed(this);
++  }
+   if (event.IsOnlyLeftMouseButton() ||
+       (event.IsOnlyRightMouseButton() && event.flags() & ui::EF_FROM_TOUCH)) {
+     // Changing the selection may cause our bounds to change. If that happens
+@@ -960,8 +989,86 @@
    }
  
    tab_styling()->PaintTab(canvas);
@@ -73,21 +86,25 @@
 +  // dark tile, a white one on a light tile) sits on a small plate of the
 +  // opposite tone (UI council round 1: GitHub measured 1.00:1 in Ink Light,
 +  // The Verge 1.12:1 on Violet Dark).
-+  if (!pinned_ || !helm_favicon_tone_ || !icon_->GetVisible() ||
-+      !GetColorProvider()) {
++  if (!pinned_ || !icon_->GetVisible() || !GetColorProvider()) {
 +    return;
 +  }
++  if (!helm_favicon_tone_) {
++    helm_favicon_tone_ = HelmFaviconTone(tab_data_.favicon);
++  }
++  if (!*helm_favicon_tone_) {
++    return;
++  }
++  const SkColor tone = **helm_favicon_tone_;
 +  const SkColor highlight = HelmSidebarHighlight(this, active_);
 +  const SkColor tile = color_utils::AlphaBlend(
 +      SkColorSetA(highlight, SK_AlphaOPAQUE), HelmSidebarBackdrop(this),
 +      static_cast<SkAlpha>(SkColorGetA(highlight)));
 +  constexpr float kMinContrast = 3.0f;
-+  if (color_utils::GetContrastRatio(*helm_favicon_tone_, tile) >=
-+      kMinContrast) {
++  if (color_utils::GetContrastRatio(tone, tile) >= kMinContrast) {
 +    return;
 +  }
-+  const bool light_plate = color_utils::GetRelativeLuminance(
-+                               *helm_favicon_tone_) <
++  const bool light_plate = color_utils::GetRelativeLuminance(tone) <
 +                           color_utils::GetRelativeLuminance(tile);
 +  constexpr int kPlateSize = 22;
 +  constexpr float kPlateRadius = 6;
@@ -100,8 +117,8 @@
 +      gfx::RectF(center.x() - kPlateSize / 2.f, center.y() - kPlateSize / 2.f,
 +                 kPlateSize, kPlateSize),
 +      kPlateRadius, flags);
- }
- 
++}
++
 +// static
 +std::optional<SkColor> TabView::HelmFaviconTone(const ui::ImageModel& favicon) {
 +  // The favicon's average colour, weighted by coverage. Vector icons are
@@ -110,8 +127,16 @@
 +    return std::nullopt;
 +  }
 +  const gfx::ImageSkia image = favicon.GetImage().AsImageSkia();
-+  const SkBitmap* const bitmap = image.isNull() ? nullptr : image.bitmap();
-+  if (!bitmap || bitmap->drawsNothing()) {
++  if (image.isNull()) {
++    return std::nullopt;
++  }
++  // Any loaded scale will do; favicons often only have their 2x rep.
++  const std::vector<gfx::ImageSkiaRep> reps = image.image_reps();
++  const SkBitmap bitmap_copy = reps.empty()
++                                   ? image.GetRepresentation(1.0f).GetBitmap()
++                                   : reps.front().GetBitmap();
++  const SkBitmap* const bitmap = &bitmap_copy;
++  if (bitmap->drawsNothing()) {
 +    return std::nullopt;
 +  }
 +  double r = 0, g = 0, b = 0, coverage = 0;
@@ -131,12 +156,10 @@
 +  return SkColorSetRGB(static_cast<U8CPU>(r / coverage),
 +                       static_cast<U8CPU>(g / coverage),
 +                       static_cast<U8CPU>(b / coverage));
-+}
-+
+ }
+ 
  void TabView::AddedToWidget() {
-   paint_as_active_subscription_ =
-       GetWidget()->RegisterPaintAsActiveChangedCallback(base::BindRepeating(
-@@ -1355,7 +1445,16 @@
+@@ -1355,7 +1462,17 @@
      UpdateAccessibleName();
    }
  
@@ -149,12 +172,13 @@
 +    icon_data.should_dim_favicon = false;
 +  }
 +  icon_->SetData(icon_data);
-+  helm_favicon_tone_ =
-+      pinned_ ? HelmFaviconTone(tab_data_.favicon) : std::nullopt;
++  // The favicon's tone is measured when it's next painted (pin state can
++  // arrive after the first data update).
++  helm_favicon_tone_.reset();
    icon_->SetActiveState(tab->IsActivated());
    icon_->SetAttention(TabIcon::AttentionType::kBlockedWebContents,
                        !tab->IsActivated() && tab->IsBlocked());
-@@ -1380,8 +1479,15 @@
+@@ -1380,8 +1497,15 @@
      helm_wake_->SetCornerRadius(
          GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius));
    }
@@ -735,6 +759,32 @@
 +
  BEGIN_METADATA(HelmTabWake)
  END_METADATA
+--- a/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
++++ b/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
+@@ -14,6 +14,7 @@
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.h"
+ #include "chrome/browser/ui/views/tabs/common/helm_tab_pills.h"
++#include "ui/views/layout/helm_corner_style.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_view.h"
+ #include "chrome/browser/ui/views/tabs/tab.h"
+ #include "chrome/browser/ui/views/tabs/tab_slot_controller.h"
+@@ -279,6 +280,15 @@
+ }
+ 
+ SkScalar VerticalTabStyleViews::GetCornerRadius() const {
++  // Helm: a favourite in the collapsed rail is a small square tile; the row
++  // radius would make it a circle (UI council round 2). 8 pt, like a Mac
++  // toolbar control.
++  if (delegate_->IsPinned()) {
++    const views::View* const view = delegate_->GetView();
++    if (view->width() > 0 && view->width() <= view->height() + 2) {
++      return SkIntToScalar(views::HelmCornerRadius(8, 6, 3));
++    }
++  }
+   return SkIntToScalar(
+       GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius) +
+       (delegate_->IsSplit() ? delegate_->GetView()->GetInsets().height() : 0));
 --- a/chrome/browser/ui/layout_constants.cc
 +++ b/chrome/browser/ui/layout_constants.cc
 @@ -19,6 +19,10 @@

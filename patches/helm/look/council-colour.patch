@@ -249,7 +249,16 @@
  //
  // The pills paint in the host's (the tab container's) OnPaint, which is below
  // every row whether or not the row has a layer, and they scroll with the
-@@ -109,6 +120,8 @@
+@@ -53,6 +64,8 @@
+   // tabs the pills don't draw under (tabs in a split), which hides the
+   // selection pill.
+   void OnActiveChanged(views::View* item, bool active, bool managed);
++  // A row was pressed: a brief flash over it that settles in 120 ms.
++  void OnPressed(views::View* item);
+   // A row is animating out.
+   void OnItemClosing(views::View* item);
+   // Rows moved (a reflow, a drag, the sidebar resizing). Pills at rest follow
+@@ -109,6 +122,8 @@
    // springs otherwise.
    void MoveToItem(Pill& pill, bool animate, base::TimeTicks now);
    void HoverLeft();
@@ -258,12 +267,14 @@
    void Tick(base::TimeTicks now);
    void EnsureTicking();
    void StopTicking();
-@@ -117,10 +130,10 @@
+@@ -117,10 +132,12 @@
    const raw_ptr<views::View> host_;
    Pill selection_;
    Pill hover_;
 +  // The fill of the row the pointer just left, fading out in place.
 +  Pill hover_out_;
++  // The press flash, painted over the selection.
++  Pill press_;
    SkColor selection_color_ = SK_ColorTRANSPARENT;
    SkColor hover_color_ = SK_ColorTRANSPARENT;
 -  // When the hover pill last finished hiding.
@@ -284,7 +295,7 @@
  #include "third_party/skia/include/core/SkRRect.h"
  #include "ui/compositor/compositor.h"
  #include "ui/gfx/animation/animation.h"
-@@ -23,14 +26,13 @@
+@@ -23,14 +26,16 @@
  
  namespace {
  
@@ -295,6 +306,9 @@
  constexpr base::TimeDelta kHoverFadeIn = base::Milliseconds(90);
 -constexpr base::TimeDelta kHoverFadeOut = base::Milliseconds(160);
 +constexpr base::TimeDelta kHoverFadeOut = base::Milliseconds(100);
++// A press answers in the same frame: the row brightens (or darkens on a pale
++// backdrop) at once and settles back (UI council round 1, all three).
++constexpr base::TimeDelta kPressSettle = base::Milliseconds(120);
  constexpr base::TimeDelta kSelectionFadeIn = base::Milliseconds(120);
  constexpr base::TimeDelta kSelectionFadeOut = base::Milliseconds(140);
 -// A hover pill hidden for longer than this reappears in place instead of
@@ -303,7 +317,7 @@
  // Rows have small gaps between them; leaving one row for the next within
  // this time is a move, not leaving the list.
  constexpr base::TimeDelta kLeaveDelay = base::Milliseconds(45);
-@@ -45,14 +47,55 @@
+@@ -45,14 +50,55 @@
  
  }  // namespace
  
@@ -342,8 +356,8 @@
 +  const bool dark = color_utils::IsDark(backdrop);
    return SkColorSetA(SK_ColorWHITE, selected ? (dark ? 0x26 : 0xBE)
                                               : (dark ? 0x13 : 0x66));
-+}
-+
+ }
+ 
 +SkColor HelmSidebarSecondaryForeground(const views::View* view) {
 +  const ui::ColorProvider* const colors = view->GetColorProvider();
 +  if (!colors) {
@@ -356,21 +370,22 @@
 +             colors->GetColor(kColorTabForegroundInactiveFrameActive),
 +             HelmSidebarBackdrop(view), std::nullopt, kMinContrast)
 +      .color;
- }
- 
++}
++
 +
  HelmTabPills::Pill::Pill() = default;
  HelmTabPills::Pill::~Pill() = default;
  
-@@ -114,6 +157,7 @@
+@@ -114,6 +160,8 @@
    StopTicking();
    SetItem(selection_, nullptr);
    SetItem(hover_, nullptr);
 +  SetItem(hover_out_, nullptr);
++  SetItem(press_, nullptr);
  }
  
  void HelmTabPills::OnHoverChanged(views::View* item, bool hovered) {
-@@ -127,28 +171,35 @@
+@@ -127,28 +175,50 @@
      return;
    }
    leave_timer_.Stop();
@@ -386,6 +401,29 @@
    hover_.FadeTo(1, kHoverFadeIn, now);
    Tick(now);
    EnsureTicking();
+ }
+ 
+-void HelmTabPills::HoverLeft() {
++void HelmTabPills::OnPressed(views::View* item) {
+   const base::TimeTicks now = base::TimeTicks::Now();
+-  // The hover pill melts into the selection: it springs toward the selected
+-  // row while it fades out.
+-  if (selection_.item) {
+-    const gfx::RectF target = TargetRect(selection_.item);
+-    if (!target.IsEmpty()) {
+-      hover_.SpringTo(target, now);
+-    }
++  const gfx::RectF target = TargetRect(item);
++  if (target.IsEmpty() || !RichAnimations()) {
++    return;
++  }
++  SetItem(press_, item);
++  press_.SnapTo(target, now);
++  press_.opacity_from = press_.opacity_to = 1;
++  press_.fade_duration = base::TimeDelta();
++  press_.FadeTo(0, kPressSettle, now);
++  Tick(now);
++  EnsureTicking();
 +}
 +
 +void HelmTabPills::RetireHover(base::TimeTicks now) {
@@ -398,28 +436,20 @@
 +    hover_out_.opacity_from = hover_out_.opacity_to = opacity;
 +    hover_out_.fade_duration = base::TimeDelta();
 +    hover_out_.FadeTo(0, kHoverFadeOut, now);
-+  }
+   }
 +  hover_.opacity_from = hover_.opacity_to = 0;
 +  hover_.fade_duration = base::TimeDelta();
 +  SetItem(hover_, nullptr);
- }
- 
- void HelmTabPills::HoverLeft() {
-   const base::TimeTicks now = base::TimeTicks::Now();
--  // The hover pill melts into the selection: it springs toward the selected
--  // row while it fades out.
--  if (selection_.item) {
--    const gfx::RectF target = TargetRect(selection_.item);
--    if (!target.IsEmpty()) {
--      hover_.SpringTo(target, now);
--    }
--  }
++}
++
++void HelmTabPills::HoverLeft() {
++  const base::TimeTicks now = base::TimeTicks::Now();
    hover_.FadeTo(0, kHoverFadeOut, now);
 -  hover_hidden_at_ = now + kHoverFadeOut;
    SetItem(hover_, nullptr);
    EnsureTicking();
  }
-@@ -191,7 +242,6 @@
+@@ -191,7 +261,6 @@
    if (hover_.item == item) {
      leave_timer_.Stop();
      hover_.FadeTo(0, kHoverFadeOut, now);
@@ -427,59 +457,64 @@
      SetItem(hover_, nullptr);
      EnsureTicking();
    }
-@@ -202,7 +252,7 @@
+@@ -202,7 +271,7 @@
  
  void HelmTabPills::OnLayoutChanged() {
    const base::TimeTicks now = base::TimeTicks::Now();
 -  for (Pill* pill : {&selection_, &hover_}) {
-+  for (Pill* pill : {&selection_, &hover_, &hover_out_}) {
++  for (Pill* pill : {&selection_, &hover_, &hover_out_, &press_}) {
      if (!pill->item) {
        continue;
      }
-@@ -234,7 +284,8 @@
+@@ -234,8 +303,10 @@
        GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius);
    // Hover first: on the selected row, the selection covers it.
    for (const auto& [pill, color] :
 -       {std::pair<const Pill*, SkColor>{&hover_, hover_color_},
+-        std::pair<const Pill*, SkColor>{&selection_, selection_color_}}) {
 +       {std::pair<const Pill*, SkColor>{&hover_out_, hover_color_},
 +        std::pair<const Pill*, SkColor>{&hover_, hover_color_},
-         std::pair<const Pill*, SkColor>{&selection_, selection_color_}}) {
++        std::pair<const Pill*, SkColor>{&selection_, selection_color_},
++        std::pair<const Pill*, SkColor>{&press_, hover_color_}}) {
      if (pill->painted_opacity <= 0.001 || pill->painted.IsEmpty()) {
        continue;
-@@ -268,6 +319,9 @@
+     }
+@@ -268,6 +339,12 @@
    if (hover_.item == observed_view) {
      hover_.item = nullptr;
    }
 +  if (hover_out_.item == observed_view) {
 +    hover_out_.item = nullptr;
 +  }
++  if (press_.item == observed_view) {
++    press_.item = nullptr;
++  }
  }
  
  gfx::RectF HelmTabPills::TargetRect(const views::View* item) const {
-@@ -289,7 +343,7 @@
+@@ -289,6 +366,7 @@
    views::View* const old = pill.item;
    pill.item = item;
    if (old && old != selection_.item && old != hover_.item &&
--      old->HasObserver(this)) {
-+      old != hover_out_.item && old->HasObserver(this)) {
++      old != hover_out_.item && old != press_.item &&
+       old->HasObserver(this)) {
      old->RemoveObserver(this);
    }
-   if (item && !item->HasObserver(this)) {
-@@ -311,7 +365,7 @@
+@@ -311,7 +389,7 @@
  }
  
  void HelmTabPills::Tick(base::TimeTicks now) {
 -  for (Pill* pill : {&selection_, &hover_}) {
-+  for (Pill* pill : {&selection_, &hover_, &hover_out_}) {
++  for (Pill* pill : {&selection_, &hover_, &hover_out_, &press_}) {
      if (!pill->placed) {
        continue;
      }
-@@ -337,7 +391,7 @@
+@@ -337,7 +415,7 @@
  }
  
  bool HelmTabPills::IsAnimating(base::TimeTicks now) const {
 -  for (const Pill* pill : {&selection_, &hover_}) {
-+  for (const Pill* pill : {&selection_, &hover_, &hover_out_}) {
++  for (const Pill* pill : {&selection_, &hover_, &hover_out_, &press_}) {
      if (!pill->AtRest()) {
        return true;
      }
