@@ -1,0 +1,75 @@
+--- a/chrome/browser/ui/views/frame/helm_chrome_reveal.h
++++ b/chrome/browser/ui/views/frame/helm_chrome_reveal.h
+@@ -4,6 +4,10 @@
+ #ifndef CHROME_BROWSER_UI_VIEWS_FRAME_HELM_CHROME_REVEAL_H_
+ #define CHROME_BROWSER_UI_VIEWS_FRAME_HELM_CHROME_REVEAL_H_
+ 
++#include <optional>
++
++#include "ui/gfx/geometry/rect.h"
++
+ class BrowserWindowInterface;
+ 
+ // Helm's immersive first run (helm/onboarding/CONTRACT.md, "Immersive first
+@@ -41,6 +45,13 @@
+ };
+ ChromeRevealState GetChromeRevealState(BrowserWindowInterface* browser);
+ 
++// The sidebar's New Tab pill in screen coordinates while it's drawn (the full
++// pill when expanded, the small "+" in the collapsed rail), so the new tab
++// card can grow out of it. nullopt in the top-bar layout, zen, or with the
++// sidebar hidden.
++std::optional<gfx::Rect> GetNewTabPillScreenBounds(
++    BrowserWindowInterface* browser);
++
+ }  // namespace helm_reveal
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_FRAME_HELM_CHROME_REVEAL_H_
+--- a/chrome/browser/ui/views/frame/helm_chrome_reveal.cc
++++ b/chrome/browser/ui/views/frame/helm_chrome_reveal.cc
+@@ -20,6 +20,7 @@
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/frame/top_container_view.h"
+ #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
++#include "chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.h"
+ #include "chrome/common/chrome_switches.h"
+ #include "chrome/common/webui_url_constants.h"
+ #include "components/helium_services/pref_names.h"
+@@ -177,8 +178,37 @@
+ 
+ void RegisterHooks() {
+   helm::SetImmersiveSetupHooks(&IsImmersiveSetupWindow, &RevealBrowserChrome);
++  helm::SetNewTabPillBoundsHook(&GetNewTabPillScreenBounds);
+ }
+ 
++namespace {
++const views::View* FindNewTabPill(const views::View* view) {
++  for (const views::View* child : view->children()) {
++    if (views::IsViewClass<VerticalNewTabButton>(child)) {
++      return child;
++    }
++    if (const views::View* found = FindNewTabPill(child)) {
++      return found;
++    }
++  }
++  return nullptr;
++}
++}  // namespace
++
++std::optional<gfx::Rect> GetNewTabPillScreenBounds(
++    BrowserWindowInterface* browser) {
++  BrowserView* const browser_view =
++      browser ? BrowserView::GetBrowserViewForBrowser(browser) : nullptr;
++  if (!browser_view) {
++    return std::nullopt;
++  }
++  const views::View* const pill = FindNewTabPill(browser_view);
++  if (!pill || !pill->IsDrawn() || pill->bounds().IsEmpty()) {
++    return std::nullopt;
++  }
++  return pill->GetBoundsInScreen();
++}
++
+ bool IsImmersiveSetupWindow(BrowserWindowInterface* browser) {
+   if (Reveal* reveal = Find(browser)) {
+     return reveal->hidden();
