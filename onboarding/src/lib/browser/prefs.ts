@@ -28,7 +28,8 @@ export type HelmPreferences = {
     'helm.features.auto_pip': boolean,
     'helm.features.command_bar': boolean,
     // Only meaningful with the vertical layout: the toolbar moves into the
-    // sidebar. Setup writes it only while vertical tabs are chosen.
+    // sidebar. Setup writes it only while vertical tabs are chosen, and the
+    // switch starts from the browser's value (getPrefs). Default on.
     'helm.look.compact': boolean,
     'helm.look.ntp_glow': boolean,
 };
@@ -37,7 +38,7 @@ export const HELM_DEFAULTS: HelmPreferences = {
     'helm.ai.client': 'none',
     'helm.features.auto_pip': true,
     'helm.features.command_bar': true,
-    'helm.look.compact': false,
+    'helm.look.compact': true,
     'helm.look.ntp_glow': true,
 };
 

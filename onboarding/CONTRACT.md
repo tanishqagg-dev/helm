@@ -36,7 +36,7 @@ All are profile prefs. "Stored as" is the name to register in C++.
 | `helm.features.auto_pip` | `helium.helm.features.auto_pip` | bool | `true` | | Pick a few tricks |
 | `helm.features.command_bar` | `helium.helm.features.command_bar` | bool | `true` | | Pick a few tricks |
 | `helm.look.vertical_tabs` | `helium.helm.look.vertical_tabs` | bool | `false` | | Not written (see below) |
-| `helm.look.compact` | `helium.helm.look.compact` | bool | `false` | | Pick your look, vertical tabs only |
+| `helm.look.compact` | `helium.helm.look.compact` | bool | `true` | | Pick your look, vertical tabs only |
 | `helm.look.ntp_glow` | `helium.helm.look.ntp_glow` | bool | `true` | | Pick your look |
 
 What each one means:
@@ -59,8 +59,9 @@ What each one means:
 - **`helm.look.vertical_tabs`**: no longer written; `browser.layout` carries
   the layout (below). Nothing reads it, so it can be unregistered.
 - **`helm.look.compact`**: the vertical layout's compact sidebar (the toolbar
-  moves into the sidebar). Setup offers and writes it only while vertical
-  tabs are chosen. Compact with top tabs is layout 1, not this pref.
+  moves into the sidebar). Defaults to on. Setup offers and writes it only
+  while vertical tabs are chosen, and the switch starts from the value
+  `getPrefs` returns. Compact with top tabs is layout 1, not this pref.
 - **`helm.look.ntp_glow`**: the Helm glow as the new tab background.
 
 Pages write each value the moment the user changes it, as Helium's toggles do.
@@ -75,7 +76,7 @@ registry->RegisterStringPref("helium.helm.ai.client", "none");
 registry->RegisterBooleanPref("helium.helm.features.autoclean", true);
 registry->RegisterBooleanPref("helium.helm.features.auto_pip", true);
 registry->RegisterBooleanPref("helium.helm.features.command_bar", true);
-registry->RegisterBooleanPref("helium.helm.look.compact", false);
+registry->RegisterBooleanPref("helium.helm.look.compact", true);
 registry->RegisterBooleanPref("helium.helm.look.ntp_glow", true);
 ```
 

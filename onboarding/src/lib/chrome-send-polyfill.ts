@@ -37,9 +37,16 @@ const prefs: Record<string, unknown> = {
     'helm.features.autoclean': true,
     'helm.features.auto_pip': true,
     'helm.features.command_bar': true,
-    'helm.look.compact': false,
+    'helm.look.compact': true,
     'helm.look.ntp_glow': true,
 };
+
+// Dev only: start from stored values, e.g. ?pref.helm.look.compact=false or
+// ?pref.browser.layout=2, to check pages read getPrefs instead of defaults.
+for (const [key, value] of new URLSearchParams(location.search)) {
+    if (!key.startsWith('pref.')) continue;
+    try { prefs[key.slice(5)] = JSON.parse(value); } catch { prefs[key.slice(5)] = value; }
+}
 
 const searchEngineTemplate: SearchEngine = {
     canBeActivated: false,
