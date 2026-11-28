@@ -86,10 +86,8 @@ behaviour and will be updated when these land.
 
 ## Make Helm yours
 
-16. **Corners don't change anything yet.** `helm.ui.corner_style` is registered
-    (`chrome/browser/prefs/browser_prefs.cc:1737`) and set by the Corners row,
-    which then asks for a restart, but nothing reads it: Helm always draws Round.
-    `rounder-chrome.patch` needs to switch its radii on it.
+16. ~~**Corners don't change anything yet.**~~ Fixed in d7c1981: `corner-style.patch`
+    reads `helm.ui.corner_style` at startup.
 17. **One pref, two meanings.** In `onboarding/CONTRACT.md` (lines 57, 86-88)
     `helium.helm.look.compact` means "compact toolbars" alongside layout 1
     (Compact), but `helium_layout_state_controller.cc` reads it as the Vertical
@@ -129,3 +127,16 @@ behaviour and will be updated when these land.
     (`IDS_SETTINGS_HELIUM_SERVICES_OVERRIDE_DESCRIPTION_WARNING`). Optional.
 26. **Push server.** `components/helium_services/helium_services_helpers.h:21`
     points web push at `wss://push.helium.computer/`.
+
+## MCP server
+
+27. **`helm_look` describes density wrongly.** `mcp/src/tools/data.ts` says
+    "UI density: 0 default, 1 compact, 2 most compact" and accepts 0 to 2, but
+    `helium.browser.ui_density` is `HeliumUiDensity`: 0 Default, 1 Spacious
+    (`chrome/browser/ui/layout_constants.h:381`). Setting 2 is out of range.
+28. **Allowlist gaps for agents.** The MCP `prefs` tool only reaches prefs on
+    Settings' allowlist. Among documented ones it can't set: `helium.crash_reporting.mode`
+    (Helium's own handler), `helium.browser.custom_accelerators`,
+    `omnibox.prevent_url_elisions` (Always Show Full URLs) and Helm's own
+    `helium.helm.ai.client` and `helium.helm.features.*`. Add the Helm ones to
+    `prefs_util.cc` if agents should change them.

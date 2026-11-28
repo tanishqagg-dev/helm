@@ -485,6 +485,22 @@ def where_panel(p, r):
     return f'<section class="where-box" aria-label="Where this setting lives">{dl}{note}</section>'
 
 
+TREE_CACHE = None
+
+
+def agents_can_set(name):
+    """True when the pref is on Settings' allowlist, which is exactly what the
+    MCP server's prefs tool can read and write."""
+    global TREE_CACHE
+    if TREE_CACHE is None:
+        TREE_CACHE = json.loads(TREE_PREFS.read_text())["prefs"] if TREE_PREFS.exists() else {}
+    return "settings_private" in TREE_CACHE.get(name, {})
+
+
+def agents_cell(name):
+    return '<td class="ok">Yes</td>' if agents_can_set(name) else '<td class="no">No</td>'
+
+
 def pref_table(p, r):
     if not p["prefs"]:
         return ""
@@ -496,11 +512,12 @@ def pref_table(p, r):
             f'<tr id="{pid}"><td><code>{html.escape(pr["name"])}</code>'
             f'<button class="copy" type="button" data-copy="{html.escape(pr["name"])}" aria-label="Copy {html.escape(pr["name"])}">{ICONS["copy"]}</button></td>'
             f'<td>{html.escape(pr["type"])}</td><td><code>{html.escape(pr["default"])}</code></td>'
-            f'<td>{r.inline(pr["values"])}</td><td>{scope}</td></tr>')
+            f'<td>{r.inline(pr["values"])}</td><td>{scope}</td>{agents_cell(pr["name"])}</tr>')
     return ('<section class="prefs" aria-labelledby="prefs-h"><h2 id="prefs-h">For AI agents and power users</h2>'
-            '<p>The pref behind this setting. Agents connected through Helm\'s MCP server can change prefs by name '
-            '(see [[ref]]).</p>'.replace("[[ref]]", '<a href="pref-reference.html">the pref reference</a>') +
-            '<div class="table"><table><thead><tr><th>Pref</th><th>Type</th><th>Default</th><th>Values</th><th>Stored in</th></tr></thead>'
+            '<p>The pref behind this setting. Agents using <a href="helm-mcp.html">Helm\'s MCP server</a> can change '
+            'the ones marked Yes with its <code>prefs</code> tool, by name. See also '
+            '<a href="pref-reference.html">the pref reference</a>.</p>'
+            '<div class="table"><table><thead><tr><th>Pref</th><th>Type</th><th>Default</th><th>Values</th><th>Stored in</th><th>Agents can set</th></tr></thead>'
             f'<tbody>{"".join(rows)}</tbody></table></div></section>')
 
 
@@ -650,20 +667,20 @@ def pref_reference(pages, sections, by_section, tree):
         rows.append(f'<tr id="pref-{slug(name)}"><td><code>{html.escape(name)}</code>'
                     f'<button class="copy" type="button" data-copy="{html.escape(name)}" aria-label="Copy {html.escape(name)}">{ICONS["copy"]}</button></td>'
                     f'<td>{html.escape(pr["type"])}</td><td><code>{html.escape(pr["default"])}</code></td>'
-                    f'<td>{scope}</td><td><a href="{p["id"]}.html">{html.escape(p["title"])}</a></td></tr>')
+                    f'<td>{scope}</td>{agents_cell(name)}<td><a href="{p["id"]}.html">{html.escape(p["title"])}</a></td></tr>')
     body = f"""
 <p>Every pref these docs mention, with its type and Helm's default. The same list is in
 <code>docs-site/prefs.json</code> for scripts and AI agents.</p>
 <h2 id="how-agents-change-prefs">How agents change prefs</h2>
 <p>Helm keeps settings as prefs: named values in your profile (the <code>Preferences</code> file) or, for a few
-browser-wide ones, in <code>Local State</code>. Helm's MCP server is meant to let a connected agent read and set a
-pref by its name, for example <code>helium.browser.layout</code> to <code>2</code> for vertical tabs. That tool is
-<span class="tag soon">Coming soon</span>: today the MCP server drives pages over the DevTools protocol, and you
-change prefs in Settings.</p>
-<p>Two rules hold whichever tool does it. Use the type listed here (an integer stays an integer). And only prefs the
-settings pages can write change a running browser safely; the others need Helm to be closed, or a policy.</p>
+browser-wide ones, in <code>Local State</code>. An agent using <a href="helm-mcp.html">Helm's MCP server</a> reads
+and sets them by name with the <code>prefs</code> tool, for example
+<code>prefs {{action: "set", key: "helium.browser.layout", value: 2}}</code> for vertical tabs.</p>
+<p>The tool reaches every pref marked <strong>Yes</strong> under <em>Agents can set</em>: the ones Settings itself can
+change. Keep the type listed here (an integer stays an integer). Prefs marked No can only be changed by hand while
+Helm is closed. More in <a href="for-ai-agents.html">For AI agents and power users</a>.</p>
 <h2 id="all-prefs">All prefs</h2>
-<div class="table"><table><thead><tr><th>Pref</th><th>Type</th><th>Default</th><th>Stored in</th><th>Page</th></tr></thead>
+<div class="table"><table><thead><tr><th>Pref</th><th>Type</th><th>Default</th><th>Stored in</th><th>Agents can set</th><th>Page</th></tr></thead>
 <tbody>{"".join(rows)}</tbody></table></div>"""
     return f"""{head("Pref reference · Helm docs", root, "Every pref name, type and default in Helm.")}
 <body data-root="{root}" data-page="pref-reference">
@@ -866,11 +883,12 @@ def main(argv):
                 "name": pr["name"], "type": pr["type"], "default": pr["default"], "values": pr["values"],
                 "scope": pr["scope"], "page": f"pages/{p['id']}.html", "title": p["title"],
                 "settings_path": p["path"][0] if p["path"] else None, "status": p["status"],
-                "settings_page_can_set": "settings_private" in entry,
+                "agents_can_set": "settings_private" in entry,
             })
     (ROOT / "prefs.json").write_text(json.dumps(
         {"generated": date.today().isoformat(),
-         "note": "Prefs documented in Helm's docs. 'scope' is profile (Preferences file) or local (Local State).",
+         "note": "Prefs documented in Helm's docs. 'scope' is profile (Preferences file) or local (Local State). "
+                 "'agents_can_set' means Settings can change it, so the Helm MCP server's prefs tool can too.",
          "prefs": prefs_out}, indent=1) + "\n")
 
     if "--check" in argv or True:

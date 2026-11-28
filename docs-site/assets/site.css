@@ -249,6 +249,8 @@ tr:target, tr.landed { background: var(--mark); }
 .prefs { margin-top: 40px; }
 .prefs > p { color: var(--text-2); font-size: 14.5px; margin: -4px 0 12px; }
 .prefs td:first-child, .prefs td:nth-child(3), .prefs td:nth-child(2) { white-space: nowrap; }
+td.ok { color: var(--text); font-weight: 560; }
+td.no { color: var(--text-3); }
 .related ul { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
 .related a {
   display: block; height: 100%; padding: 12px 14px; border-radius: var(--r-md); border: 1px solid var(--line);

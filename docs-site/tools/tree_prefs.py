@@ -33,7 +33,7 @@ REG_RE = re.compile(
 CONST_RE = re.compile(
     r'(?:inline\s+)?(?:constexpr|const)\s+char\s+(k\w+)\[\]\s*=\s*((?:"[^"]*"\s*)+);')
 ALLOW_RE = re.compile(
-    r"\(\*s_allowlist\)\[\s*([^\]]+?)\s*\]\s*=\s*settings_api::PrefType::k(\w+)")
+    r"\(\*s_allowlist\)\s*\[\s*([^\]]+?)\s*\]\s*=\s*settings_api::PrefType::k(\w+)")
 TYPES = {
     "Boolean": "boolean", "Integer": "integer", "String": "string",
     "List": "list", "Dictionary": "dictionary", "Double": "double",

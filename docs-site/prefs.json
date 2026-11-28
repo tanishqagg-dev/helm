@@ -1,6 +1,6 @@
 {
- "generated": "2026-11-28",
- "note": "Prefs documented in Helm's docs. 'scope' is profile (Preferences file) or local (Local State).",
+ "generated": "2026-11-29",
+ "note": "Prefs documented in Helm's docs. 'scope' is profile (Preferences file) or local (Local State). 'agents_can_set' means Settings can change it, so the Helm MCP server's prefs tool can too.",
  "prefs": [
   {
    "name": "browser.theme.user_color2",
@@ -12,7 +12,7 @@
    "title": "Accent colour",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "settings.a11y.caretbrowsing.enabled",
@@ -24,7 +24,7 @@
    "title": "Accessibility settings",
    "settings_path": "helm://settings/accessibility",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "settings.a11y.focus_highlight",
@@ -36,7 +36,7 @@
    "title": "Accessibility settings",
    "settings_path": "helm://settings/accessibility",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "settings.toast.alert_level",
@@ -48,7 +48,7 @@
    "title": "Accessibility settings",
    "settings_path": "helm://settings/accessibility",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.omnibox.autocomplete.history_enabled",
@@ -60,7 +60,7 @@
    "title": "History and bookmarks in address bar suggestions",
    "settings_path": "helm://settings/search",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.omnibox.autocomplete.bookmark_enabled",
@@ -72,7 +72,7 @@
    "title": "History and bookmarks in address bar suggestions",
    "settings_path": "helm://settings/search",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.centered_location_bar",
@@ -84,7 +84,7 @@
    "title": "Address bar options",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.show_progress_bar",
@@ -96,7 +96,7 @@
    "title": "Address bar options",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.minimal_location_bar",
@@ -108,7 +108,7 @@
    "title": "Full or short URLs in the address bar",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "omnibox.prevent_url_elisions",
@@ -120,7 +120,7 @@
    "title": "Full or short URLs in the address bar",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": false
+   "agents_can_set": false
   },
   {
    "name": "autofill.profile_enabled",
@@ -132,7 +132,7 @@
    "title": "Addresses and payment methods",
    "settings_path": null,
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "autofill.credit_card_enabled",
@@ -144,7 +144,7 @@
    "title": "Addresses and payment methods",
    "settings_path": null,
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "payments.can_make_payment_enabled",
@@ -156,7 +156,7 @@
    "title": "Addresses and payment methods",
    "settings_path": null,
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "https_first_balanced_mode_enabled",
@@ -168,7 +168,7 @@
    "title": "Always use secure connections (HTTPS)",
    "settings_path": "helm://settings/security",
    "status": "shipped",
-   "settings_page_can_set": false
+   "agents_can_set": false
   },
   {
    "name": "https_only_mode_enabled",
@@ -180,7 +180,7 @@
    "title": "Always use secure connections (HTTPS)",
    "settings_path": "helm://settings/security",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.app_icon",
@@ -192,7 +192,7 @@
    "title": "App icon",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "download.prompt_for_download",
@@ -204,7 +204,7 @@
    "title": "Ask where to save each file",
    "settings_path": "helm://settings/downloads",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.features.auto_pip",
@@ -216,7 +216,7 @@
    "title": "Automatic picture-in-picture",
    "settings_path": "helm://settings/content/autoPictureInPicture",
    "status": "shipped",
-   "settings_page_can_set": false
+   "agents_can_set": false
   },
   {
    "name": "safety_hub.unused_site_permissions_revocation.enabled",
@@ -228,7 +228,7 @@
    "title": "Automatically remove permissions from unused sites",
    "settings_path": "helm://settings/content",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.services.bangs",
@@ -240,7 +240,7 @@
    "title": "Bangs (!w, !gh and more)",
    "settings_path": "helm://settings/privacy/services",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.services.enabled",
@@ -252,7 +252,7 @@
    "title": "Bangs (!w, !gh and more)",
    "settings_path": "helm://settings/privacy/services",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "bookmark_bar.visibility_state",
@@ -264,7 +264,7 @@
    "title": "Bookmarks bar",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.layout",
@@ -276,7 +276,7 @@
    "title": "Browser layouts",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.custom_accelerators",
@@ -288,7 +288,7 @@
    "title": "Change keyboard shortcuts",
    "settings_path": "helm://settings/system/shortcuts",
    "status": "shipped",
-   "settings_page_can_set": false
+   "agents_can_set": false
   },
   {
    "name": "helium.browser.layout",
@@ -300,7 +300,7 @@
    "title": "Classic layout (tabs on top)",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.clear_data.time_period",
@@ -312,7 +312,7 @@
    "title": "Delete browsing data",
    "settings_path": "helm://settings/clearBrowserData",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.clear_data.browsing_history",
@@ -324,7 +324,7 @@
    "title": "Delete browsing data",
    "settings_path": "helm://settings/clearBrowserData",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.clear_data.cookies",
@@ -336,7 +336,7 @@
    "title": "Delete browsing data",
    "settings_path": "helm://settings/clearBrowserData",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.clear_data.cache",
@@ -348,7 +348,7 @@
    "title": "Delete browsing data",
    "settings_path": "helm://settings/clearBrowserData",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.clear_data.download_history",
@@ -360,7 +360,7 @@
    "title": "Delete browsing data",
    "settings_path": "helm://settings/clearBrowserData",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.clear_data.form_data",
@@ -372,7 +372,7 @@
    "title": "Delete browsing data",
    "settings_path": "helm://settings/clearBrowserData",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.clear_data.site_settings",
@@ -384,7 +384,7 @@
    "title": "Delete browsing data",
    "settings_path": "helm://settings/clearBrowserData",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.clear_data.hosted_apps_data",
@@ -396,7 +396,7 @@
    "title": "Delete browsing data",
    "settings_path": "helm://settings/clearBrowserData",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.settings.behavior.vertical_collapse_shortcut",
@@ -408,7 +408,7 @@
    "title": "Collapse the sidebar",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.show_vertical_tabs_collapse_button",
@@ -420,7 +420,7 @@
    "title": "Collapse the sidebar",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.theme.color_variant2",
@@ -432,7 +432,7 @@
    "title": "Colour style",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.features.command_bar",
@@ -444,7 +444,7 @@
    "title": "Command bar",
    "settings_path": null,
    "status": "shipped",
-   "settings_page_can_set": false
+   "agents_can_set": false
   },
   {
    "name": "helium.browser.layout",
@@ -456,7 +456,7 @@
    "title": "Compact layout",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.compact",
@@ -468,19 +468,19 @@
    "title": "Compact sidebar",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.ai.client",
    "type": "string",
    "default": "\"none\"",
-   "values": "\"none\", \"claude\", \"codex\" or \"t3code\": the agent you picked in setup",
+   "values": "\"none\", \"claude\", \"codex\" or \"t3code\": the agent you picked in setup. Nothing reads it yet.",
    "scope": "profile",
    "page": "pages/connect-your-ai.html",
    "title": "Connect your AI",
    "settings_path": null,
-   "status": "coming-soon",
-   "settings_page_can_set": false
+   "status": "shipped",
+   "agents_can_set": false
   },
   {
    "name": "helium.settings.a11y.copy_page_url_shortcut",
@@ -492,19 +492,19 @@
    "title": "Copy the page link with \u2318\u21e7C",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helm.ui.corner_style",
    "type": "integer",
    "default": "2",
-   "values": "0 = Sharp, 1 = Standard, 2 = Round",
+   "values": "0 = Sharp, 1 = Standard (Chromium's), 2 = Round (Helm's)",
    "scope": "local",
    "page": "pages/corner-style.html",
    "title": "Corner style",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "cpu_performance_tier_override",
@@ -516,7 +516,7 @@
    "title": "CPU performance tier override",
    "settings_path": "helm://settings/performance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.crash_reporting.mode",
@@ -528,7 +528,7 @@
    "title": "Crash reports",
    "settings_path": "helm://settings/privacy/services",
    "status": "shipped",
-   "settings_page_can_set": false
+   "agents_can_set": false
   },
   {
    "name": "helium.browser.mru_tab_cycling",
@@ -540,7 +540,7 @@
    "title": "Switch tabs in recently used order",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.default_browser_infobar_rejected",
@@ -552,7 +552,7 @@
    "title": "Make Helm your default browser",
    "settings_path": "helm://settings/defaultBrowser",
    "status": "shipped",
-   "settings_page_can_set": false
+   "agents_can_set": false
   },
   {
    "name": "browser.clear_data.browsing_history_on_exit",
@@ -564,7 +564,7 @@
    "title": "Delete browsing data when you quit",
    "settings_path": "helm://settings/clearBrowserData",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.clear_data.cookies_on_exit",
@@ -576,7 +576,7 @@
    "title": "Delete browsing data when you quit",
    "settings_path": "helm://settings/clearBrowserData",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.clear_data.cache_on_exit",
@@ -588,7 +588,7 @@
    "title": "Delete browsing data when you quit",
    "settings_path": "helm://settings/clearBrowserData",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.clear_data.download_history_on_exit",
@@ -600,7 +600,7 @@
    "title": "Delete browsing data when you quit",
    "settings_path": "helm://settings/clearBrowserData",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.clear_data.site_settings_on_exit",
@@ -612,7 +612,7 @@
    "title": "Delete browsing data when you quit",
    "settings_path": "helm://settings/clearBrowserData",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.clear_data.hosted_apps_data_on_exit",
@@ -624,7 +624,7 @@
    "title": "Delete browsing data when you quit",
    "settings_path": "helm://settings/clearBrowserData",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "enable_do_not_track",
@@ -636,7 +636,7 @@
    "title": "Do Not Track",
    "settings_path": "helm://settings/security",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "download.default_directory",
@@ -648,7 +648,7 @@
    "title": "Where downloads go",
    "settings_path": "helm://settings/downloads",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.layout",
@@ -660,7 +660,7 @@
    "title": "Dynamic layout",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.show_dynamic_new_tab_button",
@@ -672,7 +672,7 @@
    "title": "Dynamic layout",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "performance_tuning.battery_saver_mode.state",
@@ -684,7 +684,7 @@
    "title": "Energy Saver",
    "settings_path": "helm://settings/performance",
    "status": "shipped",
-   "settings_page_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "vertical_tabs.expand_on_hover",
@@ -696,7 +696,7 @@
    "title": "Auto expand tabs on hover",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "extensions.commands",
@@ -708,7 +708,7 @@
    "title": "Extension shortcuts",
    "settings_path": "helm://extensions/shortcuts",
    "status": "shipped",
-   "settings_page_can_set": false
+   "agents_can_set": false
   },
   {
    "name": "helium.noise.enabled",
@@ -720,7 +720,7 @@
    "title": "Fingerprinting protection",
    "settings_path": "helm://settings/privacy/noise",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "webkit.webprefs.default_font_size",
@@ -732,7 +732,7 @@
    "title": "Text size",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "webkit.webprefs.default_fixed_font_size",
@@ -744,7 +744,7 @@
    "title": "Text size",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "webkit.webprefs.minimum_font_size",
@@ -756,7 +756,7 @@
    "title": "Text size",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "webkit.webprefs.fonts.standard.Zyyy",
@@ -768,7 +768,7 @@
    "title": "Fonts",
    "settings_path": "helm://settings/fonts",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "webkit.webprefs.fonts.serif.Zyyy",
@@ -780,7 +780,7 @@
    "title": "Fonts",
    "settings_path": "helm://settings/fonts",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "webkit.webprefs.fonts.sansserif.Zyyy",
@@ -792,7 +792,7 @@
    "title": "Fonts",
    "settings_path": "helm://settings/fonts",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "webkit.webprefs.fonts.fixed.Zyyy",
@@ -804,7 +804,7 @@
    "title": "Fonts",
    "settings_path": "helm://settings/fonts",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "webkit.webprefs.fonts.math.Zyyy",
@@ -816,7 +816,7 @@
    "title": "Fonts",
    "settings_path": "helm://settings/fonts",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.zen_mode",
@@ -828,7 +828,7 @@
    "title": "Frameless mode",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.zen_mode_sidebar_pinned",
@@ -840,7 +840,7 @@
    "title": "Frameless mode",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.zen_mode_top_chrome_pinned",
@@ -852,7 +852,7 @@
    "title": "Frameless mode",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.global_privacy_control",
@@ -864,7 +864,7 @@
    "title": "Global Privacy Control",
    "settings_path": "helm://settings/security",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.theme.is_grayscale2",
@@ -876,7 +876,7 @@
    "title": "Grayscale",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "hardware_acceleration_mode.enabled",
@@ -888,7 +888,7 @@
    "title": "Graphics acceleration",
    "settings_path": "helm://settings/system",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.services.user_consented",
@@ -900,7 +900,7 @@
    "title": "Helm services",
    "settings_path": "helm://settings/privacy/services",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.services.enabled",
@@ -912,7 +912,7 @@
    "title": "Helm services",
    "settings_path": "helm://settings/privacy/services",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.services.ext_proxy",
@@ -924,7 +924,7 @@
    "title": "Helm services",
    "settings_path": "helm://settings/privacy/services",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.services.bangs",
@@ -936,7 +936,7 @@
    "title": "Helm services",
    "settings_path": "helm://settings/privacy/services",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.services.browser_updates",
@@ -948,7 +948,7 @@
    "title": "Helm services",
    "settings_path": "helm://settings/privacy/services",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.services.ublock_assets",
@@ -960,7 +960,7 @@
    "title": "Helm services",
    "settings_path": "helm://settings/privacy/services",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.services.origin_override",
@@ -972,7 +972,7 @@
    "title": "Helm services",
    "settings_path": "helm://settings/privacy/services",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.show_back_button",
@@ -984,7 +984,7 @@
    "title": "Hide toolbar buttons",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.show_reload_button",
@@ -996,7 +996,7 @@
    "title": "Hide toolbar buttons",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.show_extensions_button",
@@ -1008,7 +1008,7 @@
    "title": "Hide toolbar buttons",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.show_media_button",
@@ -1020,7 +1020,7 @@
    "title": "Hide toolbar buttons",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.show_avatar_button",
@@ -1032,7 +1032,7 @@
    "title": "Hide toolbar buttons",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.show_menu_button",
@@ -1044,7 +1044,7 @@
    "title": "Hide toolbar buttons",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.show_home_button",
@@ -1056,7 +1056,7 @@
    "title": "Home button",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "homepage_is_newtabpage",
@@ -1068,7 +1068,7 @@
    "title": "Home button",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "homepage",
@@ -1080,7 +1080,7 @@
    "title": "Home button",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.ui_density",
@@ -1092,7 +1092,7 @@
    "title": "Interface density",
    "settings_path": "helm://settings/accessibility",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "safebrowsing.javascript_optimizer_blocked_for_unfamiliar_sites",
@@ -1104,7 +1104,7 @@
    "title": "JavaScript optimization (V8 JIT)",
    "settings_path": "helm://settings/content/v8",
    "status": "shipped",
-   "settings_page_can_set": false
+   "agents_can_set": false
   },
   {
    "name": "performance_tuning.tab_discarding.exceptions_with_time",
@@ -1116,7 +1116,7 @@
    "title": "Always keep these sites active",
    "settings_path": "helm://settings/performance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.theme.color_scheme2",
@@ -1128,7 +1128,7 @@
    "title": "Light and dark mode",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "performance_tuning.high_efficiency_mode.state",
@@ -1140,7 +1140,7 @@
    "title": "Memory Saver",
    "settings_path": "helm://settings/performance",
    "status": "shipped",
-   "settings_page_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "performance_tuning.high_efficiency_mode.aggressiveness",
@@ -1152,7 +1152,7 @@
    "title": "Memory Saver",
    "settings_path": "helm://settings/performance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.new_tab_next_to_active",
@@ -1164,7 +1164,7 @@
    "title": "Open new tabs next to the current tab",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "profile.content_settings.enable_quiet_permission_ui.notifications",
@@ -1176,7 +1176,7 @@
    "title": "Site notifications",
    "settings_path": "helm://settings/content/notifications",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "session.restore_on_startup",
@@ -1188,7 +1188,7 @@
    "title": "What Helm opens when it starts",
    "settings_path": "helm://settings/onStartup",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "session.startup_urls",
@@ -1200,7 +1200,7 @@
    "title": "What Helm opens when it starts",
    "settings_path": "helm://settings/onStartup",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "download.extensions_to_open",
@@ -1212,7 +1212,7 @@
    "title": "Open certain file types automatically",
    "settings_path": "helm://settings/downloads",
    "status": "shipped",
-   "settings_page_can_set": false
+   "agents_can_set": false
   },
   {
    "name": "helium.browser.show_zoom_indicator",
@@ -1224,7 +1224,7 @@
    "title": "Page zoom",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "credentials_enable_service",
@@ -1236,7 +1236,7 @@
    "title": "Saved passwords and passkeys",
    "settings_path": null,
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "credentials_enable_passkeys",
@@ -1248,7 +1248,7 @@
    "title": "Saved passwords and passkeys",
    "settings_path": null,
    "status": "shipped",
-   "settings_page_can_set": false
+   "agents_can_set": false
   },
   {
    "name": "credentials_enable_autosignin",
@@ -1260,7 +1260,7 @@
    "title": "Saved passwords and passkeys",
    "settings_path": null,
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "performance_tuning.intervention_notification.enabled",
@@ -1272,7 +1272,7 @@
    "title": "Performance issue alerts",
    "settings_path": "helm://settings/performance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.persistent_pins",
@@ -1284,7 +1284,7 @@
    "title": "Pinned tabs",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "net.network_prediction_options",
@@ -1296,7 +1296,7 @@
    "title": "Preload pages",
    "settings_path": "helm://settings/performance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.show_avatar_button",
@@ -1308,7 +1308,7 @@
    "title": "Add or switch profiles",
    "settings_path": "helm://settings/people",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "proxy",
@@ -1320,7 +1320,7 @@
    "title": "Proxy settings",
    "settings_path": "helm://settings/system",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.layout",
@@ -1332,7 +1332,19 @@
    "title": "Put tabs on top, like Chrome",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
+  },
+  {
+   "name": "helm.ui.corner_style",
+   "type": "integer",
+   "default": "2",
+   "values": "0 = Sharp, 1 = Standard, 2 = Round",
+   "scope": "local",
+   "page": "pages/rounder-corners.html",
+   "title": "Rounder corners",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.rounded_frame",
@@ -1344,7 +1356,7 @@
    "title": "Rounder corners",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.settings.behavior.vertical_collapse_shortcut",
@@ -1356,7 +1368,7 @@
    "title": "Save a page with \u2318S",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "omnibox.keyword_space_triggering_enabled",
@@ -1368,7 +1380,7 @@
    "title": "Space or Tab starts a shortcut search",
    "settings_path": "helm://settings/searchEngines",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "search.suggest_enabled",
@@ -1380,7 +1392,7 @@
    "title": "Search suggestions",
    "settings_path": "helm://settings/search",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "dns_over_https.mode",
@@ -1392,7 +1404,7 @@
    "title": "Secure DNS (DNS over HTTPS)",
    "settings_path": "helm://settings/security",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "dns_over_https.templates",
@@ -1404,7 +1416,7 @@
    "title": "Secure DNS (DNS over HTTPS)",
    "settings_path": "helm://settings/security",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.shift_right_click_context_menu",
@@ -1416,7 +1428,7 @@
    "title": "Right-click on sites that block it",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "download_bubble.partial_view_enabled",
@@ -1428,7 +1440,7 @@
    "title": "Show downloads when they're done",
    "settings_path": "helm://settings/downloads",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "side_panel.is_right_aligned",
@@ -1440,7 +1452,7 @@
    "title": "Side panel position",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "profile.content_settings.enable_quiet_permission_ui.geolocation",
@@ -1452,7 +1464,7 @@
    "title": "Location",
    "settings_path": "helm://settings/content/location",
    "status": "shipped",
-   "settings_page_can_set": false
+   "agents_can_set": false
   },
   {
    "name": "plugins.always_open_pdf_externally",
@@ -1464,7 +1476,7 @@
    "title": "PDF documents",
    "settings_path": "helm://settings/content/pdfDocuments",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "webkit.webprefs.encrypted_media_enabled",
@@ -1476,7 +1488,7 @@
    "title": "Protected content (DRM)",
    "settings_path": "helm://settings/content/protectedContent",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "performance_tuning.discard_ring_treatment.enabled",
@@ -1488,7 +1500,7 @@
    "title": "Grey icons for sleeping tabs",
    "settings_path": "helm://settings/performance",
    "status": "shipped",
-   "settings_page_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "browser.enable_spellchecking",
@@ -1500,7 +1512,7 @@
    "title": "Spell check",
    "settings_path": "helm://settings/languages",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.split_view_drag_and_drop_enabled",
@@ -1512,7 +1524,7 @@
    "title": "Split view by dragging a tab",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "session.startup_urls",
@@ -1524,7 +1536,7 @@
    "title": "Open specific pages when Helm starts",
    "settings_path": "helm://settings/onStartup",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "session.restore_on_startup",
@@ -1536,7 +1548,7 @@
    "title": "Open specific pages when Helm starts",
    "settings_path": "helm://settings/onStartup",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "bookmark_bar.show_tab_groups",
@@ -1548,7 +1560,7 @@
    "title": "Tab groups",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "auto_pin_new_tab_groups",
@@ -1560,7 +1572,7 @@
    "title": "Tab groups",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.hovercard.image_previews_enabled",
@@ -1572,7 +1584,7 @@
    "title": "Tab hover previews",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.hovercard.memory_usage_enabled",
@@ -1584,7 +1596,7 @@
    "title": "Tab hover previews",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "webkit.webprefs.tabs_to_links",
@@ -1596,7 +1608,7 @@
    "title": "Tab key highlights links",
    "settings_path": "helm://settings/system",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "performance_tuning.high_efficiency_mode.state",
@@ -1608,7 +1620,7 @@
    "title": "Tabs reload when I go back to them",
    "settings_path": "helm://settings/performance",
    "status": "shipped",
-   "settings_page_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "performance_tuning.high_efficiency_mode.aggressiveness",
@@ -1620,7 +1632,7 @@
    "title": "Tabs reload when I go back to them",
    "settings_path": "helm://settings/performance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.theme.user_color2",
@@ -1632,7 +1644,7 @@
    "title": "Themes and colours",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.theme.is_grayscale2",
@@ -1644,7 +1656,7 @@
    "title": "Themes and colours",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "extensions.theme.id",
@@ -1656,7 +1668,7 @@
    "title": "Themes and colours",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "profile.cookie_controls_mode",
@@ -1668,7 +1680,7 @@
    "title": "Third-party cookies",
    "settings_path": "helm://settings/cookies",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.show_home_button",
@@ -1680,7 +1692,7 @@
    "title": "Toolbar buttons",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.show_vertical_tabs_collapse_button",
@@ -1692,7 +1704,7 @@
    "title": "Toolbar buttons",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.show_dynamic_new_tab_button",
@@ -1704,7 +1716,7 @@
    "title": "Toolbar buttons",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.services.browser_updates",
@@ -1716,7 +1728,7 @@
    "title": "Update Helm and check your version",
    "settings_path": "helm://settings/help",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.services.enabled",
@@ -1728,7 +1740,7 @@
    "title": "Update Helm and check your version",
    "settings_path": "helm://settings/help",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.layout",
@@ -1740,7 +1752,7 @@
    "title": "Vertical tabs",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.vertical_right_aligned",
@@ -1752,7 +1764,7 @@
    "title": "Tabs on the right side",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "browser.confirm_to_quit",
@@ -1764,7 +1776,7 @@
    "title": "Warn before quitting",
    "settings_path": "helm://settings/system",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   },
   {
    "name": "intl.accept_languages",
@@ -1776,7 +1788,7 @@
    "title": "Languages for websites",
    "settings_path": "helm://settings/languages",
    "status": "shipped",
-   "settings_page_can_set": true
+   "agents_can_set": true
   }
  ]
 }

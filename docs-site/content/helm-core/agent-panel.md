@@ -7,7 +7,7 @@ status: shipped
 menu: Any page > ⌘J
 default: Closed. ⌘J opens it on the right of the window.
 helm: Helm has no AI of its own. The panel talks to the agent you already use, through Hitch.
-related: connect-your-ai, command-bar, full-page-screenshot, passwords, keyboard-shortcuts
+related: connect-your-ai, helm-mcp, command-bar, full-page-screenshot, passwords, keyboard-shortcuts
 order: 2
 source: extension/helm-core/manifest.json
 source: extension/helm-core/README.md
@@ -31,7 +31,7 @@ Press ⌘J to open the agent panel on the right side of the window. You tell you
 
 ## Good to know
 
-- The panel needs Hitch, Helm's companion app, to reach your agent. Hitch isn't released yet. See [[connect-your-ai]].
+- The panel needs Hitch, Helm's companion app, to reach your agent. Hitch isn't released yet. Until then, your agent can drive Helm through Helm's MCP server. See [[helm-mcp]].
 - Your agent never sees your passwords. A sign-in request only names the site and the username, and the reply is only your decision. Typing the password into the page is Helm's job, and that part isn't built yet: today Helm passes on your decision and fills nothing. Helm also can't save passwords yet (see [[passwords]]).
 - To undo every **Always** answer, press <kbd>⌘E</kbd> and pick **Forget "Always" sign-in approvals**.
 - To see how the panel works without an agent, type `/demo` in the message box. It plays a scripted task and touches no pages. Type `/demo off` to leave.

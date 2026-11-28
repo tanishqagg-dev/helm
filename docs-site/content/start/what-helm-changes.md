@@ -20,7 +20,10 @@ Helm is Chromium with Helium's changes on top, plus Helm's own. This page lists 
 | A compact sidebar can hold the address bar and buttons. | [[compact-sidebar]] |
 | **Make Helm yours** in Settings: mode, accent colour, grayscale, corners, toolbar buttons and the app icon in one card. | [[customize-helm]] |
 | Six app icons to pick from. | [[app-icon]] |
-| Rounder chrome: a pill address bar, bigger corners on tabs, menus and dialogs. | [[rounder-corners]] |
+| Rounder chrome: a pill address bar, bigger corners on tabs, menus and dialogs. Pick Round, Standard or Sharp. | [[rounder-corners]] |
+| The address bar has Helm's fluid ring: a thin line in the glow colours that brightens when you hover and blooms while you type. | [[address-bar-options]] |
+| Dark mode uses Helm's ink colours. | [[light-and-dark]] |
+| In the sidebar, pinned tabs are filled tiles and tab groups look like folders. | [[pinned-tabs]], [[tab-groups]] |
 | Its own new tab page, in the shape of google.com, with no AI on it. | [[new-tab-page]] |
 
 ## Search
@@ -53,6 +56,7 @@ Helm is Chromium with Helium's changes on top, plus Helm's own. This page lists 
 |---|---|
 | <kbd>⌘E</kbd> opens the command bar. | [[command-bar]] |
 | <kbd>⌘J</kbd> opens the agent panel for your own AI. | [[agent-panel]] |
+| An MCP server lets Claude Code, Codex, Cursor and other agents use Helm and change its settings. | [[helm-mcp]] |
 | Full-page screenshots, and hiding parts of pages, from the command bar. | [[full-page-screenshot]], [[hide-distractions]] |
 | The Chrome Web Store says **Add to Helm**. | [[install-extensions]] |
 

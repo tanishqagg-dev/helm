@@ -30,6 +30,7 @@ Helm doesn't save, fill or sync passwords or passkeys. Helium switches the passw
 
 ## Good to know
 
+- AI agents connected through Helm's MCP server can sign in for you with logins you save in the macOS Keychain, and never see the password. See [[helm-mcp]].
 - Helm never shows the "Save password?" bubble, and the setting behind it is locked off. Helium sets it through a built-in policy, so changing the preference has no effect.
 - Importing from another browser skips passwords. The **Saved passwords** box never appears in the import dialog. See [[import-data]].
 - Extensions install through Helm services. If **Proxy extension downloads and updates** is off, installing fails. See [[install-extensions]].

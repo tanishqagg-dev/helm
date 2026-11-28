@@ -56,15 +56,19 @@ Both read the patched Chromium tree at `~/Developer/helm/build/src` (set
 ## For agents
 
 `prefs.json` lists every documented pref with its type, default, values,
-scope, settings address and page. See `pages/for-ai-agents.html`.
+scope, settings address, page and `agents_can_set` (whether the Helm MCP
+server's `prefs` tool can change it: the Settings allowlist). See
+`pages/for-ai-agents.html` and `pages/helm-mcp.html`.
 
-## Pages waiting on the browser
+## Keeping up with Helm
+
+Before editing, run `git log` and check new commits against the pages they
+touch. Pages that follow work in progress:
 
 - `helm-core/command-bar.md` follows the native command bar
   (`patches/helm/command/native-command-bar.patch`, `webui/pages/command.js`).
   Update its actions table when actions change.
 - `customize/` follows **Make Helm yours** (`patches/helm/look/make-helm-yours.patch`).
   `tab-style` and `address-bar-style` are `coming-soon` placeholders; flip
-  `status:` and fill in the path and pref when they ship. `corner-style` says the
-  choice isn't applied yet; update it when `helm.ui.corner_style` is read.
+  `status:` and fill in the path and pref when they ship.
 

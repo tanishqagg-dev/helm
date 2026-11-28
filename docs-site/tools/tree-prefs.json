@@ -1,6 +1,6 @@
 {
  "source": "/Users/tanishqaggarwal/Developer/helm/build/src",
- "count": 2216,
+ "count": 2218,
  "prefs": {
   ".engagement_time.background": {
    "registrations": [
@@ -5792,14 +5792,14 @@
    "registrations": [
     {
      "type": "boolean",
-     "default": "!base::FeatureList::IsEnabled(features::kNoReferrers)",
-     "file": "chrome/browser/ui/prefs/prefs_tab_helper.cc:408",
+     "default": "true",
+     "file": "chrome/browser/net/system_network_context_manager.cc:773",
      "expr": "prefs::kEnableReferrers"
     },
     {
      "type": "boolean",
-     "default": "true",
-     "file": "chrome/browser/net/system_network_context_manager.cc:773",
+     "default": "!base::FeatureList::IsEnabled(features::kNoReferrers)",
+     "file": "chrome/browser/ui/prefs/prefs_tab_helper.cc:408",
      "expr": "prefs::kEnableReferrers"
     }
    ]
@@ -11639,7 +11639,8 @@
      "file": "chrome/browser/nearby_sharing/common/nearby_share_prefs.cc:76",
      "expr": "prefs::kNearbySharingFastInitiationNotificationStatePrefName"
     }
-   ]
+   ],
+   "settings_private": "number"
   },
   "nearby_sharing.full_name": {
    "registrations": [
@@ -13114,6 +13115,10 @@
     }
    ]
   },
+  "optimization_guide.model_execution.history_search_enterprise_policy_allowed": {
+   "registrations": [],
+   "settings_private": "number"
+  },
   "optimization_guide.model_execution.last_usage_by_feature": {
    "registrations": [
     {
@@ -13143,6 +13148,10 @@
      "expr": "optimization_guide::prefs::kProductSpecificationsEnterprisePolicyAllowed"
     }
    ],
+   "settings_private": "number"
+  },
+  "optimization_guide.model_execution.wallpaper_search_enterprise_policy_allowed": {
+   "registrations": [],
    "settings_private": "number"
   },
   "optimization_guide.model_quality_logging_client_id": {
@@ -13584,7 +13593,8 @@
      "file": "components/password_manager/core/browser/password_manager.cc:608",
      "expr": "prefs::kBiometricAuthenticationBeforeFilling"
     }
-   ]
+   ],
+   "settings_private": "boolean"
   },
   "password_manager.biometric_authentication_filling_promo_counter": {
    "registrations": [
@@ -13594,7 +13604,8 @@
      "file": "components/password_manager/core/browser/password_manager.cc:601",
      "expr": "prefs::kBiometricAuthBeforeFillingPromoShownCounter"
     }
-   ]
+   ],
+   "settings_private": "number"
   },
   "password_manager.clearing_undecryptable_passwords": {
    "registrations": [
@@ -13645,7 +13656,8 @@
      "file": "components/password_manager/core/browser/password_manager.cc:603",
      "expr": "prefs::kHasUserInteractedWithBiometricAuthPromo"
     }
-   ]
+   ],
+   "settings_private": "number"
   },
   "password_manager.is_biometric_avaliable": {
    "registrations": [
@@ -14003,7 +14015,8 @@
      "file": "components/performance_manager/user_tuning/prefs.cc:39",
      "expr": "kBatterySaverModeState"
     }
-   ]
+   ],
+   "settings_private": "number"
   },
   "performance_tuning.discard_ring_treatment.enabled": {
    "registrations": [
@@ -14013,7 +14026,8 @@
      "file": "components/performance_manager/user_tuning/prefs.cc:43",
      "expr": "kDiscardRingTreatmentEnabled"
     }
-   ]
+   ],
+   "settings_private": "boolean"
   },
   "performance_tuning.force_foreground_priority_for_all_tabs": {
    "registrations": [
@@ -14064,7 +14078,8 @@
      "file": "components/performance_manager/user_tuning/prefs.cc:34",
      "expr": "kMemorySaverModeState"
     }
-   ]
+   ],
+   "settings_private": "number"
   },
   "performance_tuning.high_efficiency_mode.time_before_discard_in_minutes": {
    "registrations": [
@@ -14155,14 +14170,14 @@
     {
      "type": "boolean",
      "default": "true",
-     "file": "components/performance_manager/user_tuning/prefs.cc:44",
-     "expr": "kTabFreezingEnabled"
+     "file": "chrome/browser/chrome_content_browser_client.cc:1632",
+     "expr": "prefs::kTabFreezingEnabled"
     },
     {
      "type": "boolean",
      "default": "true",
-     "file": "chrome/browser/chrome_content_browser_client.cc:1632",
-     "expr": "prefs::kTabFreezingEnabled"
+     "file": "components/performance_manager/user_tuning/prefs.cc:44",
+     "expr": "kTabFreezingEnabled"
     }
    ]
   },
@@ -16483,7 +16498,8 @@
      "file": "components/password_manager/core/browser/password_manager.cc:588",
      "expr": "prefs::kPasswordDismissCompromisedAlertEnabled"
     }
-   ]
+   ],
+   "settings_private": "boolean"
   },
   "profile.password_hash_data_list": {
    "registrations": [
@@ -19995,14 +20011,14 @@
     {
      "type": "boolean",
      "default": "true",
-     "file": "components/performance_manager/user_tuning/prefs.cc:44",
-     "expr": "kTabFreezingEnabled"
+     "file": "chrome/browser/chrome_content_browser_client.cc:1632",
+     "expr": "prefs::kTabFreezingEnabled"
     },
     {
      "type": "boolean",
      "default": "true",
-     "file": "chrome/browser/chrome_content_browser_client.cc:1632",
-     "expr": "prefs::kTabFreezingEnabled"
+     "file": "components/performance_manager/user_tuning/prefs.cc:44",
+     "expr": "kTabFreezingEnabled"
     }
    ]
   },
@@ -21079,7 +21095,8 @@
      "file": "components/unified_consent/unified_consent_service.cc:198",
      "expr": "prefs::kUrlKeyedAnonymizedDataCollectionEnabled"
     }
-   ]
+   ],
+   "settings_private": "boolean"
   },
   "user_agent_reduction": {
    "registrations": [
