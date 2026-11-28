@@ -1,0 +1,63 @@
+---
+title: What Helm changes from Chrome
+kind: reference
+synonyms: differences from chrome, helm vs chrome, helm vs helium, what's different, helm features, why helm, defaults, changelog
+origin: helm
+status: shipped
+related: open-settings, helm-pages, command-bar, agent-panel
+order: 2
+source: README.md
+source: patches/series
+---
+
+Helm is Chromium with Helium's changes on top, plus Helm's own. This page lists everything Helm does differently from Helium, with the page that covers it.
+
+## Look and layout
+
+| Change | Page |
+|---|---|
+| Tabs live in a sidebar by default. Helium and Chrome put them on top. | [[vertical-tabs]] |
+| A compact sidebar can hold the address bar and buttons. | [[compact-sidebar]] |
+| **Make Helm yours** in Settings: mode, accent colour, grayscale, corners, toolbar buttons and the app icon in one card. | [[customize-helm]] |
+| Six app icons to pick from. | [[app-icon]] |
+| Rounder chrome: a pill address bar, bigger corners on tabs, menus and dialogs. | [[rounder-corners]] |
+| Its own new tab page, in the shape of google.com, with no AI on it. | [[new-tab-page]] |
+
+## Search
+
+| Change | Page |
+|---|---|
+| Google is the default search engine. Helium uses DuckDuckGo. | [[default-search-engine]] |
+| Search suggestions are on. Helium turns them off. | [[search-suggestions]] |
+| Pasting a picture into the address bar searches with Google Lens. | [[image-search-google-lens]] |
+
+## Video, downloads and memory
+
+| Change | Page |
+|---|---|
+| Sites can't block picture-in-picture (Netflix, Prime Video). | [[picture-in-picture]] |
+| A playing video pops out when you switch tabs. | [[auto-picture-in-picture]] |
+| Big downloads use 6 connections at once. Chrome uses 3, and leaves it off on the Mac. | [[download-speed]] |
+| Background tabs sleep after 1 hour. Chrome waits 4. | [[memory-saver]] |
+
+## Privacy and blocking
+
+| Change | Page |
+|---|---|
+| Crash reports are off and Helm doesn't ask. Helium asks. | [[crash-reports]] |
+| uBlock Origin also blocks pop-up overlays, app banners and other annoyances. | [[block-ads]] |
+
+## Helm's own tools
+
+| Change | Page |
+|---|---|
+| <kbd>⌘E</kbd> opens the command bar. | [[command-bar]] |
+| <kbd>⌘J</kbd> opens the agent panel for your own AI. | [[agent-panel]] |
+| Full-page screenshots, and hiding parts of pages, from the command bar. | [[full-page-screenshot]], [[hide-distractions]] |
+| The Chrome Web Store says **Add to Helm**. | [[install-extensions]] |
+
+## Under the hood
+
+- Helm's pages use `helm://` addresses, like helm://settings. `chrome://` addresses still work. See [[helm-pages]].
+- Helm keeps its profile in `~/Library/Application Support/company.overboard.helm`, apart from Helium's and Chrome's.
+- Helm updates itself. See [[updates]].

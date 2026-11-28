@@ -1,0 +1,33 @@
+---
+title: Home button
+synonyms: show home button, home icon, house button, homepage button, set home page, change home page, home button url, remove home button, go home
+origin: chromium
+status: shipped
+path: helm://settings/appearance
+menu: Settings > Appearance and behavior > Appearance > Show home button
+default: Off. When you turn it on, it opens the new tab page.
+pref: browser.show_home_button | boolean | false | true shows the home button in the toolbar
+pref: homepage_is_newtabpage | boolean | true | true opens the new tab page; false opens the address in homepage
+pref: homepage | string | "" | the custom home page address
+related: toolbar-buttons, new-tab-page
+order: 13
+source: chrome/browser/resources/settings/appearance_page/appearance_page.html.ts:81
+source: chrome/browser/ui/browser_ui_prefs.cc:165
+source: chrome/browser/ui/browser_ui_prefs.cc:163
+source: chrome/browser/profiles/profile_impl.cc:436
+source: chrome/browser/ui/cocoa/accelerators_cocoa.mm:100
+---
+
+Adds a house button to the toolbar that takes you to the new tab page or to a page you choose.
+
+## Steps
+
+1. Open **Settings** with <kbd>⌘,</kbd>.
+2. Click **Appearance and behavior**.
+3. Under **Appearance**, turn on **Show home button**.
+4. Pick **New tab page**, or pick the other choice and type an address in **Enter custom web address**.
+
+## Good to know
+
+- <kbd>⌘⇧H</kbd> goes to your home page, with or without the button.
+- The home page is not the page Helm opens at startup. That's under **On startup** in Settings.

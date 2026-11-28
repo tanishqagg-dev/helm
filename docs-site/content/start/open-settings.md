@@ -1,0 +1,47 @@
+---
+title: Open Settings
+kind: task
+synonyms: settings, preferences, options, where are settings, open preferences, cmd comma, ⌘,, settings page, configure helm, find a setting, search settings
+origin: chromium
+status: shipped
+path: helm://settings
+menu: Helm > Settings…
+default: -
+related: menu-bar, helm-pages, what-helm-changes
+order: 1
+source: chrome/browser/ui/cocoa/main_menu_builder.mm
+source: chrome/browser/resources/settings/settings_menu/settings_menu.html
+---
+
+Press ⌘, in any Helm window to open Settings. Most of what these docs describe lives there.
+
+## Steps
+
+1. Press <kbd>⌘,</kbd>. You can also choose **Helm** > **Settings…** in the menu bar, or type `helm://settings` in the address bar.
+2. Pick a section in the sidebar on the left.
+3. Or type in **Search settings** at the top to filter every section at once.
+
+## The sections
+
+| Sidebar item | What's in it |
+|---|---|
+| **Profiles** | Your profile, and importing from other browsers |
+| **Appearance and behavior** | Make Helm yours (mode, colour, corners, toolbar buttons, app icon), layout, vertical tabs, fonts |
+| **Privacy and security** | Cookies, site permissions, clearing data, secure DNS |
+| **Performance** | Memory Saver and Energy Saver |
+| **Search engine** | The default engine and suggestions |
+| **Default browser** | Make Helm your default browser |
+| **On startup** | What opens when Helm starts |
+| **Languages** | Languages and spell check |
+| **Downloads** | Where files go |
+| **Accessibility** | Captions, focus highlight and more |
+| **System** | Hardware acceleration, proxy, keyboard shortcuts |
+| **Reset settings** | Put everything back |
+| **Extensions** | Opens helm://extensions |
+| **About Helm** | Version and updates |
+
+## Good to know
+
+- Each setting page in these docs gives a `helm://settings/...` address. Paste it into the address bar to go straight there.
+- Older versions of macOS may show the menu item as **Preferences…**. <kbd>⌘,</kbd> works either way.
+- The new tab page's background and shortcuts aren't in Settings. They're in the new tab page's **Customize** panel. See [[new-tab-page]].

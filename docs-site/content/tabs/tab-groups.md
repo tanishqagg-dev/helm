@@ -1,0 +1,41 @@
+---
+title: Tab groups
+kind: feature
+synonyms: group tabs, tab folders, organize tabs, arc spaces, safari tab groups, saved tab groups, tab groups in bookmarks bar, stop pinning tab groups, hide tab groups bookmarks bar, ungroup
+origin: chromium
+status: shipped
+path: helm://settings/appearance
+menu: Settings > Appearance and behavior > Appearance > Show tab groups in bookmarks bar
+default: Groups show in the bookmarks bar, and new groups are pinned there.
+pref: bookmark_bar.show_tab_groups | boolean | true | true shows saved tab groups in the bookmarks bar
+pref: auto_pin_new_tab_groups | boolean | true | true pins each new tab group to the bookmarks bar
+related: pinned-tabs, bookmarks-bar, vertical-tabs
+order: 11
+source: chrome/browser/resources/settings/appearance_page/appearance_page.html.ts:152
+source: chrome/browser/resources/settings/appearance_page/appearance_behavior_page.html:30
+source: components/bookmarks/browser/bookmark_utils.cc:466
+source: components/saved_tab_groups/public/pref_names.cc:35
+source: chrome/browser/ui/tabs/tab_menu_model.cc:479
+source: chrome/browser/ui/cocoa/main_menu_builder.mm:539
+---
+
+A tab group keeps related tabs together under one name and colour. You can collapse a group to tuck its tabs away.
+
+## Make a group
+
+1. Right-click a tab.
+2. Click **Add Tab to New Group**.
+
+To take a tab out, right-click it and click **Remove From Group**. **Tabs** > **Group Tab** in the menu bar also groups the current tab.
+
+## Stop groups from showing in the bookmarks bar
+
+1. Open **Settings** with <kbd>⌘,</kbd>.
+2. Click **Appearance and behavior**.
+3. Under **Appearance**, turn off **Show tab groups in bookmarks bar**.
+4. Under **Behavior**, turn off **Automatically pin new tab groups to the bookmarks bar** if you don't want new groups added there.
+
+## Good to know
+
+- Select several tabs first (hold <kbd>⌘</kbd> and click them) to group them all at once. The menu item then reads **Add Tabs to New Group**.
+- Groups only show in the bookmarks bar when the bar itself is showing. See [[bookmarks-bar]].

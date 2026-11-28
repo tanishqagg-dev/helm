@@ -1,0 +1,47 @@
+---
+title: Memory Saver
+synonyms: save memory, sleeping tabs, tab sleep, sleep tabs, hibernate tabs, discard tabs, inactive tabs, free up ram, helm uses too much memory, high memory, ram usage, tab snooze, edge sleeping tabs, turn off memory saver, stop tabs sleeping
+origin: chromium
+status: shipped
+path: helm://settings/performance
+menu: Settings > Performance > Memory > Memory Saver
+default: On, Balanced (recommended). Tabs sleep after 1 hour in the background.
+helm: Helm puts tabs to sleep sooner than Chrome. Balanced waits 1 hour (Chrome 4), Moderate 2 hours (Chrome 6) and Maximum 30 minutes (Chrome 2). Helium turns Memory Saver on; Chrome leaves it off.
+pref: performance_tuning.high_efficiency_mode.state | integer | 2 | 0 = off, 2 = on | local
+pref: performance_tuning.high_efficiency_mode.aggressiveness | integer | 1 | 0 = Moderate (2 hours), 1 = Balanced (1 hour), 2 = Maximum (30 minutes) | local
+related: keep-sites-active, tabs-keep-reloading, sleeping-tab-icons, tab-hover-previews, energy-saver
+order: 1
+source: chrome/browser/resources/settings/performance_page/memory_page.html.ts
+source: components/performance_manager/user_tuning/prefs.cc:34
+source: components/performance_manager/public/user_tuning/prefs.h:27
+source: chrome/browser/performance_manager/policies/memory_saver_mode_policy.cc:220
+source: chrome/browser/performance_manager/policies/discard_eligibility_policy.cc:286
+source: patches/helm/memory/memory-saver-default-1h.patch
+source: helium-chromium/patches/helium/core/memory-saving-by-default.patch
+---
+
+Memory Saver puts tabs you haven't looked at for a while to sleep, which frees their memory for the tabs and apps you're using. A sleeping tab loads again when you click it.
+
+## Steps
+
+1. Open **Settings** with <kbd>⌘,</kbd>.
+2. Click **Performance**.
+3. Under **Memory**, turn **Memory Saver** on or off.
+4. With it on, pick how soon tabs sleep: **Moderate**, **Balanced (recommended)** or **Maximum**.
+
+## How long each choice waits
+
+| Choice | A background tab sleeps after |
+|---|---|
+| Moderate | 2 hours |
+| Balanced (recommended) | 1 hour |
+| Maximum | 30 minutes |
+
+## Good to know
+
+- In Helm's own test, with 7 of 9 background tabs asleep, Helm used 36% less memory (1.9 GB down to 1.2 GB).
+- Memory Saver leaves some tabs awake: the tab you're looking at, pinned tabs, tabs playing sound or picture-in-picture, tabs using your camera, microphone or screen, tabs where you've typed into a form, and sites you've allowed to send notifications.
+- Time your Mac spends asleep doesn't count toward the wait.
+- To keep a site awake for good, add it to [[keep-sites-active|Always keep these sites active]].
+- If tabs reload when you go back to them, that's Memory Saver. See [[tabs-keep-reloading]].
+- **⋮** > **More tools** > **Performance** opens this page too.

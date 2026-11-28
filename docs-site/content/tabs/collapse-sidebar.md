@@ -1,0 +1,43 @@
+---
+title: Collapse the sidebar
+synonyms: hide sidebar, hide tabs, shrink sidebar, minimize sidebar, icons only, collapse tabs, expand tabs, toggle sidebar, cmd s, command s, sidebar toggle shortcut, narrow sidebar, show sidebar again
+origin: helium
+status: shipped
+path: helm://settings/appearance
+menu: Settings > Appearance and behavior > Behavior > Use ⌘+S to toggle vertical tabs in Vertical layout
+default: On. ⌘S collapses and expands the sidebar, and the toolbar has a Collapse Tabs button.
+pref: helium.settings.behavior.vertical_collapse_shortcut | boolean | true | true makes ⌘S collapse and expand the sidebar in the Vertical layout
+pref: helium.browser.show_vertical_tabs_collapse_button | boolean | true | true shows the Collapse Tabs button in the toolbar
+related: vertical-tabs, expand-tabs-on-hover, compact-sidebar, frameless-mode, toolbar-buttons
+order: 3
+source: chrome/browser/resources/settings/appearance_page/appearance_behavior_page.html:25
+source: chrome/browser/ui/browser_ui_prefs.cc:225
+source: chrome/browser/ui/browser_ui_prefs.cc:188
+source: chrome/browser/ui/browser_command_controller.cc
+source: chrome/browser/global_keyboard_shortcuts_mac.mm
+source: chrome/browser/ui/views/toolbar/toolbar_view.cc
+source: chrome/browser/ui/tabs/vertical_tab_strip_state.h:18
+---
+
+Shrinks the tab sidebar to a narrow strip that shows only each tab's icon, so pages get more room. Expand it again the same way.
+
+## Steps
+
+1. Press <kbd>⌘S</kbd>, or click the sidebar button in the toolbar. Its tooltip says **Collapse Tabs**.
+2. To bring the full sidebar back, press <kbd>⌘S</kbd> again or click **Expand Tabs**.
+
+## Turn off the ⌘S shortcut
+
+1. Open **Settings** with <kbd>⌘,</kbd>.
+2. Click **Appearance and behavior**.
+3. Under **Behavior**, turn off **Use ⌘+S to toggle vertical tabs in Vertical layout**.
+
+With the switch off, or in any layout other than Vertical, <kbd>⌘S</kbd> saves the page as it does in Chrome.
+
+## Good to know
+
+- The collapsed sidebar is 42 pixels wide. You can also drag the sidebar's edge to the left until it snaps shut.
+- To peek at the full sidebar without expanding it for good, turn on [[expand-tabs-on-hover|Auto expand tabs on hover]].
+- With the [[compact-sidebar]] on, collapsing the sidebar puts the address bar back in a normal toolbar row across the top.
+- In [[frameless-mode]], <kbd>⌘S</kbd> turns **Always show the sidebar** on and off instead.
+- To hide the **Collapse Tabs** button, use **Customize your toolbar**. See [[toolbar-buttons]].

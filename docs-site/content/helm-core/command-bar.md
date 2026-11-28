@@ -1,0 +1,55 @@
+---
+title: Command bar
+kind: feature
+synonyms: command palette, cmd e, ⌘E, quick actions, search open tabs, find a tab, switch tab by name, spotlight for tabs, raycast, arc command bar, launcher, helm bar, run a command
+origin: helm
+status: shipped
+menu: Any window > ⌘E
+default: On, opens with ⌘E
+related: full-page-screenshot, hide-distractions, agent-panel, switch-tabs, keyboard-shortcuts
+order: 1
+pref: helium.helm.features.command_bar | boolean | true | Saved by setup. Nothing reads it yet, so the bar can't be turned off.
+source: patches/helm/command/native-command-bar.patch
+source: webui/pages/command.js
+source: webui/pages/command.html
+source: patches/helm/core/free-cmd-e-cmd-j.patch
+---
+
+Press ⌘E in any Helm window to open the command bar near the top of the window. One box opens addresses, searches the web, finds your tabs and runs Helm's actions.
+
+## Steps
+
+1. Press <kbd>⌘E</kbd>.
+2. Type an address, a search, part of a tab's title, or an action such as `screenshot`.
+3. Pick a row with <kbd>↑</kbd> and <kbd>↓</kbd>, then press <kbd>⏎</kbd>. <kbd>⌘⏎</kbd> opens an address or search in a new tab instead.
+4. Press <kbd>esc</kbd> to close the bar.
+
+## What's in it
+
+- **Go**: what you typed, read the way the address bar reads it. An address opens; anything else searches with your default search engine.
+- **Tabs**: the tabs in this window that match. <kbd>⏎</kbd> switches to the tab.
+- **Actions**: Helm's actions and Chromium's commands. With nothing typed, the bar lists **Suggested** actions.
+
+### Helm's actions
+
+| Action | What it does |
+|---|---|
+| **Screenshot full page** | Saves the whole page as a PNG and copies it. See [[full-page-screenshot]]. |
+| **Hide an item on this page** | Opens uBlock Origin's picker. What you pick stays hidden. See [[hide-distractions]]. |
+| **Remove an item until reload** | Opens uBlock Origin's zapper. Removed items come back when you reload. |
+| **Agent panel** | Opens the [[agent-panel]] (<kbd>⌘J</kbd>). |
+| **Tabs on top** or **Vertical tabs** | Switches the layout. See [[browser-layouts]]. |
+| **Compact sidebar** or **Normal sidebar** | Only with vertical tabs. See [[compact-sidebar]]. |
+| **Make Helm yours** | Opens Helm's look settings. See [[customize-helm]]. |
+| **App icon:** name | Switches the app icon. See [[app-icon]]. |
+
+### Chromium's commands
+
+New tab, New window, New incognito window, Reopen closed tab, Duplicate tab, Close tab, Bookmark this page, Find on page, Print, Full screen, Zoom in, Zoom out, Actual size, Developer tools, View page source, Settings, History, Downloads, Bookmarks, Extensions and Task manager. Rows that have a shortcut show it.
+
+## Good to know
+
+- In Chrome on the Mac, <kbd>⌘E</kbd> is **Edit** > **Find** > **Use Selection for Find**. Helm took the shortcut off that menu item so the bar can have it. Websites keep <kbd>⌘K</kbd> for their own search.
+- You can't change the bar's key yet: it isn't listed on Helm's keyboard shortcuts page. If you give <kbd>⌘E</kbd> to an extension at helm://extensions/shortcuts, the extension gets it instead.
+- The two hiding actions only show while uBlock Origin is on.
+- Setup has a switch for the command bar. It's saved as `helium.helm.features.command_bar`, but nothing reads it yet, so the bar stays on.
