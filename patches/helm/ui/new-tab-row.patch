@@ -1,0 +1,107 @@
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.h
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.h
+@@ -17,6 +17,11 @@
+  public:
+   explicit VerticalNewTabButton(BrowserWindowInterface* browser);
+   ~VerticalNewTabButton() override;
++
++  // Helm: the New Tab row behaves like a tab row (the same hover pill) and
++  // shows its shortcut as a faint keycap, like the prototype.
++  void OnPaintBackground(gfx::Canvas* canvas) override;
++  void PaintButtonContents(gfx::Canvas* canvas) override;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_VERTICAL_NEW_TAB_BUTTON_H_
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.cc
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.cc
+@@ -5,7 +5,18 @@
+ #include "chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.h"
+ 
+ #include "chrome/browser/ui/color/chrome_color_id.h"
++#include "cc/paint/paint_flags.h"
++#include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/ui/layout_constants.h"
++#include "chrome/browser/ui/tabs/tab_style.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "ui/base/accelerators/accelerator.h"
++#include "ui/color/color_provider.h"
++#include "ui/gfx/canvas.h"
++#include "ui/gfx/text_utils.h"
++#include "ui/views/controls/label.h"
++#include "ui/views/view_utils.h"
++#include "ui/views/widget/widget.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+@@ -14,7 +25,8 @@
+ 
+ constexpr int kIconSize = 16;
+ constexpr int kBasePadding = 4;
+-constexpr int kBigPadding = kBasePadding * 2 - 1;
++// Helm: "New tab" lines up with the tab titles (10 px after the icon).
++constexpr int kBigPadding = 10;
+ 
+ }  // namespace
+ 
+@@ -40,5 +52,61 @@
+ 
+ VerticalNewTabButton::~VerticalNewTabButton() = default;
+ 
++void VerticalNewTabButton::OnPaintBackground(gfx::Canvas* canvas) {
++  shared::NewTabButton::OnPaintBackground(canvas);
++  const double hover = hover_animation().GetCurrentValue();
++  if (hover <= 0 || !GetColorProvider()) {
++    return;
++  }
++  // The tab rows' hover pill: the active tab's fill at 45%.
++  const SkColor selection = TabStyle::Get()->GetTabBackgroundColor(
++      TabStyle::TabSelectionState::kActive, /*hovered=*/false,
++      GetWidget() && GetWidget()->ShouldPaintAsActive(), GetColorProvider());
++  cc::PaintFlags flags;
++  flags.setAntiAlias(true);
++  flags.setColor(SkColorSetA(
++      selection,
++      static_cast<U8CPU>(SkColorGetA(selection) * 0.45 * hover)));
++  canvas->DrawRoundRect(
++      gfx::RectF(GetLocalBounds()),
++      GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius), flags);
++}
++
++void VerticalNewTabButton::PaintButtonContents(gfx::Canvas* canvas) {
++  shared::NewTabButton::PaintButtonContents(canvas);
++  // The shortcut keycap, at the trailing edge; only when the row is wide.
++  constexpr int kMinWidthForHint = 140;
++  if (width() < kMinWidthForHint || !GetColorProvider()) {
++    return;
++  }
++  const BrowserView* browser_view = nullptr;
++  for (const views::View* v = parent(); v && !browser_view; v = v->parent()) {
++    browser_view = views::AsViewClass<BrowserView>(v);
++  }
++  ui::Accelerator accelerator;
++  if (!browser_view ||
++      !browser_view->GetAccelerator(IDC_NEW_TAB, &accelerator)) {
++    return;
++  }
++  const std::u16string text = accelerator.GetShortcutText();
++  const gfx::FontList font =
++      views::Label::GetDefaultFontList().DeriveWithSizeDelta(-2);
++  const SkColor color =
++      GetColorProvider()->GetColor(kColorToolbarButtonIconDisabled);
++  constexpr int kKeyPaddingX = 5;
++  constexpr int kKeyHeight = 18;
++  constexpr int kTrailingInset = 8;
++  const int text_width = gfx::GetStringWidth(text, font);
++  const gfx::Rect key(
++      width() - kTrailingInset - text_width - 2 * kKeyPaddingX,
++      (height() - kKeyHeight) / 2, text_width + 2 * kKeyPaddingX, kKeyHeight);
++  cc::PaintFlags key_flags;
++  key_flags.setAntiAlias(true);
++  key_flags.setColor(SkColorSetA(color, 0x1F));
++  canvas->DrawRoundRect(gfx::RectF(key), 6, key_flags);
++  canvas->DrawStringRectWithFlags(text, font, color, key,
++                                  gfx::Canvas::TEXT_ALIGN_CENTER);
++}
++
+ BEGIN_METADATA(VerticalNewTabButton)
+ END_METADATA

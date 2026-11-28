@@ -1,0 +1,50 @@
+--- a/chrome/browser/ui/views/toolbar/toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_button.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/views/toolbar/toolbar_button.h"
+ 
++#include "ui/views/layout/helm_corner_style.h"
++
+ #include <algorithm>
+ #include <memory>
+ #include <optional>
+@@ -165,8 +167,12 @@
+ }
+ 
+ int ToolbarButton::GetRoundedCornerRadius() const {
++  // Helm: icon buttons are circles (labelled ones pills) in the round style.
+   return ChromeLayoutProvider::Get()->GetCornerRadiusMetric(
+-      views::Emphasis::kHigh, GetTargetSize());
++      views::GetHelmCornerStyle() == views::HelmCornerStyle::kRound
++          ? views::Emphasis::kMaximum
++          : views::Emphasis::kHigh,
++      GetTargetSize());
+ }
+ 
+ float ToolbarButton::GetCornerRadiusFor(ToolbarButton::Edge edge) const {
+--- a/chrome/browser/ui/views/toolbar/toolbar_ink_drop_util.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_ink_drop_util.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/views/toolbar/toolbar_ink_drop_util.h"
+ 
++#include "ui/views/layout/helm_corner_style.h"
++
+ #include "base/functional/bind.h"
+ #include "chrome/browser/themes/theme_properties.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+@@ -40,8 +42,12 @@
+     gfx::Rect rect(view->size());
+     rect.Inset(GetToolbarInkDropInsets(view));
+ 
++    // Helm: circles (pills when wider) in the round corner style.
+     const int radii = ChromeLayoutProvider::Get()->GetCornerRadiusMetric(
+-        views::Emphasis::kHigh, rect.size());
++        views::GetHelmCornerStyle() == views::HelmCornerStyle::kRound
++            ? views::Emphasis::kMaximum
++            : views::Emphasis::kHigh,
++        rect.size());
+ 
+     return SkPath::RRect(
+         SkRRect::MakeRectXY(gfx::RectToSkRect(rect), radii, radii));
