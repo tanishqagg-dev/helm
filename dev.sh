@@ -27,6 +27,7 @@ ___helium_setup_presetup() {
     fetch_sources "$download"
     helm_onboarding
     helm_core_sources
+    helm_webui_sources
     mkdir -p "$_out_dir"
     cd "$_src_dir"
     python3 "$_main_repo/utils/prune_binaries.py" --keep-build-dependencies "$_src_dir" "$_main_repo/pruning.list"

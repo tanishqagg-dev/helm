@@ -1,6 +1,7 @@
-// New tab settings. chrome.storage.sync is the source of truth; a copy goes to
-// localStorage so ntp-boot.js can draw the right look before the first paint.
-// The user's own photo never syncs: it lives in this profile's IndexedDB.
+// New tab settings. They live in this page's storage (host.js); a copy goes
+// to localStorage so ntp-boot.js can draw the right look before the first
+// paint. The user's own photo lives in this profile's IndexedDB.
+import * as host from './host.js'
 
 export const DEFAULTS = Object.freeze({
   theme: 'system',      // 'system' | 'light' | 'dark'
@@ -12,7 +13,6 @@ export const DEFAULTS = Object.freeze({
   shortcuts: true,
   source: 'top',        // 'top' (most visited) | 'custom' (my shortcuts)
   rows: 1,              // 1 | 2
-  engine: 'default',    // key of ENGINES; 'default' follows Helm's search engine
   suggest: true,        // fetch suggestions while typing
   clock: false,         // clock and greeting
   boat: true,           // the Paper Boat
@@ -28,74 +28,36 @@ export const SOLIDS = {
   harbor: { dark: 'Harbor', light: 'Sea glass' }
 }
 
-export const ENGINES = {
-  // Helm's own search engine (Settings > Search engine). Its name and URLs come
-  // from chrome.search.getDefault, which only Helm has; see browserEngine().
-  default: { name: 'Same as Helm', search: null, suggest: null },
-  google: {
-    name: 'Google',
-    search: q => `https://www.google.com/search?q=${encodeURIComponent(q)}`,
-    suggest: q => `https://www.google.com/complete/search?client=chrome&q=${encodeURIComponent(q)}&hl=${encodeURIComponent(navigator.language || 'en')}`
-  },
-  duckduckgo: {
-    name: 'DuckDuckGo',
-    search: q => `https://duckduckgo.com/?q=${encodeURIComponent(q)}`,
-    suggest: q => `https://duckduckgo.com/ac/?q=${encodeURIComponent(q)}&type=list`
-  },
-  bing: {
-    name: 'Bing',
-    search: q => `https://www.bing.com/search?q=${encodeURIComponent(q)}`,
-    suggest: q => `https://www.bing.com/osjson.aspx?query=${encodeURIComponent(q)}&language=${encodeURIComponent(navigator.language || 'en')}`
-  },
-  brave: {
-    name: 'Brave',
-    search: q => `https://search.brave.com/search?q=${encodeURIComponent(q)}`,
-    suggest: q => `https://search.brave.com/api/suggest?q=${encodeURIComponent(q)}`
-  },
-}
-
 // ------------------------------------------------------------ Helm's engine
 //
-// chrome.search.getDefault (a Helm addition, built-in extensions only) gives
-// the engine's name and its URLs with %s for the text. The last answer is kept
-// in localStorage so the placeholder is right on the first paint; until the
-// first answer, it is Google, Helm's default. Searches still go through
-// chrome.search.query, so the browser builds the exact request.
+// The page searches with Helm's own engine (Settings > Search engine). The
+// browser answers with its name; the last answer is kept in localStorage so the
+// placeholder is right on the first paint (Google, Helm's default, until then).
 const ENGINE_MIRROR = 'helm.engine'
-const fill = (template, q) => template.replace('%s', encodeURIComponent(q))
-
-function engineFrom(info) {
-  if (!info?.name || !info.searchUrl) return null
-  return {
-    name: info.name,
-    keyword: info.keyword || '',
-    search: null,
-    suggest: info.suggestUrl ? q => fill(info.suggestUrl, q) : null,
-    info
-  }
-}
 
 let helmEngine = (() => {
-  try { return engineFrom(JSON.parse(localStorage.getItem(ENGINE_MIRROR) || 'null')) } catch { return null }
-})() || { ...ENGINES.google, search: null, info: null }
+  try {
+    const info = JSON.parse(localStorage.getItem(ENGINE_MIRROR) || 'null')
+    if (info?.name) return { name: info.name, suggest: info.hasSuggest !== false, info }
+  } catch {}
+  return { name: 'Google', suggest: true, info: null }
+})()
 
 export const browserEngine = () => helmEngine
 
-// Asks the browser again; true if the engine changed. Without the API (Helm
-// Core loaded into another Chromium) the guess stays as it is.
+// Asks the browser again; true if the engine changed.
 export async function refreshBrowserEngine() {
-  if (typeof chrome.search?.getDefault !== 'function') return false
-  let next = null
-  try { next = engineFrom(await chrome.search.getDefault()) } catch {}
-  if (!next) return false
-  const changed = JSON.stringify(next.info) !== JSON.stringify(helmEngine.info)
-  helmEngine = next
-  try { localStorage.setItem(ENGINE_MIRROR, JSON.stringify(next.info)) } catch {}
+  let info = null
+  try { info = await host.engine() } catch {}
+  if (!info?.name) return false
+  const changed = JSON.stringify(info) !== JSON.stringify(helmEngine.info)
+  helmEngine = { name: info.name, suggest: info.hasSuggest, info }
+  try { localStorage.setItem(ENGINE_MIRROR, JSON.stringify(info)) } catch {}
   return changed
 }
 
-// The engine a search box uses for these settings.
-export const engineFor = settings => settings.engine === 'default' ? helmEngine : ENGINES[settings.engine]
+// The engine the search box uses.
+export const engineFor = () => helmEngine
 
 const KEY = 'ntp'
 const MIRROR = 'helm.ntp'
@@ -117,7 +79,6 @@ export function clean(raw = {}) {
   for (const flag of ['shortcuts', 'suggest', 'clock', 'boat']) s[flag] = typeof raw[flag] === 'boolean' ? raw[flag] : s[flag]
   s.source = pick(raw.source, ['top', 'custom'], s.source)
   s.rows = pick(raw.rows, [1, 2], s.rows)
-  s.engine = pick(raw.engine, Object.keys(ENGINES), s.engine)
   s.logo = pick(raw.logo, ['wordmark', 'glyph', 'hidden'], s.logo)
   return s
 }
@@ -131,17 +92,17 @@ function mirror(settings) {
 }
 
 export async function load() {
-  const stored = await chrome.storage.sync.get(KEY).catch(() => ({}))
+  const stored = await host.storage.get(KEY).catch(() => ({}))
   const settings = clean(stored[KEY])
   mirror(settings)
   return settings
 }
 
 export async function save(patch) {
-  const current = clean((await chrome.storage.sync.get(KEY).catch(() => ({})))[KEY] || mirrored())
+  const current = clean((await host.storage.get(KEY).catch(() => ({})))[KEY] || mirrored())
   const next = clean({ ...current, ...patch })
   mirror(next)
-  await chrome.storage.sync.set({ [KEY]: next })
+  await host.storage.set({ [KEY]: next })
   return next
 }
 
@@ -149,13 +110,12 @@ export async function save(patch) {
 // picking them again brings them back.
 export async function reset() {
   mirror({ ...DEFAULTS })
-  await chrome.storage.sync.set({ [KEY]: { ...DEFAULTS } })
+  await host.storage.set({ [KEY]: { ...DEFAULTS } })
   return { ...DEFAULTS }
 }
 
 export function onChange(callback) {
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'sync') return
+  host.storage.onChanged.addListener(changes => {
     if (changes[KEY]) {
       const next = clean(changes[KEY].newValue)
       mirror(next)
@@ -174,21 +134,21 @@ export function themeFor(settings) {
 // ------------------------------------------------------------ shortcuts
 
 export async function customShortcuts() {
-  const stored = await chrome.storage.sync.get(SHORTCUTS_KEY).catch(() => ({}))
+  const stored = await host.storage.get(SHORTCUTS_KEY).catch(() => ({}))
   return Array.isArray(stored[SHORTCUTS_KEY]) ? stored[SHORTCUTS_KEY].filter(item => item && /^https?:/i.test(item.url)).slice(0, MAX_SHORTCUTS) : []
 }
 
 export function saveShortcuts(list) {
-  return chrome.storage.sync.set({ [SHORTCUTS_KEY]: list.slice(0, MAX_SHORTCUTS).map(({ title, url }) => ({ title: String(title || '').slice(0, 80), url })) })
+  return host.storage.set({ [SHORTCUTS_KEY]: list.slice(0, MAX_SHORTCUTS).map(({ title, url }) => ({ title: String(title || '').slice(0, 80), url })) })
 }
 
 export async function hiddenSites() {
-  const stored = await chrome.storage.sync.get(HIDDEN_KEY).catch(() => ({}))
+  const stored = await host.storage.get(HIDDEN_KEY).catch(() => ({}))
   return Array.isArray(stored[HIDDEN_KEY]) ? stored[HIDDEN_KEY] : []
 }
 
 export function saveHidden(list) {
-  return chrome.storage.sync.set({ [HIDDEN_KEY]: list.slice(-50) })
+  return host.storage.set({ [HIDDEN_KEY]: list.slice(-50) })
 }
 
 // ------------------------------------------------------------ photo (local only)

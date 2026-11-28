@@ -111,7 +111,8 @@ const parseMessages = function*(grdp: string): Generator<Message> {
         trimValues: false,
     }).parse(grdp) as XmlNode[];
 
-    const gritPart = data[0]['grit-part'];
+    // Skip an <?xml ...?> declaration: the build's name substitution adds one.
+    const gritPart = data.find(node => Array.isArray(node['grit-part']))?.['grit-part'];
     if (!Array.isArray(gritPart)) {
         throw new Error('expected <grit-part> root element');
     }

@@ -1,0 +1,623 @@
+--- a/tools/gritsettings/resource_ids.spec
++++ b/tools/gritsettings/resource_ids.spec
+@@ -1420,6 +1420,10 @@
+   "<(SHARED_INTERMEDIATE_DIR)/components/helium_onboarding/resources.grd": {
+    "META": {"sizes": {"includes": [48],}},
+     "includes": [7510],
++  },
++  "<(SHARED_INTERMEDIATE_DIR)/components/helm_new_tab/resources.grd": {
++   "META": {"sizes": {"includes": [40],}},
++    "includes": [7560],
+   },
+   # END components/ section.
+ 
+--- a/chrome/chrome_paks.gni
++++ b/chrome/chrome_paks.gni
+@@ -502,12 +502,14 @@
+         "$root_gen_dir/chrome/default_browser_modal_resources.pak",
+         "$root_gen_dir/chrome/profile_picker_resources.pak",
+         "$root_gen_dir/components/helium_onboarding/resources/helium_onboarding_generated.pak",
++        "$root_gen_dir/components/helm_new_tab/resources/helm_new_tab_resources.pak",
+       ]
+       deps += [
+         "//chrome/browser/resources/default_browser/default_browser_modal:resources",
+         "//chrome/browser/resources/intro:resources",
+         "//chrome/browser/resources/signin/profile_picker:resources",
+         "//components/helium_onboarding:generated_resources",
++        "//components/helm_new_tab",
+       ]
+     }
+ 
+--- a/chrome/browser/ui/webui/BUILD.gn
++++ b/chrome/browser/ui/webui/BUILD.gn
+@@ -43,6 +43,7 @@
+   deps = [
+     ":gcm_internals_ui",
+     ":net_export_ui",
++    ":helm_new_tab",
+     ":ntp_tiles_internals_ui",
+     ":onboarding",
+     ":signin_internals_ui",
+@@ -707,6 +708,36 @@
+   }
+ }
+ 
++# Helm's new tab page (chrome://new-tab-page).
++source_set("helm_new_tab") {
++  sources = [
++    "helm_new_tab/helm_new_tab_handler.cc",
++    "helm_new_tab/helm_new_tab_ui.cc",
++  ]
++  public = [
++    "helm_new_tab/helm_new_tab_handler.h",
++    "helm_new_tab/helm_new_tab_ui.h",
++  ]
++  public_deps = [
++    "//chrome/common",
++    "//components/history/core/browser",
++    "//components/prefs",
++    "//components/search_engines",
++    "//content/public/browser",
++  ]
++  deps = [
++    "//base",
++    "//chrome/browser/profiles:profile",
++    "//chrome/browser/search_engines",
++    "//components/favicon_base",
++    "//components/helm_new_tab",
++    "//net",
++    "//services/network/public/cpp",
++    "//ui/base",
++    "//url",
++  ]
++}
++
+ source_set("onboarding") {
+   sources = [
+     "onboarding/onboarding_handler.cc",
+--- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
++++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
+@@ -47,6 +47,7 @@
+ #include "chrome/browser/ui/webui/notebooks_internals/notebooks_internals_ui_config.h"
+ #include "chrome/browser/ui/webui/ntp_tiles_internals_ui.h"
+ #include "chrome/browser/ui/webui/omnibox_internals/omnibox_internals_ui.h"
++#include "chrome/browser/ui/webui/helm_new_tab/helm_new_tab_ui.h"
+ #include "chrome/browser/ui/webui/onboarding/onboarding_page_ui.h"
+ #include "chrome/browser/ui/webui/policy/policy_ui.h"
+ #include "chrome/browser/ui/webui/predictors/predictors_ui.h"
+@@ -334,7 +335,8 @@
+   map.AddWebUIConfig(std::make_unique<WebRtcLogsUIConfig>());
+   map.AddWebUIConfig(std::make_unique<RegionalCapabilitiesInternalsUIConfig>());
+ #if BUILDFLAG(ENABLE_WEBUI_NTP)
+-  map.AddWebUIConfig(std::make_unique<NewTabPageUIConfig>());
++  // Helm: our own new tab page instead of Chromium's (same host).
++  map.AddWebUIConfig(std::make_unique<HelmNewTabUIConfig>());
+   map.AddWebUIConfig(std::make_unique<NewTabPageThirdPartyUIConfig>());
+   map.AddWebUIConfig(std::make_unique<CustomizeChromeUIConfig>());
+ #endif  // BUILDFLAG(ENABLE_WEBUI_NTP)
+--- /dev/null
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h
+@@ -0,0 +1,78 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_WEBUI_HELM_NEW_TAB_HELM_NEW_TAB_HANDLER_H_
++#define CHROME_BROWSER_UI_WEBUI_HELM_NEW_TAB_HELM_NEW_TAB_HANDLER_H_
++
++#include <memory>
++#include <optional>
++#include <string>
++
++#include "base/memory/raw_ptr.h"
++#include "base/memory/weak_ptr.h"
++#include "base/scoped_observation.h"
++#include "base/values.h"
++#include "components/history/core/browser/history_types.h"
++#include "components/prefs/pref_change_registrar.h"
++#include "components/search_engines/template_url_service.h"
++#include "components/search_engines/template_url_service_observer.h"
++#include "content/public/browser/web_ui_message_handler.h"
++
++class Profile;
++
++namespace network {
++class SimpleURLLoader;
++}
++
++// Everything Helm's new tab page asks the browser for: most visited sites,
++// the search engine and its suggestions, searching, a few Helm prefs and
++// opening tabs. The page (webui/new-tab/host.js) calls these with chrome.send.
++class HelmNewTabHandler : public content::WebUIMessageHandler,
++                          public TemplateURLServiceObserver {
++ public:
++  explicit HelmNewTabHandler(Profile* profile);
++  HelmNewTabHandler(const HelmNewTabHandler&) = delete;
++  HelmNewTabHandler& operator=(const HelmNewTabHandler&) = delete;
++  ~HelmNewTabHandler() override;
++
++  // content::WebUIMessageHandler:
++  void RegisterMessages() override;
++  void OnJavascriptAllowed() override;
++  void OnJavascriptDisallowed() override;
++
++  // TemplateURLServiceObserver:
++  void OnTemplateURLServiceChanged() override;
++  void OnTemplateURLServiceShuttingDown() override;
++
++ private:
++  void HandleListen(const base::ListValue& args);
++  void HandleTopSites(const base::ListValue& args);
++  void HandleEngine(const base::ListValue& args);
++  void HandleSearch(const base::ListValue& args);
++  void HandleSuggest(const base::ListValue& args);
++  void HandleGetPrefs(const base::ListValue& args);
++  void HandleSetPref(const base::ListValue& args);
++  void HandleOpenTab(const base::ListValue& args);
++
++  void OnTopSites(std::string callback_id,
++                  const history::MostVisitedURLList& urls);
++  void OnSuggestLoaded(std::string callback_id,
++                       std::optional<std::string> body);
++  void OnPrefChanged();
++  base::DictValue EngineInfo() const;
++
++  const raw_ptr<Profile> profile_;
++  raw_ptr<TemplateURLService> template_url_service_;
++  base::ScopedObservation<TemplateURLService, TemplateURLServiceObserver>
++      engine_observation_{this};
++  PrefChangeRegistrar pref_registrar_;
++
++  // One suggestion request at a time; a newer one answers the older with null.
++  std::unique_ptr<network::SimpleURLLoader> suggest_loader_;
++  std::string suggest_callback_id_;
++
++  base::WeakPtrFactory<HelmNewTabHandler> weak_factory_{this};
++};
++
++#endif  // CHROME_BROWSER_UI_WEBUI_HELM_NEW_TAB_HELM_NEW_TAB_HANDLER_H_
+--- /dev/null
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
+@@ -0,0 +1,342 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h"
++
++#include <string_view>
++#include <utility>
++
++#include "base/functional/bind.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/time/time.h"
++#include "chrome/browser/history/top_sites_factory.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/search_engines/template_url_service_factory.h"
++#include "chrome/common/pref_names.h"
++#include "components/history/core/browser/top_sites.h"
++#include "components/prefs/pref_service.h"
++#include "components/search_engines/template_url.h"
++#include "components/search_engines/util.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/page_navigator.h"
++#include "content/public/browser/storage_partition.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_ui.h"
++#include "content/public/common/referrer.h"
++#include "content/public/common/url_constants.h"
++#include "net/traffic_annotation/network_traffic_annotation.h"
++#include "services/network/public/cpp/resource_request.h"
++#include "services/network/public/cpp/shared_url_loader_factory.h"
++#include "services/network/public/cpp/simple_url_loader.h"
++#include "services/network/public/mojom/url_response_head.mojom.h"
++#include "ui/base/page_transition_types.h"
++#include "ui/base/window_open_disposition.h"
++#include "url/url_constants.h"
++#include "url/gurl.h"
++
++namespace {
++
++// Prefs the page may read. Only the first two may be written.
++struct HelmNtpPref {
++  const char* name;
++  base::Value::Type type;
++  bool writable;
++};
++constexpr HelmNtpPref kHelmNtpPrefs[] = {
++    {"helium.helm.look.app_icon", base::Value::Type::STRING, true},
++    {"helium.helm.look.compact", base::Value::Type::BOOLEAN, true},
++    {"helium.browser.layout", base::Value::Type::INTEGER, false},
++};
++
++const HelmNtpPref* FindPref(std::string_view name) {
++  for (const auto& pref : kHelmNtpPrefs) {
++    if (name == pref.name) {
++      return &pref;
++    }
++  }
++  return nullptr;
++}
++
++constexpr size_t kMaxSuggestBodyBytes = 256 * 1024;
++
++constexpr net::NetworkTrafficAnnotationTag kSuggestTrafficAnnotation =
++    net::DefineNetworkTrafficAnnotation("helm_new_tab_suggest", R"(
++        semantics {
++          sender: "Helm new tab page"
++          description:
++            "Search suggestions for what the user types into the new tab "
++            "page's search box, from the user's default search engine."
++          trigger: "Typing in the new tab page's search box."
++          data: "The text typed so far. No cookies are sent."
++          destination: OTHER
++          destination_other: "The user's default search engine."
++        }
++        policy {
++          cookies_allowed: NO
++          setting:
++            "Settings > Search engine > Improve searches and browsing, or "
++            "'Suggestions while typing' in the new tab page's Customize panel."
++          policy_exception_justification: "Not implemented."
++        })");
++
++}  // namespace
++
++HelmNewTabHandler::HelmNewTabHandler(Profile* profile)
++    : profile_(profile),
++      template_url_service_(TemplateURLServiceFactory::GetForProfile(profile)) {
++  if (template_url_service_) {
++    template_url_service_->Load();
++  }
++}
++
++HelmNewTabHandler::~HelmNewTabHandler() = default;
++
++void HelmNewTabHandler::RegisterMessages() {
++  web_ui()->RegisterMessageCallback(
++      "helmNtpListen", base::BindRepeating(&HelmNewTabHandler::HandleListen,
++                                           base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpTopSites", base::BindRepeating(&HelmNewTabHandler::HandleTopSites,
++                                             base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpEngine", base::BindRepeating(&HelmNewTabHandler::HandleEngine,
++                                           base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpSearch", base::BindRepeating(&HelmNewTabHandler::HandleSearch,
++                                           base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpSuggest", base::BindRepeating(&HelmNewTabHandler::HandleSuggest,
++                                            base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpGetPrefs", base::BindRepeating(&HelmNewTabHandler::HandleGetPrefs,
++                                             base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpSetPref", base::BindRepeating(&HelmNewTabHandler::HandleSetPref,
++                                            base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpOpenTab", base::BindRepeating(&HelmNewTabHandler::HandleOpenTab,
++                                            base::Unretained(this)));
++}
++
++void HelmNewTabHandler::OnJavascriptAllowed() {
++  if (template_url_service_ && !engine_observation_.IsObserving()) {
++    engine_observation_.Observe(template_url_service_.get());
++  }
++  if (pref_registrar_.IsEmpty()) {
++    pref_registrar_.Init(profile_->GetPrefs());
++    for (const auto& pref : kHelmNtpPrefs) {
++      pref_registrar_.Add(pref.name,
++                          base::BindRepeating(&HelmNewTabHandler::OnPrefChanged,
++                                              base::Unretained(this)));
++    }
++  }
++}
++
++void HelmNewTabHandler::OnJavascriptDisallowed() {
++  engine_observation_.Reset();
++  pref_registrar_.Reset();
++  suggest_loader_.reset();
++  suggest_callback_id_.clear();
++  weak_factory_.InvalidateWeakPtrs();
++}
++
++void HelmNewTabHandler::OnTemplateURLServiceChanged() {
++  if (IsJavascriptAllowed()) {
++    FireWebUIListener("engine-changed", EngineInfo());
++  }
++}
++
++void HelmNewTabHandler::OnTemplateURLServiceShuttingDown() {
++  engine_observation_.Reset();
++  template_url_service_ = nullptr;
++}
++
++void HelmNewTabHandler::HandleListen(const base::ListValue& args) {
++  AllowJavascript();
++}
++
++void HelmNewTabHandler::HandleTopSites(const base::ListValue& args) {
++  AllowJavascript();
++  std::string callback_id = args[0].GetString();
++  scoped_refptr<history::TopSites> top_sites =
++      TopSitesFactory::GetForProfile(profile_);
++  if (!top_sites) {
++    ResolveJavascriptCallback(base::Value(callback_id),
++                              base::Value(base::ListValue()));
++    return;
++  }
++  // Fold in recent history first, as Chromium's own new tab page does.
++  top_sites->SyncWithHistory();
++  top_sites->GetMostVisitedURLs(
++      base::BindOnce(&HelmNewTabHandler::OnTopSites,
++                     weak_factory_.GetWeakPtr(), std::move(callback_id)));
++}
++
++void HelmNewTabHandler::OnTopSites(std::string callback_id,
++                                   const history::MostVisitedURLList& urls) {
++  base::ListValue sites;
++  for (const auto& site : urls) {
++    if (!site.url.SchemeIsHTTPOrHTTPS()) {
++      continue;
++    }
++    sites.Append(base::DictValue()
++                     .Set("url", site.url.spec())
++                     .Set("title", site.title));
++  }
++  ResolveJavascriptCallback(base::Value(callback_id),
++                            base::Value(std::move(sites)));
++}
++
++base::DictValue HelmNewTabHandler::EngineInfo() const {
++  base::DictValue info;
++  const TemplateURL* engine =
++      template_url_service_ ? template_url_service_->GetDefaultSearchProvider()
++                            : nullptr;
++  if (!engine) {
++    return info;
++  }
++  info.Set("name", engine->short_name());
++  info.Set("keyword", engine->keyword());
++  info.Set("prepopulateId", engine->prepopulate_id());
++  info.Set("hasSuggest", engine->suggestions_url_ref().SupportsReplacement(
++                             template_url_service_->search_terms_data()));
++  return info;
++}
++
++void HelmNewTabHandler::HandleEngine(const base::ListValue& args) {
++  AllowJavascript();
++  ResolveJavascriptCallback(args[0], EngineInfo());
++}
++
++void HelmNewTabHandler::HandleSearch(const base::ListValue& args) {
++  if (args.empty() || !args[0].is_string() || !template_url_service_) {
++    return;
++  }
++  std::u16string text;
++  base::TrimWhitespace(base::UTF8ToUTF16(args[0].GetString()), base::TRIM_ALL,
++                       &text);
++  if (text.empty()) {
++    return;
++  }
++  GURL url = GetDefaultSearchURLForSearchTerms(template_url_service_, text);
++  if (!url.is_valid()) {
++    return;
++  }
++  web_ui()->GetWebContents()->GetController().LoadURL(
++      url, content::Referrer(), ui::PAGE_TRANSITION_GENERATED, std::string());
++}
++
++void HelmNewTabHandler::HandleSuggest(const base::ListValue& args) {
++  AllowJavascript();
++  std::string callback_id = args[0].GetString();
++
++  // A newer request supersedes the one in flight.
++  if (suggest_loader_) {
++    suggest_loader_.reset();
++    ResolveJavascriptCallback(base::Value(suggest_callback_id_),
++                              base::Value());
++  }
++
++  const TemplateURL* engine =
++      template_url_service_ ? template_url_service_->GetDefaultSearchProvider()
++                            : nullptr;
++  std::u16string text = base::UTF8ToUTF16(
++      args.size() > 1 && args[1].is_string() ? args[1].GetString() : "");
++  // Settings > "Improve searches and browsing" turns suggestions off here too.
++  if (!engine || text.empty() ||
++      !profile_->GetPrefs()->GetBoolean(prefs::kSearchSuggestEnabled) ||
++      !engine->suggestions_url_ref().SupportsReplacement(
++          template_url_service_->search_terms_data())) {
++    ResolveJavascriptCallback(base::Value(callback_id), base::Value());
++    return;
++  }
++
++  GURL url(engine->suggestions_url_ref().ReplaceSearchTerms(
++      TemplateURLRef::SearchTermsArgs(text),
++      template_url_service_->search_terms_data()));
++  if (!url.is_valid() || !url.SchemeIs(url::kHttpsScheme)) {
++    ResolveJavascriptCallback(base::Value(callback_id), base::Value());
++    return;
++  }
++
++  auto request = std::make_unique<network::ResourceRequest>();
++  request->url = url;
++  request->method = "GET";
++  request->credentials_mode = network::mojom::CredentialsMode::kOmit;
++  suggest_loader_ = network::SimpleURLLoader::Create(
++      std::move(request), kSuggestTrafficAnnotation);
++  suggest_loader_->SetTimeoutDuration(base::Seconds(3));
++  suggest_callback_id_ = callback_id;
++  suggest_loader_->DownloadToString(
++      profile_->GetDefaultStoragePartition()
++          ->GetURLLoaderFactoryForBrowserProcess()
++          .get(),
++      base::BindOnce(&HelmNewTabHandler::OnSuggestLoaded,
++                     weak_factory_.GetWeakPtr(), std::move(callback_id)),
++      kMaxSuggestBodyBytes);
++}
++
++void HelmNewTabHandler::OnSuggestLoaded(std::string callback_id,
++                                        std::optional<std::string> body) {
++  if (callback_id != suggest_callback_id_) {
++    return;
++  }
++  suggest_loader_.reset();
++  suggest_callback_id_.clear();
++  ResolveJavascriptCallback(
++      base::Value(callback_id),
++      body ? base::Value(std::move(*body)) : base::Value());
++}
++
++void HelmNewTabHandler::HandleGetPrefs(const base::ListValue& args) {
++  AllowJavascript();
++  base::DictValue values;
++  if (args.size() > 1 && args[1].is_list()) {
++    for (const auto& name : args[1].GetList()) {
++      if (!name.is_string() || !FindPref(name.GetString())) {
++        continue;
++      }
++      values.Set(name.GetString(),
++                 profile_->GetPrefs()->GetValue(name.GetString()).Clone());
++    }
++  }
++  ResolveJavascriptCallback(args[0], values);
++}
++
++void HelmNewTabHandler::HandleSetPref(const base::ListValue& args) {
++  AllowJavascript();
++  bool ok = false;
++  if (args.size() > 2 && args[1].is_string()) {
++    const HelmNtpPref* pref = FindPref(args[1].GetString());
++    if (pref && pref->writable && args[2].type() == pref->type) {
++      profile_->GetPrefs()->Set(pref->name, args[2]);
++      ok = true;
++    }
++  }
++  ResolveJavascriptCallback(args[0], base::Value(ok));
++}
++
++void HelmNewTabHandler::OnPrefChanged() {
++  if (IsJavascriptAllowed()) {
++    FireWebUIListener("prefs-changed");
++  }
++}
++
++void HelmNewTabHandler::HandleOpenTab(const base::ListValue& args) {
++  if (args.empty() || !args[0].is_string()) {
++    return;
++  }
++  GURL url(args[0].GetString());
++  if (!url.is_valid() || !(url.SchemeIs(content::kChromeUIScheme) ||
++                           url.SchemeIsHTTPOrHTTPS())) {
++    return;
++  }
++  web_ui()->GetWebContents()->OpenURL(
++      content::OpenURLParams(url, content::Referrer(),
++                             WindowOpenDisposition::kNewForegroundTab,
++                             ui::PAGE_TRANSITION_LINK,
++                             /*is_renderer_initiated=*/false),
++      /*navigation_handle_callback=*/{});
++}
+--- /dev/null
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_ui.h
+@@ -0,0 +1,38 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_WEBUI_HELM_NEW_TAB_HELM_NEW_TAB_UI_H_
++#define CHROME_BROWSER_UI_WEBUI_HELM_NEW_TAB_HELM_NEW_TAB_UI_H_
++
++#include <memory>
++
++#include "chrome/common/webui_url_constants.h"
++#include "content/public/browser/web_ui_controller.h"
++#include "content/public/browser/webui_config.h"
++#include "content/public/common/url_constants.h"
++
++class HelmNewTabUI;
++
++// Helm's new tab page. It takes over chrome://new-tab-page, the host of
++// Chromium's own page, so everything that knows that URL as the new tab page
++// (the chrome://newtab rewrite, the omnibox, tab titles) keeps working.
++class HelmNewTabUIConfig : public content::DefaultWebUIConfig<HelmNewTabUI> {
++ public:
++  HelmNewTabUIConfig()
++      : DefaultWebUIConfig(content::kChromeUIScheme,
++                           chrome::kChromeUINewTabPageHost) {}
++
++  // content::WebUIConfig: incognito keeps its own page.
++  bool IsWebUIEnabled(content::BrowserContext* browser_context) override;
++};
++
++class HelmNewTabUI : public content::WebUIController {
++ public:
++  explicit HelmNewTabUI(content::WebUI* web_ui);
++  HelmNewTabUI(const HelmNewTabUI&) = delete;
++  HelmNewTabUI& operator=(const HelmNewTabUI&) = delete;
++  ~HelmNewTabUI() override;
++};
++
++#endif  // CHROME_BROWSER_UI_WEBUI_HELM_NEW_TAB_HELM_NEW_TAB_UI_H_
+--- /dev/null
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_ui.cc
+@@ -0,0 +1,56 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/webui/helm_new_tab/helm_new_tab_ui.h"
++
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/webui/favicon_source.h"
++#include "chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h"
++#include "components/favicon_base/favicon_url_parser.h"
++#include "components/helm_new_tab/resources/grit/helm_new_tab_resources.h"
++#include "components/helm_new_tab/resources/grit/helm_new_tab_resources_map.h"
++#include "content/public/browser/url_data_source.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_ui.h"
++#include "content/public/browser/web_ui_data_source.h"
++#include "services/network/public/mojom/content_security_policy.mojom.h"
++
++bool HelmNewTabUIConfig::IsWebUIEnabled(
++    content::BrowserContext* browser_context) {
++  return !Profile::FromBrowserContext(browser_context)->IsOffTheRecord();
++}
++
++HelmNewTabUI::HelmNewTabUI(content::WebUI* web_ui) : WebUIController(web_ui) {
++  Profile* profile = Profile::FromWebUI(web_ui);
++  content::WebUIDataSource* source = content::WebUIDataSource::CreateAndAdd(
++      profile, chrome::kChromeUINewTabPageHost);
++  source->AddResourcePaths(kHelmNewTabResources);
++  source->SetDefaultResource(IDR_HELM_NEW_TAB_NEWTAB_HTML);
++
++  // The page is plain modules from this host; no inline script. It draws with
++  // inline styles, shows the browser's favicons and a pasted image (data: or
++  // blob:), and posts images to Google Lens.
++  using network::mojom::CSPDirectiveName;
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::ScriptSrc,
++                                        "script-src 'self';");
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::StyleSrc,
++                                        "style-src 'self' 'unsafe-inline';");
++  source->OverrideContentSecurityPolicy(
++      CSPDirectiveName::ImgSrc, "img-src 'self' chrome://favicon2 data: blob:;");
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::ConnectSrc,
++                                        "connect-src 'self' data: blob:;");
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::FontSrc,
++                                        "font-src 'self';");
++  source->OverrideContentSecurityPolicy(
++      CSPDirectiveName::FormAction, "form-action https://lens.google.com;");
++  source->DisableTrustedTypesCSP();
++
++  content::URLDataSource::Add(
++      profile, std::make_unique<FaviconSource>(
++                   profile, chrome::FaviconUrlFormat::kFavicon2));
++
++  web_ui->AddMessageHandler(std::make_unique<HelmNewTabHandler>(profile));
++}
++
++HelmNewTabUI::~HelmNewTabUI() = default;

@@ -8,6 +8,7 @@
 // Chromium's own "Search image with Google Lens" sends.
 import { icon } from './icons.js'
 import { animate, hoverPill, reduced, ring as makeRing, stagger } from './motion.js'
+import * as host from './host.js'
 import { engineFor } from './ntp-settings.js'
 import { addressFor, faviconFor, hostOf } from './site.js'
 
@@ -240,14 +241,12 @@ export function mountSearch({ getSettings, localSites, announce, onFocus = () =>
     if (!settings.suggest || !engine.suggest) return []
     const key = `${engine.name}\n${text}`
     if (cache.has(key)) return cache.get(key)
-    inflight?.abort()
-    const controller = new AbortController()
-    inflight = controller
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(2500)])
-    // No cookies and no referrer: the engine sees the partial query and an IP, nothing else.
-    const response = await fetch(engine.suggest(text), { credentials: 'omit', referrerPolicy: 'no-referrer', signal })
-    if (!response.ok) return []
-    const data = await response.json()
+    // The browser fetches them without cookies: the engine sees the partial
+    // query and an IP, nothing else. Stale answers are dropped by the caller.
+    const body = await host.suggest(text)
+    if (!body) return []
+    let data
+    try { data = JSON.parse(body) } catch { return [] }
     const words = Array.isArray(data?.[1]) ? data[1] : []
     const types = data?.[4]?.['google:suggesttype'] || []
     const titles = Array.isArray(data?.[2]) ? data[2] : []
@@ -308,11 +307,9 @@ export function mountSearch({ getSettings, localSites, announce, onFocus = () =>
     location.assign(url)
   }
   function search(text) {
-    const engine = engineFor(getSettings())
-    if (engine.search) return navigate(engine.search(text))
     busy(true)
     ring.flash()
-    chrome.search.query({ text, disposition: 'CURRENT_TAB' })
+    host.search(text)
   }
   function go(row) {
     close()

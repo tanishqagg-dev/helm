@@ -1,10 +1,11 @@
 // Shortcut tiles under the search box, like Chrome's new tab page: your most
-// visited sites (chrome.topSites) or your own list, one or two rows of five.
+// visited sites (the browser's TopSites) or your own list, one or two rows of five.
 // The last list drawn is kept in localStorage, so tiles are there on the first
 // paint instead of popping in once the async APIs answer.
 import { icon } from './icons.js'
 import { animate, hoverPill, reduced, stagger } from './motion.js'
 import { MAX_SHORTCUTS, customShortcuts, hiddenSites, saveHidden, saveShortcuts } from './ntp-settings.js'
+import * as host from './host.js'
 import { addressFor, faviconFor, hostOf } from './site.js'
 
 const PER_ROW = 5
@@ -73,7 +74,7 @@ export function mountTiles({ getSettings, announce, useCustom }) {
 
   async function load() {
     if (mode() === 'custom') return (await customShortcuts()).map(item => ({ title: item.title || hostOf(item.url), url: item.url }))
-    const [sites, hidden] = await Promise.all([chrome.topSites.get().catch(() => []), hiddenSites()])
+    const [sites, hidden] = await Promise.all([host.topSites().catch(() => []), hiddenSites()])
     const hide = new Set(hidden)
     const seen = new Set()
     return sites.filter(site => {

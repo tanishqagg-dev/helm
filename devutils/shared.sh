@@ -32,6 +32,20 @@ helm_onboarding() {
 # components/helm_core and generate its BUILD.gn (every file becomes a pak
 # resource) and extension_ids.h. patches/helm/core/helm-core-component.patch
 # registers it as a hidden component extension, like Helium's extstore_fixups.
+# Helm: native WebUI pages (webui/<page>) become components/helm_<page>, each
+# with a generated BUILD.gn that packs every file into helm_<page>_resources.pak.
+helm_webui_sources() {
+  local page name dest
+  for page in "$_root_dir"/webui/*/; do
+    page="${page%/}"
+    name="helm_$(basename "$page" | tr '-' '_')"
+    dest="$_src_dir/components/$name"
+    rm -rf "$dest" && mkdir -p "$dest" || return
+    rsync -a --exclude README.md --exclude .DS_Store "$page/" "$dest/" || return
+    python3 "$_root_dir/utils/helm_webui_gn.py" "$dest" "$name" || return
+  done
+}
+
 helm_core_sources() {
   local src="$_root_dir/extension/helm-core" dest="$_src_dir/components/helm_core"
   rm -rf "$dest" && mkdir -p "$dest" || return
@@ -79,6 +93,7 @@ prepare_sources() {
   fetch_sources "${1:-true}" || return
   helm_onboarding || return
   helm_core_sources || return
+  helm_webui_sources || return
 
   mkdir -p "$_out_dir"
   python3 "$_main_repo/utils/prune_binaries.py" --keep-build-dependencies "$_src_dir" "$_main_repo/pruning.list"

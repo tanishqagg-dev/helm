@@ -25,6 +25,7 @@ fi
 he resources
 # Helm: Helm Core is copied in (not a patch); gn needs components/helm_core.
 helm_core_sources
+helm_webui_sources
 python3 "$_main_repo/utils/helium_version.py" \
     --tree "$_main_repo" --platform-tree "$_root_dir" --chromium-tree "$_src_dir"
 he merge

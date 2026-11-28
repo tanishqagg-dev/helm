@@ -1,8 +1,8 @@
 // Runs before the new tab's first paint (a plain, blocking script in <head>).
 // It reads the copy of the settings that ntp-settings.js keeps in
 // localStorage and sets the attributes newtab.css draws from, so the page
-// never flashes the default look first. chrome.storage.sync stays the source
-// of truth; newtab.js corrects anything that changed on another device.
+// never flashes the default look first. newtab.js then loads the stored
+// settings and corrects anything another new tab changed.
 (() => {
   const root = document.documentElement
   let s = {}

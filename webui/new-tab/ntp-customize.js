@@ -1,10 +1,11 @@
 // The Customize panel (pencil, bottom right). Loaded on first click, with its
 // own stylesheet. Every control applies at once and is saved to
-// chrome.storage.sync; the photo stays in this profile's IndexedDB.
+// this page's storage; the photo stays in this profile's IndexedDB.
 import { glowSwatches } from './glow.js'
 import { icon } from './icons.js'
 import { animate, reduced, stagger } from './motion.js'
-import { DEFAULTS, ENGINES, SOLIDS, browserEngine, deletePhoto, engineFor, getPhoto, preparePhoto, putPhoto, reset, themeFor } from './ntp-settings.js'
+import * as host from './host.js'
+import { DEFAULTS, SOLIDS, browserEngine, deletePhoto, getPhoto, preparePhoto, putPhoto, reset, themeFor } from './ntp-settings.js'
 
 const GLOWS = [['helm', 'Helm'], ['ocean', 'Ocean'], ['sunset', 'Sunset'], ['mono', 'Mono']]
 
@@ -58,8 +59,10 @@ function toggle(label, detail, checked, onFlip) {
 }
 
 // The app icon is a browser pref, not a page setting: Helm lets Helm Core
-// write it through chrome.settingsPrivate, and macOS shows it in the Dock.
+// write it through the new tab handler, and macOS shows it in the Dock.
 const APP_ICON_PREF = 'helium.helm.look.app_icon'
+const LAYOUT_PREF = 'helium.browser.layout'     // 2 = vertical tabs
+const COMPACT_PREF = 'helium.helm.look.compact' // toolbar inside the sidebar
 const APP_ICONS = [['glow', 'Glow'], ['midnight', 'Midnight'], ['paper', 'Paper'], ['ember', 'Ember'], ['ocean', 'Ocean'], ['mono', 'Mono']]
 
 export function mountCustomize({ getSettings, change, apply, photoChanged, setScrims, tiles, button }) {
@@ -77,10 +80,24 @@ export function mountCustomize({ getSettings, change, apply, photoChanged, setSc
   const fileInput = el('input', { type: 'file', accept: 'image/*', hidden: true })
   panel.append(fileInput)
 
-  const appIcon = { available: typeof chrome.settingsPrivate?.getPref === 'function', value: 'glow' }
-  const appIconReady = appIcon.available
-    ? chrome.settingsPrivate.getPref(APP_ICON_PREF).then(pref => { appIcon.value = pref?.value || 'glow' }).catch(() => { appIcon.available = false })
+  const appIcon = { available: true, value: 'glow', vertical: false, compact: false }
+  const readBrowserPrefs = () => appIcon.available
+    ? host.getPrefs([APP_ICON_PREF, LAYOUT_PREF, COMPACT_PREF])
+      .then(prefs => {
+        appIcon.value = prefs[APP_ICON_PREF] || 'glow'
+        appIcon.vertical = prefs[LAYOUT_PREF] === 2
+        appIcon.compact = prefs[COMPACT_PREF] === true
+      })
+      .catch(() => { appIcon.available = false })
     : Promise.resolve()
+  let appIconReady = readBrowserPrefs()
+  // The layout can change from the window menu or Settings while this is open.
+  host.on('prefs-changed', () => {
+    {
+      appIconReady = readBrowserPrefs()
+      if (!panel.hidden) render()
+    }
+  })
 
   let swatchCache = { theme: '', urls: [] }
   let busyPhoto = false
@@ -113,7 +130,7 @@ export function mountCustomize({ getSettings, change, apply, photoChanged, setSc
         input.addEventListener('change', async () => {
           if (!input.checked) return
           appIcon.value = key
-          await chrome.settingsPrivate.setPref(APP_ICON_PREF, key).catch(() => {})
+          await host.setPref(APP_ICON_PREF, key).catch(() => {})
           render()
         })
         icons.append(input, el('label', { for: id, class: 'swatch', title: name },
@@ -122,6 +139,17 @@ export function mountCustomize({ getSettings, change, apply, photoChanged, setSc
       }
       appIconSection = el('section', {}, el('h3', {}, 'App icon'), icons,
         el('p', { class: 'note' }, 'Shows in the Dock and the app switcher while Helm is open.'))
+    }
+
+    // Sidebar (vertical tabs only)
+    let sidebarSection = null
+    if (appIcon.available && appIcon.vertical) {
+      sidebarSection = el('section', {}, el('h3', {}, 'Sidebar'),
+        toggle('Compact sidebar', 'The address bar and buttons move into the sidebar; pages get the full height',
+          appIcon.compact, async on => {
+            appIcon.compact = on
+            await host.setPref(COMPACT_PREF, on).catch(() => {})
+          }))
     }
 
     // Appearance
@@ -200,22 +228,12 @@ export function mountCustomize({ getSettings, change, apply, photoChanged, setSc
         : 'Add, edit or remove them from the tiles themselves.'))
     }
 
-    // Search
-    const engines = el('div', { class: 'radios', role: 'radiogroup', 'aria-label': 'Search engine' })
-    for (const [key, engine] of Object.entries(ENGINES)) {
-      const id = `cz-engine-${key}`
-      const input = el('input', { type: 'radio', name: 'cz-engine', id, value: key })
-      input.checked = s.engine === key
-      input.addEventListener('change', () => input.checked && pick({ engine: key }))
-      const follows = key === 'default'
-      engines.append(el('div', { class: 'radio' }, input, el('label', { for: id },
-        follows ? `Same as Helm (${browserEngine().name})` : engine.name,
-        el('span', { class: 'detail' }, follows ? 'Follows Settings › Search engine' : 'This page only'))))
-    }
-    const engine = engineFor(s)
-    const search = el('section', {}, el('h3', {}, 'Search engine'), engines,
-      el('div', { class: 'buttons' },
-        el('button', { type: 'button', class: 'pill', onclick: () => chrome.tabs.create({ url: 'chrome://settings/search' }) }, 'Change Helm’s engine')),
+    // Search: always Helm's engine, changed in Settings.
+    const engine = browserEngine()
+    const search = el('section', {}, el('h3', {}, 'Search'),
+      el('div', { class: 'row' }, el('span', { class: 'row-label' }, engine.name,
+        el('span', { class: 'detail' }, 'Helm’s search engine')),
+        el('button', { type: 'button', class: 'pill', onclick: () => host.openTab('chrome://settings/search') }, 'Change')),
       el('p', { class: 'note' }, 'Searching with an image always uses Google Lens.'),
       toggle('Suggestions while typing', engine.suggest ? `Sends what you type to ${engine.name}, without cookies` : `${engine.name} has no suggestions`,
         s.suggest, on => pick({ suggest: on })))
@@ -231,7 +249,7 @@ export function mountCustomize({ getSettings, change, apply, photoChanged, setSc
       const thumb = group.querySelector('.seg-thumb')
       thumbs.set(group.dataset.name, thumb.getBoundingClientRect())
     }
-    body.replaceChildren(...[appIconSection, appearance, background, shortcuts, search, page].filter(Boolean))
+    body.replaceChildren(...[appIconSection, sidebarSection, appearance, background, shortcuts, search, page].filter(Boolean))
     body.scrollTop = scrollTop
     placeThumbs()
     const same = focusedId && document.getElementById(focusedId)
