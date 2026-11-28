@@ -8,18 +8,19 @@
     import PageHeader from "../components/PageHeader.svelte";
     import FeaturePreview from "../components/helm/previews/FeaturePreview.svelte";
 
-    type FeaturePref = "helm.features.autoclean" | "helm.features.auto_pip" | "helm.features.command_bar";
+    type FeaturePref = "helm.features.auto_pip" | "helm.features.command_bar";
 
     // The command bar is ⌘E, so sites keep their own ⌘K.
     const shortcut = platform.is.macos ? ["⌘", "E"] : ["Ctrl", "E"];
+    // Cleaner pages has no switch: uBlock's annoyance lists hide cookie
+    // banners and nags, always on. It stays as a card so people know.
     const features: {
-        pref: FeaturePref;
+        pref?: FeaturePref;
         kind: "autoclean" | "pip" | "command";
         title: string;
         desc: string;
     }[] = [
         {
-            pref: "helm.features.autoclean",
             kind: "autoclean",
             title: s.features.autocleanTitle,
             desc: s.features.autocleanDesc,
@@ -59,31 +60,39 @@
         />
 
         <div class="features">
-            {#each features as f, i (f.pref)}
-                {@const on = $helmPrefs[f.pref]}
-                <button
-                    class="feature"
-                    class:on
-                    role="switch"
-                    aria-checked={on}
-                    style:--i={i}
-                    onclick={(e) => toggle(f.pref, e)}
-                >
-                    <FeaturePreview
-                        kind={f.kind}
-                        {on}
-                        {play}
-                        demo={s.features.commandDemo}
-                        {shortcut}
-                    />
-                    <span class="meta">
-                        <span class="text">
-                            <span class="title">{f.title}</span>
-                            <span class="desc">{f.desc}</span>
+            {#each features as f, i (f.kind)}
+                {#if f.pref}
+                    {@const pref = f.pref}
+                    {@const on = $helmPrefs[pref]}
+                    <button
+                        class="feature"
+                        class:on
+                        role="switch"
+                        aria-checked={on}
+                        style:--i={i}
+                        onclick={(e) => toggle(pref, e)}
+                    >
+                        <FeaturePreview kind={f.kind} {on} {play} demo={s.features.commandDemo} {shortcut} />
+                        <span class="meta">
+                            <span class="text">
+                                <span class="title">{f.title}</span>
+                                <span class="desc">{f.desc}</span>
+                            </span>
+                            <span class="switch" aria-hidden="true"><span></span></span>
                         </span>
-                        <span class="switch" aria-hidden="true"><span></span></span>
-                    </span>
-                </button>
+                    </button>
+                {:else}
+                    <div class="feature on info" style:--i={i}>
+                        <FeaturePreview kind={f.kind} on={true} {play} demo={s.features.commandDemo} {shortcut} />
+                        <span class="meta">
+                            <span class="text">
+                                <span class="title">{f.title}</span>
+                                <span class="desc">{f.desc}</span>
+                            </span>
+                            <span class="badge">{s.features.alwaysOn}</span>
+                        </span>
+                    </div>
+                {/if}
             {/each}
         </div>
     </div>
@@ -126,13 +135,29 @@
             filter: saturate(0.4) brightness(0.8);
         }
 
-        &:active {
+        &:active:not(.info) {
             transform: scale(0.985);
+        }
+
+        &.info {
+            box-shadow: inset 0 0 0 1px var(--card-line);
         }
     }
 
+    .badge {
+        flex: none;
+        margin-top: 1px;
+        padding: 4px 9px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 560;
+        white-space: nowrap;
+        color: var(--secondary);
+        background: rgb(247 245 240 / 0.08);
+    }
+
     @media (hover: hover) {
-        .feature:hover {
+        .feature:not(.info):hover {
             background: var(--card-bg-hover);
         }
     }

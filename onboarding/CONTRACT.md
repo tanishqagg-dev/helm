@@ -32,11 +32,11 @@ All are profile prefs. "Stored as" is the name to register in C++.
 | Page sends | Stored as | Type | Default | Values | Set on |
 |---|---|---|---|---|---|
 | `helm.ai.client` | `helium.helm.ai.client` | string | `"none"` | `"none"`, `"claude"`, `"codex"`, `"t3code"` | Connect your AI |
-| `helm.features.autoclean` | `helium.helm.features.autoclean` | bool | `true` | | Pick a few tricks |
+| `helm.features.autoclean` | `helium.helm.features.autoclean` | bool | `true` | | Not written (see below) |
 | `helm.features.auto_pip` | `helium.helm.features.auto_pip` | bool | `true` | | Pick a few tricks |
 | `helm.features.command_bar` | `helium.helm.features.command_bar` | bool | `true` | | Pick a few tricks |
-| `helm.look.vertical_tabs` | `helium.helm.look.vertical_tabs` | bool | `false` | | Pick your look |
-| `helm.look.compact` | `helium.helm.look.compact` | bool | `false` | | Pick your look |
+| `helm.look.vertical_tabs` | `helium.helm.look.vertical_tabs` | bool | `false` | | Not written (see below) |
+| `helm.look.compact` | `helium.helm.look.compact` | bool | `false` | | Pick your look, vertical tabs only |
 | `helm.look.ntp_glow` | `helium.helm.look.ntp_glow` | bool | `true` | | Pick your look |
 
 What each one means:
@@ -48,13 +48,19 @@ What each one means:
   The copy promises that Hitch will do the rest with one approval and no
   terminal, so Hitch should read this pref and connect that client itself.
   `"none"` means the user hasn't picked one or chose "No AI for now".
-- **`helm.features.autoclean`**: Helm Core hides cookie banners, newsletter
-  pop-ups and app nags automatically.
+- **`helm.features.autoclean`**: no longer written. Helm Core stopped
+  injecting clean.js (e8c4de3); uBlock's annoyance lists now hide cookie
+  banners and nags, always on. "Pick a few tricks" shows this as a
+  "Cleaner pages" card marked "Always on", with no switch. The pref can stay
+  registered.
 - **`helm.features.auto_pip`**: picture-in-picture starts when the user leaves
   a tab with a playing video.
 - **`helm.features.command_bar`**: the ⌘E (Ctrl+E) command bar. It moved off ⌘K so sites keep their own ⌘K.
-- **`helm.look.vertical_tabs`**: tabs in a sidebar instead of a strip.
-- **`helm.look.compact`**: compact toolbars.
+- **`helm.look.vertical_tabs`**: no longer written; `browser.layout` carries
+  the layout (below). Nothing reads it, so it can be unregistered.
+- **`helm.look.compact`**: the vertical layout's compact sidebar (the toolbar
+  moves into the sidebar). Setup offers and writes it only while vertical
+  tabs are chosen. Compact with top tabs is layout 1, not this pref.
 - **`helm.look.ntp_glow`**: the Helm glow as the new tab background.
 
 Pages write each value the moment the user changes it, as Helium's toggles do.
@@ -69,7 +75,6 @@ registry->RegisterStringPref("helium.helm.ai.client", "none");
 registry->RegisterBooleanPref("helium.helm.features.autoclean", true);
 registry->RegisterBooleanPref("helium.helm.features.auto_pip", true);
 registry->RegisterBooleanPref("helium.helm.features.command_bar", true);
-registry->RegisterBooleanPref("helium.helm.look.vertical_tabs", false);
 registry->RegisterBooleanPref("helium.helm.look.compact", false);
 registry->RegisterBooleanPref("helium.helm.look.ntp_glow", true);
 ```
@@ -84,12 +89,19 @@ carries on. Nothing breaks, but nothing is saved either until the prefs exist.
 "Pick your look" also writes Helium's existing layout pref, so the choice
 applies at once with no new C++: `setPref("browser.layout", n)`, stored as
 `helium.browser.layout` (integer). Helm sends 0 for top tabs, 1 for top tabs
-plus compact mode, and 2 for vertical tabs. It never sends 3 (dynamic). The
-modes are exclusive, so the compact toggle is disabled under vertical tabs.
-Helm doesn't send `browser.vertical_right_aligned` yet, since there's no
-right-hand sidebar option in the step. `helm.look.vertical_tabs` and
-`helm.look.compact` are still written too. If they aren't registered, the
-step starts from the current `browser.layout`.
+plus compact mode, and 2 for vertical tabs. It never sends 3 (dynamic).
+
+The step's one compact switch changes meaning with the layout:
+
+- Top tabs: "Compact mode" switches between layout 0 and 1. It doesn't touch
+  `helm.look.compact`.
+- Vertical tabs: "Compact sidebar" writes `helm.look.compact`. Layout stays 2.
+
+So picking compact top tabs and later moving to vertical never turns on the
+compact sidebar. If the user tries vertical and goes back to top tabs, the
+step restores their top-tab compact choice. Helm doesn't send
+`browser.vertical_right_aligned` yet, since there's no right-hand sidebar
+option in the step. The step starts from the current `browser.layout`.
 
 ## Existing calls (unchanged)
 
@@ -153,11 +165,17 @@ Still needed from the new tab page:
    `helium_onboarding_strings.grdp`. If the page's wording changes, change it
    there too.
 
-## Immersive first run (request for the browser side)
+## Immersive first run
+
+Wired on both sides. The browser half is
+`patches/helm/onboarding/immersive-setup.patch` (commit a69e8d3): it sets
+`helmImmersiveSetup` only in the window it made immersive, handles
+`finishOnboarding` with one URL argument (falling back to `chrome://newtab`),
+and reveals the chrome when the new tab first paints, or after 1.5 s. The
+original request follows, for reference.
 
 You chose to have first run take over the whole window, with Helm's sidebar
-and toolbar sliding in at the very end. The page side is done. The browser
-needs to:
+and toolbar sliding in at the very end. The browser needed to:
 
 1. Open `chrome://setup` in a window without the sidebar and toolbar, so the
    page fills it (keep the traffic lights).
@@ -280,7 +298,7 @@ so regenerate the node_modules tarball (`util/generate-package-tarball.sh`).
 
 ## Size
 
-Production build: 669 KB raw, 264 KB after the brotli compression `BUILD.gn`
+Production build: 686 KB raw, 271 KB after the brotli compression `BUILD.gn`
 applies in the `.pak`. That covers both fonts, the Paper Boat (14 states,
 about 215 KB raw), the three AI logos (13 KB) and Helium's browser and
 password-manager icons. No network requests, remote assets or analytics.

@@ -17,25 +17,26 @@ export type Preferences = {
     'browser.vertical_right_aligned': boolean,
 } & HelmPreferences;
 
-// Helm's own prefs. The handler prepends "helium.", so these are stored as
-// helium.helm.*; see CONTRACT.md. Keep the defaults in sync with C++.
+// Helm's own prefs that setup writes. The handler prepends "helium.", so these
+// are stored as helium.helm.*; see CONTRACT.md. Keep the defaults in sync with
+// C++. Setup no longer writes helm.features.autoclean (uBlock's annoyance
+// lists do that job, always on) or helm.look.vertical_tabs (browser.layout
+// carries the layout).
 export type AIClient = 'none' | 'claude' | 'codex' | 't3code';
 export type HelmPreferences = {
     'helm.ai.client': AIClient,
-    'helm.features.autoclean': boolean,
     'helm.features.auto_pip': boolean,
     'helm.features.command_bar': boolean,
-    'helm.look.vertical_tabs': boolean,
+    // Only meaningful with the vertical layout: the toolbar moves into the
+    // sidebar. Setup writes it only while vertical tabs are chosen.
     'helm.look.compact': boolean,
     'helm.look.ntp_glow': boolean,
 };
 
 export const HELM_DEFAULTS: HelmPreferences = {
     'helm.ai.client': 'none',
-    'helm.features.autoclean': true,
     'helm.features.auto_pip': true,
     'helm.features.command_bar': true,
-    'helm.look.vertical_tabs': false,
     'helm.look.compact': false,
     'helm.look.ntp_glow': true,
 };
@@ -66,12 +67,6 @@ export const helmPrefs = derived(
     [_preferences, _helmLocal],
     ([$prefs, $local]) => {
         const out = { ...HELM_DEFAULTS };
-        // Until helium.helm.look.* exist, start from Helium's real layout.
-        const layout = $prefs?.['browser.layout'];
-        if (typeof layout === 'number') {
-            out['helm.look.vertical_tabs'] = layout === HELIUM_LAYOUT.vertical;
-            out['helm.look.compact'] = layout === HELIUM_LAYOUT.compact;
-        }
         for (const key of Object.keys(HELM_DEFAULTS) as (keyof HelmPreferences)[]) {
             if (key in $local) {
                 (out as Record<string, unknown>)[key] = $local[key];
@@ -96,14 +91,20 @@ export const setHelmPref = async <Key extends keyof HelmPreferences>(
 };
 
 /**
- * Apply a tab layout through Helium's own pref, so the browser switches
- * immediately with no new C++. The modes are exclusive: vertical tabs win
- * over compact. Also mirrored in helm.look.* for Helm's own use.
+ * The tab layout lives in Helium's own pref (helium.browser.layout), so the
+ * browser switches at once. Like helmPrefs, a local value answers instantly.
  */
-export const setLayout = async (vertical: boolean, compact: boolean) => {
-    const value = vertical ? HELIUM_LAYOUT.vertical
-                : compact ? HELIUM_LAYOUT.compact
-                : HELIUM_LAYOUT.classic;
+const _layoutLocal = writable<number | null>(null);
+export const layout = derived(
+    [_preferences, _layoutLocal],
+    ([$prefs, $local]) => $local
+        ?? (typeof $prefs?.['browser.layout'] === 'number'
+            ? $prefs['browser.layout']
+            : HELIUM_LAYOUT.classic),
+);
+
+export const setLayout = async (value: number) => {
+    _layoutLocal.set(value);
     try {
         await cr.sendWithPromise('setPref', 'browser.layout', value);
     } catch (err) {

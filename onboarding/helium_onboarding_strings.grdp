@@ -354,13 +354,16 @@
   Pick a few tricks
 </message>
 <message name="IDS_HELIUM_ONBOARDING_FEATURES_SUBTITLE" desc="Subtitle of the Helm features screen.">
-  All built in. Switch any of them off later in Settings.
+  All built in. You can change them later in Settings.
 </message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_AUTOCLEAN_TITLE" desc="Title of the toggle for automatically hiding page distractions.">
-  Auto-clean pages
+<message name="IDS_HELIUM_ONBOARDING_FEATURES_AUTOCLEAN_TITLE" desc="Title of a card saying page distractions are hidden automatically. The card has no switch; it is always on.">
+  Cleaner pages
 </message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_AUTOCLEAN_DESC" desc="Description of the toggle for automatically hiding page distractions.">
-  Hides cookie banners, newsletter pop-ups and app nags before you see them.
+<message name="IDS_HELIUM_ONBOARDING_FEATURES_AUTOCLEAN_DESC" desc="Description on the card saying page distractions are hidden automatically.">
+  Cookie banners, pop-ups and app nags are hidden for you.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_FEATURES_ALWAYS_ON" desc="Label on a feature card that has no switch because the feature is always on.">
+  Always on
 </message>
 <message name="IDS_HELIUM_ONBOARDING_FEATURES_PIP_TITLE" desc="Title of the toggle for automatic picture-in-picture when switching tabs.">
   Picture-in-picture on tab switch
@@ -393,14 +396,17 @@
 <message name="IDS_HELIUM_ONBOARDING_LOOK_TABS_HORIZONTAL" desc="Option for tabs in a strip along the top.">
   Horizontal
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT_TITLE" desc="Title of the toggle for compact mode.">
+<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT_TITLE" desc="Title of the toggle for compact mode, shown when tabs run along the top.">
   Compact mode
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT_DESC" desc="Description of the toggle for compact mode.">
+<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT_DESC" desc="Description of the toggle for compact mode, shown when tabs run along the top.">
   Slimmer toolbars, more room for the page.
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT_VERTICAL" desc="Shown instead of the compact mode description when vertical tabs are chosen, because compact mode only applies to tabs along the top.">
-  Compact mode is for tabs along the top.
+<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT_SIDEBAR_TITLE" desc="Title of the toggle that moves the toolbar into the sidebar. Shown instead of compact mode when vertical tabs are chosen.">
+  Compact sidebar
+</message>
+<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT_SIDEBAR_DESC" desc="Description of the toggle that moves the toolbar into the sidebar.">
+  The toolbar moves into the sidebar, so pages get the full height.
 </message>
 <message name="IDS_HELIUM_ONBOARDING_LOOK_GLOW_TITLE" desc="Title of the toggle for the glowing new tab background.">
   Glow on new tabs

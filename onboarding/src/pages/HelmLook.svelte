@@ -1,18 +1,24 @@
 <script lang="ts">
     import { s } from "../lib/strings";
     import { currentPage } from "../lib/onboarding-flow";
-    import { helmPrefs, setHelmPref, setLayout } from "../lib/browser";
+    import { HELIUM_LAYOUT, helmPrefs, layout as layoutPref, setHelmPref, setLayout } from "../lib/browser";
     import { pointOf, react } from "../lib/stage";
     import GlowSwatch from "../components/helm/GlowSwatch.svelte";
     import PageHeader from "../components/PageHeader.svelte";
     import HelmGlyph from "../components/helm/HelmGlyph.svelte";
 
     const visible = $derived($currentPage === "HelmLook");
-    const vertical = $derived($helmPrefs["helm.look.vertical_tabs"]);
-    // Helium's layouts are exclusive: compact only applies to top tabs.
-    const compactPref = $derived($helmPrefs["helm.look.compact"]);
-    const compact = $derived(compactPref && !vertical);
+    // The layout is Helium's own pref. "Compact" means two different things:
+    // with top tabs it's layout 1 (slim toolbar); with vertical tabs it's
+    // helm.look.compact (toolbar inside the sidebar). Each is written only in
+    // its own layout, so one never turns on the other.
+    const vertical = $derived($layoutPref === HELIUM_LAYOUT.vertical);
+    const topCompact = $derived($layoutPref === HELIUM_LAYOUT.compact);
+    const sidebarCompact = $derived($helmPrefs["helm.look.compact"]);
+    const compact = $derived(vertical ? sidebarCompact : topCompact);
     const glowNtp = $derived($helmPrefs["helm.look.ntp_glow"]);
+    // Remembers top-tab compact while the user tries vertical and comes back.
+    let lastTopCompact = $state<boolean | null>(null);
 
 
     type Rect = { l: number; t: number; w: number; h: number };
@@ -20,6 +26,16 @@
 
     // Every piece of the preview window, in % of the window, per layout.
     const layout = $derived.by(() => {
+        if (vertical && compact) {
+            const side = 24;
+            return {
+                side: r(0, 8, side, 92),
+                bar: r(side, 8, 100 - side, 0),
+                url: r(1.5, 10, side - 3, 6),
+                tabs: [0, 1, 2].map(i => r(1.5, 19 + i * 9.5, side - 3, 7.5)),
+                content: r(side, 8, 100 - side, 92),
+            };
+        }
         if (vertical) {
             const side = 24;
             return {
@@ -45,8 +61,12 @@
 
     const setTabs = (v: boolean, e: Event) => {
         if (v === vertical) return;
-        setHelmPref("helm.look.vertical_tabs", v);
-        setLayout(v, compactPref);
+        if (v) {
+            lastTopCompact = topCompact;
+            setLayout(HELIUM_LAYOUT.vertical);
+        } else {
+            setLayout(lastTopCompact ? HELIUM_LAYOUT.compact : HELIUM_LAYOUT.classic);
+        }
         react("look-change", pointOf(e));
     };
 
@@ -60,10 +80,17 @@
         target?.focus();
     };
 
-    const flip = (pref: "helm.look.compact" | "helm.look.ntp_glow", e: Event) => {
-        const next = !$helmPrefs[pref];
-        setHelmPref(pref, next);
-        if (pref === "helm.look.compact") setLayout(vertical, next);
+    const flipCompact = (e: Event) => {
+        if (vertical) {
+            setHelmPref("helm.look.compact", !sidebarCompact);
+        } else {
+            setLayout(topCompact ? HELIUM_LAYOUT.classic : HELIUM_LAYOUT.compact);
+        }
+        react("look-change", pointOf(e));
+    };
+
+    const flipGlow = (e: Event) => {
+        setHelmPref("helm.look.ntp_glow", !glowNtp);
         react("look-change", pointOf(e));
     };
 </script>
@@ -134,17 +161,16 @@
                     class="switch-row"
                     role="switch"
                     aria-checked={compact}
-                    disabled={vertical}
-                    onclick={(e) => flip("helm.look.compact", e)}
+                    onclick={flipCompact}
                 >
                     <span class="text">
-                        <span class="title">{s.look.compactTitle}</span>
-                        <span class="desc">{vertical ? s.look.compactVertical : s.look.compactDesc}</span>
+                        <span class="title">{vertical ? s.look.compactSidebarTitle : s.look.compactTitle}</span>
+                        <span class="desc">{vertical ? s.look.compactSidebarDesc : s.look.compactDesc}</span>
                     </span>
                     <span class="switch" class:on={compact} aria-hidden="true"><span></span></span>
                 </button>
 
-                <button class="switch-row" role="switch" aria-checked={glowNtp} onclick={(e) => flip("helm.look.ntp_glow", e)}>
+                <button class="switch-row" role="switch" aria-checked={glowNtp} onclick={flipGlow}>
                     <span class="text">
                         <span class="title">{s.look.glowTitle}</span>
                         <span class="desc">{s.look.glowDesc}</span>
@@ -422,13 +448,8 @@
         transition: background-color 0.3s;
     }
 
-    .switch-row:disabled {
-        cursor: default;
-        opacity: 0.55;
-    }
-
     @media (hover: hover) {
-        .switch-row:not(:disabled):hover {
+        .switch-row:hover {
             background: var(--card-bg-hover);
         }
     }

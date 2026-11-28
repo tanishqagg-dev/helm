@@ -37,7 +37,6 @@ const prefs: Record<string, unknown> = {
     'helm.features.autoclean': true,
     'helm.features.auto_pip': true,
     'helm.features.command_bar': true,
-    'helm.look.vertical_tabs': false,
     'helm.look.compact': false,
     'helm.look.ntp_glow': true,
 };
