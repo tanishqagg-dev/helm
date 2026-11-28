@@ -308,13 +308,15 @@
      case TabAlert::kGlicAccessing:
        return l10n_util::GetStringUTF16(
            IDS_TOOLTIP_TAB_ALERT_STATE_GLIC_ACCESSING);
-@@ -469,6 +470,13 @@
+@@ -469,6 +470,15 @@
  void TabAlertController::OnGlicAccessingStateChange(bool is_accessing) {
    ScopedAlertNotifier notifier(this);
    UpdateAlertState(TabAlert::kGlicAccessing, is_accessing);
 +}
 +
 +void TabAlertController::SetHelmAgentAlert(TabAlert alert) {
++  // One notification for both changes, as OnActorTabIndicatorStateChanged().
++  ScopedAlertNotifier notifier(this);
 +  UpdateAlertState(TabAlert::kActorWaitingOnUser,
 +                   alert == TabAlert::kActorWaitingOnUser);
 +  UpdateAlertState(TabAlert::kActorAccessing,

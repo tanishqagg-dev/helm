@@ -1,0 +1,72 @@
+--- a/chrome/browser/themes/theme_service.cc
++++ b/chrome/browser/themes/theme_service.cc
+@@ -105,6 +105,17 @@
+ 
+ namespace {
+ 
++// Helm: the default look is colour, Arc-style: Violet from the Helm glow, as
++// a soft Tonal theme. Helium's grayscale ink is a choice in Settings >
++// Appearance > Make Helm yours ("Ink").
++void SetHelmDefaultColors(PrefService* prefs) {
++  prefs->SetBoolean(prefs::kGrayscaleThemeEnabled, false);
++  prefs->SetInteger(prefs::kUserColor, SkColorSetRGB(0x7B, 0x3B, 0xFF));
++  prefs->SetString(prefs::kCurrentThemeID, ThemeService::kUserColorThemeID);
++  prefs->SetInteger(prefs::kBrowserColorVariant,
++                    static_cast<int>(ui::mojom::BrowserColorVariant::kTonalSpot));
++}
++
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+ // Wait this many seconds after startup to garbage collect unused themes.
+ // Removing unused themes is done after a delay because there is no
+@@ -349,7 +360,7 @@
+   if (profile_->IsNewProfile() && !UsingPolicyTheme() &&
+       !profile_->GetPrefs()->HasPrefPath(prefs::kCurrentThemeID) &&
+       !profile_->GetPrefs()->HasPrefPath(prefs::kGrayscaleThemeEnabled)) {
+-    profile_->GetPrefs()->SetBoolean(prefs::kGrayscaleThemeEnabled, true);
++    SetHelmDefaultColors(profile_->GetPrefs());
+   }
+ 
+   InitFromPrefs();
+@@ -479,7 +490,7 @@
+   }
+ 
+   ClearThemeData(/*reset_all_settings=*/true);
+-  profile_->GetPrefs()->SetBoolean(prefs::kGrayscaleThemeEnabled, true);
++  SetHelmDefaultColors(profile_->GetPrefs());
+ 
+   NotifyThemeChanged();
+ }
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -95,16 +95,17 @@
+     {value: 2, label: 'Dark'},
+   ];
+ 
++  // Violet (from the Helm glow) is the default; Ink is the old colourless look.
+   protected accents_: Accent[] = [
+-    {name: 'Helm', hex: ''},
+-    {name: 'Signal', hex: '#3d5afe'},
+     {name: 'Violet', hex: '#7b3bff'},
++    {name: 'Signal', hex: '#3d5afe'},
+     {name: 'Rose', hex: '#e8467c'},
+     {name: 'Ember', hex: '#ff5a2e'},
+     {name: 'Sun', hex: '#f5a623'},
+     {name: 'Mint', hex: '#24b47e'},
+     {name: 'Ocean', hex: '#1c8ef2'},
+     {name: 'Slate', hex: '#6b7280'},
++    {name: 'Ink', hex: ''},
+   ];
+ 
+   // ui::mojom::BrowserColorVariant (0 is "system", shown as Tonal).
+@@ -184,8 +185,9 @@
+     this.setAccent_((e.target as HTMLInputElement).value);
+   }
+ 
+-  // Helm's default look is Helium's ink: no accent, grayscale on. Picking a
+-  // colour turns grayscale off so the colour shows; "Helm" brings ink back.
++  // Helm's default look is colour: Violet, Tonal (theme_service.cc sets it for
++  // new profiles). Picking a colour turns grayscale off so the colour shows;
++  // "Ink" is no accent with grayscale on.
+   private setAccent_(hex: string) {
+     this.set_(USER_COLOR_PREF, hex ? hexToPref(hex) : 0);
+     this.set_(GRAYSCALE_PREF, !hex);

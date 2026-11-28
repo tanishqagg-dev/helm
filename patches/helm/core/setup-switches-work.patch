@@ -1,0 +1,76 @@
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
+@@ -53,6 +53,9 @@
+     {"helium.helm.look.app_icon", base::Value::Type::STRING, true},
+     {"helium.helm.look.compact", base::Value::Type::BOOLEAN, true},
+     {"helium.browser.layout", base::Value::Type::INTEGER, false},
++    // Setup's "glow" switch: off means the Plain background until the page's
++    // own Background setting says otherwise.
++    {"helium.helm.look.ntp_glow", base::Value::Type::BOOLEAN, false},
+ };
+ 
+ const HelmNtpPref* FindPref(std::string_view name) {
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -746,7 +746,12 @@
+       ShowTabSearch(browser_);
+       break;
+     case IDC_HELM_COMMAND_BAR:
+-      helm::ToggleCommandBar(browser_);
++      // Setup's "Command bar on ⌘E" switch (helium.helm.features.command_bar);
++      // when it's off, ⌘E does nothing.
++      if (profile()->GetPrefs()->GetBoolean(
++              "helium.helm.features.command_bar")) {
++        helm::ToggleCommandBar(browser_);
++      }
+       break;
+     case IDC_TAB_SEARCH_CLOSE:
+       CloseTabSearch(browser_);
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -107,6 +107,10 @@
+         </button>`)}
+     </div>
+   </div>
++  <settings-toggle-button class="hr" pref-key="helium.helm.features.command_bar"
++      label="Command bar"
++      sub-label="Press ⌘E to switch tabs, go anywhere and run Helm's actions">
++  </settings-toggle-button>
+ </settings-section>
+ <!--_html_template_end_-->`;
+   // clang-format on
+--- a/chrome/browser/picture_in_picture/BUILD.gn
++++ b/chrome/browser/picture_in_picture/BUILD.gn
+@@ -111,6 +111,7 @@
+     "//components/content_settings/browser",
+     "//components/content_settings/core/browser",
+     "//components/permissions",
++    "//components/prefs",  # Helm: helium.helm.features.auto_pip
+     "//components/safe_browsing/core/browser/db:v5_get_hash_protocol_manager",
+     "//components/tabs:public",
+     "//content/public/browser",
+--- a/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.cc
++++ b/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.cc
+@@ -22,6 +22,7 @@
+ #include "chrome/browser/picture_in_picture/auto_pip_setting_helper.h"
+ #include "chrome/browser/picture_in_picture/picture_in_picture_window_manager.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "components/prefs/pref_service.h"
+ #include "chrome/browser/ui/recently_audible_helper.h"
+ #include "components/content_settings/browser/page_specific_content_settings.h"
+ #include "components/content_settings/core/browser/host_content_settings_map.h"
+@@ -846,6 +847,14 @@
+ }
+ 
+ ContentSetting AutoPictureInPictureTabHelper::GetCurrentContentSetting() const {
++  // Helm: setup's "Pop videos out when you switch tabs" switch
++  // (helium.helm.features.auto_pip). Off blocks it everywhere; on leaves it to
++  // the per-site setting.
++  if (!Profile::FromBrowserContext(web_contents()->GetBrowserContext())
++           ->GetPrefs()
++           ->GetBoolean("helium.helm.features.auto_pip")) {
++    return CONTENT_SETTING_BLOCK;
++  }
+   GURL url = web_contents()->GetLastCommittedURL();
+   auto setting = host_content_settings_map_->GetContentSetting(
+       url, url, ContentSettingsType::AUTO_PICTURE_IN_PICTURE);

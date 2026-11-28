@@ -291,11 +291,15 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // Helm's own prefs in Customize: the app icon, and the compact sidebar when
   // tabs are vertical.
   const ICON_PREF = 'helium.helm.look.app_icon', COMPACT_PREF = 'helium.helm.look.compact', LAYOUT_PREF = 'helium.browser.layout';
+  const GLOW_PREF = 'helium.helm.look.ntp_glow';
   const helm = { ready: false, icon: 'glow', vertical: false, compact: false };
   async function loadHelmPrefs() {
     try {
-      const prefs = await host.getPrefs([ICON_PREF, COMPACT_PREF, LAYOUT_PREF]);
+      const prefs = await host.getPrefs([ICON_PREF, COMPACT_PREF, LAYOUT_PREF, GLOW_PREF]);
       Object.assign(helm, { ready: true, icon: prefs[ICON_PREF] || 'glow', vertical: prefs[LAYOUT_PREF] === 2, compact: prefs[COMPACT_PREF] === true });
+      // Glow turned off in setup (or by an agent) and no background picked
+      // here yet: use Plain, and remember it so the next new tab paints it first.
+      if (prefs[GLOW_PREF] === false && !settings.bg) { settings.bg = 'plain'; save(); applyBg(); }
     } catch {}
     syncPanel();
   }
