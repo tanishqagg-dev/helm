@@ -71,8 +71,19 @@ body.dragging .aurora { height: calc(60vh + 70px); }
 /* ---- search box: behaves like the address bar ---- */
 .box { position: relative; z-index: 5; width: min(640px, 92vw); height: 48px; border-radius: 24px; background: var(--surface);
   box-shadow: 0 0 0 1px var(--hair), 0 1px 2px rgb(0 0 0 / .12); transition: height .4s var(--ease), box-shadow .25s, border-radius .15s; }
-.box:hover { box-shadow: 0 0 0 1px var(--hair-2), 0 1px 2px rgb(0 0 0 / .12); }
-.box:focus-within { box-shadow: 0 0 0 1px var(--hair-2), 0 12px 32px -14px var(--shadow); }
+/* The ring matches the address field's: nothing at rest, a faint accent edge
+   on hover, a steady 2 pt accent ring while focused. Gaining focus settles it
+   from the accent's two-hue gradient in 160 ms; nothing moves after that. */
+.box { --ring: var(--color-sys-primary, var(--accent)); }
+.box:hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--ring) 45%, transparent), 0 1px 2px rgb(0 0 0 / .12); }
+.box:focus-within { box-shadow: 0 0 0 2px var(--ring), 0 12px 32px -14px var(--shadow); }
+@media (prefers-reduced-motion: no-preference) {
+  .box:focus-within { animation: ring-settle 160ms ease-out; }
+  @keyframes ring-settle {
+    from { box-shadow: -1px 0 0 2px var(--ring), 1px 0 0 2px oklch(from var(--ring) l c calc(h + 29)), 0 12px 32px -14px var(--shadow); }
+  }
+}
+@media (prefers-contrast: more) { .box:focus-within { box-shadow: 0 0 0 2px Highlight, 0 12px 32px -14px var(--shadow); } }
 .box.open { border-radius: 24px 24px 0 0; }
 .inner { display: flex; flex-direction: column; }
 .row { height: 48px; display: flex; align-items: center; padding: 0 6px 0 16px; gap: 2px; }
@@ -135,17 +146,18 @@ body.dragging .dropzone { opacity: 1; }
 .suggest .foot span { display: inline-flex; align-items: center; gap: 6px; }
 
 /* ---- shortcuts: Chromium's 112px tiles ---- */
-.tiles { display: flex; flex-wrap: wrap; justify-content: center; max-width: 1008px; margin-top: 30px; }
-.tiles.two { max-width: 560px; }
+/* Six tiles at a 92 pt pitch, 40 pt icons, 12 pt names (UI council). */
+.tiles { display: flex; flex-wrap: wrap; justify-content: center; max-width: 552px; margin-top: 30px; }
+.tiles.two { max-width: 552px; }
 .tiles[hidden] { display: none; }
-.tile { position: relative; width: 112px; height: 112px; border-radius: 12px; transition: background-color .2s; animation: rise .6s var(--ease) both; animation-delay: calc(.35s + var(--i) * 35ms); }
+.tile { position: relative; width: 92px; height: 92px; border-radius: 12px; transition: background-color .2s; animation: rise .6s var(--ease) both; animation-delay: calc(.35s + var(--i) * 35ms); }
 .tile:hover, .tile:focus-within { background: var(--tile-hover); }
-.tile .hit { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 16px; border-radius: inherit; }
-.tile .ic { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--tile-ic); box-shadow: inset 0 0 0 1px var(--hair); transition: transform .4s var(--spring); }
+.tile .hit { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 9px; padding-top: 14px; border-radius: inherit; }
+.tile .ic { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--tile-ic); box-shadow: inset 0 0 0 1px var(--hair); transition: transform .4s var(--spring); }
 body[data-bg="paper"] .tile .ic { box-shadow: 0 0 0 1px var(--hair), 0 2px 6px -3px var(--shadow); }
 .tile:hover .ic { transform: translateY(-2px); }
-.tile .ic .fav { width: 24px; height: 24px; }
-.tile .name { max-width: 96px; font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .ic .fav { width: 20px; height: 20px; }
+.tile .name { max-width: 84px; font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile .more { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: var(--dim); opacity: 0; transition: opacity .15s; }
 .tile .more .ico { width: 16px; height: 16px; }
 .tile:hover .more, .tile .more:focus-visible, .tile .more[aria-expanded="true"] { opacity: 1; }

@@ -1,0 +1,59 @@
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -952,11 +952,13 @@
+       return false;
+     }
+ 
++    // Helm: the new tab page's own search field takes focus, so only one
++    // field on screen is waiting for typing. ⌘L still goes to the address bar.
+     if ((url.SchemeIs(content::kChromeUIScheme) &&
+          url.host() == chrome::kChromeUINewTabHost) ||
+         (virtual_url.SchemeIs(content::kChromeUIScheme) &&
+          virtual_url.host() == chrome::kChromeUINewTabHost)) {
+-      return true;
++      return false;
+     }
+ 
+     if (url.spec() == chrome::kChromeUISplitViewNewTabPageURL) {
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_ui.cc
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_ui.cc
+@@ -7,6 +7,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/webui/favicon_source.h"
+ #include "chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h"
++#include "chrome/browser/ui/webui/theme_source.h"
+ #include "components/favicon_base/favicon_url_parser.h"
+ #include "components/helm_pages/resources/grit/helm_pages_resources.h"
+ #include "components/helm_pages/resources/grit/helm_pages_resources_map.h"
+@@ -34,9 +35,11 @@
+   using network::mojom::CSPDirectiveName;
+   source->OverrideContentSecurityPolicy(CSPDirectiveName::ScriptSrc,
+                                         "script-src 'self';");
+-  source->OverrideContentSecurityPolicy(CSPDirectiveName::StyleSrc,
+-                                        "style-src 'self' 'unsafe-inline';");
++  // chrome://theme/colors.css: the search field's ring takes the theme colour.
+   source->OverrideContentSecurityPolicy(
++      CSPDirectiveName::StyleSrc,
++      "style-src 'self' 'unsafe-inline' chrome://theme;");
++  source->OverrideContentSecurityPolicy(
+       CSPDirectiveName::ImgSrc, "img-src 'self' chrome://favicon2 data: blob:;");
+   source->OverrideContentSecurityPolicy(CSPDirectiveName::ConnectSrc,
+                                         "connect-src 'self' data: blob:;");
+@@ -49,6 +52,7 @@
+   content::URLDataSource::Add(
+       profile, std::make_unique<FaviconSource>(
+                    profile, chrome::FaviconUrlFormat::kFavicon2));
++  content::URLDataSource::Add(profile, std::make_unique<ThemeSource>(profile));
+ 
+   web_ui->AddMessageHandler(std::make_unique<HelmNewTabHandler>(profile));
+ }
+--- a/chrome/browser/ui/webui/BUILD.gn
++++ b/chrome/browser/ui/webui/BUILD.gn
+@@ -768,6 +768,7 @@
+     "//content/public/browser",
+   ]
+   deps = [
++    ":theme_source",
+     "//base",
+     "//chrome/browser/history",
+     "//chrome/browser/profiles:profile",

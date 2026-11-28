@@ -86,17 +86,64 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   let hidden = store.get('hidden', []);
   let glow = null;
   const save = () => { store.set('settings', settings); store.set('shortcuts', shortcuts); store.set('hidden', hidden); };
+  // ---- what a most-visited tile is: one per site, never a search page,
+  // named the way people say it ("MDN", not "developer.moz…").
+  const TILES = 6;
+  const NAMES = {
+    'github.com': 'GitHub', 'youtube.com': 'YouTube', 'developer.mozilla.org': 'MDN',
+    'news.ycombinator.com': 'Hacker News', 'wikipedia.org': 'Wikipedia', 'reddit.com': 'Reddit',
+    'x.com': 'X', 'twitter.com': 'X', 'mail.google.com': 'Gmail', 'drive.google.com': 'Drive',
+    'docs.google.com': 'Docs', 'calendar.google.com': 'Calendar', 'maps.google.com': 'Maps',
+    'google.com': 'Google', 'chatgpt.com': 'ChatGPT', 'claude.ai': 'Claude',
+    'stackoverflow.com': 'Stack Overflow', 'netflix.com': 'Netflix', 'linkedin.com': 'LinkedIn',
+    'notion.so': 'Notion', 'figma.com': 'Figma', 'instagram.com': 'Instagram',
+    'web.whatsapp.com': 'WhatsApp', 'whatsapp.com': 'WhatsApp', 'spotify.com': 'Spotify',
+    'open.spotify.com': 'Spotify', 'twitch.tv': 'Twitch', 'medium.com': 'Medium',
+    'amazon.com': 'Amazon', 'amazon.in': 'Amazon', 'apple.com': 'Apple', 'vercel.com': 'Vercel',
+  };
+  const SEARCH_HOSTS = /(^|\.)(google|bing|duckduckgo|search\.brave|startpage|ecosia|yahoo|kagi|qwant|yandex|baidu)\./;
+  // google.com, bbc.co.uk: the part that names the site.
+  const siteOf = h => {
+    const parts = h.split('.');
+    const n = parts.length >= 3 && /^(co|com|org|net|gov|ac|edu)$/.test(parts[parts.length - 2]) && parts[parts.length - 1].length === 2 ? 3 : 2;
+    return parts.slice(-n).join('.');
+  };
+  const isSearchPage = (url, title) => {
+    try {
+      const u = new URL(url);
+      const query = /[?&#](q|query|p|search_query|text|wd)=/.test(u.search + u.hash);
+      if (query && (SEARCH_HOSTS.test(u.hostname) || /\/(search|results)\b/.test(u.pathname))) return true;
+    } catch {}
+    return / [-–—] (Google|Bing|DuckDuckGo|Brave|Startpage|Ecosia|Yahoo|Kagi)( Search)?$/i.test(title || '') || / at DuckDuckGo$/.test(title || '');
+  };
+  const isSignIn = h => /^(accounts|login|signin|auth|sso|id)\./.test(h);
+  function nameFor(url, title) {
+    const h = hostOf(url);
+    if (NAMES[h]) return NAMES[h];
+    if (NAMES[siteOf(h)] && h.split('.').length <= siteOf(h).split('.').length + 1) return NAMES[siteOf(h)];
+    const parts = String(title || '').split(/\s+[-–—|·:]\s+|,\s+/).map(t => t.trim()).filter(t => t.length >= 2);
+    const short = t => t && t.length <= 22 && !/^(home|login|log in|sign in|welcome|dashboard|untitled)$/i.test(t);
+    if (parts.length > 1 && short(parts[parts.length - 1])) return parts[parts.length - 1];
+    if (short(parts[0])) return parts[0];
+    const label = siteOf(h).split('.')[0];
+    return label ? label[0].toUpperCase() + label.slice(1) : h;
+  }
+
   async function loadMostVisited() {
     let sites = await host.topSites().catch(() => []);
     // A young profile's most-visited list is short; recent sites fill it up.
-    if (sites.length < 8) {
-      const seen = new Set(sites.map(x => hostOf(x.url)));
-      const recent = (await host.history('', 60).catch(() => []))
-        .filter(h => { const k = hostOf(h.url); return !seen.has(k) && seen.add(k); })
-        .map(h => ({ url: new URL(h.url).origin, title: hostOf(h.url) }));
+    if (sites.length < TILES * 2) {
+      const recent = (await host.history('', 80).catch(() => []))
+        .map(h => ({ url: h.url, title: h.title || '' }));
       sites = [...sites, ...recent];
     }
-    mostVisited = sites.filter(x => !hidden.includes(x.url)).slice(0, 8).map(x => ({ name: x.title || hostOf(x.url), url: x.url }));
+    const seen = new Set();
+    mostVisited = sites
+      .filter(x => /^https?:/i.test(x.url) && !hidden.includes(x.url) && !isSearchPage(x.url, x.title) && !isSignIn(hostOf(x.url)))
+      .map(x => ({ name: nameFor(x.url, x.title), url: x.url, full: x.title || hostOf(x.url) }))
+      // One per site, and never two tiles with the same name.
+      .filter(x => { const k = siteOf(hostOf(x.url)), n = 'n:' + x.name.toLowerCase(); return !seen.has(k) && !seen.has(n) && seen.add(k) && seen.add(n); })
+      .slice(0, TILES);
     if (settings.mode === 'most') renderTiles();
   }
 
@@ -130,7 +177,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     tiles.classList.toggle('two', items.length + (canAdd ? 1 : 0) > 9);
     tiles.innerHTML = items.map((s, i) => `
       <div class="tile" style="--i:${i}">
-        <a class="hit" href="${esc(s.url)}" data-i="${i}"><span class="ic">${favicon(s.url, s.name)}</span><span class="name">${esc(s.name)}</span></a>
+        <a class="hit" href="${esc(s.url)}" data-i="${i}" title="${esc(s.full || s.name)}\n${esc(hostOf(s.url))}"><span class="ic">${favicon(s.url, s.name)}</span><span class="name">${esc(s.name)}</span></a>
         <button type="button" class="more" data-i="${i}" aria-label="More actions for ${esc(s.name)}" aria-haspopup="menu" aria-expanded="false">${ICON.dots}</button>
       </div>`).join('') + (canAdd ? `
       <div class="tile add" style="--i:${items.length}"><button type="button" class="hit" data-add><span class="ic">${ICON.plus}</span><span class="name">Add shortcut</span></button></div>` : '');
@@ -543,7 +590,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // Starts asleep; applyBg() below wakes it unless the background hides it.
   glow = window.mountGlow?.(sky, { zoom: 0.8, oy: 0.46, sat: 1.15, gain: 1.05, drift: 2.2, lean: 0.8, scale: 0.35, active: false });
   const kick = cls => { sky.classList.remove('swell', 'flare'); void sky.offsetWidth; sky.classList.add(cls); };
-  addEventListener('helm-keystroke', () => kick('swell'));
+  // No swell per keystroke: the glow answers paste, drop and send only.
   addEventListener('helm-surge', () => kick('swell'));
   addEventListener('helm-send', () => kick('flare'));
 
