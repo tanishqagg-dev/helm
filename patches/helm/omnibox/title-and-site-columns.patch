@@ -1,0 +1,31 @@
+--- a/chrome/browser/ui/views/omnibox/omnibox_match_cell_view.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_match_cell_view.cc
+@@ -474,6 +474,28 @@
+       layout_style_ != LayoutStyle::SEARCH_SUGGESTION &&
+           layout_style_ != LayoutStyle::SEARCH_SUGGESTION_WITH_IMAGE,
+       &content_width, &description_width, &iph_link_width);
++  // Helm: a page's title and its address in their own columns (UI council
++  // #19). The address gets a fixed column on the right and the title
++  // truncates first, so the site always reads. Searches, answers and
++  // the other special rows keep Chromium's single line.
++  if (description_width &&
++      layout_style_ == LayoutStyle::DEFAULT_NON_SEARCH_SUGGESTION &&
++      !tail_suggest_ellipse_view_->GetVisible() && text_width > 240) {
++    const int column = std::clamp(text_width * 35 / 100, 120, 200);
++    constexpr int kGap = 12;
++    content_view_->SetBounds(
++        x, y,
++        std::min(content_view_->GetPreferredSize().width(),
++                 text_width - column - kGap),
++        row_height);
++    separator_view_->SetSize(gfx::Size());
++    description_view_->SetBounds(
++        x + text_width - column, y,
++        std::min(description_view_->GetPreferredSize().width(), column),
++        row_height);
++    iph_link_view_->SetSize(gfx::Size());
++    return;
++  }
+   if (tail_suggest_ellipse_view_->GetVisible()) {
+     const int tail_suggest_ellipse_width =
+         tail_suggest_ellipse_view_->GetPreferredSize().width();
