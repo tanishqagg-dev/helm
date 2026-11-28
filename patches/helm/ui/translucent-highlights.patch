@@ -1,0 +1,139 @@
+--- a/chrome/browser/ui/views/tabs/common/helm_tab_pills.h
++++ b/chrome/browser/ui/views/tabs/common/helm_tab_pills.h
+@@ -25,6 +25,11 @@
+ class View;
+ }
+ 
++// Helm (Arc-style): sidebar highlights are translucent white, so the theme's
++// gradient glows through them; stronger in light mode. `selected` is the
++// active row or tile, otherwise hover.
++SkColor HelmSidebarHighlight(const views::View* view, bool selected);
++
+ // Helm's signature list interaction (MOTION.md, "The hover pill"): one
+ // selection pill and one hover pill per vertical tab list, painted under the
+ // rows. Rows stop painting their own active and hover fills. The pills move
+--- a/chrome/browser/ui/views/tabs/common/helm_tab_pills.cc
++++ b/chrome/browser/ui/views/tabs/common/helm_tab_pills.cc
+@@ -12,7 +12,10 @@
+ #include "third_party/skia/include/core/SkRRect.h"
+ #include "ui/compositor/compositor.h"
+ #include "ui/gfx/animation/animation.h"
++#include "ui/color/color_id.h"
++#include "ui/color/color_provider.h"
+ #include "ui/gfx/canvas.h"
++#include "ui/gfx/color_utils.h"
+ #include "ui/gfx/geometry/rect_conversions.h"
+ #include "ui/gfx/geometry/skia_conversions.h"
+ #include "ui/views/view.h"
+@@ -42,6 +45,14 @@
+ 
+ }  // namespace
+ 
++SkColor HelmSidebarHighlight(const views::View* view, bool selected) {
++  const ui::ColorProvider* const colors = view->GetColorProvider();
++  const bool dark =
++      !colors || color_utils::IsDark(colors->GetColor(ui::kColorFrameActive));
++  return SkColorSetA(SK_ColorWHITE, selected ? (dark ? 0x26 : 0xBE)
++                                             : (dark ? 0x13 : 0x66));
++}
++
+ HelmTabPills::Pill::Pill() = default;
+ HelmTabPills::Pill::~Pill() = default;
+ 
+--- a/chrome/browser/ui/views/tabs/common/unpinned_tab_container_view.cc
++++ b/chrome/browser/ui/views/tabs/common/unpinned_tab_container_view.cc
+@@ -496,16 +496,9 @@
+   if (!helm_pills_ || !GetColorProvider()) {
+     return;
+   }
+-  // The selection pill uses the active tab's fill; the hover pill is the same
+-  // colour at 45%, so hovering reads quieter than selecting.
+-  const bool frame_active = GetWidget() && GetWidget()->ShouldPaintAsActive();
+-  const SkColor selection = TabStyle::Get()->GetTabBackgroundColor(
+-      TabStyle::TabSelectionState::kActive, /*hovered=*/false, frame_active,
+-      GetColorProvider());
+-  helm_pills_->SetColors(
+-      selection,
+-      SkColorSetA(selection,
+-                  static_cast<U8CPU>(SkColorGetA(selection) * 0.45f)));
++  // Arc-style translucent white; hovering reads quieter than selecting.
++  helm_pills_->SetColors(HelmSidebarHighlight(this, /*selected=*/true),
++                         HelmSidebarHighlight(this, /*selected=*/false));
+   helm_pills_->Paint(canvas);
+ }
+ 
+--- a/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
++++ b/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
+@@ -13,6 +13,7 @@
+ #include "chrome/browser/ui/views/frame/browser_frame_view.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.h"
++#include "chrome/browser/ui/views/tabs/common/helm_tab_pills.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_view.h"
+ #include "chrome/browser/ui/views/tabs/tab.h"
+ #include "chrome/browser/ui/views/tabs/tab_slot_controller.h"
+@@ -239,20 +240,21 @@
+         color, SK_ColorTRANSPARENT,
+         static_cast<float>(delegate_->GetHoverAnimationValue()));
+   }
+-  // Helm: an inactive favourite tile is the selection fill at 50%, rising to
+-  // 80% on hover.
+-  if (delegate_->IsPinned() &&
+-      selection_state == TabStyle::TabSelectionState::kInactive) {
+-    const SkColor active = tab_style()->GetTabBackgroundColor(
+-        TabStyle::TabSelectionState::kActive, /*hovered=*/false,
+-        delegate_->GetView()->GetWidget()
+-            ? delegate_->GetView()->GetWidget()->ShouldPaintAsActive()
+-            : true,
+-        delegate_->GetView()->GetColorProvider());
+-    const float alpha =
+-        0.5f + 0.3f * static_cast<float>(delegate_->GetHoverAnimationValue());
+-    return SkColorSetA(active,
+-                       static_cast<U8CPU>(SkColorGetA(active) * alpha));
++  // Helm: favourite tiles are translucent white like the sidebar's rows
++  // (Arc-style): the hover tint at rest, brighter on hover, the selection
++  // tint when active.
++  if (delegate_->IsPinned()) {
++    const views::View* const view = delegate_->GetView();
++    if (selection_state == TabStyle::TabSelectionState::kActive) {
++      return HelmSidebarHighlight(view, /*selected=*/true);
++    }
++    if (selection_state == TabStyle::TabSelectionState::kInactive) {
++      const SkColor rest = HelmSidebarHighlight(view, /*selected=*/false);
++      const SkColor lit = HelmSidebarHighlight(view, /*selected=*/true);
++      return color_utils::AlphaBlend(
++          lit, rest,
++          static_cast<float>(delegate_->GetHoverAnimationValue()));
++    }
+   }
+   const bool frame_glass = delegate_->IsGlassFrame();
+   return tab_style()->GetCurrentTabBackgroundColor(
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.cc
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.cc
+@@ -9,6 +9,7 @@
+ #include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/tabs/tab_style.h"
++#include "chrome/browser/ui/views/tabs/common/helm_tab_pills.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "ui/base/accelerators/accelerator.h"
+ #include "ui/color/color_provider.h"
+@@ -58,15 +59,12 @@
+   if (hover <= 0 || !GetColorProvider()) {
+     return;
+   }
+-  // The tab rows' hover pill: the active tab's fill at 45%.
+-  const SkColor selection = TabStyle::Get()->GetTabBackgroundColor(
+-      TabStyle::TabSelectionState::kActive, /*hovered=*/false,
+-      GetWidget() && GetWidget()->ShouldPaintAsActive(), GetColorProvider());
++  // The tab rows' hover pill.
++  const SkColor highlight = HelmSidebarHighlight(this, /*selected=*/false);
+   cc::PaintFlags flags;
+   flags.setAntiAlias(true);
+   flags.setColor(SkColorSetA(
+-      selection,
+-      static_cast<U8CPU>(SkColorGetA(selection) * 0.45 * hover)));
++      highlight, static_cast<U8CPU>(SkColorGetA(highlight) * hover)));
+   canvas->DrawRoundRect(
+       gfx::RectF(GetLocalBounds()),
+       GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius), flags);

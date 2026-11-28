@@ -1,0 +1,247 @@
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/common/helm_clear_row.h
+@@ -0,0 +1,39 @@
++// Copyright 2026 Overboard. All rights reserved.
++// Use of this source code is governed by a GPL-3.0 license.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_CLEAR_ROW_H_
++#define CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_CLEAR_ROW_H_
++
++#include "base/functional/callback.h"
++#include "base/memory/raw_ptr.h"
++#include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/views/view.h"
++
++namespace views {
++class LabelButton;
++}
++
++// Helm's Arc-style divider between the pins and today's tabs: a hairline
++// with a quiet "Clear" at its end that closes today's tabs.
++class HelmClearRow : public views::View {
++  METADATA_HEADER(HelmClearRow, views::View)
++
++ public:
++  static constexpr int kHeight = 26;
++
++  explicit HelmClearRow(base::RepeatingClosure on_clear);
++  HelmClearRow(const HelmClearRow&) = delete;
++  HelmClearRow& operator=(const HelmClearRow&) = delete;
++  ~HelmClearRow() override;
++
++  // views::View:
++  void Layout(PassKey) override;
++  void OnPaint(gfx::Canvas* canvas) override;
++  gfx::Size CalculatePreferredSize(
++      const views::SizeBounds& available_size) const override;
++
++ private:
++  raw_ptr<views::LabelButton> clear_ = nullptr;
++};
++
++#endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_CLEAR_ROW_H_
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/common/helm_clear_row.cc
+@@ -0,0 +1,85 @@
++// Copyright 2026 Overboard. All rights reserved.
++// Use of this source code is governed by a GPL-3.0 license.
++
++#include "chrome/browser/ui/views/tabs/common/helm_clear_row.h"
++
++#include <memory>
++#include <string>
++#include <utility>
++
++#include "cc/paint/paint_flags.h"
++#include "chrome/browser/ui/color/chrome_color_id.h"
++#include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/color/color_id.h"
++#include "ui/color/color_provider.h"
++#include "ui/color/color_variant.h"
++#include "ui/gfx/canvas.h"
++#include "ui/views/controls/button/label_button.h"
++#include "ui/views/controls/label.h"
++
++namespace {
++// Space between the hairline and the word.
++constexpr int kGap = 8;
++
++// "Clear" sits on the sidebar's non-opaque layer (over the theme gradient),
++// so its text can't use subpixel rendering, like the tab titles.
++class ClearButton : public views::LabelButton {
++  METADATA_HEADER(ClearButton, views::LabelButton)
++
++ public:
++  ClearButton(PressedCallback callback, const std::u16string& text)
++      : views::LabelButton(std::move(callback), text) {
++    label()->SetSubpixelRenderingEnabled(false);
++  }
++};
++
++BEGIN_METADATA(ClearButton)
++END_METADATA
++
++}  // namespace
++
++HelmClearRow::HelmClearRow(base::RepeatingClosure on_clear) {
++  auto clear = std::make_unique<ClearButton>(
++      base::BindRepeating(
++          [](base::RepeatingClosure callback, const ui::Event&) {
++            callback.Run();
++          },
++          std::move(on_clear)),
++      u"Clear");
++  clear->SetEnabledTextColors(
++      ui::ColorVariant(kColorTabForegroundInactiveFrameActive));
++  clear->SetTextColor(views::Button::STATE_HOVERED,
++                      ui::ColorVariant(kColorTabForegroundActiveFrameActive));
++  clear->SetTextColor(views::Button::STATE_PRESSED,
++                      ui::ColorVariant(kColorTabForegroundActiveFrameActive));
++  clear->SetBorder(nullptr);
++  clear->SetTooltipText(u"Close today's tabs (pins and folders stay)");
++  clear_ = AddChildView(std::move(clear));
++}
++
++HelmClearRow::~HelmClearRow() = default;
++
++gfx::Size HelmClearRow::CalculatePreferredSize(
++    const views::SizeBounds& available_size) const {
++  return gfx::Size(available_size.width().value_or(0), kHeight);
++}
++
++void HelmClearRow::Layout(PassKey) {
++  const gfx::Size size = clear_->GetPreferredSize();
++  clear_->SetBounds(width() - size.width(), (height() - size.height()) / 2,
++                    size.width(), size.height());
++}
++
++void HelmClearRow::OnPaint(gfx::Canvas* canvas) {
++  const int line_end = clear_->x() - kGap;
++  if (line_end <= 0 || !GetColorProvider()) {
++    return;
++  }
++  cc::PaintFlags flags;
++  flags.setColor(GetColorProvider()->GetColor(ui::kColorSeparator));
++  flags.setAntiAlias(false);
++  canvas->DrawRect(gfx::RectF(0, height() / 2.f, line_end, 1), flags);
++}
++
++BEGIN_METADATA(HelmClearRow)
++END_METADATA
+--- a/chrome/browser/ui/views/tabs/common/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/common/BUILD.gn
+@@ -73,6 +73,8 @@
+     "tab_group_view_horizontal_layout.h",
+     "tab_group_view_vertical_layout.cc",
+     "tab_group_view_vertical_layout.h",
++    "helm_clear_row.cc",
++    "helm_clear_row.h",
+     "helm_tab_pills.cc",
+     "helm_tab_pills.h",
+     "helm_tab_wake.cc",
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.h
+@@ -157,6 +157,10 @@
+   // don't relayout and repaint on every frame (TabStripViewLayout).
+   bool helm_animating_size_ = false;
+   int helm_expanded_width_ = 0;
++  // Helm: the Arc-style divider with "Clear" between pins and today's tabs
++  // (vertical only).
++  raw_ptr<views::View> helm_clear_row_ = nullptr;
++  void HelmClearToday();
+ 
+   // Used for seek time metrics from the time the mouse enters the tabstrip.
+   std::optional<base::TimeTicks> mouse_entered_tabstrip_time_;
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
+@@ -4,6 +4,11 @@
+ 
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_view.h"
+ 
++#include "chrome/browser/ui/views/tabs/common/helm_clear_row.h"
++#include "chrome/browser/ui/tabs/tab_enums.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "components/tab_groups/tab_group_id.h"
++
+ #include "base/callback_list.h"
+ #include "base/functional/bind.h"
+ #include "base/memory/raw_ptr.h"
+@@ -181,6 +186,11 @@
+       views::ScrollView::ScrollWithLayers::kEnabled));
+   SetScrollViewProperties(pinned_tabs_scroll_view_);
+ 
++  if (orientation_ == TabStripOrientation::kVertical) {
++    helm_clear_row_ = AddChildView(std::make_unique<HelmClearRow>(
++        base::BindRepeating(&TabStripView::HelmClearToday,
++                            base::Unretained(this))));
++  }
+   unpinned_tabs_scroll_view_ = AddChildView(std::make_unique<views::ScrollView>(
+       views::ScrollView::ScrollWithLayers::kEnabled));
+   SetScrollViewProperties(unpinned_tabs_scroll_view_);
+@@ -465,6 +475,31 @@
+   }
+ }
+ 
++void TabStripView::HelmClearToday() {
++  // Arc's Clear: today's tabs go (they can come back with Cmd+Shift+T). The
++  // tab you're on stays, so the window is never left empty, and so do pins
++  // and tabs in folders (groups).
++  const tabs::TabInterface* const active =
++      collection_node_ && collection_node_->GetController()
++          ? collection_node_->GetController()->GetActiveTab()
++          : nullptr;
++  if (!active) {
++    return;
++  }
++  TabStripModel* const model =
++      const_cast<tabs::TabInterface*>(active)
++          ->GetBrowserWindowInterface()
++          ->GetTabStripModel();
++  const int active_index = model->active_index();
++  for (int i = model->count() - 1; i >= model->IndexOfFirstNonPinnedTab();
++       --i) {
++    if (i != active_index && !model->GetTabGroupForTab(i).has_value()) {
++      model->CloseWebContentsAt(i, TabCloseTypes::CLOSE_USER_GESTURE |
++                                       TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
++    }
++  }
++}
++
+ void TabStripView::SetCollapsedState(bool is_collapsed) {
+   if (is_collapsed != is_collapsed_) {
+     is_collapsed_ = is_collapsed;
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_view_layout.h"
++
++#include "chrome/browser/ui/views/tabs/common/helm_clear_row.h"
+ 
+ #include <algorithm>
+ 
+@@ -355,6 +357,23 @@
+     y += pinned_container_bounds.height() + pinned_bottom_padding;
+   }
+ 
++  // Helm: the divider with Clear, above today's tabs, while there are any and
++  // the sidebar is wide enough to read it.
++  if (views::View* clear_row = tab_strip_view->helm_clear_row_) {
++    const bool show = !tab_strip_view->is_collapsed_ &&
++                      unpinned_preferred_height > 0 &&
++                      layout_bounds.width().value() >= 120;
++    const gfx::Rect clear_bounds(
++        region_horizontal_padding + 4, y,
++        std::max(0, layout_bounds.width().value() -
++                        2 * region_horizontal_padding - 8),
++        show ? HelmClearRow::kHeight : 0);
++    layouts.child_layouts.emplace_back(clear_row, show, clear_bounds);
++    if (show) {
++      y += clear_bounds.height();
++    }
++  }
++
+   // Place the unpinned container using the entire available width, we do not
+   // inset the x value by `region_horizontal_padding` here because, when the tab
+   // strip is collapsed, tab groups need to draw the group colored line in this

@@ -1,0 +1,173 @@
+--- a/chrome/browser/ui/views/frame/themed_background.h
++++ b/chrome/browser/ui/views/frame/themed_background.h
+@@ -77,6 +77,15 @@
+ 
+   // Returns the theme-aware solid background color painted when
+   // IDR_THEME_TOOLBAR does not exist; otherwise returns a nullptr.
++  // Helm: Arc-style colour. With an accent (Helm's default), frame-themed
++  // surfaces show one soft gradient from the theme's seed colour, laid out in
++  // window coordinates so the sidebar, the toolbar strip and the frame read as
++  // one continuous backdrop. Does nothing for ink (grayscale) or image themes.
++  static void PaintHelmGradient(gfx::Canvas* canvas,
++                                const views::View* view,
++                                const BrowserView* browser_view,
++                                SkColor frame_color);
++
+   static std::optional<SkColor> GetBackgroundColor(
+       const views::View* view,
+       const BrowserView* browser_view,
+--- a/chrome/browser/ui/views/frame/themed_background.cc
++++ b/chrome/browser/ui/views/frame/themed_background.cc
+@@ -4,9 +4,16 @@
+ 
+ #include "chrome/browser/ui/views/frame/themed_background.h"
+ 
++#include <algorithm>
++#include <array>
++#include <cmath>
+ #include <optional>
+ 
++#include "cc/paint/paint_flags.h"
++#include "cc/paint/paint_shader.h"
+ #include "chrome/browser/themes/theme_properties.h"
++#include "chrome/browser/themes/theme_service.h"
++#include "chrome/browser/themes/theme_service_factory.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/frame/top_container_view.h"
+@@ -17,6 +24,7 @@
+ #include "ui/color/color_id.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/gfx/canvas.h"
++#include "ui/gfx/color_utils.h"
+ 
+ namespace {
+ 
+@@ -115,11 +123,81 @@
+   bool painted =
+       PaintThemeCustomImage(canvas, view, browser_view, theme_choice);
+   if (!painted) {
+-    canvas->DrawColor(view->GetColorProvider()->GetColor(
+-        GetThemeChoiceInfo(theme_choice, view).second));
++    const SkColor color = view->GetColorProvider()->GetColor(
++        GetThemeChoiceInfo(theme_choice, view).second);
++    canvas->DrawColor(color);
++    if (theme_choice == ThemeChoice::kFrameTheme) {
++      PaintHelmGradient(canvas, view, browser_view, color);
++    }
+   }
+ }
+ 
++// static
++void ThemedBackground::PaintHelmGradient(gfx::Canvas* canvas,
++                                         const views::View* view,
++                                         const BrowserView* browser_view,
++                                         SkColor frame_color) {
++  if (!browser_view || !view->GetWidget() || !browser_view->GetProfile()) {
++    return;
++  }
++  ThemeService* const theme_service =
++      ThemeServiceFactory::GetForProfile(browser_view->GetProfile());
++  const std::optional<SkColor> seed =
++      theme_service ? theme_service->GetUserColor() : std::nullopt;
++  if (!seed || theme_service->GetIsGrayscale() ||
++      theme_service->UsingExtensionTheme()) {
++    return;
++  }
++  const views::View* const root = view->GetWidget()->GetRootView();
++  gfx::Point origin;
++  views::View::ConvertPointToTarget(view, root, &origin);
++  const gfx::RectF bounds(view->GetLocalBounds());
++
++  const bool dark = color_utils::IsDark(frame_color);
++  // Two neighbours of the seed on the colour wheel, like the two ends of an
++  // Arc space gradient: warmer at the top, cooler at the bottom.
++  color_utils::HSL hsl;
++  color_utils::SkColorToHSL(*seed, &hsl);
++  color_utils::HSL warm = hsl;
++  warm.h = std::fmod(hsl.h + 0.10, 1.0);
++  color_utils::HSL cool = hsl;
++  cool.h = std::fmod(hsl.h + 0.92, 1.0);
++  // Mixed into the frame: pastel in light mode, deep in dark mode, so text
++  // on the sidebar keeps its contrast.
++  const float strength = dark ? 0.28f : 0.45f;
++  auto tone = [&](SkColor c, float amount) {
++    return SkColor4f::FromColor(
++        color_utils::AlphaBlend(c, frame_color, amount));
++  };
++  const std::array<SkColor4f, 3> colors = {
++      tone(color_utils::HSLToSkColor(warm, SK_AlphaOPAQUE), strength),
++      tone(*seed, strength * 0.8f),
++      tone(color_utils::HSLToSkColor(cool, SK_AlphaOPAQUE), strength)};
++  const std::array<SkScalar, 3> positions = {0, 0.55f, 1};
++  const std::array<SkPoint, 2> points = {
++      SkPoint::Make(0, -origin.y()),
++      SkPoint::Make(0, root->height() - origin.y())};
++  cc::PaintFlags flags;
++  flags.setShader(cc::PaintShader::MakeLinearGradient(
++      points.data(), colors.data(), positions.data(),
++      static_cast<int>(colors.size()), SkTileMode::kClamp));
++  canvas->DrawRect(bounds, flags);
++
++  // A soft light in the window's top-left corner, where the sidebar begins.
++  const SkColor glow = color_utils::AlphaBlend(
++      dark ? color_utils::HSLToSkColor(warm, SK_AlphaOPAQUE) : SK_ColorWHITE,
++      frame_color, dark ? 0.5f : 0.6f);
++  const std::array<SkColor4f, 2> glow_colors = {
++      SkColor4f::FromColor(SkColorSetA(glow, dark ? 0x48 : 0x66)),
++      SkColor4f::FromColor(SkColorSetA(glow, 0))};
++  const float radius = 0.6f * std::max(root->width(), root->height());
++  cc::PaintFlags glow_flags;
++  glow_flags.setShader(cc::PaintShader::MakeRadialGradient(
++      SkPoint::Make(-origin.x(), -origin.y()), radius, glow_colors.data(),
++      nullptr, static_cast<int>(glow_colors.size()), SkTileMode::kClamp));
++  canvas->DrawRect(bounds, glow_flags);
++}
++
+ std::optional<SkColor> ThemedBackground::GetBackgroundColor(
+     const views::View* view,
+     const BrowserView* browser_view,
+--- a/chrome/browser/ui/views/frame/browser_frame_view_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_frame_view_mac.mm
+@@ -5,6 +5,8 @@
+ #include "chrome/browser/ui/views/frame/browser_frame_view_mac.h"
+ 
+ #include <algorithm>
++#include <array>
++#include <cmath>
+ #include <vector>
+ 
+ #include "base/command_line.h"
+@@ -18,6 +20,8 @@
+ #include "chrome/browser/headless/headless_mode_util.h"
+ #include "chrome/browser/picture_in_picture/picture_in_picture_window_manager.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "cc/paint/paint_shader.h"
++#include "ui/gfx/color_utils.h"
+ #include "chrome/browser/themes/theme_properties.h"
+ #include "chrome/browser/themes/theme_service.h"
+ #include "chrome/browser/themes/theme_service_factory.h"
+@@ -35,6 +39,7 @@
+ #include "chrome/browser/ui/views/bookmarks/bookmark_bar_view.h"
+ #include "chrome/browser/ui/views/frame/browser_native_widget.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/frame/themed_background.h"
+ #include "chrome/browser/ui/views/frame/browser_widget.h"
+ #include "chrome/browser/ui/views/frame/caption_button_placeholder_container.h"
+ #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
+@@ -618,6 +623,15 @@
+ 
+   auto* theme_service = ThemeServiceFactory::GetForProfile(
+       GetBrowserView()->browser()->GetProfile());
++  // Helm: Arc-style colour. With an accent (Helm's default), the window behind
++  // the sidebar and toolbar is a soft gradient from the theme's seed colour,
++  // not one flat tint. Ink (grayscale) and image themes keep the flat frame.
++  if (const std::optional<SkColor> seed = theme_service->GetUserColor();
++      seed && !theme_service->GetIsGrayscale() &&
++      !theme_service->UsingExtensionTheme()) {
++    ThemedBackground::PaintHelmGradient(canvas, this, GetBrowserView(),
++                                        frame_color);
++  }
+   if (!theme_service->UsingSystemTheme()) {
+     PaintThemedFrame(canvas);
+   }

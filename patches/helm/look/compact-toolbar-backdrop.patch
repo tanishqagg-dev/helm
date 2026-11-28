@@ -1,0 +1,42 @@
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+@@ -1925,6 +1925,20 @@
+     }
+     background->SetCorners(corners);
+     return;
++  }
++
++  // Helm: in the compact sidebar the toolbar's two rows sit on the sidebar's
++  // backdrop (the frame theme, with Helm's gradient), like Arc's, rather
++  // than on a toolbar-coloured block.
++  if (layout_data_->tab_strip_type == TabStripType::kVertical &&
++      !delegate().IsVerticalTabStripCollapsed()) {
++    HeliumLayoutStateController* const controller =
++        GetHelmLayoutController(views().browser_view.get());
++    if (controller && controller->IsCompactSidebarEnabled()) {
++      background->SetPrimaryColor(CustomCornersBackground::FrameTheme());
++      background->SetCorners({});
++      return;
++    }
+   }
+ 
+   // In immersive mode and ChromeOS touch UI mode, the top Chrome UI is
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -1792,6 +1792,16 @@
+ 
+   const bool compact_sidebar =
+       display_mode_ == DisplayMode::kNormal && IsCompactSidebar();
++  // Helm: in the compact sidebar the toolbar shows the sidebar's backdrop.
++  if (display_mode_ == DisplayMode::kNormal && background()) {
++    if (auto* corners = background()->AsA<CustomCornersBackground>()) {
++      if (compact_sidebar) {
++        corners->SetPrimaryColor(CustomCornersBackground::FrameTheme());
++      } else {
++        corners->SetPrimaryColor(CustomCornersBackground::ToolbarTheme());
++      }
++    }
++  }
+   if (location_bar_view_ &&
+       location_bar_view_->GetProperty(views::kViewIgnoredByLayoutKey) !=
+           compact_sidebar) {

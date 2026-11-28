@@ -1,0 +1,111 @@
+--- a/chrome/browser/ui/views/tabs/common/tab_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_view.h
+@@ -148,6 +148,8 @@
+   void OnMouseExited(const ui::MouseEvent& event) override;
+   bool OnMouseDragged(const ui::MouseEvent& event) override;
+   void OnGestureEvent(ui::GestureEvent* event) override;
++  // Helm (Arc): a two-finger swipe left on a sidebar row closes the tab.
++  void OnScrollEvent(ui::ScrollEvent* event) override;
+   void PaintChildren(const views::PaintInfo& info) override;
+   void OnPaint(gfx::Canvas* canvas) override;
+   void AddedToWidget() override;
+@@ -255,6 +257,10 @@
+   bool collapsed_ = false;
+   // Helm: the glow wake / Ember ring for agent states (helm_tab_wake.h).
+   raw_ptr<HelmTabWake> helm_wake_ = nullptr;
++  // Helm swipe-to-close: the horizontal distance so far, and whether this
++  // scroll is a swipe (vs. scrolling the list).
++  float helm_swipe_dx_ = 0;
++  bool helm_swipe_active_ = false;
+   bool pinned_ = false;
+   bool shift_pressed_on_mouse_down_ = false;
+   bool should_fill_background_tab_color_ = false;
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/ui/views/tabs/common/tab_view.h"
+ 
+ #include <algorithm>
++#include <cmath>
+ #include <optional>
+ #include <string>
+ 
+@@ -38,6 +39,9 @@
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
+ #include "chrome/browser/ui/views/tabs/common/helm_tab_pills.h"
+ #include "chrome/browser/ui/views/tabs/common/helm_tab_wake.h"
++#include "ui/gfx/geometry/transform.h"
++#include "ui/compositor/layer_animator.h"
++#include "ui/compositor/scoped_layer_animation_settings.h"
+ #include "chrome/browser/ui/views/tabs/common/split_tab_view.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_z_order_manager.h"
+@@ -797,6 +801,68 @@
+   auto* controller = collection_node_->GetController();
+   CHECK(controller);
+   return controller->GetDragHandler().ContinueDrag(*this, event);
++}
++
++void TabView::OnScrollEvent(ui::ScrollEvent* event) {
++  if (orientation_ != TabStripOrientation::kVertical || pinned_ || split_ ||
++      collapsed_ || !collection_node_ || width() <= 0) {
++    return;
++  }
++  const ui::ScrollEventPhase phase = event->scroll_event_phase();
++  if (phase == ui::ScrollEventPhase::kBegan) {
++    helm_swipe_dx_ = 0;
++    helm_swipe_active_ = false;
++  }
++  // Inertia after the fingers lift neither starts nor moves a swipe.
++  if (event->momentum_phase() != ui::EventMomentumPhase::NONE) {
++    if (helm_swipe_active_) {
++      event->SetHandled();
++    }
++    return;
++  }
++  if (phase == ui::ScrollEventPhase::kBegan ||
++      phase == ui::ScrollEventPhase::kUpdate) {
++    if (!helm_swipe_active_) {
++      // Mostly vertical: let the list scroll.
++      if (std::abs(event->x_offset()) < 2 ||
++          std::abs(event->x_offset()) < 1.5f * std::abs(event->y_offset())) {
++        return;
++      }
++      helm_swipe_active_ = true;
++      if (!layer()) {
++        SetPaintToLayer();
++        layer()->SetFillsBoundsOpaquely(false);
++      }
++      layer()->GetAnimator()->StopAnimating();
++    }
++    helm_swipe_dx_ += event->x_offset();
++    // The row follows the fingers to the left, and resists to the right.
++    const float dx = helm_swipe_dx_ < 0 ? helm_swipe_dx_ : helm_swipe_dx_ / 4;
++    layer()->SetTransform(gfx::Transform::MakeTranslation(dx, 0));
++    layer()->SetOpacity(
++        1.f - 0.6f * std::min(1.f, std::max(0.f, -dx) / width()));
++    event->SetHandled();
++    return;
++  }
++  if (phase == ui::ScrollEventPhase::kEnd && helm_swipe_active_) {
++    helm_swipe_active_ = false;
++    event->SetHandled();
++    const float threshold = std::min(96.f, width() * 0.35f);
++    if (helm_swipe_dx_ < -threshold) {
++      if (close_button_) {
++        close_button_->SetVisible(false);
++      }
++      collection_node_->GetController()->CloseTab(GetTabInterface(),
++                                                  CloseTabSource::kFromTouch);
++      return;
++    }
++    // Not far enough: spring back.
++    ui::ScopedLayerAnimationSettings settings(layer()->GetAnimator());
++    settings.SetTransitionDuration(base::Milliseconds(220));
++    settings.SetTweenType(gfx::Tween::ACCEL_20_DECEL_100);
++    layer()->SetTransform(gfx::Transform());
++    layer()->SetOpacity(1.f);
++  }
+ }
+ 
+ void TabView::OnGestureEvent(ui::GestureEvent* event) {

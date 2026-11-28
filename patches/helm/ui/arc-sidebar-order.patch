@@ -1,0 +1,34 @@
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+@@ -166,14 +166,17 @@
+           base::BindRepeating(
+               &VerticalTabStripRegionView::RecordNewTabButtonPressed,
+               base::Unretained(this))));
++  // Helm (Arc-style sidebar): the New Tab pill sits at the top, above the
++  // pins and today's tabs, and keeps its own height; the list below takes
++  // the rest of the sidebar.
+   bottom_button_container_->SetProperty(
+       views::kFlexBehaviorKey,
+       views::FlexSpecification(views::MinimumFlexSizeRule::kPreferred,
+-                               views::MaximumFlexSizeRule::kUnbounded));
++                               views::MaximumFlexSizeRule::kPreferred));
+   bottom_button_container_->SetProperty(
+       views::kMarginsKey,
+-      gfx::Insets::TLBR(kBottomContainerGap, region_horizontal_padding,
+-                        0, region_horizontal_padding));
++      gfx::Insets::TLBR(0, region_horizontal_padding, kBottomContainerGap * 3,
++                        region_horizontal_padding));
+ 
+   gemini_button_ =
+       content_area_view_->AddChildView(std::make_unique<views::View>());
+@@ -875,8 +878,9 @@
+   std::optional<size_t> bottom_container_index =
+       content_parent->GetIndexOf(bottom_button_container_);
+   CHECK(bottom_container_index.has_value());
++  // Helm: below the New Tab pill (Arc-style sidebar).
+   content_parent->AddChildViewAt(std::move(view),
+-                                 bottom_container_index.value());
++                                 bottom_container_index.value() + 1);
+ 
+   // Pre-set the animation values to the appropriate state.
+   auto* const animation_controller =

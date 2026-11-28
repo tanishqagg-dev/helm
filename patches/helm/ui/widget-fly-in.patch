@@ -1,0 +1,162 @@
+--- /dev/null
++++ b/chrome/browser/ui/views/animations/helm_widget_fly_in.h
+@@ -0,0 +1,27 @@
++// Copyright 2026 Overboard. All rights reserved.
++// Use of this source code is governed by a GPL-3.0 license.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_ANIMATIONS_HELM_WIDGET_FLY_IN_H_
++#define CHROME_BROWSER_UI_VIEWS_ANIMATIONS_HELM_WIDGET_FLY_IN_H_
++
++#include "ui/gfx/geometry/rect.h"
++
++namespace views {
++class Widget;
++}
++
++namespace helm_motion {
++
++// Flies a just-shown widget in from `from_screen_rect` (e.g. the sidebar's
++// New Tab pill) to where it already is, on MOTION.md's `pop` timing: the
++// window starts centred on `from_screen_rect` and travels to its bounds while
++// fading in. Only the window's origin and opacity change, never its size,
++// so web contents inside it don't reflow per frame (on Mac they are an
++// NSView the views compositor can't scale; let the page scale itself in
++// CSS). Reduced motion: a 150 ms fade in place. Safe if the widget closes
++// mid-flight.
++void FlyWidgetIn(views::Widget* widget, const gfx::Rect& from_screen_rect);
++
++}  // namespace helm_motion
++
++#endif  // CHROME_BROWSER_UI_VIEWS_ANIMATIONS_HELM_WIDGET_FLY_IN_H_
+--- /dev/null
++++ b/chrome/browser/ui/views/animations/helm_widget_fly_in.cc
+@@ -0,0 +1,111 @@
++// Copyright 2026 Overboard. All rights reserved.
++// Use of this source code is governed by a GPL-3.0 license.
++
++#include "chrome/browser/ui/views/animations/helm_widget_fly_in.h"
++
++#include <algorithm>
++
++#include "base/memory/raw_ptr.h"
++#include "base/scoped_observation.h"
++#include "base/task/sequenced_task_runner.h"
++#include "chrome/browser/ui/views/animations/helm_motion.h"
++#include "ui/gfx/animation/animation.h"
++#include "ui/gfx/animation/slide_animation.h"
++#include "ui/gfx/animation/tween.h"
++#include "ui/views/animation/animation_delegate_views.h"
++#include "ui/views/widget/widget.h"
++#include "ui/views/widget/widget_observer.h"
++
++namespace helm_motion {
++namespace {
++
++// Reduced motion: a fade in place.
++constexpr base::TimeDelta kFade = base::Milliseconds(150);
++// The window reaches full opacity over the first 40% of the flight.
++constexpr double kFadePortion = 0.4;
++
++// Owns itself; deleted (asynchronously) when the flight ends or the widget
++// goes away.
++class FlyIn : public views::AnimationDelegateViews,
++              public views::WidgetObserver {
++ public:
++  FlyIn(views::Widget* widget, const gfx::Rect& from)
++      : views::AnimationDelegateViews(widget->GetContentsView()),
++        widget_(widget),
++        target_(widget->GetWindowBoundsInScreen()),
++        rich_(gfx::Animation::ShouldRenderRichAnimation()) {
++    observation_.Observe(widget);
++    const gfx::Point center = from.CenterPoint();
++    start_ = gfx::Point(center.x() - target_.width() / 2,
++                        center.y() - target_.height() / 2);
++    animation_.SetSlideDuration(
++        rich_ ? base::Milliseconds(kPop.settle_ms) : kFade);
++    animation_.SetTweenType(gfx::Tween::LINEAR);
++    Apply(0);
++    animation_.Show();
++  }
++
++  // views::AnimationDelegateViews:
++  void AnimationProgressed(const gfx::Animation* animation) override {
++    Apply(animation_.GetCurrentValue());
++  }
++  void AnimationEnded(const gfx::Animation* animation) override {
++    Apply(1);
++    Finish();
++  }
++
++  // views::WidgetObserver:
++  void OnWidgetDestroying(views::Widget* widget) override {
++    widget_ = nullptr;
++    observation_.Reset();
++    Finish();
++  }
++
++ private:
++  void Apply(double t) {
++    if (!widget_) {
++      return;
++    }
++    if (!rich_) {
++      widget_->SetOpacity(static_cast<float>(t));
++      return;
++    }
++    const double p =
++        SpringProgress(kPop, base::Milliseconds(t * kPop.settle_ms));
++    widget_->SetBounds(gfx::Rect(
++        gfx::Point(gfx::Tween::IntValueBetween(p, start_.x(), target_.x()),
++                   gfx::Tween::IntValueBetween(p, start_.y(), target_.y())),
++        target_.size()));
++    widget_->SetOpacity(static_cast<float>(std::min(1.0, t / kFadePortion)));
++  }
++
++  void Finish() {
++    if (finished_) {
++      return;
++    }
++    finished_ = true;
++    animation_.Stop();
++    base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE,
++                                                               this);
++  }
++
++  raw_ptr<views::Widget> widget_;
++  const gfx::Rect target_;
++  gfx::Point start_;
++  const bool rich_;
++  bool finished_ = false;
++  gfx::SlideAnimation animation_{this};
++  base::ScopedObservation<views::Widget, views::WidgetObserver> observation_{
++      this};
++};
++
++}  // namespace
++
++void FlyWidgetIn(views::Widget* widget, const gfx::Rect& from_screen_rect) {
++  if (!widget || from_screen_rect.IsEmpty() || !widget->GetContentsView()) {
++    return;
++  }
++  new FlyIn(widget, from_screen_rect);
++}
++
++}  // namespace helm_motion
+--- a/chrome/browser/ui/views/animations/BUILD.gn
++++ b/chrome/browser/ui/views/animations/BUILD.gn
+@@ -8,6 +8,8 @@
+   sources = [
+     "common_animation_values.h",
+     "helm_motion.h",
++    "helm_widget_fly_in.cc",
++    "helm_widget_fly_in.h",
+     "organizer_panel_animations.cc",
+     "organizer_panel_animations.h",
+     "side_panel_animations.cc",
+@@ -23,4 +25,6 @@
+     "//ui/base/interaction",
+     "//ui/gfx/animation",
+   ]
++
++  deps = [ "//ui/views" ]
+ }
