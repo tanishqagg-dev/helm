@@ -1,0 +1,35 @@
+--- a/chrome/browser/ui/views/omnibox/omnibox_match_cell_view.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_match_cell_view.cc
+@@ -335,16 +335,14 @@
+   } else {
+     content_view_->SetTextWithStyling(match.contents, match.contents_class);
+     // Helm: the right-hand column says where a page is, its site, not the
+-    // path (UI council round 3); a page that's already open says so.
++    // path (UI council round 3). An open tab keeps Chromium's "Switch to
++    // this tab" chip for that.
+     const bool page_row =
+         layout_style_ == LayoutStyle::DEFAULT_NON_SEARCH_SUGGESTION &&
+         !match.description_class.empty() &&
+         (match.description_class[0].style & ACMatchClassification::URL);
+-    if (page_row && match.has_tab_match.value_or(false)) {
++    if (page_row && match.destination_url.has_host()) {
+       description_view_->SetTextWithStyling(
+-          u"Switch to tab", {ACMatchClassification(0, ACMatchClassification::URL)});
+-    } else if (page_row && match.destination_url.has_host()) {
+-      description_view_->SetTextWithStyling(
+           url_formatter::FormatUrlForDisplayOmitSchemePathAndTrivialSubdomains(
+               match.destination_url),
+           {ACMatchClassification(0, ACMatchClassification::URL)});
+--- a/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc
++++ b/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc
+@@ -99,8 +99,10 @@
+     return false;
+   }
+   PrefService* prefs = profile->GetPrefs();
++  // The compact sidebar exists only with the sidebar on the left.
+   return prefs->GetInteger("helium.browser.layout") == 2 &&
+          prefs->GetBoolean("helium.helm.look.compact") &&
++         !prefs->GetBoolean("helium.browser.vertical_right_aligned") &&
+          !prefs->GetBoolean(omnibox::kPreventUrlElisionsInOmnibox) &&
+          !net::IsCertStatusError(GetVisibleSecurityState()->cert_status);
+ }
