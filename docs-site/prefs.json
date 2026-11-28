@@ -123,6 +123,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.look.address_ring",
+   "type": "integer",
+   "default": "0",
+   "values": "0 = Fluid (accent ring with a short sweep as you click in), 1 = Accent (the same ring, no sweep), 2 = System (macOS's focus colour)",
+   "scope": "profile",
+   "page": "pages/address-ring.html",
+   "title": "Address ring",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
    "name": "autofill.profile_enabled",
    "type": "boolean",
    "default": "false",
@@ -399,6 +411,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.look.close_buttons",
+   "type": "integer",
+   "default": "0",
+   "values": "0 = Hover (on the tab under the pointer and the selected tab), 1 = Selected (only the selected tab), 2 = Always",
+   "scope": "profile",
+   "page": "pages/close-buttons.html",
+   "title": "Tab close buttons",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
    "name": "helium.settings.behavior.vertical_collapse_shortcut",
    "type": "boolean",
    "default": "true",
@@ -461,7 +485,7 @@
   {
    "name": "helium.helm.look.compact",
    "type": "boolean",
-   "default": "false",
+   "default": "true",
    "values": "true moves the toolbar and address bar into the top of the tab sidebar",
    "scope": "profile",
    "page": "pages/compact-sidebar.html",
@@ -672,6 +696,18 @@
    "title": "Dynamic layout",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.look.edge_peek",
+   "type": "boolean",
+   "default": "false",
+   "values": "true shows a hidden sidebar when the pointer rests at the window's left edge",
+   "scope": "profile",
+   "page": "pages/edge-peek.html",
+   "title": "Peek at the sidebar from the edge",
+   "settings_path": "helm://settings/appearance",
+   "status": "coming-soon",
    "agents_can_set": true
   },
   {
@@ -1587,6 +1623,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.look.density",
+   "type": "integer",
+   "default": "1",
+   "values": "0 = Compact, 1 = Standard, 2 = Spacious",
+   "scope": "profile",
+   "page": "pages/tab-density.html",
+   "title": "Tab row height",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
    "name": "bookmark_bar.show_tab_groups",
    "type": "boolean",
    "default": "true",
@@ -1715,6 +1763,18 @@
    "page": "pages/third-party-cookies.html",
    "title": "Third-party cookies",
    "settings_path": "helm://settings/cookies",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.look.tint",
+   "type": "integer",
+   "default": "1",
+   "values": "0 = Soft, 1 = Standard, 2 = Rich",
+   "scope": "profile",
+   "page": "pages/tint.html",
+   "title": "Tint",
+   "settings_path": "helm://settings/appearance",
    "status": "shipped",
    "agents_can_set": true
   },

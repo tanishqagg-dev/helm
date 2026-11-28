@@ -5,7 +5,7 @@ synonyms: shortcut tiles, speed dial, most visited, top sites, favourite sites, 
 origin: helm
 status: shipped
 path: helm://newtab
-menu: ⌘T > Customize > Shortcuts
+menu: ⌘T > Customise > Shortcuts
 default: Most visited, shown
 related: new-tab-page, new-tab-background
 order: 2
@@ -17,7 +17,7 @@ The row of site tiles under the search box. It shows your most visited sites, or
 
 ## Steps
 
-1. Press <kbd>⌘T</kbd>, then click **Customize** in the bottom right.
+1. Press <kbd>⌘T</kbd>, then click **Customise** in the bottom right.
 2. Under **Shortcuts**, pick **Most visited** or **My shortcuts**.
 3. To hide the row, turn off **Show shortcuts**.
 
@@ -33,5 +33,6 @@ With **Most visited**, the **⋯** button has **Don't show on this page**. The n
 
 ## Good to know
 
-- **My shortcuts** holds up to 10 sites. **Most visited** shows up to 8.
+- **My shortcuts** holds up to 10 sites. **Most visited** shows six, one per site, with short names. Search results and sign-in pages never show up.
+- Hover over a shortcut to see the page's full title and address.
 - A brand-new profile has no most visited sites yet, so Helm shows sites from your recent history instead.

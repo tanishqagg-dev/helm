@@ -17,7 +17,7 @@ On a small screen, every row of browser counts. These settings give the page mor
 
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Appearance and behavior**.
 2. Pick one or more:
-   - With **Vertical** layout, turn on **Compact sidebar**: no toolbar row above the page. See [[compact-sidebar]].
+   - With **Vertical** layout, keep **Toolbar in the sidebar** on (Helm's default): no toolbar row above the page. See [[compact-sidebar]].
    - With tabs on top, pick the **Compact** layout: tabs and the address bar share one row. See [[browser-layouts]].
    - Turn on **Frameless mode**: the browser's bars hide until you point at the window's edge. See [[frameless-mode]].
 3. Press <kbd>⌃⌘F</kbd> for full screen when you want the whole display.

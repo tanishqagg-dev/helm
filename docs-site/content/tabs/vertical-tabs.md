@@ -1,6 +1,6 @@
 ---
 title: Vertical tabs
-synonyms: new tab button in sidebar, new tab row, sidebar tabs, tabs on the side, side tabs, tab sidebar, arc style, arc tabs, edge vertical tabs, tabs on the left, tab list, turn off vertical tabs, tabs on top, horizontal tabs, move tabs back to the top
+synonyms: swipe to close, newest tabs on top, arc sidebar, new tab button in sidebar, new tab row, sidebar tabs, tabs on the side, side tabs, tab sidebar, arc style, arc tabs, edge vertical tabs, tabs on the left, tab list, turn off vertical tabs, tabs on top, horizontal tabs, move tabs back to the top
 origin: helium
 status: shipped
 path: helm://settings/appearance
@@ -8,7 +8,7 @@ menu: Settings > Appearance and behavior > Layout > Browser layout > Vertical
 default: Vertical
 helm: Helm starts with vertical tabs. Helium and Chrome put tabs on top.
 pref: helium.browser.layout | integer | 2 | 0 = Classic, 1 = Compact, 2 = Vertical, 3 = Dynamic
-related: browser-layouts, compact-sidebar, vertical-tabs-on-right, collapse-sidebar, expand-tabs-on-hover
+related: clear-todays-tabs, compact-sidebar, browser-layouts, compact-sidebar, vertical-tabs-on-right, collapse-sidebar, expand-tabs-on-hover
 order: 1
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts:14
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.ts
@@ -17,9 +17,11 @@ source: chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc:722
 source: chrome/browser/ui/views/frame/system_menu_model_builder.cc:186
 source: patches/helm/core/helm-prefs-and-sidebar-default.patch
 source: patches/helm/ui/new-tab-row.patch
+source: patches/helm/ui/swipe-to-close.patch
+source: patches/helm/command/card-flies-in-and-arc-order.patch
 ---
 
-Your tabs sit in a sidebar on the left of the window instead of in a row along the top. The toolbar and address bar stay in a row across the top.
+Your tabs sit in a sidebar on the left of the window instead of in a row along the top. By default the toolbar and address bar sit at the top of the sidebar too, so the page gets the full height.
 
 [[figure:layout-vertical]]
 
@@ -33,6 +35,9 @@ To put tabs back on top, pick **Classic** instead. See [[browser-layouts]] for t
 
 ## Good to know
 
+- The sidebar runs, top to bottom: the toolbar, the **New Tab** pill, your pinned tabs, then today's tabs, newest first. A new tab goes to the top of today's tabs; a tab opened from a link goes next to the page it came from.
+- To close a tab, swipe left on its row with two fingers. A short swipe springs back.
+- **Clear**, above today's tabs, closes them all and keeps your pins. See [[clear-todays-tabs]].
 - The **New Tab** row in the sidebar opens a new tab, like <kbd>⌘T</kbd>. When the sidebar is wide, the row shows the shortcut.
 - Drag the sidebar's edge to change its width. It goes from 160 to 400 pixels. Drag it narrower than about 100 pixels and it collapses to a strip of icons. See [[collapse-sidebar]].
 - Each window remembers its own sidebar width and whether it's collapsed.

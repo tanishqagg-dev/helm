@@ -15,6 +15,7 @@ source: chrome/browser/ui/tabs/tab_strip_model.cc:4635
 source: chrome/browser/ui/browser_command_controller.cc:827
 source: chrome/browser/ui/cocoa/tab_menu_bridge.h
 source: chrome/browser/ui/cocoa/main_menu_builder.mm:557
+source: patches/helm/omnibox/open-tabs-first.patch
 ---
 
 Move to another tab without the mouse: by its place in the window, one step at a time, or by searching for it.
@@ -41,6 +42,7 @@ With vertical tabs, the next tab is the one below. <kbd>⌃PgDn</kbd> and <kbd>�
 ## By name
 
 - Press <kbd>⌘⇧A</kbd>, or choose **Tabs** > **Search Tabs…**, and type part of the tab's title.
+- Or type part of the tab's title or site in the address bar. Tabs you already have open show right under the first suggestion.
 - Or press <kbd>⌘E</kbd> to open Helm's command bar and type part of the title or site of a tab in this window. See [[command-bar]].
 - The bottom of the **Tabs** menu lists every tab in the window. Click one to switch to it.
 

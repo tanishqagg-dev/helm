@@ -31,12 +31,18 @@ source: chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
 | **Accent colour** | Violet, Signal, Rose, Ember, Sun, Mint, Ocean, Slate, Ink, or any colour | [[accent-colour]] |
 | **Colour style** | Tonal, Neutral, Vibrant, Expressive | [[colour-style]] |
 | **Grayscale** | On or off | [[grayscale]] |
+| **Tint** | Soft, Standard, Rich | [[tint]] |
+| **Density** | Compact, Standard, Spacious | [[tab-density]] |
 | **Corners** | Sharp, Standard, Round | [[corner-style]] |
+| **Address ring** | Fluid, Accent, System | [[address-ring]] |
+| **Close buttons** | Hover, Selected, Always | [[close-buttons]] |
 | **Toolbar buttons** | Back and forward, Reload, Extensions, Media controls, Profile, Menu | [[hide-toolbar-buttons]] |
 | **App icon** | Glow, Midnight, Paper, Ember, Ocean, Mono | [[app-icon]] |
+| **Toolbar in the sidebar** | On or off (vertical tabs) | [[compact-sidebar]] |
+| **Peek at the sidebar from the edge** | On or off | [[edge-peek]] |
 | **Command bar** | On or off (<kbd>⌘E</kbd>) | [[command-bar]] |
 | **New tabs open as a search card** | On or off (<kbd>⌘T</kbd>) | [[new-tab-search-card]] |
 
 ## Still to come
 
-Tab and address bar styles. See [[tab-style]] and [[address-bar-style]].
+**Peek at the sidebar from the edge** is saved now and takes effect in a coming update. Tab and address bar styles are planned too. See [[tab-style]] and [[address-bar-style]].

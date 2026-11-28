@@ -1,7 +1,7 @@
 ---
 title: Accent colour
 kind: setting
-synonyms: accent color, change colours, change colors, theme colour, tint, highlight colour, colour of tabs, custom colour, brand colour, make helm blue, make helm purple, colourful
+synonyms: gradient window, arc gradient, accent color, change colours, change colors, theme colour, tint, highlight colour, colour of tabs, custom colour, brand colour, make helm blue, make helm purple, colourful
 origin: helm
 status: shipped
 path: helm://settings/appearance
@@ -13,6 +13,7 @@ order: 1
 source: patches/helm/look/make-helm-yours.patch
 source: chrome/browser/themes/theme_service.cc:325
 source: patches/helm/look/colour-by-default.patch
+source: patches/helm/look/arc-gradient.patch
 ---
 
 Pick a colour and Helm recolours its tabs, toolbar, menus and its own pages to match. Helm starts with Violet. **Ink** is the colourless grey look.
@@ -25,6 +26,7 @@ Pick a colour and Helm recolours its tabs, toolbar, menus and its own pages to m
 
 ## Good to know
 
+- With a colour picked, the window is one soft gradient of it, warmer at the top and cooler at the bottom. **Ink** and image themes keep a flat window.
 - Picking a colour turns **Grayscale** off so the colour shows. Picking **Ink** turns it on. See [[grayscale]].
 - Resetting the theme puts Violet back.
 - **Colour style** sets how strongly the colour tints Helm. See [[colour-style]].

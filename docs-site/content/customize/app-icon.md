@@ -27,7 +27,7 @@ Pick one of six Helm icons for the Dock and the app switcher. The change shows a
 2. Click **Appearance and behavior**.
 3. Under **Make Helm yours**, next to **App icon**, click **Glow**, **Midnight**, **Paper**, **Ember**, **Ocean** or **Mono**.
 
-The new tab page has the same choice: press <kbd>⌘T</kbd>, click **Customize**, and pick under **App icon**. Or press <kbd>⌘E</kbd> and type `app icon`.
+The new tab page has the same choice: press <kbd>⌘T</kbd>, click **Customise**, and pick under **App icon**. Or press <kbd>⌘E</kbd> and type `app icon`.
 
 ## Good to know
 

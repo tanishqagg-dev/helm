@@ -1,6 +1,6 @@
 ---
 title: Address bar options
-synonyms: fluid ring, glowing address bar, rainbow border, address bar glow, center the address bar, centered url bar, centre address bar, address bar in the middle, loading bar, progress bar, page loading indicator, loading line, hide loading progress, omnibox options, url bar settings, make the address bar smaller
+synonyms: fluid ring, address bar ring, address bar glow, center the address bar, centered url bar, centre address bar, address bar in the middle, loading bar, progress bar, page loading indicator, loading line, hide loading progress, omnibox options, url bar settings, make the address bar smaller
 origin: helium
 status: shipped
 path: helm://settings/appearance
@@ -37,7 +37,7 @@ The address bar gets narrower and sits in the middle of the toolbar.
 
 ## Good to know
 
-- The thin coloured line around the address bar is Helm's fluid ring. It stays still until you hover, turns slowly while you point at it, and blooms when you click in and type. It has no setting.
+- When you click in the address bar, a ring in your accent colour appears around it. Choose how it looks with **Address ring**. See [[address-ring]].
 - **Centered address bar** is hidden in the [[compact-layout|Compact]] layout, which already uses a short address bar.
 - To show only the site name in the address bar, or always the whole address, see [[address-bar-url]].
 - To put the address bar inside the tab sidebar, see [[compact-sidebar]].

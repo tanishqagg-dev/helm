@@ -9,6 +9,7 @@ related: open-settings, what-helm-changes
 order: 3
 source: patches/helm/core/rebrand-helium-to-helm.patch
 source: chrome/common/webui_url_constants.h
+source: patches/helm/omnibox/calmer-results.patch
 ---
 
 Helm's own pages start with `helm://`. Type one into the address bar to open it. The `chrome://` form of each address still works and opens the same page.
@@ -31,3 +32,4 @@ Helm's own pages start with `helm://`. Type one into the address bar to open it.
 
 ## Good to know
 
+- The address bar suggests these pages only once you type `helm:`. Typing a word like "hel" shows your own tabs and history first.

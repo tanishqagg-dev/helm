@@ -12,6 +12,7 @@ order: 13
 source: chrome/browser/resources/settings/appearance_page/appearance_behavior_page.html:5
 source: chrome/browser/ui/browser_ui_prefs.cc:133
 source: chrome/browser/ui/tabs/tab_strip_model.cc:1848
+source: patches/helm/command/card-flies-in-and-arc-order.patch
 ---
 
 Makes a new tab (<kbd>⌘T</kbd> or the new tab button) open right after the tab you're on, instead of at the end of your tabs.
@@ -24,4 +25,5 @@ Makes a new tab (<kbd>⌘T</kbd> or the new tab button) open right after the tab
 
 ## Good to know
 
+- With vertical tabs, a new tab (<kbd>⌘T</kbd>, **File** > **New Tab** or the **New Tab** pill) always goes to the top of today's tabs, like Arc. Tabs opened from links still follow Chromium's placement.
 - Links you open from a page already open next to it. This setting only changes where blank new tabs go.

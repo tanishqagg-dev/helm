@@ -5,7 +5,7 @@ synonyms: glow keeps moving, battery, aurora pauses, new tab wallpaper, my own p
 origin: helm
 status: shipped
 path: helm://newtab
-menu: ⌘T > Customize > Background
+menu: ⌘T > Customise > Background
 default: Follows your Mac: Paper in light mode, Aurora in dark mode
 related: new-tab-page, light-and-dark
 order: 3
@@ -19,7 +19,7 @@ The new tab page has four backgrounds: Aurora, the moving Helm glow; Plain; Pape
 
 ## Steps
 
-1. Press <kbd>⌘T</kbd>, then click **Customize** in the bottom right.
+1. Press <kbd>⌘T</kbd>, then click **Customise** in the bottom right.
 2. Under **Background**, click **Aurora**, **Plain**, **Paper** or **Your photo**.
 3. For **Your photo**, pick a picture from your Mac. Use **Change photo** or **Remove** to swap or drop it.
 

@@ -20,4 +20,4 @@ Two separate things: put Helm's settings back to their defaults, and delete what
 
 ## Good to know
 
-- Neither resets the new tab page's background and shortcuts. Use **Reset to default** in its **Customize** panel. See [[new-tab-page]].
+- Neither resets the new tab page's background and shortcuts. Use **Reset to default** in its **Customise** panel. See [[new-tab-page]].

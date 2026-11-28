@@ -16,6 +16,7 @@ source: components/bookmarks/common/bookmark_bar_visibility_state.h:15
 source: components/search/ntp_features.cc:333
 source: chrome/browser/ui/cocoa/main_menu_builder.mm:298
 source: chrome/browser/ui/cocoa/accelerators_cocoa.mm:54
+source: patches/helm/ui/council-ntp-bookmark-bar.patch
 ---
 
 The bookmarks bar is a row of your bookmarks under the toolbar. You choose whether it shows on every page, only on the new tab page, or never.
@@ -28,6 +29,7 @@ The bookmarks bar is a row of your bookmarks under the toolbar. You choose wheth
 
 ## Good to know
 
+- With vertical tabs, the bar shows only if you turn it on. It doesn't appear on its own above the new tab page, because the sidebar already holds your favourites.
 - <kbd>⌘⇧B</kbd>, or **View** > **Always Show Bookmarks Bar** in the menu bar, turns "always show" on and off.
 - The bar is hidden while the [[compact-sidebar]] is showing.
 - Saved tab groups can show in the bar too. See [[tab-groups]].
