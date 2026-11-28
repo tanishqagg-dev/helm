@@ -163,9 +163,12 @@ async function screenshot(tabId) {
   }
 }
 
-// Sites with hidden-item rules get prehide.css at document_start, which keeps
-// the page invisible until hide.js has read its rules (an async storage read
-// that otherwise loses the race with first paint). Kept in sync with storage.
+// Helm Core puts nothing into pages by default: cookie banners and nags are
+// uBlock's annoyance lists, and the command bar injects its scripts on demand.
+// Only sites with hidden-item rules get scripts on every visit: prehide.css at
+// document_start keeps the page invisible until hide.js has read its rules (an
+// async storage read that otherwise loses the race with first paint). Kept in
+// sync with storage.
 const PREHIDE_ID = 'helm-prehide'
 async function syncPrehide() {
   const stored = await chrome.storage.local.get(null)
@@ -177,7 +180,7 @@ async function syncPrehide() {
     if (existing) await chrome.scripting.unregisterContentScripts({ ids: [PREHIDE_ID] })
     return
   }
-  const script = { id: PREHIDE_ID, matches, css: ['prehide.css'], runAt: 'document_start', allFrames: false, persistAcrossSessions: true }
+  const script = { id: PREHIDE_ID, matches, css: ['prehide.css'], js: ['hide-rules.js', 'hide.js', 'content.js'], runAt: 'document_start', allFrames: false, persistAcrossSessions: true }
   if (existing) await chrome.scripting.updateContentScripts([script])
   else await chrome.scripting.registerContentScripts([script])
 }

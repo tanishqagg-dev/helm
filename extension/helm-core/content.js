@@ -5,16 +5,16 @@
   const state = () => ({
     hidden: globalThis.helmHide.count(),
     revealed: globalThis.helmHide.revealed(),
-    cleaned: globalThis.helmClean.count(),
-    cleanOn: globalThis.helmClean.enabled()
+    cleaned: globalThis.helmClean?.count() ?? 0,
+    cleanOn: globalThis.helmClean?.enabled() ?? false
   })
   const handlers = {
     state: () => state(),
     pick: () => { globalThis.helmHide.pick() },
     reveal: () => { globalThis.helmHide.toggleReveal() },
     forget: () => globalThis.helmHide.forget(),
-    'clean-toggle': () => globalThis.helmClean.toggle(),
-    'clean-undo': () => globalThis.helmClean.undo()
+    'clean-toggle': () => globalThis.helmClean?.toggle(),
+    'clean-undo': () => globalThis.helmClean?.undo()
   }
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     // Only extension pages (the command bar) talk to this script; sender.tab is unset for them.

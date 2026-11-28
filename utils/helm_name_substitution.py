@@ -29,6 +29,9 @@ import name_substitution_utils as util  # noqa: E402
 # Applied at import time so ProcessPoolExecutor workers (spawned, not forked,
 # on macOS) re-import this module and get the same rules.
 util.REPLACEMENT_REGEXES = [(re.compile(a), b) for a, b in [
+    # the About page's copyright line names Helm's maker, and keeps the credit
+    (r'(?<!Overboard and )\bThe Helium Authors\b',
+     'Overboard and The Helium_unreplace Authors'),
     # keep attribution to the upstream project intact
     (r'Helium Authors', 'Helium_unreplace Authors'),
     (r'based on Helium', 'based on Helium_unreplace'),
@@ -46,7 +49,9 @@ def replacement_sanity():
         ('Helium', 'Helm'),
         ('Welcome to Helium!', 'Welcome to Helm!'),
         ('helium://settings', 'helm://settings'),
-        ('Copyright The Helium Authors', 'Copyright The Helium Authors'),
+        ('Copyright 2026 The Helium Authors. All rights reserved.',
+         'Copyright 2026 Overboard and The Helium Authors. All rights reserved.'),
+        ('Overboard and The Helium Authors', 'Overboard and The Helium Authors'),
         ('HeliumServices', 'HeliumServices'),
     ]
     for before, after in cases:

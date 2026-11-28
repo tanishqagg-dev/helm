@@ -53,21 +53,6 @@
       "description": "Show or hide the agent panel"
     }
   },
-  "content_scripts": [
-    {
-      "matches": [
-        "http://*/*",
-        "https://*/*"
-      ],
-      "js": [
-        "hide-rules.js",
-        "hide.js",
-        "clean.js",
-        "content.js"
-      ],
-      "run_at": "document_start"
-    }
-  ],
   "icons": {
     "16": "icons/helm-16.png",
     "32": "icons/helm-32.png",
