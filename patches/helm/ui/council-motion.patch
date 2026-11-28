@@ -1,0 +1,73 @@
+--- a/chrome/browser/ui/views/animations/helm_motion.h
++++ b/chrome/browser/ui/views/animations/helm_motion.h
+@@ -6,18 +6,32 @@
+ 
+ // Helm's motion tokens (helm/design/prototype/MOTION.md): five springs and
+ // four fixed curves. Springs are evaluated analytically, so a retargeted
+-// spring keeps its velocity. Header-only on purpose: it has no dependencies
+-// beyond <cmath> and base/time, so any views file can use it.
++// spring keeps its velocity. Header-only on purpose, so any views file can
++// use it.
+ 
+ #include <algorithm>
+ #include <cmath>
+ 
+ #include "base/time/time.h"
++#include "ui/gfx/animation/animation.h"
+ #include "ui/gfx/animation/tween.h"
+ #include "ui/gfx/geometry/cubic_bezier.h"
++#include "ui/views/layout/helm_corner_style.h"
+ 
+ namespace helm_motion {
+ 
++// Look > Motion (`helium.helm.look.motion`), under the system's Reduce
++// Motion. ShouldAnimate(): anything moves or fades at all (not Off).
++// ShouldTravel(): things may slide, spring and sweep (System only; Subtle
++// keeps short fades).
++inline bool ShouldAnimate() {
++  return gfx::Animation::ShouldRenderRichAnimation() &&
++         views::GetHelmMotion() != 2;
++}
++inline bool ShouldTravel() {
++  return ShouldAnimate() && views::GetHelmMotion() == 0;
++}
++
+ struct SpringSpec {
+   double stiffness;
+   double damping;
+--- a/chrome/browser/ui/views/animations/helm_widget_fly_in.cc
++++ b/chrome/browser/ui/views/animations/helm_widget_fly_in.cc
+@@ -33,7 +33,7 @@
+       : views::AnimationDelegateViews(widget->GetContentsView()),
+         widget_(widget),
+         target_(widget->GetWindowBoundsInScreen()),
+-        rich_(gfx::Animation::ShouldRenderRichAnimation()) {
++        rich_(ShouldTravel()) {
+     observation_.Observe(widget);
+     const gfx::Point center = from.CenterPoint();
+     start_ = gfx::Point(center.x() - target_.width() / 2,
+@@ -102,7 +102,9 @@
+ }  // namespace
+ 
+ void FlyWidgetIn(views::Widget* widget, const gfx::Rect& from_screen_rect) {
+-  if (!widget || from_screen_rect.IsEmpty() || !widget->GetContentsView()) {
++  // Look > Motion: Off shows the window as it is.
++  if (!widget || from_screen_rect.IsEmpty() || !widget->GetContentsView() ||
++      !ShouldAnimate()) {
+     return;
+   }
+   new FlyIn(widget, from_screen_rect);
+--- a/chrome/browser/ui/views/frame/helm_chrome_reveal.cc
++++ b/chrome/browser/ui/views/frame/helm_chrome_reveal.cc
+@@ -95,8 +95,9 @@
+     started_ = true;
+     fallback_.Stop();
+     Observe(nullptr);
+-    if (!gfx::Animation::ShouldRenderRichAnimation()) {
+-      // Reduced motion: everything in place at once, the chrome crossfades.
++    if (!helm_motion::ShouldTravel()) {
++      // Reduced motion (or Look > Motion: Subtle/Off): everything in place at
++      // once, the chrome crossfades.
+       done_ = true;
+       browser_view_->InvalidateLayout();
+       for (views::View* child : browser_view_->children()) {

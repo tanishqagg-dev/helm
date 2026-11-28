@@ -1,6 +1,17 @@
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-@@ -1227,9 +1227,8 @@
+@@ -1188,7 +1188,9 @@
+       helm_layout_controller->IsCompactSidebarEnabled() &&
+       layout_data_->tab_strip_type == TabStripType::kVertical &&
+       !zen.enabled && !delegate().IsVerticalTabStripCollapsed() &&
+-      !vertical_tab_strip_bounds.IsEmpty() &&
++      // With the sidebar on the right the traffic lights would sit over the
++      // page, so the toolbar stays across the top (UI council round 4).
++      !vertical_right_aligned && !vertical_tab_strip_bounds.IsEmpty() &&
+       IsParentedTo(views().top_container, views().browser_view);
+   if (compact_sidebar) {
+     auto& top_container_layout =
+@@ -1227,9 +1229,8 @@
        top_container_layout.AddChild(views().top_container_separator,
                                      gfx::Rect(), false);
      }
@@ -12,7 +23,7 @@
    }
  
    // When the tabstrip isn't at the top or in constrained widths, the top
-@@ -1518,9 +1517,13 @@
+@@ -1518,9 +1519,13 @@
    // especially obvious in split view, where turning the separator off provides
    // the required top padding.
    const auto& separator_info = layout_data_->separator_info;
@@ -27,7 +38,7 @@
            (infobar_visible || !zen.enabled || zen.TopChromeVisible()));
  
    // Updating the top, left and right insets for contents container view when
-@@ -1927,18 +1930,15 @@
+@@ -1927,18 +1932,15 @@
      return;
    }
  

@@ -95,7 +95,7 @@
  
 --- a/chrome/browser/ui/views/location_bar/helm_fluid_ring.cc
 +++ b/chrome/browser/ui/views/location_bar/helm_fluid_ring.cc
-@@ -5,82 +5,33 @@
+@@ -5,84 +5,35 @@
  
  #include <algorithm>
  #include <array>
@@ -187,8 +187,11 @@
 -}
 -
  bool RichAnimations() {
-   return gfx::Animation::ShouldRenderRichAnimation();
+-  return gfx::Animation::ShouldRenderRichAnimation();
++  return helm_motion::ShouldAnimate();
  }
+ 
+ }  // namespace
 @@ -113,9 +64,9 @@
    SetPaintToLayer();
    layer()->SetFillsBoundsOpaquely(false);
@@ -232,7 +235,7 @@
  void HelmFluidRing::SetFocused(bool focused) {
    focused_ = focused;
    SetState(focused_ ? State::kFocus : hovered_ ? State::kHover : State::kRest);
-@@ -157,62 +91,44 @@
+@@ -157,62 +91,45 @@
    SetState(focused_ ? State::kFocus : hovered_ ? State::kHover : State::kRest);
  }
  
@@ -259,7 +262,8 @@
 -  if (!GetWidget() || !GetWidget()->ShouldPaintAsActive()) {
 -    return 0;
 +  const base::TimeTicks now = base::TimeTicks::Now();
-+  if (state == State::kFocus && style_ == Style::kFluid) {
++  if (state == State::kFocus && style_ == Style::kFluid &&
++      helm_motion::ShouldTravel()) {
 +    // The one flourish: the sweep settles into the solid ring.
 +    settle_.To(0, base::TimeDelta(), now);
 +    settle_.To(1, kSettle, now);
@@ -318,7 +322,7 @@
    compositor_ = GetWidget()->GetCompositor();
    compositor_->AddAnimationObserver(this);
  }
-@@ -226,7 +142,10 @@
+@@ -226,7 +143,10 @@
  }
  
  void HelmFluidRing::OnAnimationStep(base::TimeTicks timestamp) {
@@ -330,7 +334,7 @@
  }
  
  void HelmFluidRing::OnCompositingShuttingDown(ui::Compositor* compositor) {
-@@ -237,63 +156,73 @@
+@@ -237,63 +157,73 @@
    StopTicking();
  }
  
@@ -450,23 +454,46 @@
    canvas->DrawRoundRect(ring_rect, std::max(0.f, radius - width / 2), ring);
 --- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
 +++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
-@@ -5,6 +5,7 @@
+@@ -5,6 +5,10 @@
  #include "chrome/browser/ui/views/location_bar/location_bar_view.h"
  
  #include "chrome/browser/ui/views/location_bar/helm_fluid_ring.h"
++#include "ui/base/class_property.h"
++#include "ui/gfx/color_utils.h"
++#include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
 +#include "chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.h"
  
  #include <algorithm>
  #include <array>
-@@ -200,6 +201,40 @@
+@@ -198,6 +202,64 @@
+     }
+   }
    return nullptr;
- }
- 
++}
++
++// Helm: whether the pointer is over the address pill (OnOmniboxHovered).
++DEFINE_UI_CLASS_PROPERTY_KEY(bool, kHelmPillHoveredKey, false)
++
++// Helm: the compact sidebar's address pill (the toolbar inside the expanded
++// sidebar), which shows just the site at rest.
++bool IsHelmCompactPill(BrowserWindowInterface* browser) {
++  if (!browser ||
++      !browser->GetProfile()->GetPrefs()->GetBoolean(
++          "helium.helm.look.compact")) {
++    return false;
++  }
++  auto* vertical_tabs = tabs::VerticalTabStripStateController::From(browser);
++  return vertical_tabs && vertical_tabs->ShouldDisplayVerticalTabs() &&
++         !vertical_tabs->IsCollapsed() &&
++         !vertical_tabs->IsTabStripRightAligned();
++}
++
 +// Helm: Look settings (UI council round 1) that views read as globals.
 +void InvalidateLayoutDeep(views::View* view) {
 +  if (auto* new_tab = views::AsViewClass<VerticalNewTabButton>(view)) {
 +    new_tab->SetPreferredSize(
 +        gfx::Size(-1, GetLayoutConstant(LayoutConstant::kVerticalTabHeight)));
++    new_tab->SetVisible(views::GetHelmNewTabRow());
 +  }
 +  view->InvalidateLayout();
 +  for (views::View* child : view->children()) {
@@ -483,6 +510,9 @@
 +  views::SetHelmCloseButtons(
 +      prefs->GetInteger("helium.helm.look.close_buttons"));
 +  views::SetHelmTint(prefs->GetInteger("helium.helm.look.tint"));
++  views::SetHelmMotion(prefs->GetInteger("helium.helm.look.motion"));
++  views::SetHelmFavourites(prefs->GetInteger("helium.helm.look.favourites"));
++  views::SetHelmNewTabRow(prefs->GetBoolean("helium.helm.look.new_tab_row"));
 +  if (HelmFluidRing* ring = HelmRingOf(location_bar)) {
 +    ring->SetStyle(static_cast<HelmFluidRing::Style>(std::clamp(
 +        prefs->GetInteger("helium.helm.look.address_ring"), 0, 2)));
@@ -494,31 +524,97 @@
 +  InvalidateLayoutDeep(widget->GetRootView());
 +  // Repaints the gradient at the new tint.
 +  widget->ThemeChanged();
-+}
-+
- int IncrementalMinimumWidth(const views::View* view) {
-   return (view && view->GetVisible()) ? view->GetMinimumSize().width() : 0;
++  // Re-elides the address (site only in the compact pill) and re-decides the
++  // page actions.
++  location_bar->Update(nullptr);
  }
-@@ -592,6 +627,18 @@
-   // Helm: the fluid ring around the address pill (MOTION.md).
+ 
+ int IncrementalMinimumWidth(const views::View* view) {
+@@ -593,6 +655,20 @@
    if (!is_popup_mode_) {
      AddChildView(std::make_unique<HelmFluidRing>());
-+  }
+   }
 +  if (browser_ && pref_registrar_) {
 +    PrefService* const prefs = browser_->GetProfile()->GetPrefs();
 +    for (const char* pref :
 +         {"helium.helm.look.density", "helium.helm.look.close_buttons",
-+          "helium.helm.look.tint", "helium.helm.look.address_ring"}) {
++          "helium.helm.look.tint", "helium.helm.look.address_ring",
++          "helium.helm.look.compact", "helium.helm.look.motion",
++          "helium.helm.look.favourites", "helium.helm.look.new_tab_row"}) {
 +      pref_registrar_->Add(
 +          pref, base::BindRepeating(&ApplyHelmLook, base::Unretained(this),
 +                                    base::Unretained(prefs),
 +                                    /*refresh=*/true));
 +    }
 +    ApplyHelmLook(this, prefs, /*refresh=*/false);
-   }
++  }
  
    is_initialized_ = true;
-@@ -2232,12 +2279,6 @@
+ }
+@@ -1413,6 +1489,14 @@
+     return true;
+   }
+ 
++  // Helm: the compact pill shows just the site at rest; its page actions
++  // (install, bookmark) appear on hover or focus (UI council round 1:
++  // Astra F9, Opus F14).
++  if (IsHelmCompactPill(browser_) && !GetProperty(kHelmPillHoveredKey) &&
++      !omnibox_view_->HasFocus()) {
++    return true;
++  }
++
+   // Also hide them if the popup is open for any other reason, e.g. ZeroSuggest,
+   // except under the full WebUI popup, which keeps the focused look. The page
+   // action icons are not relevant to the displayed suggestions.
+@@ -1517,6 +1601,23 @@
+   SkColor normal = color_provider->GetColor(kColorLocationBarBackground);
+   SkColor hovered =
+       color_provider->GetColor(kColorLocationBarBackgroundHovered);
++
++  // Helm: with the sidebar the field at rest is a translucent tint over the
++  // window's gradient, not an opaque slab; it turns solid while you edit
++  // (UI council round 4, A).
++  auto* const vertical_tabs =
++      browser_ ? tabs::VerticalTabStripStateController::From(browser_.get())
++               : nullptr;
++  const bool helm_translucent =
++      !is_popup_mode_ && !high_contrast && vertical_tabs &&
++      vertical_tabs->ShouldDisplayVerticalTabs();
++  const bool helm_dark =
++      color_utils::IsDark(color_provider->GetColor(ui::kColorFrameActive));
++  if (helm_translucent) {
++    const SkColor ink = helm_dark ? SK_ColorWHITE : SK_ColorBLACK;
++    normal = SkColorSetA(ink, helm_dark ? 0x14 : 0x0D);
++    hovered = SkColorSetA(ink, helm_dark ? 0x1F : 0x14);
++  }
+ 
+   background_color_ = gfx::Tween::ColorValueBetween(opacity, normal, hovered);
+   if (is_caret_visible) {
+@@ -1545,6 +1646,10 @@
+     // but still contains in-progress user input, a unique border color will be
+     // applied.
+     border_color = color_provider->GetColor(kColorLocationBarBorderOnMismatch);
++  } else if (helm_translucent && !is_caret_visible) {
++    // A 1 px edge so the translucent field still reads as a field.
++    border_color =
++        SkColorSetA(helm_dark ? SK_ColorWHITE : SK_ColorBLACK, 0x1A);
+   }
+ 
+   if (is_popup_mode_) {
+@@ -1561,7 +1666,11 @@
+ 
+   // The divider between indicators and request chips should have the same color
+   // as the omnibox.
+-  permission_dashboard_view_->SetDividerBackgroundColor(background_color_);
++  permission_dashboard_view_->SetDividerBackgroundColor(
++      color_utils::GetResultingPaintColor(
++          background_color_,
++          SkColorSetA(color_provider->GetColor(ui::kColorFrameActive),
++                      SK_AlphaOPAQUE)));
+ 
+   SchedulePaint();
+ }
+@@ -2232,12 +2341,6 @@
    InvalidateLayout();
    SchedulePaint();
    UpdateChipVisibility();
@@ -531,3 +627,44 @@
    // The AI mode page action visibility depends on whether or not
    // user text has been entered into the omnibox, so refresh the icon on
    // changes.
+@@ -2270,6 +2373,12 @@
+   // The AI mode page action should only be visible when the omnibox
+   // is focused, so if there is a change in focus, refresh the icon.
+   RefreshAiModePageAction();
++
++  if (IsHelmCompactPill(browser_)) {
++    RefreshPageActionContainerViewAndIconsVisibility(
++        ShouldHidePageActionIcons());
++    OnChanged();
++  }
+ }
+ 
+ void LocationBarView::OpenOmniboxPopup(bool query_zps) {
+@@ -2297,6 +2406,12 @@
+   RefreshAiModePageAction();
+ 
+   location_icon_view_->Update(false, false);
++
++  if (IsHelmCompactPill(browser_)) {
++    RefreshPageActionContainerViewAndIconsVisibility(
++        ShouldHidePageActionIcons());
++    OnChanged();
++  }
+ }
+ 
+ bool LocationBarView::IsFullWebUiOmniboxReady() const {
+@@ -2307,6 +2422,14 @@
+ void LocationBarView::OnOmniboxHovered(bool is_hovering) {
+   if (HelmFluidRing* ring = HelmRingOf(this)) {
+     ring->SetHovered(is_hovering);
++  }
++  if (GetProperty(kHelmPillHoveredKey) != is_hovering) {
++    SetProperty(kHelmPillHoveredKey, is_hovering);
++    if (IsHelmCompactPill(browser_)) {
++      RefreshPageActionContainerViewAndIconsVisibility(
++          ShouldHidePageActionIcons());
++      OnChanged();
++    }
+   }
+   if (is_hovering) {
+     // Only show the hover animation when omnibox is in unfocused steady state.

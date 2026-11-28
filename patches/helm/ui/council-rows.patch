@@ -27,7 +27,15 @@
  
  #include <algorithm>
  #include <cmath>
-@@ -375,6 +380,11 @@
+@@ -38,6 +43,7 @@
+ #include "chrome/browser/ui/views/frame/themed_background.h"
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
+ #include "chrome/browser/ui/views/tabs/common/helm_tab_pills.h"
++#include "ui/views/layout/helm_corner_style.h"
+ #include "chrome/browser/ui/views/tabs/common/helm_tab_wake.h"
+ #include "ui/gfx/geometry/transform.h"
+ #include "ui/compositor/layer_animator.h"
+@@ -375,6 +381,11 @@
    }
  
    title_->SetProperty(views::kElementIdentifierKey, kVerticalTabTitleElementId);
@@ -39,7 +47,21 @@
    SetProperty(views::kElementIdentifierKey, kTabElementId);
    // Layout manager must be set after child views are created because the
    // vertical layout stores pointers to those children.
-@@ -593,6 +603,21 @@
+@@ -588,11 +599,35 @@
+ }
+ 
+ void TabView::Layout(PassKey) {
++  // Helm: sidebar titles follow Look > Density (12/13/14 pt; UI council
++  // round 4, L).
++  if (orientation_ == TabStripOrientation::kVertical) {
++    const int delta = views::GetHelmSidebarDensity() - 1;
++    const gfx::FontList& base = views::Label::GetDefaultFontList();
++    if (title_->font_list().GetFontSize() != base.GetFontSize() + delta) {
++      title_->SetFontList(base.DeriveWithSizeDelta(delta));
++    }
++  }
+   LayoutSuperclass<views::View>(this);
+   if (helm_wake_) {
      helm_wake_->SetBoundsRect(GetLocalBounds());
      helm_wake_->SetCornerRadius(
          GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius));
@@ -61,7 +83,7 @@
    }
    alert_indicator_->UpdateAlertIndicatorAnimation();
    // Click-to-mute depends on the tab width and the close button, which can
-@@ -685,6 +710,10 @@
+@@ -685,6 +720,10 @@
    const ui::ListSelectionModel original_selection_model =
        controller->GetSelectionModel();
  
@@ -72,7 +94,7 @@
    if (event.IsOnlyLeftMouseButton() ||
        (event.IsOnlyRightMouseButton() && event.flags() & ui::EF_FROM_TOUCH)) {
      // Changing the selection may cause our bounds to change. If that happens
-@@ -960,8 +989,86 @@
+@@ -960,10 +999,88 @@
    }
  
    tab_styling()->PaintTab(canvas);
@@ -117,8 +139,8 @@
 +      gfx::RectF(center.x() - kPlateSize / 2.f, center.y() - kPlateSize / 2.f,
 +                 kPlateSize, kPlateSize),
 +      kPlateRadius, flags);
-+}
-+
+ }
+ 
 +// static
 +std::optional<SkColor> TabView::HelmFaviconTone(const ui::ImageModel& favicon) {
 +  // The favicon's average colour, weighted by coverage. Vector icons are
@@ -156,10 +178,12 @@
 +  return SkColorSetRGB(static_cast<U8CPU>(r / coverage),
 +                       static_cast<U8CPU>(g / coverage),
 +                       static_cast<U8CPU>(b / coverage));
- }
- 
++}
++
  void TabView::AddedToWidget() {
-@@ -1355,7 +1462,17 @@
+   paint_as_active_subscription_ =
+       GetWidget()->RegisterPaintAsActiveChangedCallback(base::BindRepeating(
+@@ -1355,7 +1472,17 @@
      UpdateAccessibleName();
    }
  
@@ -178,7 +202,7 @@
    icon_->SetActiveState(tab->IsActivated());
    icon_->SetAttention(TabIcon::AttentionType::kBlockedWebContents,
                        !tab->IsActivated() && tab->IsBlocked());
-@@ -1380,8 +1497,15 @@
+@@ -1380,8 +1507,15 @@
      helm_wake_->SetCornerRadius(
          GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius));
    }
@@ -206,14 +230,16 @@
  #include "chrome/browser/ui/views/tabs/tab/alert_indicator_button.h"
  #include "chrome/browser/ui/views/tabs/tab/tab_close_button.h"
  #include "chrome/browser/ui/views/tabs/tab/tab_icon.h"
-@@ -52,9 +54,14 @@
+@@ -52,9 +54,16 @@
      const views::SizeBounds& size_bounds) const {
    const int width =
        size_bounds.width().value_or(tabs::kVerticalTabStripUncollapsedMaxWidth);
 +  // Helm: in the collapsed rail favourites are squares, the rail's width
 +  // (UI council round 1: 30 x 40 capsules read as a third shape).
-+  const bool rail_tile = TabView().pinned_ && TabView().collapsed_ &&
-+                         !TabView().IsInExpandOnHover(width);
++  const bool rail_tile = TabView().pinned_ &&
++                         ((TabView().collapsed_ &&
++                           !TabView().IsInExpandOnHover(width)) ||
++                          views::GetHelmFavourites() == 1);
    const int height = GetLayoutConstant(
 -      TabView().pinned_ ? LayoutConstant::kVerticalTabPinnedHeight
 -                        : LayoutConstant::kVerticalTabHeight);
@@ -223,7 +249,7 @@
    views::ProposedLayout layouts;
    layouts.host_size = gfx::Size(width, height);
  
-@@ -66,8 +73,28 @@
+@@ -66,8 +75,28 @@
    const bool is_centered = (TabView().pinned_ || TabView().collapsed_) &&
                             !TabView().IsInExpandOnHover(width);
  
@@ -252,7 +278,7 @@
      const bool can_render_child =
          is_centered
              ? (placed_children == 0)
-@@ -78,6 +105,9 @@
+@@ -78,6 +107,9 @@
        layouts.child_layouts.emplace_back(
            child.view.get(), is_child_visible,
            GetChildBounds(bounds_remaining, child, is_centered));
@@ -262,7 +288,7 @@
  
        if (!is_centered) {
          bounds_remaining.Inset(
-@@ -156,6 +186,12 @@
+@@ -156,6 +188,12 @@
    if (child_view == TabView().alert_indicator_) {
      const std::optional<tabs::TabAlert> current_alert_state =
          TabView().alert_indicator_->showing_alert_state();
@@ -275,7 +301,7 @@
      if (TabView().glic_tab_underline_view_ &&
          (current_alert_state == tabs::TabAlert::kGlicAccessing ||
           current_alert_state == tabs::TabAlert::kGlicSharing ||
-@@ -195,7 +231,16 @@
+@@ -195,7 +233,16 @@
        return TabView().active_ && hovered_or_focused;
      }
  
@@ -372,7 +398,7 @@
  #endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_TAB_WAKE_H_
 --- a/chrome/browser/ui/views/tabs/common/helm_tab_wake.cc
 +++ b/chrome/browser/ui/views/tabs/common/helm_tab_wake.cc
-@@ -4,77 +4,98 @@
+@@ -4,77 +4,99 @@
  #include "chrome/browser/ui/views/tabs/common/helm_tab_wake.h"
  
  #include <algorithm>
@@ -386,6 +412,7 @@
 -#include "cc/paint/paint_shader.h"
 -#include "third_party/skia/include/core/SkPoint.h"
 +#include "chrome/browser/ui/color/chrome_color_id.h"
++#include "chrome/browser/ui/views/animations/helm_motion.h"
  #include "ui/base/metadata/metadata_impl_macros.h"
 +#include "ui/color/color_provider.h"
  #include "ui/compositor/layer.h"
@@ -513,7 +540,7 @@
  END_METADATA
  
  }  // namespace
-@@ -83,64 +104,46 @@
+@@ -83,64 +105,46 @@
    SetCanProcessEventsWithinSubtree(false);
    SetPaintToLayer();
    layer()->SetFillsBoundsOpaquely(false);
@@ -580,7 +607,7 @@
 -      OnWakeHidden();
 -    }
 +  // Appearing in place within 120 ms, never sliding in.
-+  if (gfx::Animation::ShouldRenderRichAnimation() && state_ != State::kNone) {
++  if (helm_motion::ShouldAnimate() && state_ != State::kNone) {
 +    layer()->SetOpacity(0);
 +    ui::ScopedLayerAnimationSettings settings(layer()->GetAnimator());
 +    settings.SetTransitionDuration(base::Milliseconds(120));
@@ -605,7 +632,7 @@
  void HelmTabWake::SetCornerRadius(int radius) {
    if (corner_radius_ != radius) {
      corner_radius_ = radius;
-@@ -148,68 +151,108 @@
+@@ -148,68 +152,108 @@
    }
  }
  
@@ -679,7 +706,7 @@
 +  spinner_->SetBoundsRect(bounds);
 +  const bool was_visible = spinner_->GetVisible();
 +  spinner_->SetVisible(true);
-+  if (!gfx::Animation::ShouldRenderRichAnimation()) {
++  if (!helm_motion::ShouldAnimate()) {
 +    animator->StopAnimating();
 +    spinner_->layer()->SetTransform(gfx::Transform());
 +    return;
@@ -769,7 +796,20 @@
  #include "chrome/browser/ui/views/tabs/common/tab_view.h"
  #include "chrome/browser/ui/views/tabs/tab.h"
  #include "chrome/browser/ui/views/tabs/tab_slot_controller.h"
-@@ -279,6 +280,15 @@
+@@ -251,9 +252,11 @@
+     if (selection_state == TabStyle::TabSelectionState::kInactive) {
+       const SkColor rest = HelmSidebarHighlight(view, /*selected=*/false);
+       const SkColor lit = HelmSidebarHighlight(view, /*selected=*/true);
++      // A hovered tile goes halfway to the selected fill, never all the way
++      // (UI council round 4, D).
+       return color_utils::AlphaBlend(
+           lit, rest,
+-          static_cast<float>(delegate_->GetHoverAnimationValue()));
++          0.5f * static_cast<float>(delegate_->GetHoverAnimationValue()));
+     }
+   }
+   const bool frame_glass = delegate_->IsGlassFrame();
+@@ -279,6 +282,16 @@
  }
  
  SkScalar VerticalTabStyleViews::GetCornerRadius() const {
@@ -778,13 +818,43 @@
 +  // toolbar control.
 +  if (delegate_->IsPinned()) {
 +    const views::View* const view = delegate_->GetView();
-+    if (view->width() > 0 && view->width() <= view->height() + 2) {
++    if (view->width() > 0 &&
++        (view->width() <= view->height() + 2 || view->height() <= 32)) {
 +      return SkIntToScalar(views::HelmCornerRadius(8, 6, 3));
 +    }
 +  }
    return SkIntToScalar(
        GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius) +
        (delegate_->IsSplit() ? delegate_->GetView()->GetInsets().height() : 0));
+--- a/chrome/browser/ui/views/tabs/common/helium_pinned_tab_container_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/helium_pinned_tab_container_view_vertical_layout.cc
+@@ -18,6 +18,7 @@
+ #include "ui/gfx/geometry/size.h"
+ #include "ui/views/layout/proposed_layout.h"
+ #include "ui/views/view.h"
++#include "ui/views/layout/helm_corner_style.h"
+ #include "ui/views/view_utils.h"
+ 
+ PinnedTabContainerViewVerticalLayout::PinnedTabContainerViewVerticalLayout() =
+@@ -99,8 +100,18 @@
+ 
+     // When we are in collapsed state, only one child should be shown per row.
+     // During collapse animation and other cases, fit as many as possible.
++    // Helm: Look > Favourites > Strip puts them all on one row while each
++    // still gets a 24 pt slot (a 20 pt target and its gap); otherwise they
++    // keep the grid (UI council round 4).
++    constexpr int kMinStripSlot = 24;
++    const bool strip =
++        views::GetHelmFavourites() == 1 &&
++        (*row_width + PinnedTabContainerView::kTabPadding) / total_slots >=
++            kMinStripSlot + PinnedTabContainerView::kTabPadding;
+     if (collapse_state == tabs::VerticalTabStripCollapseState::kCollapsed) {
+       slots_per_row = 1;
++    } else if (strip) {
++      slots_per_row = total_slots;
+     } else {
+       const int max_slots_per_row = std::max(
+           1, (*row_width - slot_width) /
 --- a/chrome/browser/ui/layout_constants.cc
 +++ b/chrome/browser/ui/layout_constants.cc
 @@ -19,6 +19,10 @@

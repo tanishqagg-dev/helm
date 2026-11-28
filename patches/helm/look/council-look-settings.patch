@@ -1,6 +1,6 @@
 --- a/ui/views/layout/helm_corner_style.h
 +++ b/ui/views/layout/helm_corner_style.h
-@@ -25,6 +25,21 @@
+@@ -25,6 +25,31 @@
  // Picks the radius for the current style.
  VIEWS_EXPORT int HelmCornerRadius(int round, int standard, int sharp);
  
@@ -18,20 +18,57 @@
 +// Window tint strength: 0 soft, 1 standard, 2 rich.
 +VIEWS_EXPORT void SetHelmTint(int tint);
 +VIEWS_EXPORT int GetHelmTint();
++// Helm's own motion: 0 system (springs and travel), 1 subtle (fades only),
++// 2 off. The system's Reduce Motion always wins.
++VIEWS_EXPORT void SetHelmMotion(int motion);
++VIEWS_EXPORT int GetHelmMotion();
++// Favourites: 0 grid, 1 a single strip of icons, 2 hidden.
++VIEWS_EXPORT void SetHelmFavourites(int layout);
++VIEWS_EXPORT int GetHelmFavourites();
++// Whether the sidebar shows its New tab row.
++VIEWS_EXPORT void SetHelmNewTabRow(bool show);
++VIEWS_EXPORT bool GetHelmNewTabRow();
 +
  }  // namespace views
  
  #endif  // UI_VIEWS_LAYOUT_HELM_CORNER_STYLE_H_
 --- a/ui/views/layout/layout_provider.cc
 +++ b/ui/views/layout/layout_provider.cc
-@@ -192,8 +192,35 @@
+@@ -192,8 +192,62 @@
  
  namespace {
  HelmCornerStyle g_helm_corner_style = HelmCornerStyle::kRound;
 +int g_helm_sidebar_density = 1;
 +int g_helm_close_buttons = 0;
 +int g_helm_tint = 1;
++int g_helm_motion = 0;
++int g_helm_favourites = 0;
++bool g_helm_new_tab_row = true;
  }  // namespace
++
++void SetHelmMotion(int motion) {
++  g_helm_motion = std::clamp(motion, 0, 2);
++}
++
++int GetHelmMotion() {
++  return g_helm_motion;
++}
++
++void SetHelmFavourites(int layout) {
++  g_helm_favourites = std::clamp(layout, 0, 2);
++}
++
++int GetHelmFavourites() {
++  return g_helm_favourites;
++}
++
++void SetHelmNewTabRow(bool show) {
++  g_helm_new_tab_row = show;
++}
++
++bool GetHelmNewTabRow() {
++  return g_helm_new_tab_row;
++}
  
 +void SetHelmSidebarDensity(int density) {
 +  g_helm_sidebar_density = std::clamp(density, 0, 2);

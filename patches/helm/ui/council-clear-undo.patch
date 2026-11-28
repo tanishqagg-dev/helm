@@ -69,7 +69,7 @@
  #endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_CLEAR_ROW_H_
 --- a/chrome/browser/ui/views/tabs/common/helm_clear_row.cc
 +++ b/chrome/browser/ui/views/tabs/common/helm_clear_row.cc
-@@ -7,71 +7,190 @@
+@@ -7,71 +7,204 @@
  #include <string>
  #include <utility>
  
@@ -124,6 +124,20 @@
      label()->SetSubpixelRenderingEnabled(false);
 +    label()->SetFontList(RowFont());
    }
++
++  // Hovering or pressing shows the button's extent, like a Mac toolbar
++  // button, so Clear and Undo read as actions (UI council round 4, F).
++  void OnPaintBackground(gfx::Canvas* canvas) override {
++    if (GetState() != STATE_HOVERED && GetState() != STATE_PRESSED) {
++      return;
++    }
++    gfx::RectF fill(GetLocalBounds());
++    fill.Inset(gfx::InsetsF::VH(4, 0));
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setColor(HelmSidebarHighlight(this, GetState() == STATE_PRESSED));
++    canvas->DrawRoundRect(fill, 6, flags);
++  }
  };
  
 -BEGIN_METADATA(ClearButton)
@@ -513,7 +527,43 @@
  void TabStripView::SetCollapsedState(bool is_collapsed) {
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
-@@ -359,15 +359,40 @@
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_view_layout.h"
+ 
+ #include "chrome/browser/ui/views/tabs/common/helm_clear_row.h"
++#include "ui/views/layout/helm_corner_style.h"
+ 
+ #include <algorithm>
+ 
+@@ -309,10 +310,15 @@
+   // Determine container preferred heights.
+   views::SizeBounds pinned_tab_container_size_bounds =
+       layout_bounds.Inset(gfx::Insets::VH(0, pinned_horizontal_padding));
++  // Helm: Look > Favourites > Hidden takes the favourites out of the sidebar
++  // (they stay open; Cmd+1-9 and tab search still reach them).
++  const bool helm_favourites_hidden = views::GetHelmFavourites() == 2;
+   const int pinned_preferred_height =
+-      pinned_tabs_scroll_view
+-          ->GetPreferredSize(pinned_tab_container_size_bounds)
+-          .height();
++      helm_favourites_hidden
++          ? 0
++          : pinned_tabs_scroll_view
++                ->GetPreferredSize(pinned_tab_container_size_bounds)
++                .height();
+   const int unpinned_preferred_height =
+       unpinned_tabs_scroll_view->GetPreferredSize(layout_bounds).height();
+ 
+@@ -349,6 +355,8 @@
+       pinned_horizontal_padding, y,
+       pinned_tab_container_size_bounds.width().value(),
+       pinned_container_height);
++  // Hidden favourites get no height (toggling the scroll view's visibility
++  // here left its layer blank when they came back).
+   layouts.child_layouts.emplace_back(pinned_tabs_scroll_view,
+                                      pinned_tabs_scroll_view->GetVisible(),
+                                      pinned_container_bounds);
+@@ -359,15 +367,40 @@
  
    // Helm: the divider with Clear, above today's tabs, while there are any and
    // the sidebar is wide enough to read it.

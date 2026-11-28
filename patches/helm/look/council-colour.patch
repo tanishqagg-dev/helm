@@ -317,7 +317,13 @@
  // Rows have small gaps between them; leaving one row for the next within
  // this time is a move, not leaving the list.
  constexpr base::TimeDelta kLeaveDelay = base::Milliseconds(45);
-@@ -45,14 +50,55 @@
+@@ -40,19 +45,67 @@
+ constexpr base::TimeDelta kSelectionHideDelay = base::Milliseconds(40);
+ 
+ bool RichAnimations() {
+-  return gfx::Animation::ShouldRenderRichAnimation();
++  return helm_motion::ShouldAnimate();
+ }
  
  }  // namespace
  
@@ -326,6 +332,7 @@
    const ui::ColorProvider* const colors = view->GetColorProvider();
 -  const bool dark =
 -      !colors || color_utils::IsDark(colors->GetColor(ui::kColorFrameActive));
+-  return SkColorSetA(SK_ColorWHITE, selected ? (dark ? 0x26 : 0xBE)
 +  const views::Widget* const widget = view->GetWidget();
 +  if (!colors || !widget) {
 +    return SK_ColorBLACK;
@@ -350,11 +357,13 @@
 +  // Near-white backdrops (Ink in light mode, pale accents): white can't lift
 +  // a row off white, so rows darken instead, like Finder's sidebar
 +  // (UI council round 1: the Ink Light selection measured 1.00:1).
++  // Selection is always clearly stronger than any hover (UI council round
++  // 4, D): 18% / 85% / 10% selected against 7.5% / 40% / 4% hover.
 +  if (color_utils::GetRelativeLuminance(backdrop) > 0.75f) {
-+    return SkColorSetA(SK_ColorBLACK, selected ? 0x17 : 0x0A);
++    return SkColorSetA(SK_ColorBLACK, selected ? 0x1A : 0x0A);
 +  }
 +  const bool dark = color_utils::IsDark(backdrop);
-   return SkColorSetA(SK_ColorWHITE, selected ? (dark ? 0x26 : 0xBE)
++  return SkColorSetA(SK_ColorWHITE, selected ? (dark ? 0x2E : 0xD9)
                                               : (dark ? 0x13 : 0x66));
  }
  
@@ -363,12 +372,17 @@
 +  if (!colors) {
 +    return SK_ColorGRAY;
 +  }
-+  // A little over 4.5:1, so it still holds where the gradient is lighter
-+  // than at the view's centre.
++  // The label colour at 72% over the backdrop, so it's quieter than the tab
++  // titles in either appearance (UI council round 4, E), then held a little
++  // over 4.5:1 for where the gradient is lighter than at the view's centre.
 +  constexpr float kMinContrast = 4.8f;
-+  return color_utils::BlendForMinContrast(
-+             colors->GetColor(kColorTabForegroundInactiveFrameActive),
-+             HelmSidebarBackdrop(view), std::nullopt, kMinContrast)
++  const SkColor backdrop = HelmSidebarBackdrop(view);
++  const SkColor secondary = color_utils::GetResultingPaintColor(
++      SkColorSetA(colors->GetColor(kColorTabForegroundActiveFrameActive),
++                  0xB8),
++      backdrop);
++  return color_utils::BlendForMinContrast(secondary, backdrop, std::nullopt,
++                                          kMinContrast)
 +      .color;
 +}
 +
@@ -376,7 +390,7 @@
  HelmTabPills::Pill::Pill() = default;
  HelmTabPills::Pill::~Pill() = default;
  
-@@ -114,6 +160,8 @@
+@@ -114,6 +167,8 @@
    StopTicking();
    SetItem(selection_, nullptr);
    SetItem(hover_, nullptr);
@@ -385,7 +399,7 @@
  }
  
  void HelmTabPills::OnHoverChanged(views::View* item, bool hovered) {
-@@ -127,28 +175,50 @@
+@@ -127,28 +182,50 @@
      return;
    }
    leave_timer_.Stop();
@@ -449,7 +463,18 @@
    SetItem(hover_, nullptr);
    EnsureTicking();
  }
-@@ -191,7 +261,6 @@
+@@ -180,7 +257,9 @@
+   }
+   const bool visible = selection_.placed && selection_.opacity_to > 0;
+   SetItem(selection_, item);
+-  MoveToItem(selection_, /*animate=*/visible, now);
++  // Look > Motion: Subtle and Off move the selection without sliding it.
++  MoveToItem(selection_, /*animate=*/visible && helm_motion::ShouldTravel(),
++             now);
+   selection_.FadeTo(1, kSelectionFadeIn, now);
+   Tick(now);
+   EnsureTicking();
+@@ -191,7 +270,6 @@
    if (hover_.item == item) {
      leave_timer_.Stop();
      hover_.FadeTo(0, kHoverFadeOut, now);
@@ -457,7 +482,7 @@
      SetItem(hover_, nullptr);
      EnsureTicking();
    }
-@@ -202,7 +271,7 @@
+@@ -202,7 +280,7 @@
  
  void HelmTabPills::OnLayoutChanged() {
    const base::TimeTicks now = base::TimeTicks::Now();
@@ -466,7 +491,16 @@
      if (!pill->item) {
        continue;
      }
-@@ -234,8 +303,10 @@
+@@ -210,7 +288,7 @@
+     if (target.IsEmpty()) {
+       continue;
+     }
+-    if (!pill->placed || pill->AtRest()) {
++    if (!pill->placed || pill->AtRest() || !helm_motion::ShouldTravel()) {
+       // At rest the pill is part of its row: it follows the row's own
+       // (already animated) movement exactly.
+       pill->SnapTo(target, now);
+@@ -234,8 +312,10 @@
        GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius);
    // Hover first: on the selected row, the selection covers it.
    for (const auto& [pill, color] :
@@ -479,7 +513,7 @@
      if (pill->painted_opacity <= 0.001 || pill->painted.IsEmpty()) {
        continue;
      }
-@@ -268,6 +339,12 @@
+@@ -268,6 +348,12 @@
    if (hover_.item == observed_view) {
      hover_.item = nullptr;
    }
@@ -492,7 +526,7 @@
  }
  
  gfx::RectF HelmTabPills::TargetRect(const views::View* item) const {
-@@ -289,6 +366,7 @@
+@@ -289,6 +375,7 @@
    views::View* const old = pill.item;
    pill.item = item;
    if (old && old != selection_.item && old != hover_.item &&
@@ -500,7 +534,7 @@
        old->HasObserver(this)) {
      old->RemoveObserver(this);
    }
-@@ -311,7 +389,7 @@
+@@ -311,7 +398,7 @@
  }
  
  void HelmTabPills::Tick(base::TimeTicks now) {
@@ -509,7 +543,7 @@
      if (!pill->placed) {
        continue;
      }
-@@ -337,7 +415,7 @@
+@@ -337,7 +424,7 @@
  }
  
  bool HelmTabPills::IsAnimating(base::TimeTicks now) const {
@@ -533,7 +567,15 @@
  #endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_VERTICAL_NEW_TAB_BUTTON_H_
 --- a/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.cc
 +++ b/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.cc
-@@ -89,8 +89,7 @@
+@@ -16,6 +16,7 @@
+ #include "ui/gfx/canvas.h"
+ #include "ui/gfx/text_utils.h"
+ #include "ui/views/controls/label.h"
++#include "ui/views/layout/helm_corner_style.h"
+ #include "ui/views/view_utils.h"
+ #include "ui/views/widget/widget.h"
+ #include "chrome/grit/generated_resources.h"
+@@ -89,8 +90,7 @@
    const std::u16string text = accelerator.GetShortcutText();
    const gfx::FontList font =
        views::Label::GetDefaultFontList().DeriveWithSizeDelta(-2);
@@ -543,12 +585,14 @@
    constexpr int kKeyPaddingX = 5;
    constexpr int kKeyHeight = 18;
    constexpr int kTrailingInset = 8;
-@@ -106,5 +105,12 @@
+@@ -106,5 +106,14 @@
                                    gfx::Canvas::TEXT_ALIGN_CENTER);
  }
  
 +void VerticalNewTabButton::OnThemeChanged() {
 +  shared::NewTabButton::OnThemeChanged();
++  // Look > "New Tab row in the sidebar" (Cmd+T works either way).
++  SetVisible(views::GetHelmNewTabRow());
 +  if (GetWidget()) {
 +    SetForegroundColorOverride(HelmSidebarSecondaryForeground(this));
 +  }
@@ -646,7 +690,38 @@
    SetTextColor(views::Button::STATE_PRESSED, color_id);
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-@@ -1792,10 +1792,19 @@
+@@ -3,6 +3,12 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
++
++#include "chrome/browser/profiles/profile_attributes_storage.h"
++
++#include "chrome/browser/profiles/profile_manager.h"
++
++#include "chrome/browser/browser_process.h"
+ 
+ #include <algorithm>
+ #include <memory>
+@@ -762,6 +768,17 @@
+ 
+     const std::string sab_value = base::CommandLine::ForCurrentProcess()->
+                                   GetSwitchValueASCII("show-avatar-button");
++    // Helm: no profile button while this is the only regular profile; the
++    // toolbar's trailing cluster stays quiet (UI council round 4, H).
++    // Profiles stay reachable from the menu bar, and the switch overrides.
++    if (sab_value.empty() && !browser_->GetProfile()->IsOffTheRecord() &&
++        !browser_->GetProfile()->IsGuestSession() && g_browser_process &&
++        g_browser_process->profile_manager() &&
++        g_browser_process->profile_manager()
++                ->GetProfileAttributesStorage()
++                .GetNumberOfProfiles() <= 1) {
++      show_avatar_toolbar_button = false;
++    }
+     if (sab_value == "always")
+       show_avatar_toolbar_button = true;
+     else if (sab_value == "incognito-and-guest")
+@@ -1792,10 +1809,19 @@
  
    const bool compact_sidebar =
        display_mode_ == DisplayMode::kNormal && IsCompactSidebar();
@@ -668,3 +743,14 @@
          corners->SetPrimaryColor(CustomCornersBackground::FrameTheme());
        } else {
          corners->SetPrimaryColor(CustomCornersBackground::ToolbarTheme());
+@@ -1960,7 +1986,9 @@
+   }
+   auto* vertical =
+       tabs::VerticalTabStripStateController::From(browser_view_->browser());
+-  return vertical && !vertical->IsCollapsed();
++  // Helm: only with the sidebar on the left (the traffic lights' side).
++  return vertical && !vertical->IsCollapsed() &&
++         !vertical->IsTabStripRightAligned();
+ }
+ 
+ 
