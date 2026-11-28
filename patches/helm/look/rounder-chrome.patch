@@ -19,7 +19,7 @@
 +      return 16;
      case LayoutConstant::kVerticalTabCornerRadius:
 -      return 8;
-+      return 12;
++      return 14;  // MOTION.md --r-row: 24 window - 10 inset.
      case LayoutConstant::kVerticalTabHeight:
        // Spacious density matches the height of horizontal tabs.
        return spacious ? GetLayoutConstant(LayoutConstant::kLocationBarHeight)

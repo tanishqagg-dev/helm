@@ -1,0 +1,360 @@
+--- /dev/null
++++ b/chrome/browser/ui/views/animations/helm_motion.h
+@@ -0,0 +1,163 @@
++// Copyright 2026 Overboard. All rights reserved.
++// Use of this source code is governed by a GPL-3.0 license.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_ANIMATIONS_HELM_MOTION_H_
++#define CHROME_BROWSER_UI_VIEWS_ANIMATIONS_HELM_MOTION_H_
++
++// Helm's motion tokens (helm/design/prototype/MOTION.md): five springs and
++// four fixed curves. Springs are evaluated analytically, so a retargeted
++// spring keeps its velocity. Header-only on purpose: it has no dependencies
++// beyond <cmath> and base/time, so any views file can use it.
++
++#include <algorithm>
++#include <cmath>
++
++#include "base/time/time.h"
++#include "ui/gfx/animation/tween.h"
++#include "ui/gfx/geometry/cubic_bezier.h"
++
++namespace helm_motion {
++
++struct SpringSpec {
++  double stiffness;
++  double damping;
++  double mass = 1.0;
++  // When the spring is within 0.1% of its target (from MOTION.md).
++  int settle_ms;
++};
++
++// Pills, rows, list reflow.
++inline constexpr SpringSpec kSnap{700, 50, 1, 286};
++// Panes, panels, the sidebar.
++inline constexpr SpringSpec kGlide{420, 40, 1, 415};
++// Overlays, popovers, new rows.
++inline constexpr SpringSpec kPop{520, 37, 1, 376};
++// Thrown things (PiP).
++inline constexpr SpringSpec kToss{340, 32, 1, 475};
++// Favicons and check marks only.
++inline constexpr SpringSpec kBounce{560, 27, 1, 526};
++
++// Fixed durations.
++inline constexpr base::TimeDelta kPress = base::Milliseconds(90);
++inline constexpr base::TimeDelta kFast = base::Milliseconds(150);
++inline constexpr base::TimeDelta kBase = base::Milliseconds(220);
++inline constexpr base::TimeDelta kSlow = base::Milliseconds(360);
++
++// For code that only takes a gfx::Tween::Type (ui::LayerAnimator, the
++// BrowserAnimationProvider tables): the stock curve closest to snap and
++// glide when run for their settle duration. (0.2, 0, 0, 1); max error 4%
++// against snap, 6% against glide.
++inline constexpr gfx::Tween::Type kSpringTween = gfx::Tween::ACCEL_20_DECEL_100;
++// MOTION.md `exit`, cubic-bezier(0.4, 0, 1, 1): everything leaving.
++inline constexpr gfx::Tween::Type kExitTween = gfx::Tween::FAST_OUT_LINEAR_IN;
++
++// MOTION.md `outQuint`, cubic-bezier(0.22, 1, 0.36, 1): crossfades, colour,
++// opacity.
++inline double OutQuint(double t) {
++  static const gfx::CubicBezier bezier(0.22, 1, 0.36, 1);
++  return bezier.Solve(std::clamp(t, 0.0, 1.0));
++}
++
++// Displacement and velocity of a damped spring released at `d0` from its
++// target with velocity `v0`, after `t` seconds.
++struct SpringState {
++  double displacement;
++  double velocity;
++};
++
++inline SpringState EvaluateSpring(const SpringSpec& s,
++                                  double d0,
++                                  double v0,
++                                  double t) {
++  const double w0 = std::sqrt(s.stiffness / s.mass);
++  const double zeta = s.damping / (2 * std::sqrt(s.stiffness * s.mass));
++  if (zeta < 1) {
++    const double a = zeta * w0;
++    const double wd = w0 * std::sqrt(1 - zeta * zeta);
++    const double e = std::exp(-a * t);
++    const double c = std::cos(wd * t);
++    const double sn = std::sin(wd * t);
++    return {e * (d0 * c + (v0 + a * d0) / wd * sn),
++            e * (v0 * c - (a * v0 + w0 * w0 * d0) / wd * sn)};
++  }
++  const double e = std::exp(-w0 * t);
++  const double b = v0 + w0 * d0;
++  return {(d0 + b * t) * e, (v0 - w0 * b * t) * e};
++}
++
++// Progress (0 -> ~1) of a spring at rest at 0 pulled to 1, at `elapsed`.
++// Clamped to exactly 1 once the settle time has passed.
++inline double SpringProgress(const SpringSpec& s, base::TimeDelta elapsed) {
++  if (elapsed.InMilliseconds() >= s.settle_ms) {
++    return 1.0;
++  }
++  return 1.0 - EvaluateSpring(s, 1.0, 0.0, elapsed.InSecondsF()).displacement;
++}
++
++// One retargetable spring-driven value (a coordinate, a width, an opacity).
++// Retargeting mid-flight keeps the current velocity, so fast pointer moves
++// carry momentum instead of restarting from rest.
++class SpringValue {
++ public:
++  explicit SpringValue(const SpringSpec& spec) : spec_(spec) {}
++
++  // Jumps to `value`, at rest.
++  void Snap(double value, base::TimeTicks now) {
++    target_ = value;
++    d0_ = v0_ = 0;
++    start_time_ = now;
++    at_rest_ = true;
++  }
++
++  void SetTarget(double target, base::TimeTicks now) {
++    if (at_rest_ && target == target_) {
++      return;
++    }
++    const SpringState cur = StateAt(now);
++    const double value = target_ + cur.displacement;
++    target_ = target;
++    d0_ = value - target;
++    v0_ = cur.velocity;
++    start_time_ = now;
++    at_rest_ = false;
++  }
++
++  // Moves the target without disturbing the motion (e.g. the list scrolled
++  // or reflowed under a spring that is already in flight).
++  void ShiftTarget(double delta) { target_ += delta; }
++
++  double ValueAt(base::TimeTicks now) {
++    if (at_rest_) {
++      return target_;
++    }
++    const SpringState s = StateAt(now);
++    if (std::abs(s.displacement) < 0.05 && std::abs(s.velocity) < 2.0) {
++      at_rest_ = true;
++      return target_;
++    }
++    return target_ + s.displacement;
++  }
++
++  bool at_rest() const { return at_rest_; }
++  double target() const { return target_; }
++
++ private:
++  SpringState StateAt(base::TimeTicks now) const {
++    if (at_rest_) {
++      return {0, 0};
++    }
++    return EvaluateSpring(spec_, d0_, v0_,
++                          std::max(0.0, (now - start_time_).InSecondsF()));
++  }
++
++  SpringSpec spec_;
++  double target_ = 0;
++  double d0_ = 0;
++  double v0_ = 0;
++  base::TimeTicks start_time_;
++  bool at_rest_ = true;
++};
++
++}  // namespace helm_motion
++
++#endif  // CHROME_BROWSER_UI_VIEWS_ANIMATIONS_HELM_MOTION_H_
+--- a/chrome/browser/ui/views/animations/BUILD.gn
++++ b/chrome/browser/ui/views/animations/BUILD.gn
+@@ -7,6 +7,7 @@
+ source_set("animations") {
+   sources = [
+     "common_animation_values.h",
++    "helm_motion.h",
+     "organizer_panel_animations.cc",
+     "organizer_panel_animations.h",
+     "side_panel_animations.cc",
+--- a/chrome/browser/ui/views/animations/tab_strip_animations.cc
++++ b/chrome/browser/ui/views/animations/tab_strip_animations.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "chrome/browser/ui/animation/browser_animation_types.h"
+ #include "chrome/browser/ui/views/animations/common_animation_values.h"
++#include "chrome/browser/ui/views/animations/helm_motion.h"
+ #include "ui/base/interaction/safe_castable.h"
+ 
+ DEFINE_SAFE_CAST_TARGET(TabStripAnimations)
+@@ -54,9 +55,16 @@
+ TabStripAnimations::~TabStripAnimations() = default;
+ 
+ TabStripAnimations::GroupInfos TabStripAnimations::GenerateAnimations() const {
+-  constexpr int kExpandCollapseDurationMs = 250;
+-  constexpr gfx::Tween::Type kExpandCollapseTween =
+-      gfx::Tween::EASE_IN_OUT_EMPHASIZED;
++  // Helm: the sidebar glides (MOTION.md "⌘S collapse/expand": `glide`, the
++  // page card morphing with it). Expand reads as done at ~95% (~210 ms);
++  // collapse runs at ~80% of that.
++  constexpr int kExpandCollapseDurationMs = 380;
++  constexpr int kCollapseDurationMs = 310;
++  constexpr gfx::Tween::Type kExpandCollapseTween = helm_motion::kSpringTween;
++  // Hover expand is a popover peek (`pop` in, `exit` out).
++  constexpr int kPeekShowMs = 320;
++  constexpr int kPeekHideMs = 170;
++  constexpr int kPeekFadeMs = 90;
+   // The sequence goes: one corner disappears, the top animates, and then the
+   // other corner appears. These are the percentages of the animation at which
+   // these changes happen.
+@@ -84,7 +92,7 @@
+                                       browser_animations::kFlyoutFadeMs),
+                               EndMs(kExpandCollapseDurationMs), ToValue(0.0),
+                               browser_animations::kFlyoutFadeOutTween))),
+-      Motion(kCollapse, TotalDurationMs(kExpandCollapseDurationMs),
++      Motion(kCollapse, TotalDurationMs(kCollapseDurationMs),
+              kExpandCollapseTween,
+              Animate(kTabStripWidth, FromValue(1.0), ToValue(0.0)),
+              Sequence(kTopCorner, Transition::kCapAtOldValue,
+@@ -102,27 +110,26 @@
+       // the animation and so shares the same animation parameters across all
+       // the supported platforms.
+       Motion(
+-          kExpandOnHover, TotalDurationMs(browser_animations::kFlyoutShowMs),
+-          browser_animations::kFlyoutTween,
++          kExpandOnHover, TotalDurationMs(kPeekShowMs),
++          kExpandCollapseTween,
+           Animate(kTabStripHoverWidth, FromValue(0.0), ToValue(1.0)),
+           Animate(kTopCorner, FromValue(DefaultValue()), ToValue(-1.0)),
+           Animate(kBottomCorner, FromValue(1.0), ToValue(-1.0)),
+           Sequence(
+               kTabStripHoverOpacity, StartingValue(0.0),
+               Transition::kStartAtOldValue,
+-              Segment(StartMs(0), EndMs(browser_animations::kFlyoutFadeMs),
++              Segment(StartMs(0), EndMs(kPeekFadeMs),
+                       ToValue(1.0), browser_animations::kFlyoutFadeInTween))),
+       Motion(kCollapseOnHover,
+-             TotalDurationMs(browser_animations::kFlyoutHideMs),
+-             browser_animations::kFlyoutTween,
++             TotalDurationMs(kPeekHideMs),
++             helm_motion::kExitTween,
+              Animate(kTabStripHoverWidth, FromValue(1.0), ToValue(0.0)),
+              Animate(kTopCorner, FromValue(-1.0), ToValue(DefaultValue())),
+              Animate(kBottomCorner, FromValue(-1.0), ToValue(1.0)),
+              Sequence(
+                  kTabStripHoverOpacity, StartingValue(1.0),
+                  Transition::kStartAtOldValue,
+-                 Segment(StartMs(browser_animations::kFlyoutHideMs -
+-                                 browser_animations::kFlyoutFadeMs),
+-                         EndMs(browser_animations::kFlyoutHideMs), ToValue(0.0),
++                 Segment(StartMs(kPeekHideMs - kPeekFadeMs),
++                         EndMs(kPeekHideMs), ToValue(0.0),
+                          browser_animations::kFlyoutFadeOutTween)))));
+ }
+--- a/chrome/browser/ui/views/animations/side_panel_animations.cc
++++ b/chrome/browser/ui/views/animations/side_panel_animations.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/ui/views/animations/side_panel_animations.h"
+ 
+ #include "chrome/browser/ui/views/animations/common_animation_values.h"
++#include "chrome/browser/ui/views/animations/helm_motion.h"
+ #include "ui/base/interaction/safe_castable.h"
+ #include "ui/gfx/animation/tween.h"
+ 
+@@ -48,13 +49,11 @@
+ 
+ SidePanelAnimations::GroupInfos SidePanelAnimations::GenerateAnimations()
+     const {
+-  constexpr int kDefaultAnimationMs = 350;
+-  const bool use_flyover =
+-      browser_animations::GetPanelAnimationType() ==
+-      browser_animations::PanelAnimationType::kClipAndSingleReflow;
+-  const gfx::Tween::Type tween = use_flyover
+-                                     ? gfx::Tween::Type::ACCEL_80_DECEL_20
+-                                     : gfx::Tween::Type::ACCEL_45_DECEL_88;
++  // Helm: the panel moves on the `glide` spring (MOTION.md: "⌘J agent
++  // panel", 415 ms settle) and leaves on the faster exit timing (~75%).
++  constexpr int kDefaultAnimationMs = helm_motion::kGlide.settle_ms;
++  constexpr int kCloseAnimationMs = 310;
++  const gfx::Tween::Type tween = helm_motion::kSpringTween;
+   const auto show_shadow_sequence =
+       Sequence(kMainAreaShadow, StartingValue(0.0),
+                Segment(StartMs(150), LengthMs(100), ToValue(1.0)));
+@@ -82,7 +81,7 @@
+                             Segment(StartMs(100), LengthMs(300), ToValue(0.0),
+                                     gfx::Tween::Type::ACCEL_5_70_DECEL_90)),
+                    show_shadow_sequence),
+-            Motion(kClose, TotalDurationMs(kDefaultAnimationMs), tween,
++            Motion(kClose, TotalDurationMs(kCloseAnimationMs), tween,
+                    Animate(kPanelWidth, FromValue(1.0), ToValue(0.0)),
+                    hide_shadow_sequence)));
+ }
+--- a/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.h
++++ b/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.h
+@@ -73,6 +73,8 @@
+     // The current animation progress.
+     double current_offset_ = 1.0;
+     bool restart_on_update_ = false;
++    // Helm: map the linear slide through the `snap` spring.
++    bool use_helm_spring_ = true;
+   };
+ 
+   // Controls along which axis view bounds are animated during animate-in and
+--- a/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc
+@@ -7,6 +7,7 @@
+ #include <algorithm>
+ #include <vector>
+ 
++#include "chrome/browser/ui/views/animations/helm_motion.h"
+ #include "base/auto_reset.h"
+ #include "base/check_deref.h"
+ #include "base/containers/flat_map.h"
+@@ -97,9 +98,12 @@
+ TabCollectionAnimatingLayoutManager::AnimationCoordinator::AnimationCoordinator(
+     views::View& view)
+     : views::AnimationDelegateViews(&view) {
+-  animation_.SetSlideDuration(
+-      gfx::Animation::RichAnimationDuration(base::Milliseconds(200)));
+-  animation_.SetTweenType(gfx::Tween::EASE_IN_OUT);
++  // Helm: rows reflow on the `snap` spring (MOTION.md: "Rows below slide
++  // down (FLIP) | snap | 286 ms"). The slide runs linearly and
++  // AnimationProgressed() maps it through the analytic spring.
++  animation_.SetSlideDuration(gfx::Animation::RichAnimationDuration(
++      base::Milliseconds(helm_motion::kSnap.settle_ms)));
++  animation_.SetTweenType(gfx::Tween::LINEAR);
+ }
+ 
+ TabCollectionAnimatingLayoutManager::AnimationCoordinator::
+@@ -154,8 +158,8 @@
+       }
+     }
+     animation_.Reset(0.0);
+-    animation_.SetSlideDuration(
+-        gfx::Animation::RichAnimationDuration(base::Milliseconds(200)));
++    animation_.SetSlideDuration(gfx::Animation::RichAnimationDuration(
++        base::Milliseconds(helm_motion::kSnap.settle_ms)));
+     animation_.Show();
+   } else {
+     // We are still early in the animation. Simply update the starting offset
+@@ -199,14 +203,21 @@
+ void TabCollectionAnimatingLayoutManager::AnimationCoordinator::SetTweenType(
+     gfx::Tween::Type tween_type) {
+   animation_.SetTweenType(tween_type);
++  use_helm_spring_ = tween_type == gfx::Tween::LINEAR;
+ }
+ 
+ void TabCollectionAnimatingLayoutManager::AnimationCoordinator::
+     AnimationProgressed(const gfx::Animation* animation) {
+-  if (current_offset_ == animation->GetCurrentValue()) {
++  double value = animation->GetCurrentValue();
++  if (use_helm_spring_) {
++    value = helm_motion::SpringProgress(
++        helm_motion::kSnap,
++        base::Milliseconds(value * helm_motion::kSnap.settle_ms));
++  }
++  if (current_offset_ == value) {
+     return;
+   }
+-  current_offset_ = animation->GetCurrentValue();
++  current_offset_ = value;
+   for (TabCollectionAnimatingLayoutManager* manager : managers_) {
+     if (manager->is_animating_) {
+       manager->OnAnimationProgressed();

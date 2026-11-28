@@ -1,0 +1,150 @@
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.h
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.h
+@@ -334,6 +334,8 @@
+ 
+   // Helm compact sidebar: the address bar's row under the buttons.
+   int GetCompactSidebarSecondRowHeight() const;
++  // Helm compact sidebar: lays out the buttons of the first row.
++  void LayoutCompactSidebarRow();
+ 
+   // Returns whether the app menu control should apply Fitts' law edge padding
+   // to extend to the window border when maximized or fullscreen.
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -6,7 +6,9 @@
+ 
+ #include <algorithm>
+ #include <memory>
++#include <initializer_list>
+ #include <utility>
++#include <vector>
+ 
+ #include "base/auto_reset.h"
+ #include "base/command_line.h"
+@@ -195,6 +197,9 @@
+ 
+ DEFINE_UI_CLASS_PROPERTY_TYPE(ActionItemEngagedIndicatorStyle)
+ DEFINE_UI_CLASS_PROPERTY_KEY(bool, kActionItemUnderlineIndicatorKey, false)
++// Helm compact sidebar: children this toolbar took out of the flex layout
++// because the first row lays itself out.
++DEFINE_UI_CLASS_PROPERTY_KEY(bool, kHelmCompactRowManagedKey, false)
+ DEFINE_UI_CLASS_PROPERTY_KEY(ActionItemEngagedIndicatorStyle,
+                              kActionItemEngagedIndicatorStyleKey,
+                              ActionItemEngagedIndicatorStyle::kUnderline)
+@@ -1793,12 +1798,28 @@
+     location_bar_view_->SetProperty(views::kViewIgnoredByLayoutKey,
+                                     compact_sidebar);
+   }
++  // The compact first row is laid out by hand (LayoutCompactSidebarRow()),
++  // so the flex layout and its overflow menu stay out of it.
++  for (views::View* child : children()) {
++    if (child == location_bar_view_) {
++      continue;
++    }
++    const bool managed = child->GetProperty(kHelmCompactRowManagedKey);
++    if (compact_sidebar && !managed &&
++        !child->GetProperty(views::kViewIgnoredByLayoutKey)) {
++      child->SetProperty(kHelmCompactRowManagedKey, true);
++      child->SetProperty(views::kViewIgnoredByLayoutKey, true);
++    } else if (!compact_sidebar && managed) {
++      child->SetProperty(kHelmCompactRowManagedKey, false);
++      child->SetProperty(views::kViewIgnoredByLayoutKey, false);
++    }
++  }
+ 
+   if (display_mode_ == DisplayMode::kNormal) {
+     LayoutCommon();
+   }
+ 
+-  if (toolbar_controller_) {
++  if (toolbar_controller_ && !compact_sidebar) {
+     // Need to determine whether the overflow button should be visible, and only
+     // update it if the visibility changes.
+     const bool was_overflow_button_visible =
+@@ -1827,7 +1848,86 @@
+     location_bar_view_->SetBounds(
+         margin.left(), height() - row_height,
+         std::max(0, width() - margin.width()), bar_height);
++  }
++  if (compact_sidebar) {
++    LayoutCompactSidebarRow();
++  }
++}
++
++void ToolbarView::LayoutCompactSidebarRow() {
++  // Arc-style first row: the window controls, then sidebar toggle, back,
++  // forward and reload; the app menu sits at the trailing edge. Everything
++  // else in the toolbar (extensions, profile, pinned actions) has no room in
++  // a sidebar and gets no bounds; it stays reachable from the app menu.
++  // When the sidebar is too narrow, the app menu goes first, then forward,
++  // then reload, instead of spilling into an overflow (>>) menu.
++  const gfx::Insets margin = GetLayoutInsets(LayoutInset::TOOLBAR_INTERIOR_MARGIN);
++  auto* controller = HeliumLayoutStateController::From(browser_view_->browser());
++  const int leading =
++      margin.left() +
++      (controller ? controller->compact_sidebar_leading_inset() : 0);
++  const int trailing = width() - margin.right();
++  int gap = GetLayoutConstant(LayoutConstant::kToolbarIconDefaultMargin);
++  const int row_height = height() - GetCompactSidebarSecondRowHeight();
++
++  std::vector<views::View*> row;
++  for (views::View* view :
++       std::initializer_list<views::View*>{
++           vertical_tabs_collapse_button_.get(), back_.get(), forward_.get(),
++           reload_.get()}) {
++    if (view && view->GetVisible()) {
++      row.push_back(view);
++    }
++  }
++  views::View* menu = app_menu_button_ && app_menu_button_->GetVisible()
++                          ? static_cast<views::View*>(app_menu_button_.get())
++                          : nullptr;
++
++  auto row_width = [&]() {
++    int w = 0;
++    for (views::View* view : row) {
++      w += view->GetPreferredSize().width() + gap;
++    }
++    if (menu) {
++      w += gap + menu->GetPreferredSize().width();
++    }
++    return w;
++  };
++  // Tighten the gaps first, then drop in priority order until the row fits.
++  if (leading + row_width() > trailing) {
++    gap = std::min(gap, 2);
++  }
++  for (views::View* drop :
++       std::initializer_list<views::View*>{menu, forward_.get(),
++                                           reload_.get()}) {
++    if (leading + row_width() <= trailing || !drop) {
++      continue;
++    }
++    if (drop == menu) {
++      menu = nullptr;
++    } else {
++      std::erase(row, drop);
++    }
++  }
++
++  for (views::View* child : children()) {
++    if (child->GetProperty(kHelmCompactRowManagedKey)) {
++      child->SetBoundsRect(gfx::Rect());
++    }
++  }
++  auto place = [&](views::View* view, int x) {
++    const gfx::Size size = view->GetPreferredSize();
++    view->SetBounds(x, std::max(0, (row_height - size.height()) / 2),
++                    size.width(), size.height());
++  };
++  int x = leading;
++  for (views::View* view : row) {
++    place(view, x);
++    x += view->GetPreferredSize().width() + gap;
+   }
++  if (menu) {
++    place(menu, trailing - menu->GetPreferredSize().width());
++  }
+ }
+ 
+ int ToolbarView::GetCompactSidebarSecondRowHeight() const {

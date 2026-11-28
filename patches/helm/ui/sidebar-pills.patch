@@ -1,0 +1,789 @@
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/common/helm_tab_pills.h
+@@ -0,0 +1,126 @@
++// Copyright 2026 Overboard. All rights reserved.
++// Use of this source code is governed by a GPL-3.0 license.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_TAB_PILLS_H_
++#define CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_TAB_PILLS_H_
++
++#include "base/memory/raw_ptr.h"
++#include "base/time/time.h"
++#include "base/timer/timer.h"
++#include "chrome/browser/ui/views/animations/helm_motion.h"
++#include "third_party/skia/include/core/SkColor.h"
++#include "ui/compositor/compositor_animation_observer.h"
++#include "ui/gfx/geometry/rect_f.h"
++#include "ui/views/view_observer.h"
++
++namespace gfx {
++class Canvas;
++}
++
++namespace ui {
++class Compositor;
++}
++
++namespace views {
++class View;
++}
++
++// Helm's signature list interaction (MOTION.md, "The hover pill"): one
++// selection pill and one hover pill per vertical tab list, painted under the
++// rows. Rows stop painting their own active and hover fills. The pills move
++// on `snap` springs that keep their velocity when retargeted, so the
++// highlight slides between rows instead of blinking.
++//
++// The pills paint in the host's (the tab container's) OnPaint, which is below
++// every row whether or not the row has a layer, and they scroll with the
++// list. Each animation frame only repaints the pills' old and new rects.
++class HelmTabPills : public ui::CompositorAnimationObserver,
++                     public views::ViewObserver {
++ public:
++  explicit HelmTabPills(views::View* host);
++  HelmTabPills(const HelmTabPills&) = delete;
++  HelmTabPills& operator=(const HelmTabPills&) = delete;
++  ~HelmTabPills() override;
++
++  // A row's hover state changed.
++  void OnHoverChanged(views::View* item, bool hovered);
++  // A row became (or stopped being) the active tab. `managed` is false for
++  // tabs the pills don't draw under (tabs in a split), which hides the
++  // selection pill.
++  void OnActiveChanged(views::View* item, bool active, bool managed);
++  // A row is animating out.
++  void OnItemClosing(views::View* item);
++  // Rows moved (a reflow, a drag, the sidebar resizing). Pills at rest follow
++  // their rows exactly; pills in flight retarget and keep their velocity.
++  void OnLayoutChanged();
++
++  bool has_selection() const { return selection_.item != nullptr; }
++
++  // Paints both pills. Called from the host's OnPaint, before its children.
++  void Paint(gfx::Canvas* canvas);
++
++  // Colours, read from the active row's style by the host.
++  void SetColors(SkColor selection, SkColor hover);
++
++  // ui::CompositorAnimationObserver:
++  void OnAnimationStep(base::TimeTicks timestamp) override;
++  void OnCompositingShuttingDown(ui::Compositor* compositor) override;
++
++  // views::ViewObserver:
++  void OnViewIsDeleting(views::View* observed_view) override;
++
++ private:
++  struct Pill {
++    Pill();
++    ~Pill();
++
++    // Current geometry, in host coordinates.
++    gfx::RectF RectAt(base::TimeTicks now);
++    bool AtRest() const;
++    void SnapTo(const gfx::RectF& rect, base::TimeTicks now);
++    void SpringTo(const gfx::RectF& rect, base::TimeTicks now);
++    double OpacityAt(base::TimeTicks now) const;
++    void FadeTo(double opacity, base::TimeDelta duration, base::TimeTicks now);
++
++    raw_ptr<views::View> item = nullptr;
++    helm_motion::SpringValue x{helm_motion::kSnap};
++    helm_motion::SpringValue y{helm_motion::kSnap};
++    helm_motion::SpringValue w{helm_motion::kSnap};
++    helm_motion::SpringValue h{helm_motion::kSnap};
++    bool placed = false;
++    double opacity_from = 0;
++    double opacity_to = 0;
++    base::TimeTicks fade_start;
++    base::TimeDelta fade_duration;
++    // What was last painted, to invalidate exactly the pixels that change.
++    gfx::RectF painted;
++    double painted_opacity = 0;
++  };
++
++  // The row's rect in host coordinates, or empty if it isn't showing.
++  gfx::RectF TargetRect(const views::View* item) const;
++  void SetItem(Pill& pill, views::View* item);
++  // Moves a pill to its item: snaps when it hasn't been placed yet,
++  // springs otherwise.
++  void MoveToItem(Pill& pill, bool animate, base::TimeTicks now);
++  void HoverLeft();
++  void Tick(base::TimeTicks now);
++  void EnsureTicking();
++  void StopTicking();
++  bool IsAnimating(base::TimeTicks now) const;
++
++  const raw_ptr<views::View> host_;
++  Pill selection_;
++  Pill hover_;
++  SkColor selection_color_ = SK_ColorTRANSPARENT;
++  SkColor hover_color_ = SK_ColorTRANSPARENT;
++  // When the hover pill last finished hiding.
++  base::TimeTicks hover_hidden_at_;
++  // Rows have gaps; a short delay keeps moving between rows from reading as
++  // leaving the list.
++  base::OneShotTimer leave_timer_;
++  base::OneShotTimer selection_hide_timer_;
++  raw_ptr<ui::Compositor> compositor_ = nullptr;
++};
++
++#endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_TAB_PILLS_H_
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/common/helm_tab_pills.cc
+@@ -0,0 +1,361 @@
++// Copyright 2026 Overboard. All rights reserved.
++// Use of this source code is governed by a GPL-3.0 license.
++
++#include "chrome/browser/ui/views/tabs/common/helm_tab_pills.h"
++
++#include <algorithm>
++#include <utility>
++
++#include "base/functional/bind.h"
++#include "cc/paint/paint_flags.h"
++#include "chrome/browser/ui/layout_constants.h"
++#include "third_party/skia/include/core/SkRRect.h"
++#include "ui/compositor/compositor.h"
++#include "ui/gfx/animation/animation.h"
++#include "ui/gfx/canvas.h"
++#include "ui/gfx/geometry/rect_conversions.h"
++#include "ui/gfx/geometry/skia_conversions.h"
++#include "ui/views/view.h"
++#include "ui/views/widget/widget.h"
++
++namespace {
++
++// MOTION.md, "The hover pill".
++constexpr base::TimeDelta kHoverFadeIn = base::Milliseconds(90);
++constexpr base::TimeDelta kHoverFadeOut = base::Milliseconds(160);
++constexpr base::TimeDelta kSelectionFadeIn = base::Milliseconds(120);
++constexpr base::TimeDelta kSelectionFadeOut = base::Milliseconds(140);
++// A hover pill hidden for longer than this reappears in place instead of
++// travelling from where it was.
++constexpr base::TimeDelta kHoverReappearInPlace = base::Milliseconds(260);
++// Rows have small gaps between them; leaving one row for the next within
++// this time is a move, not leaving the list.
++constexpr base::TimeDelta kLeaveDelay = base::Milliseconds(45);
++// The old active tab reports "inactive" before (or after) the new one
++// reports "active". Waiting this long lets the pill travel instead of
++// fading out and back in.
++constexpr base::TimeDelta kSelectionHideDelay = base::Milliseconds(40);
++
++bool RichAnimations() {
++  return gfx::Animation::ShouldRenderRichAnimation();
++}
++
++}  // namespace
++
++HelmTabPills::Pill::Pill() = default;
++HelmTabPills::Pill::~Pill() = default;
++
++gfx::RectF HelmTabPills::Pill::RectAt(base::TimeTicks now) {
++  return gfx::RectF(static_cast<float>(x.ValueAt(now)),
++                    static_cast<float>(y.ValueAt(now)),
++                    static_cast<float>(std::max(0.0, w.ValueAt(now))),
++                    static_cast<float>(std::max(0.0, h.ValueAt(now))));
++}
++
++bool HelmTabPills::Pill::AtRest() const {
++  return x.at_rest() && y.at_rest() && w.at_rest() && h.at_rest();
++}
++
++void HelmTabPills::Pill::SnapTo(const gfx::RectF& rect, base::TimeTicks now) {
++  x.Snap(rect.x(), now);
++  y.Snap(rect.y(), now);
++  w.Snap(rect.width(), now);
++  h.Snap(rect.height(), now);
++  placed = true;
++}
++
++void HelmTabPills::Pill::SpringTo(const gfx::RectF& rect,
++                                  base::TimeTicks now) {
++  if (!placed || !RichAnimations()) {
++    SnapTo(rect, now);
++    return;
++  }
++  x.SetTarget(rect.x(), now);
++  y.SetTarget(rect.y(), now);
++  w.SetTarget(rect.width(), now);
++  h.SetTarget(rect.height(), now);
++}
++
++double HelmTabPills::Pill::OpacityAt(base::TimeTicks now) const {
++  if (fade_duration.is_zero() || now >= fade_start + fade_duration) {
++    return opacity_to;
++  }
++  const double t = std::max(0.0, (now - fade_start) / fade_duration);
++  return opacity_from +
++         (opacity_to - opacity_from) * helm_motion::OutQuint(t);
++}
++
++void HelmTabPills::Pill::FadeTo(double opacity,
++                                base::TimeDelta duration,
++                                base::TimeTicks now) {
++  if (opacity_to == opacity) {
++    return;
++  }
++  opacity_from = OpacityAt(now);
++  opacity_to = opacity;
++  fade_start = now;
++  fade_duration = RichAnimations() ? duration : base::TimeDelta();
++}
++
++HelmTabPills::HelmTabPills(views::View* host) : host_(host) {}
++
++HelmTabPills::~HelmTabPills() {
++  StopTicking();
++  SetItem(selection_, nullptr);
++  SetItem(hover_, nullptr);
++}
++
++void HelmTabPills::OnHoverChanged(views::View* item, bool hovered) {
++  const base::TimeTicks now = base::TimeTicks::Now();
++  if (!hovered) {
++    if (hover_.item == item) {
++      leave_timer_.Start(FROM_HERE, kLeaveDelay,
++                         base::BindOnce(&HelmTabPills::HoverLeft,
++                                        base::Unretained(this)));
++    }
++    return;
++  }
++  leave_timer_.Stop();
++  const bool showing = hover_.opacity_to > 0;
++  const bool hidden_long =
++      !showing && now - hover_hidden_at_ > kHoverReappearInPlace;
++  SetItem(hover_, item);
++  MoveToItem(hover_, /*animate=*/!hidden_long, now);
++  hover_.FadeTo(1, kHoverFadeIn, now);
++  Tick(now);
++  EnsureTicking();
++}
++
++void HelmTabPills::HoverLeft() {
++  const base::TimeTicks now = base::TimeTicks::Now();
++  // The hover pill melts into the selection: it springs toward the selected
++  // row while it fades out.
++  if (selection_.item) {
++    const gfx::RectF target = TargetRect(selection_.item);
++    if (!target.IsEmpty()) {
++      hover_.SpringTo(target, now);
++    }
++  }
++  hover_.FadeTo(0, kHoverFadeOut, now);
++  hover_hidden_at_ = now + kHoverFadeOut;
++  SetItem(hover_, nullptr);
++  EnsureTicking();
++}
++
++void HelmTabPills::OnActiveChanged(views::View* item,
++                                   bool active,
++                                   bool managed) {
++  const base::TimeTicks now = base::TimeTicks::Now();
++  if (!active || !managed) {
++    if (!active && selection_.item != item) {
++      return;
++    }
++    // Hide unless another row claims the selection right away.
++    selection_hide_timer_.Start(
++        FROM_HERE, kSelectionHideDelay,
++        base::BindOnce(
++            [](HelmTabPills* pills) {
++              const base::TimeTicks t = base::TimeTicks::Now();
++              pills->selection_.FadeTo(0, kSelectionFadeOut, t);
++              pills->SetItem(pills->selection_, nullptr);
++              pills->EnsureTicking();
++            },
++            base::Unretained(this)));
++    return;
++  }
++  selection_hide_timer_.Stop();
++  if (selection_.item == item && selection_.opacity_to == 1) {
++    return;
++  }
++  const bool visible = selection_.placed && selection_.opacity_to > 0;
++  SetItem(selection_, item);
++  MoveToItem(selection_, /*animate=*/visible, now);
++  selection_.FadeTo(1, kSelectionFadeIn, now);
++  Tick(now);
++  EnsureTicking();
++}
++
++void HelmTabPills::OnItemClosing(views::View* item) {
++  const base::TimeTicks now = base::TimeTicks::Now();
++  if (hover_.item == item) {
++    leave_timer_.Stop();
++    hover_.FadeTo(0, kHoverFadeOut, now);
++    hover_hidden_at_ = now + kHoverFadeOut;
++    SetItem(hover_, nullptr);
++    EnsureTicking();
++  }
++  if (selection_.item == item) {
++    OnActiveChanged(item, /*active=*/false, /*managed=*/true);
++  }
++}
++
++void HelmTabPills::OnLayoutChanged() {
++  const base::TimeTicks now = base::TimeTicks::Now();
++  for (Pill* pill : {&selection_, &hover_}) {
++    if (!pill->item) {
++      continue;
++    }
++    const gfx::RectF target = TargetRect(pill->item);
++    if (target.IsEmpty()) {
++      continue;
++    }
++    if (!pill->placed || pill->AtRest()) {
++      // At rest the pill is part of its row: it follows the row's own
++      // (already animated) movement exactly.
++      pill->SnapTo(target, now);
++    } else {
++      pill->SpringTo(target, now);
++    }
++  }
++  Tick(now);
++  if (IsAnimating(now)) {
++    EnsureTicking();
++  }
++}
++
++void HelmTabPills::SetColors(SkColor selection, SkColor hover) {
++  selection_color_ = selection;
++  hover_color_ = hover;
++}
++
++void HelmTabPills::Paint(gfx::Canvas* canvas) {
++  const int max_radius =
++      GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius);
++  // Hover first: on the selected row, the selection covers it.
++  for (const auto& [pill, color] :
++       {std::pair<const Pill*, SkColor>{&hover_, hover_color_},
++        std::pair<const Pill*, SkColor>{&selection_, selection_color_}}) {
++    if (pill->painted_opacity <= 0.001 || pill->painted.IsEmpty()) {
++      continue;
++    }
++    const float radius =
++        std::min<float>(max_radius, pill->painted.height() / 2);
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setColor(SkColorSetA(
++        color, static_cast<U8CPU>(SkColorGetA(color) *
++                                  std::clamp(pill->painted_opacity, 0.0, 1.0))));
++    canvas->DrawRoundRect(pill->painted, radius, flags);
++  }
++}
++
++void HelmTabPills::OnAnimationStep(base::TimeTicks timestamp) {
++  // Frame times can trail the TimeTicks::Now() used when a spring was
++  // retargeted; never step a spring backwards past its start.
++  Tick(std::max(timestamp, base::TimeTicks::Now()));
++}
++
++void HelmTabPills::OnCompositingShuttingDown(ui::Compositor* compositor) {
++  StopTicking();
++}
++
++void HelmTabPills::OnViewIsDeleting(views::View* observed_view) {
++  observed_view->RemoveObserver(this);
++  if (selection_.item == observed_view) {
++    selection_.item = nullptr;
++  }
++  if (hover_.item == observed_view) {
++    hover_.item = nullptr;
++  }
++}
++
++gfx::RectF HelmTabPills::TargetRect(const views::View* item) const {
++  if (!item || !item->parent() || !item->GetVisible() ||
++      item->bounds().IsEmpty()) {
++    return gfx::RectF();
++  }
++  for (const views::View* v = item->parent(); v && v != host_;
++       v = v->parent()) {
++    if (!v->GetVisible()) {
++      return gfx::RectF();
++    }
++  }
++  return views::View::ConvertRectToTarget(item->parent(), host_,
++                                          gfx::RectF(item->bounds()));
++}
++
++void HelmTabPills::SetItem(Pill& pill, views::View* item) {
++  views::View* const old = pill.item;
++  pill.item = item;
++  if (old && old != selection_.item && old != hover_.item &&
++      old->HasObserver(this)) {
++    old->RemoveObserver(this);
++  }
++  if (item && !item->HasObserver(this)) {
++    item->AddObserver(this);
++  }
++}
++
++void HelmTabPills::MoveToItem(Pill& pill, bool animate, base::TimeTicks now) {
++  const gfx::RectF target = TargetRect(pill.item);
++  if (target.IsEmpty()) {
++    // Not laid out yet; OnLayoutChanged() places it.
++    return;
++  }
++  if (!pill.placed || !animate) {
++    pill.SnapTo(target, now);
++  } else {
++    pill.SpringTo(target, now);
++  }
++}
++
++void HelmTabPills::Tick(base::TimeTicks now) {
++  for (Pill* pill : {&selection_, &hover_}) {
++    if (!pill->placed) {
++      continue;
++    }
++    const gfx::RectF rect = pill->RectAt(now);
++    const double opacity = pill->OpacityAt(now);
++    if (rect == pill->painted && opacity == pill->painted_opacity) {
++      continue;
++    }
++    if (!pill->painted.IsEmpty()) {
++      gfx::RectF old = pill->painted;
++      old.Outset(1);
++      host_->SchedulePaintInRect(gfx::ToEnclosingRect(old));
++    }
++    pill->painted = rect;
++    pill->painted_opacity = opacity;
++    gfx::RectF dirty = rect;
++    dirty.Outset(1);
++    host_->SchedulePaintInRect(gfx::ToEnclosingRect(dirty));
++  }
++  if (!IsAnimating(now)) {
++    StopTicking();
++  }
++}
++
++bool HelmTabPills::IsAnimating(base::TimeTicks now) const {
++  for (const Pill* pill : {&selection_, &hover_}) {
++    if (!pill->AtRest()) {
++      return true;
++    }
++    if (!pill->fade_duration.is_zero() &&
++        now < pill->fade_start + pill->fade_duration) {
++      return true;
++    }
++  }
++  return false;
++}
++
++void HelmTabPills::EnsureTicking() {
++  if (compositor_) {
++    return;
++  }
++  views::Widget* const widget = host_->GetWidget();
++  ui::Compositor* const compositor =
++      widget ? widget->GetCompositor() : nullptr;
++  if (!compositor) {
++    return;
++  }
++  compositor_ = compositor;
++  compositor_->AddAnimationObserver(this);
++}
++
++void HelmTabPills::StopTicking() {
++  if (!compositor_) {
++    return;
++  }
++  compositor_->RemoveAnimationObserver(this);
++  compositor_ = nullptr;
++}
+--- a/chrome/browser/ui/views/tabs/common/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/common/BUILD.gn
+@@ -73,6 +73,8 @@
+     "tab_group_view_horizontal_layout.h",
+     "tab_group_view_vertical_layout.cc",
+     "tab_group_view_vertical_layout.h",
++    "helm_tab_pills.cc",
++    "helm_tab_pills.h",
+     "tab_link_drop_handler.cc",
+     "tab_link_drop_handler.h",
+     "tab_strip_collection_controller.cc",
+--- a/chrome/browser/ui/views/tabs/common/tab_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_view.h
+@@ -51,6 +51,8 @@
+ // button. It handles data changed event and view hierarchy changes to updates
+ // its states. The tab view implements its own layout and avoids using
+ // FlexLayout for performance reasons.
++class HelmTabPills;
++
+ class TabView : public views::View,
+                 public views::MaskedTargeterDelegate,
+                 public AlertIndicatorButton::Delegate,
+@@ -104,6 +106,10 @@
+   float radial_highlight_opacity() { return radial_highlight_opacity_; }
+   const tabs::TabData& data() const { return tab_data_; }
+   bool IsActive() const { return active_; }
++
++  // Helm: the vertical list's shared selection/hover pills draw this row's
++  // highlight instead of the row itself (see helm_tab_pills.h).
++  bool IsHelmPillManaged() const;
+   bool IsHovering() const { return hovered_; }
+   bool IsClosing() const { return !collection_node_; }
+   bool split() const { return split_; }
+@@ -174,6 +180,8 @@
+ 
+   void UpdateAccessibleName();
+   void OnFrameActiveStateChanged();
++  // Helm: the vertical list's pills, also for split tabs (which hide them).
++  HelmTabPills* FindHelmPills() const;
+   void OnAXNameChanged(ax::mojom::StringAttribute attribute,
+                        const std::optional<std::string>& name);
+   void OnCollapseStateChanged(tabs::VerticalTabStripCollapseState state);
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -36,6 +36,7 @@
+ #include "chrome/browser/ui/views/frame/browser_frame_view.h"
+ #include "chrome/browser/ui/views/frame/themed_background.h"
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
++#include "chrome/browser/ui/views/tabs/common/helm_tab_pills.h"
+ #include "chrome/browser/ui/views/tabs/common/split_tab_view.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_z_order_manager.h"
+@@ -46,6 +47,7 @@
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_view.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_view_horizontal_layout.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.h"
++#include "chrome/browser/ui/views/tabs/common/unpinned_tab_container_view.h"
+ #include "chrome/browser/ui/views/tabs/common/vertical_tab_style_views.h"
+ #include "chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.h"
+ #include "chrome/browser/ui/views/tabs/shared/tab_strip_types.h"
+@@ -505,6 +507,10 @@
+     } else {
+       hover_controller_->Hide(TabStyle::HideHoverStyle::kGradual);
+     }
++  }
++
++  if (IsHelmPillManaged()) {
++    FindHelmPills()->OnHoverChanged(this, hovered_);
+   }
+ 
+   UpdateColors();
+@@ -512,6 +518,36 @@
+   InvalidateLayout();
+ }
+ 
++HelmTabPills* TabView::FindHelmPills() const {
++  if (orientation_ != TabStripOrientation::kVertical || pinned_ ||
++      !collection_node_ ||
++      !GetTabInterface()) {
++    return nullptr;
++  }
++  if (helium::ShouldUseNativeFrameMaterials(
++          const_cast<tabs::TabInterface*>(GetTabInterface())
++              ->GetBrowserWindowInterface())) {
++    return nullptr;
++  }
++  // Themes with images paint them into each row; keep per-row fills there.
++  if (const ui::ThemeProvider* theme = GetThemeProvider();
++      theme && (theme->HasCustomImage(IDR_THEME_TOOLBAR) ||
++                theme->HasCustomImage(IDR_THEME_FRAME))) {
++    return nullptr;
++  }
++  for (const views::View* v = parent(); v; v = v->parent()) {
++    if (const auto* container =
++            views::AsViewClass<UnpinnedTabContainerView>(v)) {
++      return const_cast<UnpinnedTabContainerView*>(container)->GetHelmPills();
++    }
++  }
++  return nullptr;
++}
++
++bool TabView::IsHelmPillManaged() const {
++  return !split_ && FindHelmPills();
++}
++
+ bool TabView::IsHoverAnimationActive() const {
+   if (split_) {
+     auto* split_view = views::AsViewClass<SplitTabView>(parent());
+@@ -1105,6 +1141,9 @@
+ 
+   // Reset the active/selected/hovered states so the tab animates out without a
+   // background.
++  if (HelmTabPills* pills = FindHelmPills()) {
++    pills->OnItemClosing(this);
++  }
+   active_ = false;
+   selected_ = false;
+   UpdateZOrder();
+@@ -1131,6 +1170,10 @@
+ 
+ void TabView::OnFrameActiveStateChanged() {
+   UpdateColors();
++  // Helm: the selection pill's colour follows the window's active state.
++  if (active_ && IsHelmPillManaged() && parent()) {
++    parent()->SchedulePaint();
++  }
+ }
+ 
+ void TabView::OnAXNameChanged(ax::mojom::StringAttribute attribute,
+@@ -1166,6 +1209,10 @@
+   split_ = tab->IsSplit();
+   pinned_ = tab->IsPinned();
+ 
++  if (HelmTabPills* pills = FindHelmPills()) {
++    pills->OnActiveChanged(this, active_, /*managed=*/!split_);
++  }
++
+   SetSelection(tab->IsSelected());
+   UpdateTabData(tab_data_observer_->tab_data());
+ 
+--- a/chrome/browser/ui/views/tabs/common/unpinned_tab_container_view.h
++++ b/chrome/browser/ui/views/tabs/common/unpinned_tab_container_view.h
+@@ -5,6 +5,8 @@
+ #ifndef CHROME_BROWSER_UI_VIEWS_TABS_COMMON_UNPINNED_TAB_CONTAINER_VIEW_H_
+ #define CHROME_BROWSER_UI_VIEWS_TABS_COMMON_UNPINNED_TAB_CONTAINER_VIEW_H_
+ 
++#include <memory>
++
+ #include <optional>
+ 
+ #include "base/callback_list.h"
+@@ -25,6 +27,8 @@
+ // The view class that represents the unpinned tab region for the
+ // tab strip. It hosts all the unpinned tabs and serves as the drag target
+ // for unpinned tabs which aren't grouped.
++class HelmTabPills;
++
+ class UnpinnedTabContainerView
+     : public TabCollectionZOrderManager,
+       public DraggedTabsContainer,
+@@ -81,7 +85,15 @@
+   // ignoring any active tab closing mode override.
+   int GetUnconstrainedPreferredWidth() const;
+ 
++  // Helm: the sliding selection/hover pills of a vertical list; null for
++  // horizontal tabs.
++  HelmTabPills* GetHelmPills();
++
+  private:
++  // views::View:
++  void Layout(PassKey) override;
++  void OnPaint(gfx::Canvas* canvas) override;
++
+   friend class UnpinnedTabContainerViewVerticalLayout;
+   friend class UnpinnedTabContainerViewHorizontalLayout;
+ 
+@@ -109,6 +121,8 @@
+ 
+   base::CallbackListSubscription node_destroyed_subscription_;
+   base::CallbackListSubscription collapsed_state_changed_subscription_;
++
++  std::unique_ptr<HelmTabPills> helm_pills_;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_UNPINNED_TAB_CONTAINER_VIEW_H_
+--- a/chrome/browser/ui/views/tabs/common/unpinned_tab_container_view.cc
++++ b/chrome/browser/ui/views/tabs/common/unpinned_tab_container_view.cc
+@@ -8,6 +8,7 @@
+ #include "chrome/browser/ui/tabs/tab_style.h"
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+ #include "chrome/browser/ui/views/tabs/common/dragged_tabs_container.h"
++#include "chrome/browser/ui/views/tabs/common/helm_tab_pills.h"
+ #include "chrome/browser/ui/views/tabs/common/split_tab_view.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
+@@ -20,6 +21,7 @@
+ #include "components/tabs/public/tab_group.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/gfx/canvas.h"
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/views/controls/scroll_view.h"
+ #include "ui/views/layout/layout_types.h"
+@@ -29,6 +31,7 @@
+ #include "ui/views/view_targeter.h"
+ #include "ui/views/view_targeter_delegate.h"
+ #include "ui/views/view_utils.h"
++#include "ui/views/widget/widget.h"
+ 
+ namespace {
+ 
+@@ -444,9 +447,67 @@
+     return group_view->collection_node();
+   } else if (auto* split_tab_view = views::AsViewClass<SplitTabView>(&view)) {
+     return split_tab_view->collection_node();
++  }
++  return nullptr;
++}
++
++HelmTabPills* UnpinnedTabContainerView::GetHelmPills() {
++  if (orientation_ != TabStripOrientation::kVertical) {
++    return nullptr;
++  }
++  if (!helm_pills_) {
++    helm_pills_ = std::make_unique<HelmTabPills>(this);
++  }
++  return helm_pills_.get();
++}
++
++namespace {
++// The active row, looking inside groups; null if it isn't in this list.
++TabView* FindActiveTabView(views::View* view) {
++  for (views::View* child : view->children()) {
++    if (auto* tab = views::AsViewClass<TabView>(child)) {
++      if (tab->IsActive()) {
++        return tab;
++      }
++    } else if (TabView* found = FindActiveTabView(child)) {
++      return found;
++    }
+   }
+   return nullptr;
+ }
++}  // namespace
+ 
++void UnpinnedTabContainerView::Layout(PassKey) {
++  LayoutSuperclass<TabCollectionZOrderManager>(this);
++  if (HelmTabPills* pills = GetHelmPills()) {
++    // The first active tab reports itself before it is in this list.
++    if (!pills->has_selection()) {
++      if (TabView* active = FindActiveTabView(this);
++          active && active->IsHelmPillManaged()) {
++        pills->OnActiveChanged(active, /*active=*/true, /*managed=*/true);
++      }
++    }
++    pills->OnLayoutChanged();
++  }
++}
++
++void UnpinnedTabContainerView::OnPaint(gfx::Canvas* canvas) {
++  TabCollectionZOrderManager::OnPaint(canvas);
++  if (!helm_pills_ || !GetColorProvider()) {
++    return;
++  }
++  // The selection pill uses the active tab's fill; the hover pill is the same
++  // colour at 45%, so hovering reads quieter than selecting.
++  const bool frame_active = GetWidget() && GetWidget()->ShouldPaintAsActive();
++  const SkColor selection = TabStyle::Get()->GetTabBackgroundColor(
++      TabStyle::TabSelectionState::kActive, /*hovered=*/false, frame_active,
++      GetColorProvider());
++  helm_pills_->SetColors(
++      selection,
++      SkColorSetA(selection,
++                  static_cast<U8CPU>(SkColorGetA(selection) * 0.45f)));
++  helm_pills_->Paint(canvas);
++}
++
+ BEGIN_METADATA(UnpinnedTabContainerView)
+ END_METADATA
+--- a/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
++++ b/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
+@@ -190,6 +190,14 @@
+     TabStyle::TabSelectionState selection_state,
+     bool has_custom_background,
+     bool hovered) const {
++  // Helm: in a vertical list, the shared pills draw the active and hover
++  // highlight under the rows (helm_tab_pills.h).
++  if (selection_state != TabStyle::TabSelectionState::kSelected) {
++    const auto* tab_view = views::AsViewClass<TabView>(delegate_->GetView());
++    if (tab_view && tab_view->IsHelmPillManaged()) {
++      return false;
++    }
++  }
+   if (helium::ShouldUseNativeFrameMaterials(
+           delegate_->GetBrowserWindowInterface())) {
+     return selection_state != TabStyle::TabSelectionState::kInactive ||
