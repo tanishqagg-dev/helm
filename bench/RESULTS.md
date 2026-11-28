@@ -101,6 +101,33 @@ it hangs Speedometer (two runs never finished in 25 minutes). The idle-power hin
 lead, so the power sub-bundle gets its own A/B with more runs. The bundles are kept as variants
 (`helium+startup`, `+renderer`, `+gpu`, `+memory`, `+power`, `+net`).
 
+## Candidate 2: freeze background tabs sooner (campaign `freezing`, 2026-11-29)
+
+Helium already turns Chromium's `InfiniteTabsFreezing` on (`helium/core/infinite-tab-freezing.patch`):
+a background tab is frozen once it's outside the 5 most recently used tabs and hasn't been visible
+for 5 minutes. Frozen tabs thaw for 5 s every minute, and anything audible, using WebRTC or devices,
+holding locks, or with notification permission is never frozen.
+
+New benchmark `longidle`: 10 replayed tabs loaded, each visited once (like a user reading them), then
+left alone. Idle CPU, wakeups and energy are measured 1 to 3 minutes and 6 to 8 minutes after the last
+visit, and each tab's lifecycle state is read from chrome://discards in a background tab.
+
+| metric (n = 4 each) | Helium | freeze-sooner: 2 protected tabs, 1 min | Finch power bundle |
+|---|---|---|---|
+| idle CPU, 1 to 3 min | 12.5% | 11.8% (−5%, noise) | 12.0% (−4%, noise) |
+| idle CPU, 6 to 8 min | 10.6% | 10.4% (−2%, noise) | 9.6% (−9%, noise) |
+| wakeups, 6 to 8 min | 179/s | 176/s (−2%, noise) | 171/s (−5%, noise) |
+| CPU power, 6 to 8 min | 34.6 mW | 33.4 mW (−3%, noise) | 33.9 mW (−2%, noise) |
+| memory at 8 min | 1834 MB | 1670 MB (−9%, noise) | 1760 MB (−4%, noise) |
+| background tabs frozen at 8 min | 6 of 9 | 9 of 9 (in the runs that recorded it) | 6 of 9 |
+
+Verdict: **not shipped.** Freezing 3 more tabs changes nothing measurable, and the power bundle
+doesn't either. Where the idle CPU actually goes: the GPU process uses about 7% of it at about
+115 wakeups/s, roughly one per frame of this 120 Hz display. A trace shows the renderer compositor
+getting 60 BeginFrames/s and ticking animations: the visible page itself is animating. Idle cost
+with tabs open is set by what the visible page animates, which is the same for every browser.
+The browser lever left is frame rate (candidate 3).
+
 # Part 2. Helium memory flags: what actually saves RAM (2026-11-27/28)
 
 Measured 2026-11-27/28 for Helm's built-in defaults. Raw JSON for every run is in `results/`; `analyze.py` regenerates every table below from it (`results/summary-main.json`).

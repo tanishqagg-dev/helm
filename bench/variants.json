@@ -111,5 +111,41 @@
    "--disable-features=ForwardMemoryPressureToBlinkIsolates,PartitionAllocSortActiveSlotSpans,PMSidePanelLoadingVoter"
   ],
   "note": "every bundle"
+ },
+ "helium+freeze-sooner": {
+  "browser": "helium",
+  "switches": [
+   "--enable-features=InfiniteTabsFreezing:num_protected_tabs/2,CPUMeasurementInFreezingPolicy:freezing_visible_protection_time/60s"
+  ],
+  "note": "freeze tabs left for 1 min (Chrome: 5 min) and protect only the 2 most recent (Chrome: 5)"
+ },
+ "helm+freeze-sooner": {
+  "browser": "helm",
+  "switches": [
+   "--enable-features=InfiniteTabsFreezing:num_protected_tabs/2,CPUMeasurementInFreezingPolicy:freezing_visible_protection_time/60s"
+  ],
+  "note": "freeze tabs left for 1 min (Chrome: 5 min) and protect only the 2 most recent (Chrome: 5)"
+ },
+ "helium+energy-saver": {
+  "browser": "helium",
+  "local_state": {
+   "performance_tuning": {
+    "battery_saver_mode": {
+     "state": 3
+    }
+   }
+  },
+  "note": "Energy Saver forced on: every frame sink capped at 30 fps, V8 battery-saver mode"
+ },
+ "helm+energy-saver": {
+  "browser": "helm",
+  "local_state": {
+   "performance_tuning": {
+    "battery_saver_mode": {
+     "state": 3
+    }
+   }
+  },
+  "note": "Energy Saver forced on: every frame sink capped at 30 fps, V8 battery-saver mode"
  }
 }

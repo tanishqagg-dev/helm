@@ -24,8 +24,11 @@ for b in $benches; do
     pageload)     $py $here/suite.py pageload --runs 4 --variants $variants $gate ;;
     session10)    $py $here/suite.py session --tabs 10 --runs 3 --variants $variants $gate ;;
     session30)    $py $here/suite.py session --tabs 30 --runs 3 --switches 40 --variants $variants $gate ;;
-    speedometer)  $py $here/suite.py speedometer --runs 3 --variants $variants $gate ;;
-    jetstream)    $py $here/suite.py jetstream --runs 3 --variants $variants $gate ;;
+    longidle)     $py $here/suite.py longidle --tabs 10 --runs 4 --variants $variants $gate ;;
+    longmem10)    $py $here/suite.py longmem --tabs 10 --minutes 70 --variants $variants $gate ;;
+    longmem30)    $py $here/suite.py longmem --tabs 30 --minutes 70 --variants $variants $gate ;;
+    speedometer)  $py $here/suite.py speedometer --runs 5 --variants $variants $gate ;;
+    jetstream)    $py $here/suite.py jetstream --runs 5 --variants $variants $gate ;;
     *) echo "unknown bench $b" ;;
   esac >> $log 2>&1
   echo "$(date '+%F %T') done $b (exit $?)" >> $log

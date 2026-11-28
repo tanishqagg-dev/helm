@@ -408,12 +408,23 @@ def cmd_newtab(args):
 
 # --- WPR sessions: memory, idle, tab switch ---------------------------------------------------
 def load_tabs(b, urls, batch=5, timeout=45):
-    """Tab 1 in the foreground, the rest as background tabs; batches of `batch`."""
+    """Tab 1 in the foreground, the rest as background tabs; batches of `batch`.
+
+    Each page's metrics are read the moment it finishes loading: Helium freezes
+    never-visible background tabs right after load, and a frozen tab doesn't answer."""
+    def metrics(s, u, ok):
+        try:
+            pm = b.cdp.js(s, PAGE_METRICS, await_promise=True, timeout=8)
+        except (RuntimeError, TimeoutError) as e:
+            pm = {"error": str(e)}
+        pm.update(requested=u, loaded=ok)
+        return pm
     first = b.pages()[0]["targetId"]
     s0 = b.attach(first)
     b.cdp.send("Page.navigate", session=s0, url=urls[0])
-    wait_ready(b, s0, timeout)
+    ok = wait_ready(b, s0, timeout)
     tabs = [(first, s0, urls[0])]
+    info = [metrics(s0, urls[0], ok)]
     rest = urls[1:]
     for j in range(0, len(rest), batch):
         group = []
@@ -421,16 +432,9 @@ def load_tabs(b, urls, batch=5, timeout=45):
             tid = b.cdp.send("Target.createTarget", url=u, background=True)["targetId"]
             group.append((tid, b.attach(tid), u))
         for tid, s, u in group:
-            wait_ready(b, s, timeout)
+            ok = wait_ready(b, s, timeout)
+            info.append(metrics(s, u, ok))
         tabs += group
-    info = []
-    for tid, s, u in tabs:
-        try:
-            pm = b.cdp.js(s, PAGE_METRICS, await_promise=True, timeout=15)
-        except (RuntimeError, TimeoutError) as e:
-            pm = {"error": str(e)}
-        pm["requested"] = u
-        info.append(pm)
     return tabs, info
 
 
@@ -538,6 +542,128 @@ def cmd_session(args):
             log(f"session{args.tabs} {vname} #{i}: {m['memory_mb']:.0f} MB, {m['renderers']} renderers, "
                 f"idle {m['idle_cpu_pct']:.2f}% cpu {m['idle_wakeups_per_s']:.0f} wk/s {m['idle_power_mw']:.0f} mW, "
                 f"switch {m['tab_switch_ms']} ms, bad {bad}, load {h['load'][0]}")
+
+
+DISCARDS_INFO = r"""(async () => {
+  const tab = document.querySelector('discards-main')?.shadowRoot?.querySelector('discards-tab');
+  if (!tab || !tab.discardsDetailsProvider_) return null;
+  const {infos} = await tab.discardsDetailsProvider_.getTabDiscardsInfo();
+  return infos.map(i => ({url: i.tabUrl?.url || i.tabUrl, state: i.state, visibility: i.visibility,
+    canFreeze: i.canFreeze, cannotFreezeReasons: i.cannotFreezeReasons,
+    discardCount: i.discardCount, lastActiveSeconds: i.lastActiveSeconds}));
+})()"""
+FROZEN, DISCARDED = 3, 5  # chrome/browser/resource_coordinator/lifecycle_unit_state.mojom
+
+
+def tab_lifecycle(b):
+    """chrome://discards read from a background tab, so the visible tab stays visible."""
+    tid = b.cdp.send("Target.createTarget", url="chrome://discards/", background=True)["targetId"]
+    s = b.attach(tid)
+    try:
+        deadline = time.monotonic() + 45   # slow to populate under host load
+        while time.monotonic() < deadline:
+            try:
+                infos = b.cdp.js(s, DISCARDS_INFO, await_promise=True, timeout=10)
+                if infos:
+                    return [i for i in infos if (i.get("url") or "").startswith("http")]
+            except (RuntimeError, TimeoutError):
+                pass
+            time.sleep(0.5)
+        return None
+    finally:
+        b.cdp.send("Target.closeTarget", targetId=tid)
+
+
+def cmd_longidle(args):
+    """10 tabs loaded and each visited once, then left alone: idle CPU, wakeups and energy
+    at 1-3 min and 6-8 min after the last visit (Chrome protects recently visible tabs
+    from freezing for 5 min), memory at both points, and each tab's freeze state."""
+    urls = [s["url"] for s in SITES["sites"]][:args.tabs]
+    with WPR() as wpr:
+        for i, vname in rounds(args.variants, args.runs, args.seed):
+            h = gate(args)
+            profile = run_profile(vname, f"li{args.tabs}-{i}")
+            with launch(vname, profile, extra=wpr.switches(), tag=f"li{args.tabs}-{i}") as b:
+                time.sleep(8)
+                tabs, info = load_tabs(b, urls)
+                switches, hist = tab_switches(b, tabs, len(tabs))  # visit each once, end on tab 1
+                t_last = time.monotonic()
+                windows = {}
+                for name, start in (("early", args.early), ("late", args.late)):
+                    time.sleep(max(0, t_last + start - time.monotonic()))
+                    before = b.owned()
+                    time.sleep(args.window)
+                    windows[name] = window_delta(before, b.owned(), args.window)
+                    windows[name]["memory"] = memory_snapshot(b)
+                states = tab_lifecycle(b)
+                r = {"round": i, "tabs": args.tabs, "pages": info, "windows": windows,
+                     "switches": switches, "switch_histograms": hist, "lifecycle": states,
+                     "host_before": h, "host_after": host(), **meta(vname, b)}
+            cleanup_profile(profile)
+            m = {}
+            for name, w in windows.items():
+                m[f"{name}_cpu_pct"] = w["rate"]["cpu_pct"]
+                m[f"{name}_wakeups_per_s"] = w["rate"]["wakeups_per_s"]
+                m[f"{name}_power_mw"] = w["rate"]["power_mw"]
+                m[f"{name}_memory_mb"] = w["memory"]["bytes"] / 2**20
+            m["frozen_tabs"] = sum(1 for t in (states or []) if t.get("state") == FROZEN)
+            m["tab_switch_ms"] = (hist.get("Browser.Tabs.TotalSwitchDuration3") or {}).get("mean")
+            r["metrics"] = m
+            save(f"longidle{args.tabs}", vname, r)
+            log(f"longidle{args.tabs} {vname} #{i}: early {m['early_cpu_pct']:.2f}% {m['early_wakeups_per_s']:.0f} wk/s, "
+                f"late {m['late_cpu_pct']:.2f}% {m['late_wakeups_per_s']:.0f} wk/s {m['late_power_mw']:.0f} mW "
+                f"{m['late_memory_mb']:.0f} MB, states {[t.get('state') for t in (states or [])]}, load {h['load'][0]}")
+
+
+def cmd_longmem(args):
+    """N replayed tabs, each visited once, then left alone for --minutes. Every variant runs
+    at the same time (memory isn't CPU-bound), so they see the same host conditions.
+    Memory every --every minutes; tab lifecycle (frozen/discarded) at the end. This is
+    where Memory Saver's timer shows: Chromium/Helium discard after 4 h (Medium), Helm 1 h."""
+    import contextlib
+    urls = [s["url"] for s in SITES["sites"]][:args.tabs]
+    for i in range(args.runs):
+        h = gate(args)
+        with WPR() as wpr, contextlib.ExitStack() as stack:
+            runs = {}
+            for vname in args.variants:
+                profile = run_profile(vname, f"lm{args.tabs}-{i}")
+                b = stack.enter_context(launch(vname, profile, extra=wpr.switches(), tag=f"lm{args.tabs}-{i}"))
+                runs[vname] = {"b": b, "profile": profile}
+            time.sleep(8)
+            for vname, r in runs.items():
+                tabs, info = load_tabs(r["b"], urls)
+                tab_switches(r["b"], tabs, len(tabs))
+                r.update(info=info, t_last=time.monotonic(), samples=[])
+            t_start = time.monotonic()
+            while True:
+                minute = (time.monotonic() - t_start) / 60
+                for vname, r in runs.items():
+                    mem = memory_snapshot(r["b"], samples=1)
+                    r["samples"].append({"minute": round(minute, 2), "mb": mem["bytes"] / 2**20,
+                                         "counts": mem["counts"], "pressure": mem["pressure"]})
+                log(f"longmem{args.tabs} #{i} min {minute:.0f}: " +
+                    ", ".join(f"{v} {r['samples'][-1]['mb']:.0f} MB" for v, r in runs.items()))
+                if minute >= args.minutes:
+                    break
+                time.sleep(args.every * 60)
+            for vname, r in runs.items():
+                states = tab_lifecycle(r["b"])
+                s0 = r["samples"][0]["mb"]
+                s1 = r["samples"][-1]["mb"]
+                res = {"round": i, "tabs": args.tabs, "minutes": args.minutes, "pages": r["info"],
+                       "samples": r["samples"], "lifecycle": states, "host_before": h,
+                       "host_after": host(), "concurrent_with": [v for v in runs if v != vname],
+                       **meta(vname, r["b"])}
+                res["metrics"] = {
+                    "start_memory_mb": s0, "end_memory_mb": s1,
+                    "discarded_tabs": sum(1 for t in (states or []) if t.get("state") == DISCARDED),
+                    "frozen_tabs": sum(1 for t in (states or []) if t.get("state") == FROZEN)}
+                save(f"longmem{args.tabs}", vname, res)
+                log(f"longmem{args.tabs} {vname} #{i}: {s0:.0f} -> {s1:.0f} MB, "
+                    f"states {[t.get('state') for t in (states or [])]}")
+        for r in runs.values():
+            cleanup_profile(r["profile"])
 
 
 # --- page load -----------------------------------------------------------------------------
@@ -779,6 +905,15 @@ def main():
     se.add_argument("--settle", type=int, default=60)
     se.add_argument("--idle", type=int, default=120)
     se.add_argument("--switches", type=int, default=30)
+    li = common(sub.add_parser("longidle"), runs=4)
+    li.add_argument("--tabs", type=int, default=10)
+    li.add_argument("--early", type=int, default=60, help="seconds after the last visit")
+    li.add_argument("--late", type=int, default=360)
+    li.add_argument("--window", type=int, default=120)
+    lm = common(sub.add_parser("longmem"), runs=1)
+    lm.add_argument("--tabs", type=int, default=30)
+    lm.add_argument("--minutes", type=float, default=70)
+    lm.add_argument("--every", type=float, default=5)
     pl = common(sub.add_parser("pageload"), runs=4)
     pl.add_argument("--sites", type=int, default=10)
     common(sub.add_parser("speedometer"), runs=3)

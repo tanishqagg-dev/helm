@@ -1,0 +1,411 @@
+{
+ "round": 0,
+ "tabs": 10,
+ "pages": [
+  {
+   "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+   "title": "History of the internet - Wikipedia",
+   "readyState": "complete",
+   "visibility": "visible",
+   "timeOrigin": 1795895720269.5,
+   "clockOffset": -24063121.800048828,
+   "fcp": 856,
+   "lcp": 856,
+   "responseStart": 129.5,
+   "dcl": 678.5,
+   "load": 823.5,
+   "status": 200,
+   "resources": 44,
+   "transfer": 872190,
+   "textLength": 156371,
+   "requested": "https://en.wikipedia.org/wiki/History_of_the_Internet"
+  },
+  {
+   "error": "Runtime.evaluate timed out",
+   "requested": "https://github.com/torvalds/linux"
+  },
+  {
+   "error": "Runtime.evaluate timed out",
+   "requested": "https://www.theguardian.com/international"
+  },
+  {
+   "error": "Runtime.evaluate timed out",
+   "requested": "https://edition.cnn.com/"
+  },
+  {
+   "error": "Runtime.evaluate timed out",
+   "requested": "https://www.reddit.com/r/programming/"
+  },
+  {
+   "error": "Runtime.evaluate timed out",
+   "requested": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array"
+  },
+  {
+   "error": "Runtime.evaluate timed out",
+   "requested": "https://www.bbc.com/news"
+  },
+  {
+   "error": "Runtime.evaluate timed out",
+   "requested": "https://www.theverge.com/"
+  },
+  {
+   "error": "Runtime.evaluate timed out",
+   "requested": "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+  },
+  {
+   "error": "Runtime.evaluate timed out",
+   "requested": "https://apnews.com/"
+  }
+ ],
+ "windows": {
+  "early": {
+   "seconds": 120,
+   "total": {
+    "cpu_ms": 14835.45175,
+    "interrupt_wakeups": 23649,
+    "idle_wakeups": 0,
+    "energy_j": 4.400385271999999
+   },
+   "rate": {
+    "cpu_pct": 12.362876458333332,
+    "wakeups_per_s": 197.075,
+    "power_mw": 36.66987726666667
+   },
+   "by_kind": {
+    "browser": {
+     "cpu_ms": 744.7945416666661,
+     "interrupt_wakeups": 4500,
+     "idle_wakeups": 0,
+     "energy_j": 0.23883611
+    },
+    "gpu": {
+     "cpu_ms": 8642.382875,
+     "interrupt_wakeups": 13619,
+     "idle_wakeups": 0,
+     "energy_j": 2.495487672
+    },
+    "utility:NetworkService": {
+     "cpu_ms": 68.013125,
+     "interrupt_wakeups": 75,
+     "idle_wakeups": 0,
+     "energy_j": 0.024000777
+    },
+    "utility:StorageService": {
+     "cpu_ms": 18.1835,
+     "interrupt_wakeups": 48,
+     "idle_wakeups": 0,
+     "energy_j": 0.006273316
+    },
+    "renderer": {
+     "cpu_ms": 5205.443666666663,
+     "interrupt_wakeups": 4135,
+     "idle_wakeups": 0,
+     "energy_j": 1.589217559
+    },
+    "extension": {
+     "cpu_ms": 77.90666666666698,
+     "interrupt_wakeups": 22,
+     "idle_wakeups": 0,
+     "energy_j": 0.018956038
+    },
+    "utility:AudioService": {
+     "cpu_ms": 78.72737499999997,
+     "interrupt_wakeups": 1250,
+     "idle_wakeups": 0,
+     "energy_j": 0.0276138
+    }
+   },
+   "memory": {
+    "bytes": 1995724048,
+    "by_kind": {
+     "browser": 131844088,
+     "gpu": 317900192,
+     "utility:NetworkService": 19285168,
+     "utility:StorageService": 10732624,
+     "renderer": 1424307144,
+     "extension": 82544200,
+     "utility:AudioService": 9110632
+    },
+    "counts": {
+     "browser": 1,
+     "gpu": 1,
+     "utility:NetworkService": 1,
+     "utility:StorageService": 1,
+     "renderer": 18,
+     "extension": 1,
+     "utility:AudioService": 1
+    },
+    "pressure": 2,
+    "samples": [
+     1995674872,
+     1995724048,
+     1995724048
+    ]
+   }
+  },
+  "late": {
+   "seconds": 120,
+   "total": {
+    "cpu_ms": 16810.236875000002,
+    "interrupt_wakeups": 21859,
+    "idle_wakeups": 0,
+    "energy_j": 4.806752973000001
+   },
+   "rate": {
+    "cpu_pct": 14.008530729166669,
+    "wakeups_per_s": 182.15833333333333,
+    "power_mw": 40.056274775000006
+   },
+   "by_kind": {
+    "browser": {
+     "cpu_ms": 830.907666666668,
+     "interrupt_wakeups": 1478,
+     "idle_wakeups": 0,
+     "energy_j": 0.264493913
+    },
+    "gpu": {
+     "cpu_ms": 8421.486583333335,
+     "interrupt_wakeups": 13994,
+     "idle_wakeups": 0,
+     "energy_j": 2.524074159
+    },
+    "utility:NetworkService": {
+     "cpu_ms": 85.57375,
+     "interrupt_wakeups": 68,
+     "idle_wakeups": 0,
+     "energy_j": 0.028088185
+    },
+    "utility:StorageService": {
+     "cpu_ms": 21.209666666666656,
+     "interrupt_wakeups": 46,
+     "idle_wakeups": 0,
+     "energy_j": 0.006455738
+    },
+    "renderer": {
+     "cpu_ms": 7306.3705,
+     "interrupt_wakeups": 4992,
+     "idle_wakeups": 0,
+     "energy_j": 1.9320207080000003
+    },
+    "extension": {
+     "cpu_ms": 72.50725,
+     "interrupt_wakeups": 29,
+     "idle_wakeups": 0,
+     "energy_j": 0.024667633
+    },
+    "utility:AudioService": {
+     "cpu_ms": 72.18145833333331,
+     "interrupt_wakeups": 1252,
+     "idle_wakeups": 0,
+     "energy_j": 0.026952637
+    }
+   },
+   "memory": {
+    "bytes": 1761498600,
+    "by_kind": {
+     "browser": 123832360,
+     "gpu": 218531280,
+     "utility:NetworkService": 19334296,
+     "utility:StorageService": 10847312,
+     "renderer": 1296938072,
+     "extension": 82839112,
+     "utility:AudioService": 9176168
+    },
+    "counts": {
+     "browser": 1,
+     "gpu": 1,
+     "utility:NetworkService": 1,
+     "utility:StorageService": 1,
+     "renderer": 18,
+     "extension": 1,
+     "utility:AudioService": 1
+    },
+    "pressure": 1,
+    "samples": [
+     1761482216,
+     1761498600,
+     1766708712
+    ]
+   }
+  }
+ },
+ "switches": [
+  "--enable-features=InhibitMessagePumpWakeupCounter,BatterySaverModeAlignWakeUps,LowerHighResolutionTimerThreshold,ThrottleRepeatedNoDamageFrames:repeated_no_damage_frame_throttling_threshold1/360/repeated_no_damage_frame_throttling_threshold2/60,SingleVideoFrameRateThrottling,PMLoadingPageVoterV2,PMWithheldFromViewVoter,PMProcessPriorityPolicy:renderer_high_initial_priority/true,BoostClosingTabs,ThrottleMainFrameTo60Hz,UrgentMainFrameForInput",
+  "--disable-features=PMSidePanelLoadingVoter"
+ ],
+ "switch_histograms": {
+  "Browser.Tabs.TabShowReason.BothTabSwitchingAndBfcache": {
+   "count": 10,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3": {
+   "count": 10,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.FrozenState.Loaded_Frozen": {
+   "count": 8,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.FrozenState.Loaded_Unfrozen": {
+   "count": 2,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.NoSavedFrames_Loaded": {
+   "count": 10,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TotalSwitchDuration3": {
+   "count": 10,
+   "mean": 139.5
+  },
+  "Browser.Tabs.TotalSwitchDuration3.FrozenState.Loaded_Frozen": {
+   "count": 8,
+   "mean": 88.0
+  },
+  "Browser.Tabs.TotalSwitchDuration3.FrozenState.Loaded_Unfrozen": {
+   "count": 2,
+   "mean": 345.5
+  },
+  "Browser.Tabs.TotalSwitchDuration3.NoSavedFrames_Loaded": {
+   "count": 10,
+   "mean": 139.5
+  }
+ },
+ "lifecycle": [
+  {
+   "url": "https://github.com/torvalds/linux",
+   "state": 3,
+   "visibility": 0,
+   "canFreeze": 0,
+   "cannotFreezeReasons": [],
+   "discardCount": 0,
+   "lastActiveSeconds": 495
+  },
+  {
+   "url": "https://www.theguardian.com/international",
+   "state": 3,
+   "visibility": 0,
+   "canFreeze": 0,
+   "cannotFreezeReasons": [],
+   "discardCount": 0,
+   "lastActiveSeconds": 494
+  },
+  {
+   "url": "https://edition.cnn.com/",
+   "state": 3,
+   "visibility": 0,
+   "canFreeze": 0,
+   "cannotFreezeReasons": [],
+   "discardCount": 0,
+   "lastActiveSeconds": 493
+  },
+  {
+   "url": "https://www.reddit.com/r/programming/?solution=d6ab0db6e25d4e03d6ab0db6e25d4e03&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c3317d657522809e6486619f42a197d0c147&jsc_orig_r=",
+   "state": 3,
+   "visibility": 0,
+   "canFreeze": 0,
+   "cannotFreezeReasons": [],
+   "discardCount": 0,
+   "lastActiveSeconds": 492
+  },
+  {
+   "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array",
+   "state": 3,
+   "visibility": 0,
+   "canFreeze": 0,
+   "cannotFreezeReasons": [],
+   "discardCount": 0,
+   "lastActiveSeconds": 491
+  },
+  {
+   "url": "https://www.bbc.com/news",
+   "state": 3,
+   "visibility": 0,
+   "canFreeze": 0,
+   "cannotFreezeReasons": [],
+   "discardCount": 0,
+   "lastActiveSeconds": 490
+  },
+  {
+   "url": "https://www.theverge.com/",
+   "state": 0,
+   "visibility": 0,
+   "canFreeze": 1,
+   "cannotFreezeReasons": [
+    "most recently used"
+   ],
+   "discardCount": 0,
+   "lastActiveSeconds": 489
+  },
+  {
+   "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw&themeRefresh=1",
+   "state": 0,
+   "visibility": 0,
+   "canFreeze": 1,
+   "cannotFreezeReasons": [
+    "most recently used"
+   ],
+   "discardCount": 0,
+   "lastActiveSeconds": 488
+  },
+  {
+   "url": "https://apnews.com/",
+   "state": 0,
+   "visibility": 0,
+   "canFreeze": 1,
+   "cannotFreezeReasons": [
+    "most recently used"
+   ],
+   "discardCount": 0,
+   "lastActiveSeconds": 486
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+   "state": 0,
+   "visibility": 2,
+   "canFreeze": 2,
+   "cannotFreezeReasons": [
+    "visible"
+   ],
+   "discardCount": 0,
+   "lastActiveSeconds": 473
+  }
+ ],
+ "host_before": {
+  "load": [
+   39.71,
+   96.38,
+   104.85
+  ],
+  "pressure": 1,
+  "t": 1795895706.494828
+ },
+ "host_after": {
+  "load": [
+   74.87,
+   116.79,
+   122.88
+  ],
+  "pressure": 1,
+  "t": 1795896361.033227,
+  "build": null
+ },
+ "variant": "helium+power",
+ "browser": "helium",
+ "prefs": null,
+ "app_version": "0.22.4.1",
+ "product": "Chrome/158.0.8127.88",
+ "metrics": {
+  "early_cpu_pct": 12.362876458333332,
+  "early_wakeups_per_s": 197.075,
+  "early_power_mw": 36.66987726666667,
+  "early_memory_mb": 1903.270767211914,
+  "late_cpu_pct": 14.008530729166669,
+  "late_wakeups_per_s": 182.15833333333333,
+  "late_power_mw": 40.056274775000006,
+  "late_memory_mb": 1679.8959732055664,
+  "frozen_tabs": 6,
+  "tab_switch_ms": 139.5
+ },
+ "tag": "freezing"
+}
