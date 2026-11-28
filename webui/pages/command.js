@@ -275,6 +275,7 @@ const PLACEHOLDER = {
 async function refresh() {
   try { state = { ...state, ...(await call('helmCmdState')) } } catch {}
   document.body.dataset.mode = state.mode
+  document.body.dataset.pill = String(!!state.pill)
   input.placeholder = PLACEHOLDER[state.mode] || PLACEHOLDER.command
   input.setAttribute('aria-label', input.placeholder)
   render()
@@ -294,7 +295,13 @@ document.addEventListener('visibilitychange', () => {
   reloadTheme()
   // The bubble is reused, and it only appears once the page says it's ready:
   // every open, not just the first.
-  refresh().then(() => send('helmCmdShow'))
+  refresh().then(() => {
+    // Replay the card's grow each time it opens (the page is reused).
+    document.body.classList.remove('enter')
+    void document.body.offsetWidth
+    document.body.classList.add('enter')
+    send('helmCmdShow')
+  })
   input.focus()
 })
 

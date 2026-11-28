@@ -74,3 +74,11 @@ body[data-mode="newtab"] .item[aria-selected="true"] .hint { display: flex; colo
 body[data-mode="newtab"] .item .k { display: none; }
 body[data-mode="newtab"] footer { display: none; }
 body[data-mode="newtab"] #list:not(:empty) { border-top: 1px solid var(--hair); padding-top: 8px; }
+
+/* The card grows in: the window flies out of the New Tab pill (views), and
+   the card scales up on the page's own compositor, from the pill's corner. */
+@media (prefers-reduced-motion: no-preference) {
+  body[data-mode="newtab"].enter .bar { animation: grow 376ms cubic-bezier(.34, 1.4, .64, 1) both; transform-origin: 50% 0; }
+  body[data-mode="newtab"][data-pill="true"].enter .bar { transform-origin: 0 0; }
+  @keyframes grow { from { opacity: 0; transform: scale(.92); } 40% { opacity: 1; } }
+}

@@ -1,0 +1,210 @@
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -1397,7 +1397,31 @@
+   PostMessage(hwnd, WM_SYSCOMMAND, SC_SIZE, 0);
+ }
+ #endif  // BUILDFLAG(IS_WIN)
++
++namespace {
+ 
++// Helm: with vertical tabs, a new tab goes to the top of today's tabs, right
++// under the pinned ones and the New Tab pill, newest first (Arc). A tab that
++// joined a group stays where the group put it.
++void HelmMoveNewTabToTop(BrowserWindowInterface* browser,
++                         content::WebContents* contents) {
++  if (!contents ||
++      browser->GetProfile()->GetPrefs()->GetInteger("helium.browser.layout") !=
++          2) {
++    return;
++  }
++  TabStripModel* model = browser->GetTabStripModel();
++  const int index = model->GetIndexOfWebContents(contents);
++  const int top = model->IndexOfFirstNonPinnedTab();
++  if (index == TabStripModel::kNoTab || index <= top ||
++      model->GetTabGroupForTab(index)) {
++    return;
++  }
++  model->MoveWebContentsAt(index, top, /*select_after_move=*/true);
++}
++
++}  // namespace
++
+ content::WebContents& NewTab(BrowserWindowInterface* browser,
+                              NewTabTypes context) {
+   if (context != NewTabTypes::kNoUserAction) {
+@@ -1423,8 +1447,13 @@
+ 
+   if (WindowFeatureController::From(browser)->SupportsWindowFeature(
+           WindowFeatureController::WindowFeature::kFeatureTabStrip)) {
+-    return *AddAndReturnTabAt(browser, GURL(), -1, /*foreground=*/true,
+-                              std::nullopt, /*pinned=*/false, window_action);
++    content::WebContents* contents =
++        AddAndReturnTabAt(browser, GURL(), -1, /*foreground=*/true,
++                          std::nullopt, /*pinned=*/false, window_action);
++    if (context != NewTabTypes::kNoUserAction) {
++      HelmMoveNewTabToTop(browser, contents);
++    }
++    return *contents;
+   }
+ 
+   ScopedTabbedBrowserDisplayer displayer(browser->GetProfile());
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -155,7 +155,8 @@
+   registry->RegisterBooleanPref("helium.helm.features.auto_pip", true);
+   registry->RegisterBooleanPref("helium.helm.features.command_bar", true);
+   registry->RegisterBooleanPref("helium.helm.look.vertical_tabs", true);
+-  registry->RegisterBooleanPref("helium.helm.look.compact", false);
++  // Helm: compact sidebar by default (toolbar in the sidebar, Arc-style).
++  registry->RegisterBooleanPref("helium.helm.look.compact", true);
+   registry->RegisterBooleanPref("helium.helm.look.ntp_glow", true);
+   // ⌘T and New Tab open a search card over the page, Arc-style.
+   registry->RegisterBooleanPref("helium.helm.look.new_tab_card", true);
+--- a/chrome/browser/ui/views/helm/helm_command_bar.h
++++ b/chrome/browser/ui/views/helm/helm_command_bar.h
+@@ -7,7 +7,13 @@
+ 
+ #include <memory>
+ 
++#include <optional>
++
+ #include "base/memory/raw_ptr.h"
++#include "base/scoped_observation.h"
++#include "ui/gfx/geometry/rect.h"
++#include "ui/views/widget/widget.h"
++#include "ui/views/widget/widget_observer.h"
+ 
+ class BrowserView;
+ class BrowserWindowInterface;
+@@ -16,12 +22,12 @@
+ // Helm's command bar (⌘E): a native WebUI bubble near the top centre of the
+ // window (chrome://helm-command.top-chrome). One per browser window, owned by
+ // its BrowserView.
+-class HelmCommandBar {
++class HelmCommandBar : public views::WidgetObserver {
+  public:
+   explicit HelmCommandBar(BrowserView* browser_view);
+   HelmCommandBar(const HelmCommandBar&) = delete;
+   HelmCommandBar& operator=(const HelmCommandBar&) = delete;
+-  ~HelmCommandBar();
++  ~HelmCommandBar() override;
+ 
+   // Registered with helm::SetCommandBarHandler at startup.
+   static void Toggle(BrowserWindowInterface* browser);
+@@ -40,6 +46,16 @@
+   // already open, closes it.
+   void ToggleImpl(bool new_tab);
+ 
++  // views::WidgetObserver: the bubble appears only once its page is ready
++  // (helmCmdShow), so the new tab card flies out of the sidebar's New Tab
++  // pill then, not when it's created.
++  void OnWidgetVisibilityChanged(views::Widget* widget, bool visible) override;
++  void OnWidgetDestroying(views::Widget* widget) override;
++
++  std::optional<gfx::Rect> fly_from_;
++  base::ScopedObservation<views::Widget, views::WidgetObserver>
++      widget_observation_{this};
++
+   const raw_ptr<BrowserView> browser_view_;
+   std::unique_ptr<WebUIBubbleManager> bubble_manager_;
+ };
+--- a/chrome/browser/ui/views/helm/helm_command_bar.cc
++++ b/chrome/browser/ui/views/helm/helm_command_bar.cc
+@@ -11,6 +11,7 @@
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "components/prefs/pref_service.h"
+ #include "chrome/browser/ui/helm/helm_commands.h"
++#include "chrome/browser/ui/views/animations/helm_widget_fly_in.h"
+ #include "chrome/browser/ui/views/bubble/webui_bubble_manager.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/webui/helm_command/helm_command_ui.h"
+@@ -95,4 +96,27 @@
+                             : std::clamp(window.height() / 7, 56, 160));
+   bubble_manager_->ShowBubble(gfx::Rect(window.CenterPoint().x(), top, 0, 0),
+                               views::BubbleBorder::TOP_CENTER);
++  // The card grows out of the sidebar's New Tab pill when it's drawn.
++  widget_observation_.Reset();
++  fly_from_ = new_tab ? helm::GetNewTabPillScreenBounds(browser) : std::nullopt;
++  if (views::Widget* widget = bubble_manager_->GetBubbleWidget();
++      widget && fly_from_) {
++    widget_observation_.Observe(widget);
++  }
+ }
++
++void HelmCommandBar::OnWidgetVisibilityChanged(views::Widget* widget,
++                                               bool visible) {
++  if (!visible || !fly_from_) {
++    return;
++  }
++  const gfx::Rect from = *fly_from_;
++  fly_from_.reset();
++  widget_observation_.Reset();
++  helm_motion::FlyWidgetIn(widget, from);
++}
++
++void HelmCommandBar::OnWidgetDestroying(views::Widget* widget) {
++  fly_from_.reset();
++  widget_observation_.Reset();
++}
+--- a/chrome/browser/ui/views/helm/BUILD.gn
++++ b/chrome/browser/ui/views/helm/BUILD.gn
+@@ -14,6 +14,7 @@
+     "//chrome/browser/ui/browser_window",
+     "//chrome/browser/ui/helm:helm_commands",
+     "//chrome/browser/ui/tabs:tab_strip",
++    "//chrome/browser/ui/views/animations",
+     "//components/prefs",
+     "//chrome/browser/ui/webui:helm_command",
+     "//ui/base",
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -156,6 +156,8 @@
+   // "newtab" when ⌘T or New Tab opened the bar as the new tab card.
+   state.Set("mode", helm::IsCommandBarNewTabMode(GetBrowser()) ? "newtab"
+                                                                : "command");
++  // The card grows out of the sidebar's New Tab pill when there is one.
++  state.Set("pill", helm::GetNewTabPillScreenBounds(GetBrowser()).has_value());
+   if (BrowserWindowInterface* browser = GetBrowser()) {
+     TabStripModel* model = browser->GetTabStripModel();
+     for (int i = 0; i < model->count(); ++i) {
+@@ -186,6 +188,30 @@
+   ResolveJavascriptCallback(args[0], state);
+ }
+ 
++namespace {
++
++// Helm: with vertical tabs, a new tab goes to the top of today's tabs, right
++// under the pinned ones and the New Tab pill, newest first (Arc). A tab that
++// joined a group stays where the group put it.
++void HelmMoveNewTabToTop(BrowserWindowInterface* browser,
++                         content::WebContents* contents) {
++  if (!contents ||
++      browser->GetProfile()->GetPrefs()->GetInteger("helium.browser.layout") !=
++          2) {
++    return;
++  }
++  TabStripModel* model = browser->GetTabStripModel();
++  const int index = model->GetIndexOfWebContents(contents);
++  const int top = model->IndexOfFirstNonPinnedTab();
++  if (index == TabStripModel::kNoTab || index <= top ||
++      model->GetTabGroupForTab(index)) {
++    return;
++  }
++  model->MoveWebContentsAt(index, top, /*select_after_move=*/true);
++}
++
++}  // namespace
++
+ void HelmCommandHandler::HandleGo(const base::ListValue& args) {
+   BrowserWindowInterface* browser = GetBrowser();
+   if (!browser || args.empty() || !args[0].is_string()) {
+@@ -211,6 +237,9 @@
+   params.disposition = new_tab ? WindowOpenDisposition::kNewForegroundTab
+                                : WindowOpenDisposition::kCurrentTab;
+   Navigate(&params);
++  if (new_tab) {
++    HelmMoveNewTabToTop(browser, params.navigated_or_inserted_contents);
++  }
+ }
+ 
+ void HelmCommandHandler::HandleTab(const base::ListValue& args) {
