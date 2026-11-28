@@ -690,38 +690,52 @@
    SetTextColor(views::Button::STATE_PRESSED, color_id);
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-@@ -3,6 +3,12 @@
- // found in the LICENSE file.
+@@ -4,6 +4,12 @@
  
  #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
-+
+ 
 +#include "chrome/browser/profiles/profile_attributes_storage.h"
 +
 +#include "chrome/browser/profiles/profile_manager.h"
 +
 +#include "chrome/browser/browser_process.h"
- 
++
  #include <algorithm>
  #include <memory>
-@@ -762,6 +768,17 @@
+ #include <initializer_list>
+@@ -205,6 +211,22 @@
+                              ActionItemEngagedIndicatorStyle::kUnderline)
  
-     const std::string sab_value = base::CommandLine::ForCurrentProcess()->
-                                   GetSwitchValueASCII("show-avatar-button");
-+    // Helm: no profile button while this is the only regular profile; the
-+    // toolbar's trailing cluster stays quiet (UI council round 4, H).
-+    // Profiles stay reachable from the menu bar, and the switch overrides.
-+    if (sab_value.empty() && !browser_->GetProfile()->IsOffTheRecord() &&
-+        !browser_->GetProfile()->IsGuestSession() && g_browser_process &&
-+        g_browser_process->profile_manager() &&
-+        g_browser_process->profile_manager()
-+                ->GetProfileAttributesStorage()
-+                .GetNumberOfProfiles() <= 1) {
-+      show_avatar_toolbar_button = false;
-+    }
-     if (sab_value == "always")
-       show_avatar_toolbar_button = true;
-     else if (sab_value == "incognito-and-guest")
-@@ -1792,10 +1809,19 @@
+ namespace {
++
++// Helm: the profile button follows Settings > "Show profile button" once the
++// user has set it; until then it stays hidden while this is the only
++// profile, so the toolbar's trailing cluster stays quiet (UI council
++// round 4, H). Profiles stay reachable from the menu bar.
++bool HelmShowAvatar(PrefService* prefs, bool pref_value) {
++  const PrefService::Preference* const pref =
++      prefs ? prefs->FindPreference(prefs::kShowAvatarButton) : nullptr;
++  if (!pref_value || !pref || pref->HasUserSetting()) {
++    return pref_value;
++  }
++  return !g_browser_process || !g_browser_process->profile_manager() ||
++         g_browser_process->profile_manager()
++                 ->GetProfileAttributesStorage()
++                 .GetNumberOfProfiles() > 1;
++}
+ 
+ constexpr int kPreferredCompactWidth = 350;
+ constexpr int kToolbarFlexOrderOffset = 1000;
+@@ -878,7 +900,7 @@
+   if (browser_->GetProfile()->IsRegularProfile() &&
+       !base::CommandLine::ForCurrentProcess()->HasSwitch(
+           "show-avatar-button")) {
+-    avatar_->SetVisible(show_avatar_button_.GetValue());
++    avatar_->SetVisible(HelmShowAvatar(prefs, show_avatar_button_.GetValue()));
+   }
+ 
+   if (extensions_container_) {
+@@ -1792,10 +1814,19 @@
  
    const bool compact_sidebar =
        display_mode_ == DisplayMode::kNormal && IsCompactSidebar();
@@ -743,7 +757,7 @@
          corners->SetPrimaryColor(CustomCornersBackground::FrameTheme());
        } else {
          corners->SetPrimaryColor(CustomCornersBackground::ToolbarTheme());
-@@ -1960,7 +1986,9 @@
+@@ -1960,7 +1991,9 @@
    }
    auto* vertical =
        tabs::VerticalTabStripStateController::From(browser_view_->browser());
@@ -754,3 +768,13 @@
  }
  
  
+@@ -2815,7 +2848,8 @@
+ }
+ 
+ void ToolbarView::OnShowAvatarButtonChanged() {
+-  avatar_->SetVisible(show_avatar_button_.GetValue());
++  avatar_->SetVisible(HelmShowAvatar(browser_->GetProfile()->GetPrefs(),
++                                     show_avatar_button_.GetValue()));
+ }
+ 
+ void ToolbarView::OnShowExtensionsButtonChanged() {
