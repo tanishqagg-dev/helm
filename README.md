@@ -19,6 +19,7 @@ unmodified. Everything Helm adds sits on top.
 | Downloads | Parallel downloading on, with 6 connections instead of Chromium's 3 (which it leaves off on Mac) | `patches/helm/downloads/` |
 | Distractions | uBlock Origin also turns on AdGuard's popup-overlay, app-banner and other-annoyance lists by default | `patches/helm/ublock/` |
 | Download size | No SwiftShader Vulkan, Screen AI or Drive PDF saving; English UI only | `flags.macos.gn`, `helm_locales.txt`, `utils/prune_locales.sh` |
+| Look and motion | Ink chrome; Helm's springs (`design/prototype/MOTION.md`) in native code; a selection and a hover pill that slide between sidebar rows; the fluid gradient ring on the address pill; pinned tabs as favourite tiles; rounder menus and a floating find bar; a corner style setting (round, standard, sharp) | `patches/helm/ui/`, `patches/helm/look/` |
 | Helm Core | Built-in extension: full-page screenshots, hide distractions, Cmd+K command bar, Hitch link | `extension/helm-core/` |
 | RAM | Measured runtime settings (in progress) | `bench/` |
 
