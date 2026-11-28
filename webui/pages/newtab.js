@@ -87,12 +87,13 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   const save = () => { store.set('settings', settings); store.set('shortcuts', shortcuts); store.set('hidden', hidden); };
   async function loadMostVisited() {
     let sites = await host.topSites().catch(() => []);
-    // A new profile has no most-visited list yet; recent sites stand in.
-    if (!sites.length) {
-      const seen = new Set();
-      sites = (await host.history('', 50).catch(() => []))
+    // A young profile's most-visited list is short; recent sites fill it up.
+    if (sites.length < 8) {
+      const seen = new Set(sites.map(x => hostOf(x.url)));
+      const recent = (await host.history('', 60).catch(() => []))
         .filter(h => { const k = hostOf(h.url); return !seen.has(k) && seen.add(k); })
         .map(h => ({ url: new URL(h.url).origin, title: hostOf(h.url) }));
+      sites = [...sites, ...recent];
     }
     mostVisited = sites.filter(x => !hidden.includes(x.url)).slice(0, 8).map(x => ({ name: x.title || hostOf(x.url), url: x.url }));
     if (settings.mode === 'most') renderTiles();
