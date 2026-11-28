@@ -8,7 +8,7 @@ This is the first form of **Hitch**, the Helm↔AI bridge.
 - **65 tools.** They cover tabs, navigation, page reading, actions, data extraction, network control, emulation, storage, downloads, recordings, media, clipboard, and Helm's own settings, history, bookmarks and extensions. There are also hand-offs to the person, sign-ins whose passwords the agent never sees ([LOGINS.md](LOGINS.md)), and site tools (WebMCP). Every tool runs in the end-to-end test against the real dev Helm ([test/RESULTS.md](test/RESULTS.md)).
 - **Accessibility snapshots** with element refs that survive re-renders, across every frame, including cross-origin iframes and closed shadow roots.
 - **Real input** (CDP `Input.*`): trusted events that work on any site.
-- **Fast reads:** a snapshot takes 15 ms on a test page, 44 ms on Hacker News, 178 ms on GitHub, and 478 ms on a long Wikipedia article in the dev build. Actions take 55–85 ms plus the change report ([bench/RESULTS.md](bench/RESULTS.md)).
+- **Fast reads:** on a quiet Mac, with the dev build, a snapshot took 11 ms on a test page, 29 ms on Hacker News, 105 ms on GitHub, and about 480 ms on a long Wikipedia article. Raw actions took 55–85 ms; the change report adds roughly 100–150 ms and saves a whole model turn. Times grow with load ([bench/RESULTS.md](bench/RESULTS.md) has the latest run and its load).
 - **Native side:** see [NATIVE-REQUESTS.md](NATIVE-REQUESTS.md) for what Helm adds (most of it is landing).
 
 ## Compared with Claude in Chrome
@@ -118,7 +118,7 @@ Other flags:
 - `--no-webmcp` doesn't turn WebMCP on in a launched Helm.
 - `--headless` launches without windows.
 
-Environment variables: `HELM_PATH`, `HELM_MCP_PROFILE`, `HELM_MCP_PORT`, `HELM_MCP_TOOLSETS`, `HELM_MCP_LOG=<file>`, `HELM_MCP_DEBUG=1` (also logs CDP commands slower than 700 ms), and `HELM_MCP_HOME` (data folder).
+Environment variables: `HELM_PATH`, `HELM_MCP_PROFILE`, `HELM_MCP_PORT`, `HELM_MCP_TOOLSETS`, `HELM_MCP_LOG=<file>`, `HELM_MCP_DEBUG=1` (also logs CDP commands slower than 700 ms), `HELM_MCP_HOME` (data folder), `HELM_MCP_AGENT_STATE=off|quiet` (stop telling Helm which tabs the agent is using, or skip only "working"), and `HELM_MCP_LOGIN_APPROVAL=none` (no approval dialog; for tests).
 
 ## How agents use it
 

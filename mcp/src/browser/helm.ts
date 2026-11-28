@@ -203,10 +203,10 @@ export class Helm {
    */
   async markTab(tab: Tab, state: 'working' | 'needs-you' | 'idle', ttlSeconds = 60) {
     if (this.agentStateSupported === false || this.cfg.bridge === false || tab.closed) return
-    // 'working' crashed the 2026-11-29 dev build (the tab alert's Lottie
-    // spinner isn't in Helm's pak). Off unless HELM_MCP_AGENT_STATE=all
-    // until the fixed build is confirmed; 'needs-you' and 'idle' are safe.
-    if (state === 'working' && process.env.HELM_MCP_AGENT_STATE !== 'all') return
+    // HELM_MCP_AGENT_STATE=off sends nothing; =quiet skips 'working' (for
+    // dev builds from before 2026-11-29, where it crashed the tab strip).
+    const mode = process.env.HELM_MCP_AGENT_STATE ?? 'all'
+    if (mode === 'off' || (state === 'working' && mode === 'quiet')) return
     const prev = this.lastAgentState.get(tab.targetId)
     if (state === 'working' && prev?.state === 'working' && Date.now() - prev.at < 20_000) return
     this.lastAgentState.set(tab.targetId, { state, at: Date.now() })

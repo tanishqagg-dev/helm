@@ -641,7 +641,8 @@ test('prefs', async () => {
   has(ok(await call('prefs', { action: 'get', key: 'helium.browser.zen_mode' })), /= false/)
   has(ok(await call('prefs', { action: 'set', key: 'helium.browser.show_reload_button', value: false })), /= false/)
   ok(await call('prefs', { action: 'set', key: 'helium.browser.show_reload_button', value: true }))
-  const bad = await call('prefs', { action: 'get', key: 'helium.helm.features.command_bar' })
+  // Newer builds allowlist the Helm feature prefs; a made-up key never is.
+  const bad = await call('prefs', { action: 'get', key: 'helium.helm.not_a_real_pref' })
   expect(bad.isError && /allowlist/.test(bad.text), 'non-allowlisted pref explains itself')
   return `${l.text.split('\n')[0]}`
 })
@@ -687,7 +688,10 @@ test('bookmarks', async () => {
 })
 
 test('extensions', async () => {
-  const l = has(ok(await call('extensions', { action: 'list' })), 'Helm MCP Bridge')
+  // The bridge is hidden from the list when Helm ships it built in.
+  const st = ok(await call('browser_status'))
+  const l = ok(await call('extensions', { action: 'list' }))
+  expect(/built into Helm/.test(st.text) || l.text.includes('Helm MCP Bridge'), 'bridge is either built in or listed')
   const ub = /(\w{32}) uBlock/.exec(l.text)?.[1]
   // A throwaway extension to install, inspect, toggle and remove.
   const dir = join(WORK, 'ext')
@@ -964,12 +968,14 @@ async function main() {
     const t0 = performance.now()
     let note = ''
     let passed = false
+    let retried = ''
     for (let attempt = 0; attempt < 2 && !passed; attempt++) {
-      try { note = (await fn()) ?? ''; passed = true }
+      try { note = (await fn()) ?? ''; passed = true; if (retried) note = `${note ? note + ' ' : ''}(passed on retry after: ${retried})` }
       catch (e: any) {
         note = (e instanceof Fail ? '' : 'crash: ') + (e.message ?? String(e))
-        // Helm can be rebuilt under us; give it one more go.
-        if (/Helm closed or restarted/.test(note) && attempt === 0) { console.error(`  ${name}: Helm went away, retrying`); continue }
+        // Helm can be rebuilt under us, and a busy Mac makes page loads slow:
+        // retry once, and say so in the report.
+        if (attempt === 0 && /Helm closed or restarted|timed out|Request timed out/i.test(note)) { retried = note.split('\n')[0].slice(0, 80); console.error(`  ${name}: ${retried}; retrying`); continue }
         break
       }
     }

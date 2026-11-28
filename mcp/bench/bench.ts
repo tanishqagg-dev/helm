@@ -8,7 +8,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { createServer } from 'node:http'
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { homedir } from 'node:os'
+import { homedir, loadavg } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { MAIN, FRAME, XFRAME } from '../test/fixtures.js'
 
@@ -98,7 +98,7 @@ rmSync(join(WORK, 'profile'), { recursive: true, force: true })
 const md = [
   '# Helm MCP latency',
   '',
-  `Run ${STAMP} on the local dev Helm (component build with DCHECKs, so a release build is faster). Times are end to end through the MCP stdio transport: client → server → CDP → Helm and back. First connect, including launching Helm: ${(launchMs / 1000).toFixed(1)} s.`,
+  `Run ${STAMP} on the local dev Helm (component build with DCHECKs, so a release build is faster). Times are end to end through the MCP stdio transport: client → server → CDP → Helm and back. First connect, including launching Helm: ${(launchMs / 1000).toFixed(1)} s. Mac load average at the end: ${loadavg().map(n => n.toFixed(0)).join(' / ')} (1/5/15 min); times grow with load.`,
   '',
   ...rows,
   '',

@@ -12,7 +12,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { createServer } from 'node:http'
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { homedir } from 'node:os'
+import { homedir, loadavg } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { FORM, LOGIN, ARTICLE } from '../test/fixtures.js'
 
@@ -177,6 +177,8 @@ writeFileSync(OUT, [
   '# Regular jobs: step by step vs fast',
   '',
   `Run ${STAMP} on the dev Helm. "Step by step" is how browser agents usually work: look at the page, act by ref, look again, one tool call each. "Fast" uses plain-words targets, the change report every action returns, and batch.`,
+  '',
+  `Mac load average at the end: ${loadavg().map(n => n.toFixed(0)).join(' / ')} (1/5/15 min).`,
   '',
   `Every tool call is one model turn. The estimate adds ${TURN_S} s per turn (a typical Claude Code turn for short outputs; set HELM_MCP_TURN_SECONDS to change it) to the measured server time.`,
   '',
