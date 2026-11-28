@@ -1,0 +1,196 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -160,6 +160,18 @@
+   registry->RegisterBooleanPref("helium.helm.look.ntp_glow", true);
+   // ⌘T and New Tab open a search card over the page, Arc-style.
+   registry->RegisterBooleanPref("helium.helm.look.new_tab_card", true);
++  // The UI council's customisation (helm/design/council.nosync), read by views:
++  // row height 0 compact (28 pt), 1 standard (32), 2 spacious (36).
++  registry->RegisterIntegerPref("helium.helm.look.density", 1);
++  // How strongly the window colour tints the sidebar: 0 soft, 1 standard, 2 rich.
++  registry->RegisterIntegerPref("helium.helm.look.tint", 1);
++  // The address field's focus ring: 0 fluid (one sweep on focus), 1 static
++  // accent, 2 the system focus colour. Reduce Motion always wins.
++  registry->RegisterIntegerPref("helium.helm.look.address_ring", 0);
++  // Tab close buttons: 0 hover and selected, 1 selected only, 2 always.
++  registry->RegisterIntegerPref("helium.helm.look.close_buttons", 0);
++  // Show the hidden sidebar when the pointer rests at the window's left edge.
++  registry->RegisterBooleanPref("helium.helm.look.edge_peek", false);
+   // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
+   registry->RegisterStringPref("helium.helm.look.app_icon", "glow");
+ 
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -263,6 +263,14 @@
+   (*s_allowlist)["helium.helm.look.ntp_glow"] =
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)["helium.helm.look.new_tab_card"] =
++      settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.helm.look.density"] = settings_api::PrefType::kNumber;
++  (*s_allowlist)["helium.helm.look.tint"] = settings_api::PrefType::kNumber;
++  (*s_allowlist)["helium.helm.look.address_ring"] =
++      settings_api::PrefType::kNumber;
++  (*s_allowlist)["helium.helm.look.close_buttons"] =
++      settings_api::PrefType::kNumber;
++  (*s_allowlist)["helium.helm.look.edge_peek"] =
+       settings_api::PrefType::kBoolean;
+   // Helm: so AI agents can also change keyboard shortcuts and "Always show
+   // full URLs".
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -28,6 +28,16 @@
+ export const CORNER_STYLE_PREF = 'helm.ui.corner_style';
+ export const APP_ICON_PREF = 'helium.helm.look.app_icon';
+ 
++// The UI council's settings (helm/design/council.nosync/round1-consensus.md):
++// one segmented row each, read by views.
++export interface LookRow {
++  pref: string;
++  label: string;
++  sub: string;
++  fallback: number;
++  choices: Array<Choice<number>>;
++}
++
+ export interface Choice<T> {
+   value: T;
+   label: string;
+@@ -75,9 +85,72 @@
+       cornerStylePref_: {type: Object},
+       appIconPref_: {type: Object},
+       cornerStyleAtStart_: {type: Number},
++      lookValues_: {type: Object},
+     };
++  }
++
++  // Current values of lookRows_ prefs, by pref name.
++  protected accessor lookValues_: Record<string, number> = {};
++
++  protected lookRows_: LookRow[] = [
++    {
++      pref: 'helium.helm.look.tint',
++      label: 'Tint',
++      sub: 'How strongly your colour fills the sidebar and window',
++      fallback: 1,
++      choices: [
++        {value: 0, label: 'Soft'},
++        {value: 1, label: 'Standard'},
++        {value: 2, label: 'Rich'},
++      ],
++    },
++    {
++      pref: 'helium.helm.look.density',
++      label: 'Density',
++      sub: 'How tall tab rows are in the sidebar',
++      fallback: 1,
++      choices: [
++        {value: 0, label: 'Compact'},
++        {value: 1, label: 'Standard'},
++        {value: 2, label: 'Spacious'},
++      ],
++    },
++    {
++      pref: 'helium.helm.look.address_ring',
++      label: 'Address ring',
++      sub: 'The ring round the address field while you type. ' +
++          'With Reduce motion on, it never moves.',
++      fallback: 0,
++      choices: [
++        {value: 0, label: 'Fluid'},
++        {value: 1, label: 'Accent'},
++        {value: 2, label: 'System'},
++      ],
++    },
++    {
++      pref: 'helium.helm.look.close_buttons',
++      label: 'Close buttons',
++      sub: 'When tabs show their close button',
++      fallback: 0,
++      choices: [
++        {value: 0, label: 'Hover'},
++        {value: 1, label: 'Selected'},
++        {value: 2, label: 'Always'},
++      ],
++    },
++  ];
++
++  private lookObservers_: number[] = [];
++
++  protected isLook_(row: LookRow, value: number): boolean {
++    return (this.lookValues_[row.pref] ?? row.fallback) === value;
+   }
+ 
++  protected onLookClick_(e: Event) {
++    const target = e.currentTarget as HTMLElement;
++    this.set_(target.dataset['pref']!, Number(target.dataset['value']));
++  }
++
+   protected accessor colorSchemePref_: PrefObject<number>|undefined =
+       undefined;
+   protected accessor userColorPref_: PrefObject<number>|undefined = undefined;
+@@ -133,6 +206,21 @@
+ 
+   override connectedCallback() {
+     super.connectedCallback();
++    // The look rows: read once the prefs are in, then follow changes.
++    const prefs = PrefService.getInstance();
++    const readLook = () => {
++      const values: Record<string, number> = {};
++      for (const row of this.lookRows_) {
++        values[row.pref] = prefs.getPref<number>(row.pref).value;
++      }
++      this.lookValues_ = values;
++    };
++    prefs.whenInitialized().then(() => {
++      readLook();
++      for (const row of this.lookRows_) {
++        this.lookObservers_.push(prefs.addObserver(row.pref, readLook));
++      }
++    });
+     this.mirrorPrefs({
+       [COLOR_SCHEME_PREF]: 'colorSchemePref_',
+       [USER_COLOR_PREF]: 'userColorPref_',
+@@ -142,6 +230,14 @@
+     });
+   }
+ 
++  override disconnectedCallback() {
++    super.disconnectedCallback();
++    for (const id of this.lookObservers_) {
++      PrefService.getInstance().removeObserver(id);
++    }
++    this.lookObservers_ = [];
++  }
++
+   override updated(changedProperties: PropertyValues<this>) {
+     super.updated(changedProperties);
+     if (this.cornerStyleAtStart_ === undefined &&
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -107,6 +107,26 @@
+         </button>`)}
+     </div>
+   </div>
++  ${this.lookRows_.map(row => html`
++    <div class="look-row">
++      <div class="look-label">${row.label}<small>${row.sub}</small></div>
++      <div class="segmented" role="radiogroup" aria-label="${row.label}">
++        ${row.choices.map(c => html`
++          <button role="radio" aria-checked="${this.isLook_(row, c.value)}"
++              data-pref="${row.pref}" data-value="${c.value}"
++              @click="${this.onLookClick_}">
++            ${c.label}
++          </button>`)}
++      </div>
++    </div>`)}
++  <settings-toggle-button class="hr" pref-key="helium.helm.look.compact"
++      label="Toolbar in the sidebar"
++      sub-label="With vertical tabs, the address field and buttons sit at the top of the sidebar, so pages get the full height">
++  </settings-toggle-button>
++  <settings-toggle-button class="hr" pref-key="helium.helm.look.edge_peek"
++      label="Peek at the sidebar from the edge"
++      sub-label="When the sidebar is hidden, rest the pointer at the window's left edge to show it">
++  </settings-toggle-button>
+   <settings-toggle-button class="hr" pref-key="helium.helm.features.command_bar"
+       label="Command bar"
+       sub-label="Press ⌘E to switch tabs, go anywhere and run Helm's actions">
