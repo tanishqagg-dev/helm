@@ -25,12 +25,13 @@ ___helium_setup_presetup() {
     rm -rf "$_src_dir" && mkdir -p "$_src_dir"
 
     fetch_sources "$download"
+    mkdir -p "$_out_dir"
+    cd "$_src_dir"
+    # Prune before Helm swaps in its onboarding (see prepare_sources).
+    python3 "$_main_repo/utils/prune_binaries.py" --keep-build-dependencies "$_src_dir" "$_main_repo/pruning.list"
     helm_onboarding
     helm_core_sources
     helm_webui_sources
-    mkdir -p "$_out_dir"
-    cd "$_src_dir"
-    python3 "$_main_repo/utils/prune_binaries.py" --keep-build-dependencies "$_src_dir" "$_main_repo/pruning.list"
     helium_resources
     write_gn_args "$_arch" dev
 

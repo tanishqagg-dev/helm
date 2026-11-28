@@ -91,12 +91,16 @@ fetch_sources() {
 prepare_sources() {
   rm -rf "$_src_dir/out"
   fetch_sources "${1:-true}" || return
+
+  # Prune Helium's pristine tree first. helm_onboarding swaps in our own
+  # onboarding and reinstalls its node_modules, so prebuilt files that
+  # pruning.list names (esbuild wasm for other platforms) no longer exist.
+  mkdir -p "$_out_dir"
+  python3 "$_main_repo/utils/prune_binaries.py" --keep-build-dependencies "$_src_dir" "$_main_repo/pruning.list" || return
+
   helm_onboarding || return
   helm_core_sources || return
   helm_webui_sources || return
-
-  mkdir -p "$_out_dir"
-  python3 "$_main_repo/utils/prune_binaries.py" --keep-build-dependencies "$_src_dir" "$_main_repo/pruning.list"
 
   python3 "$_main_repo/utils/patches.py" apply "$_src_dir" "$_main_repo/patches" "$_root_dir/patches"
   python3 "$_main_repo/utils/domain_substitution.py" apply -r "$_main_repo/domain_regex.list" -f "$_main_repo/domain_substitution.list" "$_src_dir"
