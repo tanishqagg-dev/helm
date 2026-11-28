@@ -1,0 +1,95 @@
+--- a/chrome/browser/ui/color/omnibox_color_mixer.cc
++++ b/chrome/browser/ui/color/omnibox_color_mixer.cc
+@@ -436,11 +436,6 @@
+         kColorOmniboxResultsBackgroundSelected, selected_background_color);
+   }
+ 
+-  // Helm: addresses in the results are quiet, in the secondary text colour,
+-  // not the accent (UI council: one colour for text, one for its source).
+-  mixer[kColorOmniboxResultsUrl] = {kColorOmniboxResultsTextSecondary};
+-  mixer[kColorOmniboxResultsUrlSelected] = {
+-      kColorOmniboxResultsTextSecondarySelected};
+ 
+   // Security chip colors.
+   {
+@@ -527,4 +522,11 @@
+ 
+   // Apply specific baseline colors for the composebox submit button.
+   ApplyComposeboxBaselineColors(mixer, key);
++
++  // Helm: addresses in the results are quiet, in the secondary text colour,
++  // not the accent (UI council: one colour for text, one for its source).
++  // Last, so the CR2023 colours above don't turn them back to the accent.
++  mixer[kColorOmniboxResultsUrl] = {kColorOmniboxResultsTextSecondary};
++  mixer[kColorOmniboxResultsUrlSelected] = {
++      kColorOmniboxResultsTextSecondarySelected};
+ }
+--- a/chrome/browser/ui/views/omnibox/omnibox_popup_view_views.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_popup_view_views.cc
+@@ -739,6 +739,13 @@
+   content_rect.Inset(
+       -RoundedOmniboxResultsFrame::GetLocationBarAlignmentInsets());
+   content_rect.set_height(popup_height);
++  // Helm: the list's edges line up with the field's (UI council), rather
++  // than wrapping round it.
++  {
++    const gfx::Rect field = location_bar_view_->GetBoundsInScreen();
++    content_rect.set_x(field.x());
++    content_rect.set_width(field.width());
++  }
+ 
+   // Helm: a narrow address bar (the compact sidebar, or a small window) still
+   // gets a readable list. Grow toward the page, inside the window.
+--- a/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
+@@ -2731,10 +2731,9 @@
+ }
+ 
+ void OmniboxViewViews::UpdatePlaceholderTextColor() {
+-  SetPlaceholderTextColorId(
+-      omnibox::ShouldUseDimPlaceholderColor(location_bar_view_)
+-          ? kColorOmniboxForegroundDisabled
+-          : kColorOmniboxText);
++  // Helm: the placeholder is always secondary, so it never reads as typed
++  // text (next to the new tab page's own field, UI council).
++  SetPlaceholderTextColorId(kColorOmniboxForegroundDisabled);
+ }
+ 
+ BEGIN_METADATA(OmniboxViewViews)
+--- a/chrome/browser/ui/views/omnibox/omnibox_match_cell_view.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_match_cell_view.cc
+@@ -20,6 +20,7 @@
+ #include "components/omnibox/browser/autocomplete_provider.h"
+ #include "components/omnibox/browser/vector_icons.h"
+ #include "components/omnibox/common/omnibox_feature_configs.h"
++#include "components/url_formatter/elide_url.h"
+ #include "content/public/common/color_parser.h"
+ #include "skia/ext/image_operations.h"
+ #include "ui/base/l10n/l10n_util.h"
+@@ -333,8 +334,24 @@
+                                           match.description_class);
+   } else {
+     content_view_->SetTextWithStyling(match.contents, match.contents_class);
+-    description_view_->SetTextWithStyling(match.description,
+-                                          match.description_class);
++    // Helm: the right-hand column says where a page is, its site, not the
++    // path (UI council round 3); a page that's already open says so.
++    const bool page_row =
++        layout_style_ == LayoutStyle::DEFAULT_NON_SEARCH_SUGGESTION &&
++        !match.description_class.empty() &&
++        (match.description_class[0].style & ACMatchClassification::URL);
++    if (page_row && match.has_tab_match.value_or(false)) {
++      description_view_->SetTextWithStyling(
++          u"Switch to tab", {ACMatchClassification(0, ACMatchClassification::URL)});
++    } else if (page_row && match.destination_url.has_host()) {
++      description_view_->SetTextWithStyling(
++          url_formatter::FormatUrlForDisplayOmitSchemePathAndTrivialSubdomains(
++              match.destination_url),
++          {ACMatchClassification(0, ACMatchClassification::URL)});
++    } else {
++      description_view_->SetTextWithStyling(match.description,
++                                            match.description_class);
++    }
+   }
+ }
+ 
