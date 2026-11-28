@@ -31,5 +31,4 @@ Puts your startup page, new tab page, search engine and pinned tabs back the way
 - Your search engine goes back to Google.
 - Extensions are turned off, not removed. Turn back on the ones you want at helm://extensions. See [[manage-extensions]].
 - Deleting cookies signs you out of most sites.
-- The dialog has a box to report your current settings. It starts unticked, and you can leave it that way.
 - Reset only affects the profile you're in.

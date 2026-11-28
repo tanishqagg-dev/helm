@@ -6,12 +6,8 @@ behaviour and will be updated when these land.
 
 ## Helm Core and setup
 
-1. ~~**Setup's feature switches do nothing.**~~ Fixed in e2d6b72
-   (`setup-switches-work.patch`): glow off gives the Plain background, command
-   bar off disables ⌘E, auto picture-in-picture off blocks it everywhere.
-   Still open: auto-clean no longer exists, but setup offers its switch
-   (`helium.helm.features.autoclean`); the browser chat has asked the
-   onboarding chat to drop it.
+1. ~~**Setup's feature switches do nothing.**~~ Fixed in e2d6b72 and df6eab4
+   (setup no longer offers the auto-clean switch).
 2. **⌘E and ⌘J can't be rebound.** ⌘E (`IDC_HELM_COMMAND_BAR`) is hidden from
    the keyboard shortcuts page on purpose (`browser_shortcut_metadata.cc`, "isn't
    listed or rebindable yet"). ⌘J belongs to Helm Core, a hidden component
@@ -28,19 +24,14 @@ behaviour and will be updated when these land.
 
 ## Menus and shortcuts
 
-4. **Duplicate menu item.** **Tabs** > **Add Tab to New Split View** appears
-   twice, both with ⌘⌥N: `chrome/browser/ui/cocoa/main_menu_builder.mm:515`
-   (Helium's `keyboard-shortcuts.patch`) and `:555` (Chromium).
-5. **Dead shortcut.** `chrome/browser/ui/cocoa/accelerators_cocoa.mm:109` still
-   binds ⌘⇧/ to Help, but Helium removed the Help item. It still blocks ⌘⇧/ on the
-   keyboard shortcuts page ("managed by macOS").
+4. ~~**Duplicate menu item.**~~ Fixed in b128bfe.
+5. ~~**Dead shortcut.**~~ Fixed in b128bfe.
 6. **⌘E and ⌘J can be taken without warning.** Giving ⌘J (or ⌘E, while it's an
    extension command) to another extension at helm://extensions/shortcuts takes
    it from the hidden Helm Core silently (`chrome/browser/extensions/api/commands/command_service.cc:243-253`).
    Extension shortcuts are checked before browser shortcuts, so this still
    matters after ⌘E goes native.
-7. **Stale comment.** `chrome/browser/extensions/component_loader.cc:667` (from
-   `patches/helm/core/helm-core-component.patch`) says the command bar is Cmd+K.
+7. ~~**Stale comment.**~~ Fixed in b128bfe.
 8. **Setting label.** `chrome/app/settings_strings.grdp:335` says "with Ctrl+Tab",
    which isn't Mac wording, and the setting changes all eight next and previous
    tab keys, not only ⌃Tab.
@@ -50,14 +41,8 @@ behaviour and will be updated when these land.
 
 ## Settings that still point at Google or Helium
 
-10. **"Get image descriptions from Google"** is still a live toggle
-    (`chrome/browser/resources/settings/a11y_page/a11y_page.html.ts:94`). It shows
-    only while a screen reader runs, says images go to Google, and probably fails
-    without API keys. Hide it. The docs leave it out.
-11. **Reset settings dialog.** "Help make Helm better by reporting the current
-    settings" (`reset_profile_dialog.html.ts:36`) reports to nobody, and its
-    Learn more link is `support.google.com/chrome?p=ui_reset_settings`
-    (`chrome/common/url_constants.h:494`).
+10. ~~**"Get image descriptions from Google"**~~ Fixed in b128bfe.
+11. ~~**Reset settings dialog.**~~ Fixed in b128bfe.
 12. **"Helm services" are Helium's servers.** Bangs, the extension proxy,
     filter-list updates and spellcheck all go to `services.helium.imput.net`
     (`components/helium_services/`). Updates and bangs also wait on
@@ -84,11 +69,8 @@ behaviour and will be updated when these land.
 
 16. ~~**Corners don't change anything yet.**~~ Fixed in d7c1981: `corner-style.patch`
     reads `helm.ui.corner_style` at startup.
-17. **One pref, two meanings.** In `onboarding/CONTRACT.md` (lines 57, 86-88)
-    `helium.helm.look.compact` means "compact toolbars" alongside layout 1
-    (Compact), but `helium_layout_state_controller.cc` reads it as the Vertical
-    layout's compact sidebar. Someone who picks compact top tabs in setup and
-    later switches to Vertical gets the compact sidebar without asking.
+17. ~~**One pref, two meanings.**~~ Fixed in df6eab4: setup's compact switch writes
+    `helium.helm.look.compact` only with vertical tabs.
 18. **Hard-coded English and mixed words.** `helm_look_page.html.ts` and
     `helm_look_page.ts:92-95` skip the string files. Its Mode row says "System"
     where the Customize side panel says "Device" for the same choice, and it
@@ -104,20 +86,10 @@ behaviour and will be updated when these land.
 
 ## Privacy
 
-21. **Crash reporting offers sending with no server.** Settings offers **Ask
-    after a crash** and **Send automatically**, and the crash dialog offers
-    **Send Report** (`helium_crash_dialog_controller.cc:121`), but the upload URL
-    is empty (`components/crash/core/app/crash_reporter_client.cc:156-158`). Hide
-    those options or add a server.
-22. **Google wording on On-device site data.** The delete-on-close option says
-    "except your Google Account if you're signed in to Helm"
-    (`chrome/app/settings_chromium_strings.grdp:155-156`, chosen at
-    `settings_localized_strings_provider.cc:4462-4463`).
-23. **Possible Chromium logo.** The Helm services row uses
-    `start-icon="cr:chrome-product"` (`privacy_page/privacy_page.html:48`).
-24. **Privacy guide is reachable by URL.** `helm://settings/privacy/guide`
-    exists (`route.ts:33`, `showPrivacyGuide` is true) though nothing links to
-    it, and its steps are about Google services.
+21. ~~**Crash reporting offers sending with no server.**~~ Fixed in b128bfe.
+22. ~~**Google wording on On-device site data.**~~ Fixed in b128bfe.
+23. ~~**Possible Chromium logo.**~~ Fixed in b128bfe.
+24. ~~**Privacy guide is reachable by URL.**~~ Fixed in b128bfe.
 25. **Helium's legal voice.** The custom services server warning ends "We are
     not responsible for any damages…"
     (`IDS_SETTINGS_HELIUM_SERVICES_OVERRIDE_DESCRIPTION_WARNING`). Optional.
@@ -130,8 +102,4 @@ behaviour and will be updated when these land.
     "UI density: 0 default, 1 compact, 2 most compact" and accepts 0 to 2, but
     `helium.browser.ui_density` is `HeliumUiDensity`: 0 Default, 1 Spacious
     (`chrome/browser/ui/layout_constants.h:381`). Setting 2 is out of range.
-28. **Allowlist gaps for agents.** Helm's own prefs were added in a69e8d3
-    (`agent-prefs-allowlist.patch`). Still out of reach for the MCP `prefs`
-    tool: `helium.crash_reporting.mode` (Helium's own handler),
-    `helium.browser.custom_accelerators` and `omnibox.prevent_url_elisions`
-    (Always Show Full URLs).
+28. ~~**Allowlist gaps for agents.**~~ Fixed in b128bfe.

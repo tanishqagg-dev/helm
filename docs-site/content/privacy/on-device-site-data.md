@@ -12,6 +12,7 @@ source: chrome/browser/resources/settings/site_settings/site_data.html
 source: chrome/browser/resources/settings/route.ts:114
 source: chrome/browser/resources/settings/site_settings/site_settings_page.ts:553
 source: components/content_settings/core/browser/content_settings_registry.cc:88
+source: patches/helm/core/settings-without-google.patch
 ---
 
 Controls whether sites can save cookies and other data on your Mac, and whether Helm deletes that data when you close all windows. Sites can save data by default.
@@ -26,6 +27,7 @@ Controls whether sites can save cookies and other data on your Mac, and whether 
 6. Under **Default behavior**, pick one:
    - **Allow sites to save data on your device**
    - **Delete data sites have saved to your device when you close all windows**
+     Sites will probably work as expected. You'll be signed out of most sites when you close all Helm windows.
    - **Don't allow sites to save data on your device (not recommended)**
 
 If you pick the last one, Helm warns that sites may stop working. Click **Turn off** to confirm.

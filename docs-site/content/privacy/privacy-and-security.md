@@ -30,7 +30,7 @@ The **Privacy and security** page holds five rows: deleting browsing data, finge
 | **Fingerprinting protection** | Random noise that makes your browser harder to recognise | [[fingerprinting-protection]] |
 | **Network and security** | Always use secure connections, secure DNS, Global Privacy Control, Do Not Track, JavaScript optimization, security keys, certificates | [[always-use-secure-connections]], [[secure-dns]], [[global-privacy-control]], [[do-not-track]] |
 | **Site settings** | What each site may use: location, camera, notifications, cookies, pop-ups and more | [[site-settings]] |
-| **Helm services** | The web services Helm uses for extensions, !bangs, filter lists and updates, plus crash reporting | [[helium-services]], [[crash-reports]] |
+| **Helm services** | The web services Helm uses for extensions, !bangs, filter lists and updates | [[helium-services]] |
 
 ## Good to know
 

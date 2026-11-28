@@ -118,7 +118,7 @@ Chrome's View items for the Google Lens shortcut, AI Mode, search tools and vert
 | Item | Keys | Notes |
 |---|---|---|
 | **New Tab to the Right** | | Reads **New Tab Below** with vertical tabs. |
-| **Add Tab to New Split View** | <kbd>⌘⌥N</kbd> | Opens a new tab beside this one in split view. It appears twice in the menu, and both do the same thing. |
+| **Add Tab to New Split View** | <kbd>⌘⌥N</kbd> | Opens a new tab beside this one in split view. |
 | **Select Next Tab** | <kbd>⌃Tab</kbd> | See [[switch-tabs]]. |
 | **Select Previous Tab** | <kbd>⇧⌃Tab</kbd> | |
 | **Duplicate Tab** | | Hold ⌥ for **Duplicate Selected Tab**. |

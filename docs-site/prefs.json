@@ -120,7 +120,7 @@
    "title": "Full or short URLs in the address bar",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "autofill.profile_enabled",
@@ -288,7 +288,7 @@
    "title": "Change keyboard shortcuts",
    "settings_path": "helm://settings/system/shortcuts",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.layout",
@@ -526,7 +526,7 @@
    "scope": "local",
    "page": "pages/crash-reports.html",
    "title": "Crash reports",
-   "settings_path": "helm://settings/privacy/services",
+   "settings_path": null,
    "status": "shipped",
    "agents_can_set": false
   },

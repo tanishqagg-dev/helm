@@ -64,4 +64,4 @@ Clear the box to go back to the default server.
 - When Helm changes what its services do, a notice lists the changes at the top of this page. The changes don't apply until you click **Got it**. Tick **Don't notify me again** to skip future notices.
 - The page warns never to paste a server address someone else gave you.
 - Helium's spell check dictionary switch isn't on the Mac, because macOS does the spell checking.
-- **Crash reporting** sits on the same page. See [[crash-reports]].
+- Helium's **Crash reporting** row is hidden in Helm. See [[crash-reports]].
