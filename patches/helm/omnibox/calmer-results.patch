@@ -1,0 +1,66 @@
+--- a/components/omnibox/browser/builtin_provider.cc
++++ b/components/omnibox/browser/builtin_provider.cc
+@@ -56,10 +56,16 @@
+   const int kUrl = ACMatchClassification::URL;
+   const int kMatch = kUrl | ACMatchClassification::MATCH;
+ 
+-  bool starting_about = base::StartsWith(embedderAbout, text,
++  // Helm: list the built-in pages only once the scheme is typed with its
++  // colon ("helm:" or "about:"). Otherwise a word like "hel" fills the list
++  // with helm:// pages ahead of the user's own tabs and history.
++  const size_t embedder_scheme_length = embedderAbout.size() - 2;  // "helm:"
++  bool starting_about = text.size() >= embedder_scheme_length &&
++                        base::StartsWith(embedderAbout, text,
+                                          base::CompareCase::INSENSITIVE_ASCII);
+   if (starting_about ||
+-      base::StartsWith(kAbout, text, base::CompareCase::INSENSITIVE_ASCII)) {
++      (text.size() > kAboutSchemeLength &&
++       base::StartsWith(kAbout, text, base::CompareCase::INSENSITIVE_ASCII))) {
+     // Highlight the input portion matching |embedderAbout|; or if the user
+     // has input "about:" (with optional slashes), highlight the whole
+     // |embedderAbout|.
+--- a/chrome/browser/ui/color/omnibox_color_mixer.cc
++++ b/chrome/browser/ui/color/omnibox_color_mixer.cc
+@@ -435,6 +435,12 @@
+     mixer[kColorOmniboxResultsUrlSelected] = url_color(
+         kColorOmniboxResultsBackgroundSelected, selected_background_color);
+   }
++
++  // Helm: addresses in the results are quiet, in the secondary text colour,
++  // not the accent (UI council: one colour for text, one for its source).
++  mixer[kColorOmniboxResultsUrl] = {kColorOmniboxResultsTextSecondary};
++  mixer[kColorOmniboxResultsUrlSelected] = {
++      kColorOmniboxResultsTextSecondarySelected};
+ 
+   // Security chip colors.
+   {
+--- a/chrome/browser/ui/views/omnibox/omnibox_text_view.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_text_view.cc
+@@ -175,7 +175,9 @@
+     const gfx::Range current_range(text_start, text_end);
+ 
+     // Calculate style-related data.
+-    if ((*cached_classifications_)[i].style & ACMatchClassification::MATCH) {
++    // Helm: no bold inside addresses; searches still bold their completion.
++    if (((*cached_classifications_)[i].style & ACMatchClassification::MATCH) &&
++        !((*cached_classifications_)[i].style & ACMatchClassification::URL)) {
+       render_text_->ApplyWeight(gfx::Font::Weight::BOLD, current_range);
+     } else if ((*cached_classifications_)[i].style &
+                ACMatchClassification::TOOLBELT) {
+--- a/chrome/browser/ui/views/omnibox/omnibox_popup_view_views.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_popup_view_views.cc
+@@ -748,9 +748,12 @@
+     const gfx::Rect window =
+         location_bar_view_->GetWidget()->GetWindowBoundsInScreen();
+     const int width = std::min(kHelmMinPopupWidth, window.width());
+-    int x = content_rect.x();
++    // Line the list up with the field itself, not the usual wrap-around inset
++    // (it would overhang into the sidebar).
++    const gfx::Rect field = location_bar_view_->GetBoundsInScreen();
++    int x = field.x();
+     if (base::i18n::IsRTL()) {
+-      x = content_rect.right() - width;
++      x = field.right() - width;
+     }
+     x = std::clamp(x, window.x(), window.right() - width);
+     content_rect.set_x(x);
