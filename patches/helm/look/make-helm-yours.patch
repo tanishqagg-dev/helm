@@ -332,7 +332,7 @@
 +    SettingsHelmLookPageElement.is, SettingsHelmLookPageElement);
 --- /dev/null
 +++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,113 @@
 +// Copyright 2026 Overboard
 +// You can use, redistribute, and/or modify this source code under
 +// the terms of the GPL-3.0 license that can be found in the LICENSE file.
@@ -408,6 +408,28 @@
 +        Restart
 +      </cr-button>
 +    </div>` : ''}
++
++  <div class="look-row column">
++    <div class="look-label">Toolbar buttons<small>Hide what you don't use. The address bar always stays.</small></div>
++  </div>
++  <settings-toggle-button class="hr" pref-key="helium.browser.show_back_button"
++      label="Back and forward">
++  </settings-toggle-button>
++  <settings-toggle-button class="hr" pref-key="helium.browser.show_reload_button"
++      label="Reload">
++  </settings-toggle-button>
++  <settings-toggle-button class="hr" pref-key="helium.browser.show_extensions_button"
++      label="Extensions">
++  </settings-toggle-button>
++  <settings-toggle-button class="hr" pref-key="helium.browser.show_media_button"
++      label="Media controls" sub-label="Appears while something is playing">
++  </settings-toggle-button>
++  <settings-toggle-button class="hr" pref-key="helium.browser.show_avatar_button"
++      label="Profile">
++  </settings-toggle-button>
++  <settings-toggle-button class="hr" pref-key="helium.browser.show_menu_button"
++      label="Menu" sub-label="Helm's menu stays in the menu bar and on right-click">
++  </settings-toggle-button>
 +
 +  <div class="look-row column">
 +    <div class="look-label">App icon<small>Shows in the Dock and the app switcher while Helm is open</small></div>
