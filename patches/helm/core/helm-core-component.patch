@@ -83,7 +83,7 @@
        base::FilePath(FILE_PATH_LITERAL("extstore_fixups")));
 +}
 +
-+// Helm Core: command bar (Cmd+K), full-page screenshots, hide distractions.
++// Helm Core: the agent panel (Hitch) and hiding distractions on pages.
 +// Source lives in helm/extension/helm-core and is copied to
 +// components/helm_core at build time.
 +void ComponentLoader::AddHelmCore() {

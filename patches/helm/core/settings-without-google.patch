@@ -1,0 +1,126 @@
+--- a/chrome/browser/resources/settings/a11y_page/a11y_page.html.ts
++++ b/chrome/browser/resources/settings/a11y_page/a11y_page.html.ts
+@@ -86,9 +86,11 @@
+             sub-label="$i18n{caretBrowsingSubtitle}">
+         </settings-toggle-button>
+ </if>
++        <!-- Helm: image descriptions come from Google's servers, which Helm
++             doesn't use. -->
+         <settings-toggle-button
+             class="hr"
+-            ?hidden="${!this.hasScreenReader_}"
++            hidden
+             pref-key="settings.a11y.enable_accessibility_image_labels"
+             @change="${this.onA11yImageLabelsChange_}"
+             label="$i18n{accessibleImageLabelsTitle}"
+--- a/chrome/browser/resources/settings/reset_page/reset_profile_dialog.html.ts
++++ b/chrome/browser/resources/settings/reset_page/reset_profile_dialog.html.ts
+@@ -17,7 +17,7 @@
+   <div id="dialog-body" slot="body">
+     <span .innerHTML="${this.getExplanationText_()}">
+     </span>
+-    <a href="$i18nRaw{resetPageLearnMoreUrl}"
++    <a href="$i18nRaw{resetPageLearnMoreUrl}" hidden
+         aria-label="$i18n{resetLearnMoreAccessibilityText}"
+         target="_blank">$i18n{learnMore}</a>
+   </div>
+@@ -32,7 +32,8 @@
+       $i18n{resetDialogCommit}
+     </cr-button>
+   </div>
+-  <div slot="footer">
++  <!-- Helm: there's nowhere to report settings to. -->
++  <div slot="footer" hidden>
+     <cr-checkbox id="sendSettings">
+       $i18nRaw{resetPageFeedback}
+     </cr-checkbox>
+--- a/chrome/browser/resources/settings/privacy_page/privacy_page.html
++++ b/chrome/browser/resources/settings/privacy_page/privacy_page.html
+@@ -45,7 +45,7 @@
+         sub-label="$i18n{siteSettingsSublabel}"
+         @click="${this.onSiteSettingsLinkRowClick_}"
+         role-description="$i18n{subpageArrowRoleDescription}"></cr-link-row>
+-    <cr-link-row id="heliumServicesLinkRow" start-icon="cr:chrome-product"
++    <cr-link-row id="heliumServicesLinkRow" start-icon="cr:sync"
+         class="hr" label="$i18n{heliumServicesTitle}"
+         sub-label="$i18n{heliumServicesDescription}"
+         @click="${this.onHeliumServicesPageClick_}"
+--- a/chrome/browser/resources/settings/privacy_page/services_page.html
++++ b/chrome/browser/resources/settings/privacy_page/services_page.html
+@@ -152,7 +152,9 @@
+         </cr-collapse>
+     </div>
+     </template>
+-    <div class="cr-row hr">
++    <!-- Helm: crash reports have no server to go to yet, so there's no
++         choice to make (reporting stays off). -->
++    <div class="cr-row hr" hidden>
+       <div class="flex label-wrapper" aria-hidden="true">
+         <div class="label">$i18n{heliumCrashReportingTitle}</div>
+         <div class="cr-secondary-text label">
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -406,7 +406,8 @@
+   bool show_privacy_guide =
+       base::FeatureList::IsEnabled(features::kPrivacyGuideForceAvailable) ||
+       (!ShouldDisplayManagedUi(profile) && !profile->IsChild());
+-  html_source->AddBoolean("showPrivacyGuide", show_privacy_guide);
++  // Helm: the privacy guide is a tour of Google services Helm doesn't use.
++  html_source->AddBoolean("showPrivacyGuide", show_privacy_guide && false);
+ 
+   html_source->AddBoolean("enableHandTrackingContentSetting",
+ #if BUILDFLAG(ENABLE_VR)
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -4463,6 +4463,11 @@
+        IDS_SETTINGS_SITE_DATA_PAGE_CLEAR_ON_EXIT_WITH_EXCEPTION_RADIO_SUBLABEL},
+   };
+   html_source->AddLocalizedStrings(kLocalizedStrings);
++  // Helm: no Google Account to keep signed in, so no exception to mention.
++  html_source->AddString(
++      "siteDataPageClearOnExitRadioSubLabel",
++      u"Sites will probably work as expected. You'll be signed out of most "
++      u"sites when you close all Helm windows.");
+ }
+ 
+ #if !BUILDFLAG(IS_CHROMEOS)
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -263,6 +263,12 @@
+   (*s_allowlist)["helium.helm.look.ntp_glow"] =
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)["helium.helm.look.new_tab_card"] =
++      settings_api::PrefType::kBoolean;
++  // Helm: so AI agents can also change keyboard shortcuts and "Always show
++  // full URLs".
++  (*s_allowlist)["helium.browser.custom_accelerators"] =
++      settings_api::PrefType::kDictionary;
++  (*s_allowlist)[::omnibox::kPreventUrlElisionsInOmnibox] =
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)["helium.helm.features.command_bar"] =
+       settings_api::PrefType::kBoolean;
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -552,8 +552,7 @@
+                   .set_hidden(true),
+               Item(IDS_MOVE_TAB_TO_NEW_WINDOW)
+                   .command_id(IDC_MOVE_TAB_TO_NEW_WINDOW),
+-              Item(IDS_TAB_CXMENU_ADD_TAB_TO_NEW_SPLIT)
+-                  .command_id(IDC_NEW_SPLIT_TAB),
++              // Helm: "Add Tab to New Split View" is already higher up.
+               Item(IDS_SEARCH_TABS)
+                   .command_id(IDC_TAB_SEARCH),
+               Item().is_separator(),
+--- a/chrome/browser/ui/cocoa/accelerators_cocoa.mm
++++ b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
+@@ -106,8 +106,8 @@
+     {IDC_CYCLE_TO_NEXT_TAB, ui::EF_CONTROL_DOWN, ui::VKEY_TAB},
+     {IDC_CYCLE_TO_PREV_TAB, ui::EF_CONTROL_DOWN | ui::EF_SHIFT_DOWN,
+      ui::VKEY_TAB},
+-    {IDC_HELP_PAGE_VIA_MENU, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN,
+-     ui::VKEY_OEM_2},
++    // Helm: no ⌘⇧/ for Help; Helium removed the Help item, and the binding
++    // kept ⌘⇧/ from being used anywhere else.
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+     {IDC_FEEDBACK, ui::EF_COMMAND_DOWN | ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN,
+      ui::VKEY_I},
