@@ -1,0 +1,628 @@
+--- a/chrome/browser/resources/settings/BUILD.gn
++++ b/chrome/browser/resources/settings/BUILD.gn
+@@ -12,6 +12,12 @@
+   grd_prefix = "settings"
+ 
+   static_files = [
++    "images/helm_icon_ember.svg",
++    "images/helm_icon_glow.svg",
++    "images/helm_icon_midnight.svg",
++    "images/helm_icon_mono.svg",
++    "images/helm_icon_ocean.svg",
++    "images/helm_icon_paper.svg",
+     "images/cvc.svg",
+     "images/cvc_amex.svg",
+     "images/googleg_standard_clr_32px.svg",
+@@ -204,6 +210,8 @@
+     "appearance_page/appearance_fonts_page.ts",
+     "appearance_page/appearance_layout_page.html.ts",
+     "appearance_page/appearance_layout_page.ts",
++    "appearance_page/helm_look_page.html.ts",
++    "appearance_page/helm_look_page.ts",
+     "appearance_page/appearance_page.html.ts",
+     "appearance_page/appearance_page.ts",
+     "appearance_page/appearance_page_index.html.ts",
+@@ -597,6 +605,7 @@
+     "about_page/about_page.css",
+     "appearance_page/appearance_fonts_page.css",
+     "appearance_page/appearance_layout_page.css",
++    "appearance_page/helm_look_page.css",
+     "appearance_page/appearance_page.css",
+     "appearance_page/appearance_page_index.css",
+     "appearance_page/home_url_input.css",
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page_index.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page_index.html.ts
+@@ -11,6 +11,9 @@
+   return html`<!--_html_template_start_-->
+ <cr-view-manager id="viewManager" class="cr-centered-card-container"
+     ?show-all="${this.shouldShowAll}">
++  <settings-helm-look-page slot="view" id="helmLook">
++  </settings-helm-look-page>
++
+   <settings-appearance-layout-page slot="view" id="layout">
+   </settings-appearance-layout-page>
+ 
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page_index.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page_index.ts
+@@ -5,6 +5,7 @@
+ import 'chrome://resources/cr_elements/cr_view_manager/cr_view_manager.js';
+ import './appearance_behavior_page.js';
+ import './appearance_layout_page.js';
++import './helm_look_page.js';
+ import './appearance_page.js';
+ 
+ import type {CrViewManagerElement} from 'chrome://resources/cr_elements/cr_view_manager/cr_view_manager.js';
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -242,6 +242,17 @@
+   // Helm: the app icon, set from the new tab page's Customize panel.
+   (*s_allowlist)["helium.helm.look.app_icon"] =
+       settings_api::PrefType::kString;
++  // Helm: "Make Helm yours" in Appearance. Mode, accent colour, colour style
++  // and grayscale are Chromium's theme prefs (ThemeService watches them);
++  // the corner style is Helm's (local state, read at startup).
++  (*s_allowlist)[::prefs::kBrowserColorScheme] =
++      settings_api::PrefType::kNumber;
++  (*s_allowlist)[::prefs::kUserColor] = settings_api::PrefType::kNumber;
++  (*s_allowlist)[::prefs::kBrowserColorVariant] =
++      settings_api::PrefType::kNumber;
++  (*s_allowlist)[::prefs::kGrayscaleThemeEnabled] =
++      settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helm.ui.corner_style"] = settings_api::PrefType::kNumber;
+   // Helm: the compact sidebar (vertical tabs with the toolbar inside).
+   (*s_allowlist)["helium.helm.look.compact"] =
+       settings_api::PrefType::kBoolean;
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -1732,6 +1732,9 @@
+       prefs::kHeliumCrashReportingMode,
+       // Helm has no crash server yet: don't collect or ask by default.
+       static_cast<int>(helium::CrashReportingMode::kDisabled));
++  // Helm: corner style for the whole UI (0 sharp, 1 standard, 2 round), read
++  // when Helm starts. Set in Settings > Appearance > Make Helm yours.
++  registry->RegisterIntegerPref("helm.ui.corner_style", 2);
+   ChromeContentBrowserClient::RegisterLocalStatePrefs(registry);
+ #if BUILDFLAG(CHROME_FOR_TESTING)
+   chrome_for_testing::RegisterPrefs(registry);
+--- /dev/null
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -0,0 +1,243 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++// "Make Helm yours": the look of the whole browser in one card. Mode, accent
++// colour and colour style are Chromium's own theme prefs (ThemeService
++// recolours every window as they change); corners and the app icon are Helm's.
++
++import 'chrome://resources/cr_elements/cr_button/cr_button.js';
++import '../controls/settings_toggle_button.js';
++import '../settings_page/settings_section.js';
++
++import {LifetimeBrowserProxyImpl} from '/shared/settings/lifetime_browser_proxy.js';
++import {PrefServiceObserverMixinLit} from '/shared/settings/prefs2/pref_service_observer_mixin_lit.js';
++import {PrefService} from '/shared/settings/prefs2/pref_service.js';
++import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
++import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
++
++import {getCss} from './helm_look_page.css.js';
++import {getHtml} from './helm_look_page.html.js';
++
++type PrefObject<T> = chrome.settingsPrivate.PrefObject<T>;
++
++export const COLOR_SCHEME_PREF = 'browser.theme.color_scheme2';
++export const USER_COLOR_PREF = 'browser.theme.user_color2';
++export const COLOR_VARIANT_PREF = 'browser.theme.color_variant2';
++export const GRAYSCALE_PREF = 'browser.theme.is_grayscale2';
++export const CORNER_STYLE_PREF = 'helm.ui.corner_style';
++export const APP_ICON_PREF = 'helium.helm.look.app_icon';
++
++export interface Choice<T> {
++  value: T;
++  label: string;
++}
++
++export interface Accent {
++  name: string;
++  hex: string;  // '' = Helm's default colours
++}
++
++// SkColor is stored as a signed 32-bit int, alpha in the top byte.
++function hexToPref(hex: string): number {
++  return (0xff000000 | parseInt(hex.slice(1), 16)) | 0;
++}
++
++function prefToHex(value: number): string {
++  if (!value) {
++    return '';
++  }
++  return '#' + ((value >>> 0) & 0xffffff).toString(16).padStart(6, '0');
++}
++
++const SettingsHelmLookPageElementBase =
++    PrefServiceObserverMixinLit(CrLitElement);
++
++export class SettingsHelmLookPageElement extends
++    SettingsHelmLookPageElementBase {
++  static get is() {
++    return 'settings-helm-look-page';
++  }
++
++  static override get styles() {
++    return getCss();
++  }
++
++  override render() {
++    return getHtml.bind(this)();
++  }
++
++  static override get properties() {
++    return {
++      colorSchemePref_: {type: Object},
++      userColorPref_: {type: Object},
++      colorVariantPref_: {type: Object},
++      cornerStylePref_: {type: Object},
++      appIconPref_: {type: Object},
++      cornerStyleAtStart_: {type: Number},
++    };
++  }
++
++  protected accessor colorSchemePref_: PrefObject<number>|undefined =
++      undefined;
++  protected accessor userColorPref_: PrefObject<number>|undefined = undefined;
++  protected accessor colorVariantPref_: PrefObject<number>|undefined =
++      undefined;
++  protected accessor cornerStylePref_: PrefObject<number>|undefined =
++      undefined;
++  protected accessor appIconPref_: PrefObject<string>|undefined = undefined;
++  // The corner style is read when Helm starts; changing it needs a restart.
++  protected accessor cornerStyleAtStart_: number|undefined = undefined;
++
++  protected schemes_: Array<Choice<number>> = [
++    {value: 0, label: 'System'},
++    {value: 1, label: 'Light'},
++    {value: 2, label: 'Dark'},
++  ];
++
++  protected accents_: Accent[] = [
++    {name: 'Helm', hex: ''},
++    {name: 'Signal', hex: '#3d5afe'},
++    {name: 'Violet', hex: '#7b3bff'},
++    {name: 'Rose', hex: '#e8467c'},
++    {name: 'Ember', hex: '#ff5a2e'},
++    {name: 'Sun', hex: '#f5a623'},
++    {name: 'Mint', hex: '#24b47e'},
++    {name: 'Ocean', hex: '#1c8ef2'},
++    {name: 'Slate', hex: '#6b7280'},
++  ];
++
++  // ui::mojom::BrowserColorVariant (0 is "system", shown as Tonal).
++  protected variants_: Array<Choice<number>> = [
++    {value: 1, label: 'Tonal'},
++    {value: 2, label: 'Neutral'},
++    {value: 3, label: 'Vibrant'},
++    {value: 4, label: 'Expressive'},
++  ];
++
++  protected corners_: Array<Choice<number>> = [
++    {value: 0, label: 'Sharp'},
++    {value: 1, label: 'Standard'},
++    {value: 2, label: 'Round'},
++  ];
++
++  protected icons_: Array<Choice<string>> = [
++    {value: 'glow', label: 'Glow'},
++    {value: 'midnight', label: 'Midnight'},
++    {value: 'paper', label: 'Paper'},
++    {value: 'ember', label: 'Ember'},
++    {value: 'ocean', label: 'Ocean'},
++    {value: 'mono', label: 'Mono'},
++  ];
++
++  override connectedCallback() {
++    super.connectedCallback();
++    this.mirrorPrefs({
++      [COLOR_SCHEME_PREF]: 'colorSchemePref_',
++      [USER_COLOR_PREF]: 'userColorPref_',
++      [COLOR_VARIANT_PREF]: 'colorVariantPref_',
++      [CORNER_STYLE_PREF]: 'cornerStylePref_',
++      [APP_ICON_PREF]: 'appIconPref_',
++    });
++  }
++
++  override updated(changedProperties: PropertyValues<this>) {
++    super.updated(changedProperties);
++    if (this.cornerStyleAtStart_ === undefined &&
++        this.cornerStylePref_ !== undefined) {
++      this.cornerStyleAtStart_ = this.cornerStylePref_.value;
++    }
++  }
++
++  private set_(key: string, value: number|string|boolean) {
++    void PrefService.getInstance().setPrefValue(key, value);
++  }
++
++  protected isScheme_(value: number): boolean {
++    return (this.colorSchemePref_?.value ?? 0) === value;
++  }
++
++  protected onSchemeClick_(e: Event) {
++    this.set_(COLOR_SCHEME_PREF,
++              Number((e.currentTarget as HTMLElement).dataset['value']));
++  }
++
++  protected currentAccent_(): string {
++    return prefToHex(this.userColorPref_?.value ?? 0);
++  }
++
++  protected isAccent_(hex: string): boolean {
++    return this.currentAccent_() === hex;
++  }
++
++  protected isCustomAccent_(): boolean {
++    const hex = this.currentAccent_();
++    return hex !== '' && !this.accents_.some(a => a.hex === hex);
++  }
++
++  protected onAccentClick_(e: Event) {
++    const hex = (e.currentTarget as HTMLElement).dataset['hex'] || '';
++    this.setAccent_(hex);
++  }
++
++  protected onCustomAccentChange_(e: Event) {
++    this.setAccent_((e.target as HTMLInputElement).value);
++  }
++
++  // Helm's default look is Helium's ink: no accent, grayscale on. Picking a
++  // colour turns grayscale off so the colour shows; "Helm" brings ink back.
++  private setAccent_(hex: string) {
++    this.set_(USER_COLOR_PREF, hex ? hexToPref(hex) : 0);
++    this.set_(GRAYSCALE_PREF, !hex);
++    if (hex && !(this.colorVariantPref_?.value)) {
++      this.set_(COLOR_VARIANT_PREF, 1);
++    }
++  }
++
++  protected isVariant_(value: number): boolean {
++    const current = this.colorVariantPref_?.value || 1;
++    return current === value;
++  }
++
++  protected onVariantClick_(e: Event) {
++    this.set_(COLOR_VARIANT_PREF,
++              Number((e.currentTarget as HTMLElement).dataset['value']));
++  }
++
++  protected isCorner_(value: number): boolean {
++    return (this.cornerStylePref_?.value ?? 2) === value;
++  }
++
++  protected onCornerClick_(e: Event) {
++    this.set_(CORNER_STYLE_PREF,
++              Number((e.currentTarget as HTMLElement).dataset['value']));
++  }
++
++  protected cornerNeedsRestart_(): boolean {
++    return this.cornerStyleAtStart_ !== undefined &&
++        this.cornerStylePref_ !== undefined &&
++        this.cornerStylePref_.value !== this.cornerStyleAtStart_;
++  }
++
++  protected onRestartClick_() {
++    LifetimeBrowserProxyImpl.getInstance().restart();
++  }
++
++  protected isIcon_(value: string): boolean {
++    return (this.appIconPref_?.value || 'glow') === value;
++  }
++
++  protected onIconClick_(e: Event) {
++    this.set_(APP_ICON_PREF,
++              (e.currentTarget as HTMLElement).dataset['value'] || 'glow');
++  }
++}
++
++declare global {
++  interface HTMLElementTagNameMap {
++    'settings-helm-look-page': SettingsHelmLookPageElement;
++  }
++}
++
++customElements.define(
++    SettingsHelmLookPageElement.is, SettingsHelmLookPageElement);
+--- /dev/null
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -0,0 +1,91 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++import {html} from '//resources/lit/v3_0/lit.rollup.js';
++
++import type {SettingsHelmLookPageElement} from './helm_look_page.js';
++
++export function getHtml(this: SettingsHelmLookPageElement) {
++  // clang-format off
++  return html`<!--_html_template_start_-->
++<settings-section page-title="Make Helm yours">
++  <div class="look-row first">
++    <div class="look-label">Mode<small>Light, dark, or follow your Mac</small></div>
++    <div class="segmented" role="radiogroup" aria-label="Mode">
++      ${this.schemes_.map(s => html`
++        <button role="radio" aria-checked="${this.isScheme_(s.value)}"
++            data-value="${s.value}" @click="${this.onSchemeClick_}">
++          ${s.label}
++        </button>`)}
++    </div>
++  </div>
++
++  <div class="look-row column">
++    <div class="look-label">Accent colour<small>Recolours tabs, the toolbar, menus and pages like this one</small></div>
++    <div class="accents" role="radiogroup" aria-label="Accent colour">
++      ${this.accents_.map(a => html`
++        <button class="accent ${a.hex ? '' : 'default'}" role="radio"
++            title="${a.name}" aria-label="${a.name}"
++            aria-checked="${this.isAccent_(a.hex)}" data-hex="${a.hex}"
++            style="--swatch: ${a.hex || 'transparent'}"
++            @click="${this.onAccentClick_}"></button>`)}
++      <label class="accent custom ${this.isCustomAccent_() ? 'on' : ''}"
++          title="Any colour"
++          style="--swatch: ${this.isCustomAccent_() ? this.currentAccent_() : 'transparent'}">
++        <input type="color" aria-label="Pick any colour"
++            .value="${this.currentAccent_() || '#3d5afe'}"
++            @change="${this.onCustomAccentChange_}">
++      </label>
++    </div>
++  </div>
++
++  <div class="look-row">
++    <div class="look-label">Colour style<small>How strongly the accent tints Helm</small></div>
++    <div class="segmented" role="radiogroup" aria-label="Colour style">
++      ${this.variants_.map(v => html`
++        <button role="radio" aria-checked="${this.isVariant_(v.value)}"
++            data-value="${v.value}" @click="${this.onVariantClick_}">
++          ${v.label}
++        </button>`)}
++    </div>
++  </div>
++
++  <settings-toggle-button class="hr" pref-key="browser.theme.is_grayscale2"
++      label="Grayscale" sub-label="A calm, colourless Helm">
++  </settings-toggle-button>
++
++  <div class="look-row">
++    <div class="look-label">Corners<small>How round windows, tabs, menus and the address bar are</small></div>
++    <div class="segmented" role="radiogroup" aria-label="Corners">
++      ${this.corners_.map(c => html`
++        <button role="radio" aria-checked="${this.isCorner_(c.value)}"
++            data-value="${c.value}" @click="${this.onCornerClick_}">
++          <span class="corner corner-${c.value}" aria-hidden="true"></span>
++          ${c.label}
++        </button>`)}
++    </div>
++  </div>
++  ${this.cornerNeedsRestart_() ? html`
++    <div class="look-row restart">
++      <div class="look-label">Restart Helm to change the corners</div>
++      <cr-button class="action-button" @click="${this.onRestartClick_}">
++        Restart
++      </cr-button>
++    </div>` : ''}
++
++  <div class="look-row column">
++    <div class="look-label">App icon<small>Shows in the Dock and the app switcher while Helm is open</small></div>
++    <div class="icons" role="radiogroup" aria-label="App icon">
++      ${this.icons_.map(i => html`
++        <button class="icon" role="radio" aria-checked="${this.isIcon_(i.value)}"
++            data-value="${i.value}" @click="${this.onIconClick_}">
++          <img src="images/helm_icon_${i.value}.svg" alt="">
++          <span>${i.label}</span>
++        </button>`)}
++    </div>
++  </div>
++</settings-section>
++<!--_html_template_end_-->`;
++  // clang-format on
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.css
+@@ -0,0 +1,175 @@
++/* Copyright 2026 Overboard
++ * You can use, redistribute, and/or modify this source code under
++ * the terms of the GPL-3.0 license that can be found in the LICENSE file. */
++
++/* #css_wrapper_metadata_start
++ * #type=style-lit
++ * #import=chrome://resources/cr_elements/cr_shared_style_lit.css.js
++ * #import=../settings_shared_lit.css.js
++ * #include=cr-shared-style-lit settings-shared-lit
++ * #css_wrapper_metadata_end */
++
++.look-row {
++  align-items: center;
++  border-top: var(--cr-separator-line);
++  display: flex;
++  gap: 16px;
++  justify-content: space-between;
++  min-height: var(--cr-section-min-height);
++  padding: 12px var(--cr-section-padding);
++}
++
++.look-row.first {
++  border-top: none;
++}
++
++.look-row.column {
++  align-items: stretch;
++  flex-direction: column;
++}
++
++.look-label {
++  display: flex;
++  flex-direction: column;
++  gap: 2px;
++}
++
++.look-label small {
++  color: var(--cr-secondary-text-color);
++  font-size: inherit;
++}
++
++.segmented {
++  background: var(--cr-hover-background-color, rgba(127, 127, 127, .12));
++  border-radius: 999px;
++  display: flex;
++  flex: none;
++  gap: 2px;
++  padding: 3px;
++}
++
++.segmented button {
++  align-items: center;
++  background: none;
++  border: none;
++  border-radius: 999px;
++  color: var(--cr-secondary-text-color);
++  cursor: pointer;
++  display: flex;
++  font: inherit;
++  gap: 6px;
++  padding: 6px 14px;
++  transition: background-color 160ms, color 160ms;
++}
++
++.segmented button[aria-checked='true'] {
++  background: var(--cr-card-background-color);
++  box-shadow: 0 1px 3px rgba(0, 0, 0, .18);
++  color: var(--cr-primary-text-color);
++}
++
++.corner {
++  border-left: 2px solid currentColor;
++  border-top: 2px solid currentColor;
++  display: inline-block;
++  height: 10px;
++  width: 10px;
++}
++
++.corner-1 {
++  border-top-left-radius: 4px;
++}
++
++.corner-2 {
++  border-top-left-radius: 9px;
++}
++
++.accents {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 10px;
++}
++
++.accent {
++  background: var(--swatch);
++  border: none;
++  border-radius: 50%;
++  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, .35);
++  cursor: pointer;
++  height: 30px;
++  padding: 0;
++  position: relative;
++  transition: transform 160ms;
++  width: 30px;
++}
++
++.accent:hover {
++  transform: scale(1.08);
++}
++
++.accent[aria-checked='true'],
++.accent.custom.on {
++  box-shadow: 0 0 0 2px var(--cr-card-background-color),
++      0 0 0 4px var(--cr-checked-color);
++}
++
++/* Helm's default: a slice of the glow. */
++.accent.default {
++  background: conic-gradient(from 200deg, #ffc21a, #ff2d3a, #7b3bff, #2b6bff,
++      #ffc21a);
++}
++
++.accent.custom {
++  background: var(--swatch);
++  overflow: hidden;
++}
++
++.accent.custom:not(.on) {
++  background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red);
++}
++
++.accent.custom input {
++  cursor: pointer;
++  inset: 0;
++  opacity: 0;
++  position: absolute;
++}
++
++.icons {
++  display: grid;
++  gap: 12px;
++  grid-template-columns: repeat(6, minmax(0, 1fr));
++}
++
++.icon {
++  align-items: center;
++  background: none;
++  border: none;
++  border-radius: 14px;
++  color: var(--cr-secondary-text-color);
++  cursor: pointer;
++  display: flex;
++  flex-direction: column;
++  font: inherit;
++  gap: 6px;
++  padding: 6px 0;
++}
++
++.icon img {
++  border-radius: 13px;
++  height: 56px;
++  object-fit: cover;
++  transform: scale(1.24);
++  width: 56px;
++  clip-path: inset(9% round 22%);
++}
++
++.icon[aria-checked='true'] {
++  background: var(--cr-hover-background-color, rgba(127, 127, 127, .12));
++  color: var(--cr-primary-text-color);
++}
++
++.restart {
++  border-top: none;
++  color: var(--cr-secondary-text-color);
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/images/helm_icon_glow.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 112"><image width="112" height="112" href="data:image/webp;base64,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"/></svg>
+--- /dev/null
++++ b/chrome/browser/resources/settings/images/helm_icon_midnight.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 112"><image width="112" height="112" href="data:image/webp;base64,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"/></svg>
+--- /dev/null
++++ b/chrome/browser/resources/settings/images/helm_icon_paper.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 112"><image width="112" height="112" href="data:image/webp;base64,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"/></svg>
+--- /dev/null
++++ b/chrome/browser/resources/settings/images/helm_icon_ember.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 112"><image width="112" height="112" href="data:image/webp;base64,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"/></svg>
+--- /dev/null
++++ b/chrome/browser/resources/settings/images/helm_icon_ocean.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 112"><image width="112" height="112" href="data:image/webp;base64,UklGRqoKAABXRUJQVlA4WAoAAAAQAAAAbwAAbwAAQUxQSFEDAAABR8O2kSRF1z0HzyblH+pZn0FEZOG/EYEo02Ftow/rzt1JEEnwMiJ+SqAKLCAzwEaSpDZ7RrBHof8/GHcoUhjR/wnAB+V4x3o/qnVhZnJc3H2wFFlERIaQBOLKo6qaoaq/VL/R7rxkSkQAjfQMm4DunmETuJcUswF38kHJtm21kXTuExiSGXrFNP8JMdvBEQa927DTkuVfTBExAfy1WyfikxCIXY3O7BqNS4BAEoBGZADb2EKjkWQREc5MQIzZQESo6xBC4wApqs31tnn4sAmPTrm5uNho2u6g4wmFVF/fvv54dq+dVWL87m7XZ3dfLjQFgY6FiGbTffHpqyec9nJ270c1gTiyUGj13tv3npAp6URsR8wemJVC6DggV69eTthGcNrZRd28qiyOKaTI+fwB2yo4eamLB/N5hjScjVVP6SpRRndMaxl7GIMdW2FRTBltwwYPgcnqbo0pqlnfVYkZxs4rRGHFVdoDSdE+oLjJgzakYdwsJq1VGtxOFo0HEMizOaK4Yj6zBgjc/rCqXSLXqx9a97Ndb+qgyFFvatt9yDjfTK0SydPNeSQ9TU6+P1NHkTudfT9JfBjetj9nuEyO/LndmoMF4Yc1KpOoHzpAhyCU81m5ZvOUxOEKmqDY0RCit6JkIfoKIQouJB0GqGzif///I2qqXM5+NrGOcnUb2T4MXF8bl8nc3lWmf1zMy9Vdyu4hrNUNxV6uMP3dXKEyidsqbR8m6O59cxFZooyLnydbGx8EqF22k1R5lJP2spXoL9rZfZVI92fae5gRzJeqU8XJWssJEv0FylaUNtWmGFg05zdNF2WJrrk5bxCol4RzcnZHce/OJmkk+huc9Xlbmva8ToMZ1KQzjFwKC0c6MYMKhEJeU6VL4KxYWyEEGgIshRyrqyuqDJ2Ys+LqahVWSGZogbG668UanEgnYhNi/f33nYxBDC123WXzw09fP33MaZ8tlt9GdmZXQ2HAzlTr88eP5o+rWegEnLfd2c35WVWvMm3AHNN7oPHa08nJrO7Uar3e7pij20ZkXdeyjUZnJHm73Xbd1jYjNAYTe3USzr1dphkF71BIEoBGZADbTmfaZpxmR7vsGb3xXozHsV8IxK5G5B0MxpiRi3eN34D50xoAVlA4IDIHAADwIwCdASpwAHAAPj0Yi0QiIaEVOIZsIAPEtQBmvh8jQ+l/Hj8jvmfsn93+/37sc4abnlP9t3bG8wD9Rf8R9pPeK8wH8o/u/7Xe7p6K/8f6gH84/1HWWegB+1Xpseyn+yn7Ie0M8ib5TOM4z//LcZml0mVeNn6Q9gX+Zf1P/kdjX9gPY5/YBuT1QHP2WqQwnPz/tHoSmQXh27szbIEmF0e6HVPTq5xQMvt8DX4kjFVU/cz7trHL2qVH3u7mEEHu53kmOjNt30QbASMGk+NcHV8D8l7Quxj9H9ZuMyq93X+A+CVicOdR9rV7OX0/3L6EHgf5umsIxPmkKHozeNUjXFnAo4iXqer/fqnNdt+7/zjgqcKftdBT43rXBbSq0VcQN7BqBCYKbRePkAD+/w1nBQxR7//qyB8vj7nUbihjHqEnO4HaeBbiO2GLI4fSlNNNZ6+JTuwafvyC0795fjOKpleURl5SmS/PgGR30Isk9srHrBkRww3v6DTprnDytyEG2PjA4QPLTosendY2NuWBLYHJCC5kvDfUYna9sr/XxNxDp9+SQjDu+D4acr9YBJNI69q6Jhz+DrWK1EeiYPiVn4Wqs04V8//Si1aVUWhgI1X7eW4lMIeD5cACSPK3YEemB/Bu63WXSGb+RSnk7wibzSrgaXkly3SR1v/47UzDOFgHlMXSute/yK1TjfcjLcHCXmvMUiGylUkxOXs71/SHDUk4/gh/ZTx6v8Gv4M29ylzaBBdINcn6e89Jz/oeQUpENV8LVHVG8M4W0o7gxEyk32Di5f2qFbYh/g5H/04lyqV+M41+vp6WGafnA/a2J9c0paFogw5n8j/mpstnmUvAudRtvdgyfQxpjZxZ1kXlOPb6/aVWbGiON+J3ZK4bLvtokQ2V2du42o/wuZVHrOuH0cr1sAMkMgA7Smb0R+65/yRp7Mj+Bu7dsbuiqwHpH4/fgs7NScO1gHhzomdFml3yAeT8vr0+bii6oo4aLR6QrWwOeE7LpCAPLay1uud/2lszCqGFI2qZPr66Wj7r8I5TsOP11m6l+89uFj+47/uNZcPQ+bszvDiKaJx9WX/9VLnhnsSaErQr5kNB9uTibsSKfwIvRbGtZ6IWXnKTGpPFi4RTtAu37u3MQAsq54AqFUsr4ge87p1gMwizLjbW/zCSlTPaEKl9/KxKOCNvRiIx44J8qSjHIy9+XdB4JkxuUutCK+52UOW1uyZ4XfnrANGklnz16NrQVvRU/AH+dB7cz+p9ZE1IvOy3iw4av+29f/EUz91DBIYnmvflvn82P/weXWv95eJCH++slG+iF09md/5lFPfr5W9amNUxIZDUt8MDti0TnWRTYcuVS4+Ut9wxiLoAE27o5SrlpsDukuI18cQ8e8MrXCxKgcygHmDe5ApjPHuVklqWMdlaP5bY9Dvr8f6MgR+ishVWaeJsNH8u6MP8NOwtGTZpBrFPdCHTE+VF2j33sUsRsDSm6qCCQ5L/Wyr8vgVvv42Iq4XDLemelw3KtfkKmDeurTpjkWPwD6C+C0uxQWsOQTxDBIu5Q5aJm1hWGaEk+H9C1JcCeOSE4kW31J0hdHx/5s9YZ33yr+G2KWdUbTfrDiZDQ/8dv6IZ7xMnI34ha6jbrEnHkKfEU+HZVJvqyKP917fuoun1n0nFR6enHXPSL9gcoqbcdJAriFIn7BkWc4TyczEO8/rz0U8xFBFF7tbzv/7SDwus/uNRTSKvHNM1eScBWvdFsrGAjuaEfZZsKF5wxG2ZptWzc63yJV2MumRD4zubGJY0+Tt3WynEgIpayiDhO9qaGdLfHYFDhDH0K3bUmXlp/Kwemsuhsmnbk/6Rbt53p9hbBzQ6eZVOKscasK/xWCvd6XilloEaoL628yYX0x3XJFB+pJaH1cCO+TH32rnDh5Az6IpQB42t+gzyYqrqhfTJSKIquHLtrnBWGvy9tj3zzC294rkaXr+fLj8mA18nAJ3kIViG1WNbkqbBOH7YgzQxoHF37mR4vmWG8657qwqnKmY2LW4yNhiCG0SYThrFIxmUDs2p8DTtWcrq9vOABM/L5Ot50eaTi1c3fxJFmTot/IG3jOKVb8j8SuOmR/OsEgJKl0Pfv/hMW7Rg+5ZnpeliT77EpaGO3J5ICroZRBIV7vSrTF/2If3b4t6nSL6ZWt/fJc+nN+17xCXmoeibxbSKGh9vymCE43gv2OWg6jAWM67vlsWdpDELhcYSiQXnd2Pnc1yE92af4VviQ00C5enmELIz9EN0ydkMsfJfp05f4nw1eQc39iVyV4Fmlx5pC0xzqGPoMcX+Bxfg14/t9fDjE8nXehIqxo/uKFAgKcAigYHkCqLDPC0RoOBe2FCV+bGWyN9XV2U5y49ROB91PZ/dhSMwtsPcNbaOqcJBnGsvcOTSmnQHpTv7tnR5lwmBfyapZiCf+3YjIPnRLvSW2m+wYUQj6zAAAAA="/></svg>
+--- /dev/null
++++ b/chrome/browser/resources/settings/images/helm_icon_mono.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 112"><image width="112" height="112" href="data:image/webp;base64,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"/></svg>
