@@ -1,0 +1,26 @@
+--- a/chrome/browser/ui/views/tabs/tab/alert_indicator_button.cc
++++ b/chrome/browser/ui/views/tabs/tab/alert_indicator_button.cc
+@@ -414,19 +414,10 @@
+ }
+ 
+ void AlertIndicatorButton::UpdateAlertIndicatorAnimation() {
+-  // Can add different cases for other alert states that require an animation.
+-  if (alert_state_.has_value() &&
+-      alert_state_.value() == tabs::TabAlert::kActorAccessing) {
+-    MaybeLoadActorAccessingSpinner();
+-
+-    actor_indicator_spinner_->SetVisible(true);
+-    if (!base::FeatureList::IsEnabled(features::kActorUiThemed)) {
+-      actor_indicator_spinner_->Play(*actor_indicator_config_);
+-
+-    } else {
+-      actor_indicator_spinner_->Play();
+-    }
+-  } else if (actor_indicator_spinner_) {
++  // Helm: an agent at work shows as the tab's glow wake (helm_tab_wake.h).
++  // Chromium's actor spinner needs Lottie resources Helm doesn't ship (it
++  // CHECK-fails on load), so it never loads; the static alert icon stays.
++  if (actor_indicator_spinner_) {
+     actor_indicator_spinner_->Stop();
+     actor_indicator_spinner_->SetVisible(false);
+   }
