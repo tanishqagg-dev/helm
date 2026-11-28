@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { tool, lines } from './registry.js'
 import { ToolError } from '../util/errors.js'
+import { sleep } from '../util/async.js'
+import { isAlive } from '../browser/launcher.js'
 
 tool({
   name: 'browser_status',
@@ -17,7 +19,7 @@ tool({
     return lines(
       `${h.version}: ${h.attachedTo}`,
       h.cfg.isolated ? 'Isolated: this server\'s tabs live in their own browser context.' : '',
-      `Bridge extension: ${h.privileged.bridgeId ? `ready (${h.privileged.bridgeId})` : `unavailable (${h.privileged.bridgeError ?? 'disabled'}) — tab groups, pinning, incognito windows and history fall back or are off`}`,
+      `Bridge extension: ${h.privileged.bridgeId ? `ready (${h.privileged.bridgeBuiltIn ? 'built into Helm' : 'installed by Helm MCP'})` : `unavailable (${h.privileged.bridgeError ?? 'disabled'}); tab groups, pinning, incognito windows and history fall back or are off`}`,
       `${tabs.length} tabs. Current: ${h.current ? `${h.current.handle} ${h.current.url}` : 'none yet (the active tab is used)'}`,
       h.restarts ? `Reconnected ${h.restarts} time(s); tab handles were reset.` : '',
       h.contexts.size ? `Contexts: ${[...h.contexts.keys()].join(', ')}` : '',
@@ -65,11 +67,15 @@ tool({
     const h = ctx.helm
     if (!h.conn || h.conn.closed) return 'Not connected.'
     if (h.launched) {
+      const pid = h.launched.pid
       await h.privileged.closeAll()
       await h.conn.send('Browser.close').catch(() => {})
       h.conn.close()
       h.conn = undefined
-      return `Quit Helm (pid ${h.launched.pid}). The next tool call launches it again.`
+      // Give Helm time to save and quit; then stop the process we started.
+      for (let i = 0; i < 40 && isAlive(pid); i++) await sleep(200)
+      if (isAlive(pid)) { try { process.kill(pid, 'SIGTERM') } catch {} }
+      return `Quit Helm (pid ${pid}). The next tool call launches it again.`
     }
     h.conn.close()
     h.conn = undefined

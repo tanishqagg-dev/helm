@@ -47,6 +47,7 @@ export function defaultProfileDir(): string {
 
 /** Helm's own (everyday) profile folders, for approval-mode attach. */
 export function userHelmDataDirs(): string[] {
+  if (process.env.HELM_MCP_USER_PROFILE) return [process.env.HELM_MCP_USER_PROFILE]
   if (platform() !== 'darwin') return [join(HOME, '.config/helm')]
   const base = join(HOME, 'Library/Application Support')
   return [join(base, 'company.overboard.helm'), join(base, 'company.overboard.helm.dev')]
@@ -111,7 +112,10 @@ export function launchArgs(o: LaunchOptions, exe: string): string[] {
     '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows',
   ]
-  if (o.mockKeychain ?? isDevBuild(exe)) args.push('--use-mock-keychain')
+  // A mock keychain on a real profile would make its saved cookies and
+  // passwords unreadable, so only agent and test profiles get one.
+  const ownProfile = userHelmDataDirs().some(d => o.userDataDir.replace(/\/+$/, '') === d)
+  if (!ownProfile && (o.mockKeychain ?? isDevBuild(exe))) args.push('--use-mock-keychain')
   if (o.webmcp !== false) args.push('--enable-blink-features=WebMCP,DeclarativeWebMCP')
   if (o.headless) args.push('--headless=new')
   args.push(...(o.extraArgs ?? []))

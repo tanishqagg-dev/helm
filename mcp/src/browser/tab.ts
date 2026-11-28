@@ -80,6 +80,8 @@ export class Tab {
   /** Loader id of the document the agent last ran its own code in (evaluate). */
   agentCodeLoaderId = ''
   crashed = false
+  /** Screencast in progress (record tool). */
+  recording?: import('../tools/record.js').Recording
   /** An action that a dialog interrupted; the queue waits for it to finish. */
   pendingAction?: Promise<unknown>
   readonly webmcpTools = new Map<string, any>()
@@ -386,7 +388,7 @@ export class Tab {
   }
 
   /** Runs `fn`, then waits for any navigation it started. Reports what happened. */
-  async action<T>(fn: () => Promise<T>, opts: { waitMs?: number; timeoutMs?: number } = {}): Promise<{ value?: T; report: string[] }> {
+  async action<T>(fn: () => Promise<T>, opts: { waitMs?: number; timeoutMs?: number } = {}): Promise<{ value?: T; report: string[]; navigated: boolean }> {
     await this.attach()
     this.assertNoDialog()
     const report: string[] = []
@@ -410,7 +412,7 @@ export class Tab {
         this.pendingAction = run.catch(() => {})
         await sleep(30)
         report.push(`A ${e.dialog.type} dialog opened: "${truncate(e.dialog.message, 200)}". The page is paused. Call dialog with accept: true or false.`)
-        return { report }
+        return { report, navigated: false }
       }
       throw e
     }
@@ -432,7 +434,7 @@ export class Tab {
     for (const [g, d] of this.helm.downloads) if (!knownDownloads.has(g)) report.push(`Started a download: ${d.filename} (downloads action=wait to wait for it).`)
     report.push(...this.notices)
     this.notices = []
-    return { value, report }
+    return { value, report, navigated: this.epoch !== startEpoch }
   }
 
   /**

@@ -30,7 +30,10 @@ export interface SnapshotOptions {
   /** Backend node id (and its session) to start from instead of the page. */
   root?: { backendNodeId: number; sessionId: string }
   scope?: 'full' | 'viewport'
-  mode?: 'full' | 'interactive'
+  /** auto (default): full outline, or controls only when the page is big. */
+  mode?: 'auto' | 'full' | 'interactive'
+  /** auto mode switches to the interactive view above this many characters. */
+  autoLimit?: number
   maxChars?: number
   frames?: boolean
   textLimit?: number
@@ -39,6 +42,10 @@ export interface SnapshotOptions {
 
 export interface Snapshot {
   lines: string[]
+  /** The full outline, uncapped (for diffs); absent for interactive-only or partial snapshots. */
+  fullLines?: string[]
+  /** Set when auto mode showed the interactive view of a big page. */
+  autoInteractive?: { fullChars: number }
   text: string
   truncated: boolean
   nodes: number
@@ -105,7 +112,8 @@ const FORCE_STYLES = `(() => {
 
 /** Layout, click handlers and cursor per backend node id, from one DOMSnapshot. */
 async function domIndex(tab: Tab, s: Session): Promise<{ map: Map<number, DomInfo>; vp: { x: number; y: number; w: number; h: number } }> {
-  if (tab.helm.dcheckBuild) {
+  // Builds that ship the bridge built in also carry the DOMSnapshot fix.
+  if (tab.helm.dcheckBuild && !tab.helm.privileged.bridgeBuiltIn) {
     const ctx = await tab.contextId(undefined, 'isolated').catch(() => undefined)
     await s.send('Runtime.evaluate', { expression: FORCE_STYLES, contextId: ctx, returnByValue: true }, 10_000).catch(() => {})
   }
@@ -286,16 +294,17 @@ export async function snapshot(tab: Tab, opts: SnapshotOptions = {}): Promise<Sn
   const { root, vp, count } = await buildTree(tab, opts)
   const maxChars = opts.maxChars ?? 25_000
   const textLimit = opts.textLimit ?? 300
-  const interactive = opts.mode === 'interactive'
+  let interactive = opts.mode === 'interactive'
+  const auto = !opts.mode || opts.mode === 'auto'
   const viewportOnly = opts.scope === 'viewport'
   const showUrls = opts.urls !== false
   const origin = (() => { try { return new URL(tab.url).origin } catch { return '' } })()
 
   interface Line { depth: number; text: string; node?: SNode; inline?: string }
-  const lines: Line[] = []
-  const cands: RefCandidate[] = []
-  const candNodes: SNode[] = []
-  const nth = new Map<string, number>()
+  let lines: Line[] = []
+  let cands: RefCandidate[] = []
+  let candNodes: SNode[] = []
+  let nth = new Map<string, number>()
 
   const addRefCand = (n: SNode) => {
     const key = `${n.frameId}|${n.role}|${n.name}`
@@ -387,49 +396,82 @@ export async function snapshot(tab: Tab, opts: SnapshotOptions = {}): Promise<Sn
   }
   const TEXT_MARK = {} as SNode
   const BREAK_MARK = {} as SNode
-  walk(root, 0, lines)
-  for (let i = lines.length - 1; i >= 0; i--) if (lines[i].node === BREAK_MARK) lines.splice(i, 1)
-  // A label's text right before its control repeats the control's name.
-  for (let i = lines.length - 2; i >= 0; i--) {
-    const l = lines[i], next = lines[i + 1]
-    if (l.node === TEXT_MARK && next.node && next.node !== TEXT_MARK && next.depth === l.depth && next.node.name && oneLine(l.text) === next.node.name) lines.splice(i, 1)
+  const collect = () => {
+    lines = []; cands = []; candNodes = []; nth = new Map()
+    walk(root, 0, lines)
+    for (let i = lines.length - 1; i >= 0; i--) if (lines[i].node === BREAK_MARK) lines.splice(i, 1)
+    // A label's text right before its control repeats the control's name.
+    for (let i = lines.length - 2; i >= 0; i--) {
+      const l = lines[i], next = lines[i + 1]
+      if (l.node === TEXT_MARK && next.node && next.node !== TEXT_MARK && next.depth === l.depth && next.node.name && oneLine(l.text) === next.node.name) lines.splice(i, 1)
+    }
+  }
+  const format = (ls: Line[], max: number) => {
+    const rendered: string[] = []
+    let chars = 0, shown = 0, truncated = false
+    for (const l of ls) {
+      let text: string
+      if (l.node === TEXT_MARK) {
+        const t = oneLine(l.text)
+        if (!t) continue
+        text = '- text: ' + truncate(t, textLimit)
+      } else {
+        text = '- ' + label(l.node!)
+        const inl = l.inline
+        if (inl) { const t = oneLine(inl); if (t) text += ': ' + truncate(t, textLimit) }
+      }
+      const line = '  '.repeat(l.depth) + text
+      if (chars + line.length + 1 > max) { truncated = true; break }
+      rendered.push(tab.redact(line))
+      chars += line.length + 1
+      shown++
+    }
+    return { rendered, chars, shown, truncated }
   }
 
+  // One pass over the tree; refs come from it, so every view shares them.
+  collect()
   for (const c of cands) c.total = nth.get(`${c.frameId}|${c.role}|${c.name}`)
   const refs = tab.refs.assign(cands, !opts.root && !viewportOnly)
   candNodes.forEach((n, i) => { n.ref = refs[i] })
-
-  const rendered: string[] = []
-  let chars = 0
-  let truncated = false
-  let shown = 0
-  for (const l of lines) {
-    let text: string
-    if (l.node === TEXT_MARK) {
-      const t = oneLine(l.text)
-      if (!t) continue
-      text = '- text: ' + truncate(t, textLimit)
-    } else {
-      text = '- ' + label(l.node!)
-      const inl = l.inline
-      if (inl) { const t = oneLine(inl); if (t) text += ': ' + truncate(t, textLimit) }
-    }
-    const line = '  '.repeat(l.depth) + text
-    if (chars + line.length + 1 > maxChars) { truncated = true; break }
-    rendered.push(tab.redact(line))
-    chars += line.length + 1
-    shown++
+  const refCount = cands.length
+  const full = interactive ? undefined : format(lines, Infinity)
+  let autoInteractive: Snapshot['autoInteractive']
+  if (auto && full && full.chars > (opts.autoLimit ?? 12_000)) {
+    // Big page: show controls, headings and landmarks; refs are already set.
+    interactive = true
+    collect()
+    autoInteractive = { fullChars: full.chars }
   }
-  if (truncated) {
-    rendered.push(`… truncated at ${maxChars} characters (${lines.length - shown} more lines). Narrow it with root (a ref or selector), scope: "viewport", mode: "interactive", or use find.`)
+  const out = format(lines, maxChars)
+  const rendered = out.rendered
+  if (out.truncated) {
+    rendered.push(`… truncated at ${maxChars} characters (${lines.length - out.shown} more lines). Narrow it with root (a ref or selector), scope: "viewport", or use find.`)
   }
-  return { lines: rendered, text: rendered.join('\n'), truncated, nodes: count, refs: cands.length, ms: Math.round(performance.now() - t0), tree: root }
+  return {
+    lines: rendered,
+    fullLines: full && !opts.root && !viewportOnly ? full.rendered : undefined,
+    autoInteractive,
+    text: rendered.join('\n'),
+    truncated: out.truncated,
+    nodes: count,
+    refs: refCount,
+    ms: Math.round(performance.now() - t0),
+    tree: root,
+  }
 }
 
 /** Line-based diff (Myers would be overkill: snapshots are a few hundred lines). */
-export function diffLines(before: string[], after: string[]): string[] {
+export function diffLines(beforeAll: string[], afterAll: string[]): string[] {
+  // Changes are usually local: strip the shared head and tail first.
+  let head = 0
+  while (head < beforeAll.length && head < afterAll.length && beforeAll[head] === afterAll[head]) head++
+  let tail = 0
+  while (tail < beforeAll.length - head && tail < afterAll.length - head && beforeAll[beforeAll.length - 1 - tail] === afterAll[afterAll.length - 1 - tail]) tail++
+  const before = beforeAll.slice(head, beforeAll.length - tail)
+  const after = afterAll.slice(head, afterAll.length - tail)
   const n = before.length, m = after.length
-  if (n * m > 4_000_000) return ['(page changed too much to diff; showing nothing — take a full snapshot)']
+  if (n * m > 4_000_000) return ['(most of the page changed; take a snapshot)']
   const dp: Uint32Array[] = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1))
   for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = before[i] === after[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1])
   const out: string[] = []

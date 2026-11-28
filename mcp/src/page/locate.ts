@@ -6,10 +6,14 @@ import type { Tab } from '../browser/tab.js'
 import { ToolError } from '../util/errors.js'
 import { sleep } from '../util/async.js'
 import { truncate } from '../util/text.js'
+import { snapshot } from './snapshot.js'
+import { pick } from './match.js'
 
 export interface TargetSpec {
   ref?: string
   selector?: string
+  /** Plain words: "Sign in button", "email field", "second Delete button". */
+  target?: string
 }
 
 export interface Resolved {
@@ -168,12 +172,41 @@ export async function resolveSelector(tab: Tab, selector: string, timeoutMs = 50
   throw new ToolError(`No element matches selector ${JSON.stringify(selector)} on ${tab.handle} (waited ${timeoutMs} ms).`, 'Check the selector, or take a snapshot and use a ref.')
 }
 
+/**
+ * Finds an element from plain words, without a prior snapshot. Retries
+ * briefly while the page is still rendering it. The pass also becomes the
+ * baseline for the "what changed" report after the action.
+ */
+export async function resolveWords(tab: Tab, words: string, timeoutMs = 3000): Promise<Resolved> {
+  const end = Date.now() + timeoutMs
+  for (;;) {
+    const snap = await snapshot(tab, { mode: 'full', maxChars: 1 })
+    if (snap.fullLines) tab.lastSnapshot = { lines: snap.fullLines, epoch: tab.epoch }
+    const p = pick(snap.tree, words)
+    if (p && !p.ambiguous) {
+      const n = p.node
+      const s = tab.conn.sessions.get(n.sessionId) ?? tab.session!
+      const objectId = await resolveBackend(s, n.backendNodeId!)
+      if (objectId) return { session: s, frameId: n.frameId, backendNodeId: n.backendNodeId!, objectId, label: `${n.role}${n.name ? ` "${truncate(n.name, 60)}"` : ''}`, ref: n.ref }
+    }
+    if (p?.ambiguous) {
+      const list = p.ambiguous.map(c => `- ${c.node.role}${c.node.name ? ` "${truncate(c.node.name, 70)}"` : ''}${c.node.ref ? ` [ref=${c.node.ref}]` : ''}${c.path.length ? `  (in ${c.path.slice(-2).join(' > ')})` : ''}`).join('\n')
+      throw new ToolError(`"${words}" fits ${p.ambiguous.length} elements on ${tab.handle}:\n${list}`, 'Pass the ref of the one you mean, or add words ("second …", "in the cart", the role).')
+    }
+    if (Date.now() >= end) {
+      throw new ToolError(`Nothing on ${tab.handle} matches "${words}".`, 'Use the words shown on the page (find lists close matches), or take a snapshot.')
+    }
+    await sleep(250)
+  }
+}
+
 export async function resolveTarget(tab: Tab, spec: TargetSpec, timeoutMs?: number): Promise<Resolved> {
   await tab.attach()
   tab.assertNoDialog()
   if (spec.ref) return resolveRef(tab, spec.ref)
   if (spec.selector) return resolveSelector(tab, spec.selector, timeoutMs)
-  throw new ToolError('Say which element: pass `ref` (from snapshot) or `selector`.')
+  if (spec.target) return resolveWords(tab, spec.target, timeoutMs)
+  throw new ToolError('Say which element: `target` (plain words, e.g. "Sign in button"), `ref` (from snapshot) or `selector`.')
 }
 
 /** Offset of a frame's viewport inside the main frame's viewport (for OOPIFs). */

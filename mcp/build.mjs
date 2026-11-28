@@ -43,5 +43,6 @@ await Promise.all([
   build({ ...common, entryPoints: [join(src, 'src/index.ts')], outfile: join(out, 'helm-mcp.mjs'), banner: { js: '#!/usr/bin/env node\n' + common.banner.js } }),
   build({ ...common, entryPoints: [join(src, 'test/run.ts')], outfile: join(out, 'test.mjs') }),
   build({ ...common, entryPoints: [join(src, 'bench/bench.ts')], outfile: join(out, 'bench.mjs') }),
+  build({ ...common, entryPoints: [join(src, 'bench/jobs.ts')], outfile: join(out, 'jobs.mjs') }),
 ])
-console.error(`built dist/helm-mcp.mjs, dist/test.mjs, dist/bench.mjs${src !== root ? ` (from ${src})` : ''}`)
+console.error(`built dist/helm-mcp.mjs, dist/test.mjs, dist/bench.mjs, dist/jobs.mjs${src !== root ? ` (from ${src})` : ''}`)

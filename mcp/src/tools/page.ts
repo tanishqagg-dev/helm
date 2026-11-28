@@ -2,8 +2,9 @@ import { z } from 'zod'
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import { tool, tabArg, refArg, selectorArg, onTab, lines, type ToolResult } from './registry.js'
+import { tool, tabArg, refArg, selectorArg, targetArg, onTab, lines, type ToolResult } from './registry.js'
 import { snapshot, diffLines, findNodes, buildTree } from '../page/snapshot.js'
+import { rank } from '../page/match.js'
 import { resolveTarget, elementPoint } from '../page/locate.js'
 import { TO_MARKDOWN, VISIBLE_TEXT } from '../page/extract.js'
 import { ToolError } from '../util/errors.js'
@@ -29,12 +30,13 @@ tool({
   description: [
     'Returns the page as a compact outline of its accessibility tree (roles, names, values, states), across all frames including cross-origin iframes.',
     'Elements you can act on carry refs like [ref=e12]; pass them to click, fill and the other action tools. A node keeps its ref across snapshots, even when the page re-renders it.',
-    'Use mode "interactive" for a short list of controls, scope "viewport" for what is on screen, root to zoom into a part, or diff to see only what changed since your last snapshot of this tab.',
+    'Big pages show only controls, headings and landmarks unless you pass mode "full". Use scope "viewport" for what is on screen, root to zoom into a part, or diff to see only what changed since your last look at this tab.',
+    'You often don\'t need it: action tools take target (plain words like "Sign in button") and report what changed.',
   ].join(' '),
   annotations: { readOnlyHint: true },
   schema: {
     tab: tabArg,
-    mode: z.enum(['full', 'interactive']).optional().describe('full (default): structure and text. interactive: only controls, headings and landmarks.'),
+    mode: z.enum(['auto', 'full', 'interactive']).optional().describe('auto (default): full outline, or controls only when the page is big. full: always structure and text. interactive: only controls, headings and landmarks.'),
     scope: z.enum(['full', 'viewport']).optional().describe('viewport: only what is currently visible on screen.'),
     root: z.string().optional().describe('Ref of an element to snapshot instead of the whole page.'),
     rootSelector: z.string().optional().describe('CSS selector of the element to snapshot.'),
@@ -49,16 +51,16 @@ tool({
       const root = await rootFor(t, a.root, a.rootSelector)
       const snap = await snapshot(t, { mode: a.mode, scope: a.scope, root, maxChars: a.maxChars, urls: a.urls, frames: a.frames })
       const prev = t.lastSnapshot
-      const sameKind = !root && !a.mode && !a.scope
-      if (sameKind) t.lastSnapshot = { lines: snap.lines, epoch: t.epoch }
+      if (snap.fullLines) t.lastSnapshot = { lines: snap.fullLines, epoch: t.epoch }
       const dialog = t.dialog ? `A ${t.dialog.type} dialog is open: "${truncate(t.dialog.message, 150)}". Call dialog before acting.` : ''
-      if (a.diff) {
-        if (!prev || prev.epoch !== t.epoch) return lines(header(t), 'No earlier snapshot of this page to diff against; here is the full snapshot.', dialog, snap.text)
-        const d = diffLines(prev.lines, snap.lines)
-        return lines(header(t), dialog, d.length ? `${d.length} changed lines:` : 'No changes since the last snapshot.', d.join('\n'))
+      if (a.diff && snap.fullLines) {
+        if (!prev || prev.epoch !== t.epoch) return lines(header(t), 'No earlier look at this page to compare with; here is the snapshot.', dialog, snap.text)
+        const d = diffLines(prev.lines, snap.fullLines)
+        return lines(header(t), dialog, d.length ? `${d.length} changed lines:` : 'No changes since the last look.', capLines(d, a.maxChars ?? 25_000))
       }
       const stats = `${snap.refs} refs, ${snap.nodes} accessibility nodes, ${snap.ms} ms`
-      return lines(header(t), root ? `Subtree of ${root.label}` : '', dialog, snap.text || '(the page has no accessible content)', `[${stats}]`)
+      const autoNote = snap.autoInteractive ? `Big page (${Math.round(snap.autoInteractive.fullChars / 1000)}k characters in full): showing controls, headings and landmarks. For the text use page_text or page_markdown; for everything pass mode: "full".` : ''
+      return lines(header(t), root ? `Subtree of ${root.label}` : '', dialog, autoNote, snap.text || '(the page has no accessible content)', `[${stats}]`)
     })
   },
 })
@@ -67,39 +69,52 @@ tool({
   name: 'find',
   title: 'Find elements',
   toolset: 'core',
-  description: 'Searches the page (all frames) for elements by visible text, accessible name, value and/or role, and returns them with refs and where they sit (landmark and heading path). Faster than reading a big snapshot.',
+  description: 'Finds elements by what they say or do, across all frames, and returns them best match first with refs and where they sit. Takes plain words ("checkout button", "email", "next page") and/or a role (button, link, textbox, checkbox, heading, combobox; "clickable" = anything with a click handler). Cheaper than a snapshot on big pages.',
   annotations: { readOnlyHint: true },
   schema: {
     tab: tabArg,
-    text: z.string().optional().describe('Case-insensitive substring of the name, value or text.'),
-    role: z.string().optional().describe('ARIA role, e.g. button, link, textbox, checkbox, heading, combobox. "clickable" finds elements with click handlers.'),
+    text: z.string().optional().describe('Plain words: the label, name, value or nearby text.'),
+    role: z.string().optional().describe('Only this ARIA role.'),
     limit: z.number().int().min(1).max(200).optional(),
   },
   async handler(a, ctx) {
     if (!a.text && !a.role) throw new ToolError('Pass text, role or both.')
     return onTab(ctx, a.tab, async t => {
-      // A full snapshot pass assigns refs consistently with snapshot.
-      const snap = await snapshot(t, { maxChars: 1 })
-      const hits = findNodes(snap.tree, { text: a.text, role: a.role, limit: a.limit ?? 30 })
+      // A full pass assigns refs the same way snapshot does.
+      const snap = await snapshot(t, { mode: 'full', maxChars: 1 })
+      if (snap.fullLines) t.lastSnapshot = { lines: snap.fullLines, epoch: t.epoch }
+      const hits = a.text
+        ? rank(snap.tree, a.text, { role: a.role, limit: a.limit ?? 15 }).map(r => ({ node: r.node, path: r.path }))
+        : findNodes(snap.tree, { role: a.role, limit: a.limit ?? 30 })
       if (!hits.length) return `Nothing on ${t.handle} matches${a.role ? ` role ${a.role}` : ''}${a.text ? ` "${a.text}"` : ''}.`
-      return lines(`${hits.length} match${hits.length === 1 ? '' : 'es'} on ${t.handle}:`, hits.map(h => {
+      return lines(`${hits.length} match${hits.length === 1 ? '' : 'es'} on ${t.handle}${a.text ? ', best first' : ''}:`, hits.map(h => {
         const n = h.node
-        const where = h.path.length ? `  (in ${h.path.join(' > ')})` : ''
+        const where = h.path.length ? `  (in ${h.path.slice(-3).join(' > ')})` : ''
         return t.redact(`- ${n.role}${n.name ? ` "${truncate(n.name, 100)}"` : ''}${n.props.length ? ' [' + n.props.join('] [') + ']' : ''}${n.ref ? ` [ref=${n.ref}]` : ''}${n.value ? `: "${truncate(n.value, 80)}"` : ''}${where}`)
       }))
     })
   },
 })
 
-async function onElementOrPage<T>(t: Tab, ref: string | undefined, selector: string | undefined, fn: string, args: any[]): Promise<T> {
-  if (ref || selector) {
-    const r = await resolveTarget(t, { ref, selector })
+async function onElementOrPage<T>(t: Tab, spec: { ref?: string; selector?: string; target?: string }, fn: string, args: any[]): Promise<T> {
+  if (spec.ref || spec.selector || spec.target) {
+    const r = await resolveTarget(t, spec)
     return t.callOn<T>(r.session, r.objectId, fn, args)
   }
   const s = await t.attach()
   const ctxId = await t.contextId(undefined, 'isolated')
   const body = await s.send('Runtime.evaluate', { expression: 'document.body || document.documentElement', contextId: ctxId, returnByValue: false })
   return t.callOn<T>(s, body.result.objectId, fn, args)
+}
+
+/** Joins lines up to a character budget, saying how many were left out. */
+export function capLines(ls: string[], max: number): string {
+  let used = 0
+  for (let i = 0; i < ls.length; i++) {
+    used += ls[i].length + 1
+    if (used > max) return ls.slice(0, i).join('\n') + `\n… ${ls.length - i} more changed lines`
+  }
+  return ls.join('\n')
 }
 
 function page(textOut: string, offset: number, max: number): string {
@@ -115,10 +130,10 @@ tool({
   toolset: 'core',
   description: 'Returns the visible text of the page or one element, laid out as a user would copy it. Long pages come in chunks (use offset).',
   annotations: { readOnlyHint: true },
-  schema: { tab: tabArg, ref: refArg, selector: selectorArg, maxChars: z.number().int().min(100).max(500_000).optional(), offset: z.number().int().min(0).optional() },
+  schema: { tab: tabArg, target: targetArg, ref: refArg, selector: selectorArg, maxChars: z.number().int().min(100).max(500_000).optional(), offset: z.number().int().min(0).optional() },
   async handler(a, ctx) {
     return onTab(ctx, a.tab, async t => {
-      const raw = t.redact(await onElementOrPage<string>(t, a.ref, a.selector, VISIBLE_TEXT, []))
+      const raw = t.redact(await onElementOrPage<string>(t, a, VISIBLE_TEXT, []))
       return lines(header(t), page(raw, a.offset ?? 0, a.maxChars ?? 40_000))
     })
   },
@@ -131,7 +146,7 @@ tool({
   description: 'Converts the page (or one element) to clean Markdown: headings, lists, links, tables, code. mainOnly drops navigation, footers and sidebars. Best for reading articles and docs.',
   annotations: { readOnlyHint: true },
   schema: {
-    tab: tabArg, ref: refArg, selector: selectorArg,
+    tab: tabArg, target: targetArg, ref: refArg, selector: selectorArg,
     mainOnly: z.boolean().optional().describe('Only the main content (default true).'),
     links: z.boolean().optional().describe('Keep links (default true).'),
     images: z.boolean().optional().describe('Keep images with alt text (default false).'),
@@ -139,7 +154,7 @@ tool({
   },
   async handler(a, ctx) {
     return onTab(ctx, a.tab, async t => {
-      const md = await onElementOrPage<string>(t, a.ref, a.selector, TO_MARKDOWN, [{ mainOnly: a.mainOnly ?? true, links: a.links ?? true, images: a.images ?? false, title: true, forms: false }])
+      const md = await onElementOrPage<string>(t, a, TO_MARKDOWN, [{ mainOnly: a.mainOnly ?? true, links: a.links ?? true, images: a.images ?? false, title: true, forms: false }])
       return lines(`<!-- ${t.handle}: ${t.url} -->`, page(t.redact(md), a.offset ?? 0, a.maxChars ?? 40_000))
     })
   },
@@ -173,7 +188,7 @@ tool({
   description: 'Captures the viewport, the full scrollable page, or one element, as an image you can see. Works on background tabs. Optionally saves it to a file.',
   annotations: { readOnlyHint: true },
   schema: {
-    tab: tabArg, ref: refArg, selector: selectorArg,
+    tab: tabArg, target: targetArg, ref: refArg, selector: selectorArg,
     fullPage: z.boolean().optional().describe('The whole page, not just the viewport.'),
     format: z.enum(['png', 'jpeg', 'webp']).optional().describe('Default png (jpeg for full pages).'),
     quality: z.number().int().min(1).max(100).optional().describe('jpeg/webp quality.'),
@@ -187,8 +202,8 @@ tool({
       const vv = metrics.cssVisualViewport
       let clip: any
       let what = 'viewport'
-      if (a.ref || a.selector) {
-        const r = await resolveTarget(t, { ref: a.ref, selector: a.selector })
+      if (a.ref || a.selector || a.target) {
+        const r = await resolveTarget(t, a)
         const { box } = await elementPoint(t, r)
         const v2 = (await s.send('Page.getLayoutMetrics')).cssVisualViewport
         clip = { x: Math.max(0, box.left + v2.pageX), y: Math.max(0, box.top + v2.pageY), width: Math.max(1, box.right - box.left), height: Math.max(1, Math.min(box.bottom - box.top, 16_384)), scale: a.scale ?? 1 }

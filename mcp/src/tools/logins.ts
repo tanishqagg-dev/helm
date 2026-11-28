@@ -126,7 +126,10 @@ tool({
       const candidates = (vaultAvailable() ? vaultFor(host) : []).filter(e => !a.site || e.site.includes(a.site.toLowerCase()))
       const pick = a.username ? candidates.find(e => e.username.toLowerCase() === a.username!.toLowerCase()) : candidates[0]
       if (pick) {
-        if (!(await approve(u.origin, pick.username, 'An AI agent'))) throw new ToolError(`The person did not approve signing in to ${u.origin} as ${pick.username}.`, 'Ask them, or let them sign in themselves.')
+        h.markTab(t, 'needs-you', 90).catch(() => {})
+        const approved = await approve(u.origin, pick.username, h.clientName)
+        h.markTab(t, 'working').catch(() => {})
+        if (!approved) throw new ToolError(`The person did not approve signing in to ${u.origin} as ${pick.username}.`, 'Ask them, or let them sign in themselves.')
         const password = await vaultRead(pick.site, pick.username)
         if (f.user) await fillElement(t, f.user, pick.username)
         if (f.password) {

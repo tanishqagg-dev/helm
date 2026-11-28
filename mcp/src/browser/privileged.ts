@@ -76,6 +76,8 @@ export function bridgeHash(): string {
 
 export class Privileged {
   bridgeId?: string
+  /** True when Helm ships the bridge itself (no Extensions.loadUnpacked). */
+  bridgeBuiltIn = false
   bridgeError?: string
   private bridgeSession?: Session
   private bridgeLoading?: Promise<Session | null>
@@ -89,6 +91,7 @@ export class Privileged {
     this.bridgeLoading = undefined
     this.bridgeId = undefined
     this.bridgeError = undefined
+    this.bridgeBuiltIn = false
     for (const p of this.pages.values()) if (p.timer) clearTimeout(p.timer)
     this.pages.clear()
     this.opening.clear()
@@ -103,23 +106,42 @@ export class Privileged {
     return this.bridgeLoading
   }
 
+  /** Opens the bridge page hidden; resolves to its session once `helm` exists, else null. */
+  private async openBridgePage(id: string, tries: number): Promise<Session | null> {
+    const conn = this.helm.conn!
+    const { targetId } = await conn.send('Target.createTarget', { url: `chrome-extension://${id}/bridge.html`, background: true, hidden: true })
+    this.helm.internalTargets.add(targetId)
+    const s = await conn.attach(targetId, 'bridge')
+    for (let i = 0; i < tries; i++) {
+      const r = await s.send('Runtime.evaluate', { expression: 'typeof globalThis.helm === "object" && typeof chrome.tabs === "object"', returnByValue: true }).catch(() => null)
+      if (r?.result?.value) return s
+      await sleep(50)
+    }
+    await conn.send('Target.closeTarget', { targetId }).catch(() => {})
+    return null
+  }
+
   private async loadBridge(): Promise<Session | null> {
     const conn = await this.helm.ensure()
     try {
-      const dir = materializeBridge()
-      const { id } = await withTimeout(conn.send('Extensions.loadUnpacked', { path: dir, enableInIncognito: true }, '', 20_000), 20_000, 'Installing the bridge extension')
-      this.bridgeId = id
-      const { targetId } = await conn.send('Target.createTarget', { url: `chrome-extension://${id}/bridge.html`, background: true, hidden: true })
-      this.helm.internalTargets.add(targetId)
-      const s = await conn.attach(targetId, 'bridge')
-      for (let i = 0; i < 50; i++) {
-        const r = await s.send('Runtime.evaluate', { expression: 'typeof globalThis.helm === "object" && typeof chrome.tabs === "object"', returnByValue: true }).catch(() => null)
-        if (r?.result?.value) break
-        await sleep(50)
+      // Newer Helm builds ship the bridge as a hidden component extension
+      // with this id. Use it when it answers; otherwise install our copy.
+      // Keep a copy installed in an earlier session current on disk.
+      try { materializeBridge() } catch {}
+      let s = await this.openBridgePage(BRIDGE_ID, 10).catch(() => null)
+      if (s) {
+        const it = await s.send('Runtime.evaluate', { expression: 'chrome.management.getSelf().then(x => x.installType)', awaitPromise: true, returnByValue: true }).catch(() => null)
+        this.bridgeBuiltIn = it?.result?.value !== 'development'
+      } else {
+        const dir = materializeBridge()
+        const { id } = await withTimeout(conn.send('Extensions.loadUnpacked', { path: dir, enableInIncognito: true }, '', 20_000), 20_000, 'Installing the bridge extension')
+        s = await this.openBridgePage(id, 50)
+        if (!s) throw new Error('the bridge page did not start')
       }
+      this.bridgeId = BRIDGE_ID
       this.bridgeSession = s
       s.onDetached(() => { if (this.bridgeSession === s) this.bridgeSession = undefined })
-      log.info(`bridge extension ready (${id})`)
+      log.info(`bridge extension ready (${this.bridgeBuiltIn ? 'built into Helm' : 'unpacked copy'})`)
       return s
     } catch (e: any) {
       this.bridgeError = e.message

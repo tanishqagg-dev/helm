@@ -8,9 +8,12 @@ import { ToolError } from '../util/errors.js'
 import { log } from '../util/log.js'
 import { sleep } from '../util/async.js'
 import { Tab, type TargetInfo } from './tab.js'
-import { defaultProfileDir, isAlive, isDevBuild, launchHelm, readActivePort, userHelmDataDirs, wsFromPort, type Launched } from './launcher.js'
+import { defaultProfileDir, isAlive, isDevBuild, launchHelm, profileOwner, readActivePort, userHelmDataDirs, wsFromPort, type Launched } from './launcher.js'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { dataDir } from '../util/paths.js'
 import { Privileged } from './privileged.js'
+import { agentToken } from './vault.js'
 import { Router } from './router.js'
 
 export interface HelmConfig {
@@ -29,6 +32,8 @@ export interface HelmConfig {
   closeOnExit?: boolean
   bridge?: boolean
   webmcp?: boolean
+  /** Launch the person's own Helm profile (real logins) when Helm isn't running. */
+  useMyProfile?: boolean
   mockKeychain?: boolean
   extraArgs?: string[]
   launchLog?: string
@@ -83,6 +88,10 @@ export class Helm {
   readonly armed = new Map<string, { loaderId: string; fieldBackendNodeId: number; sessionId: string; host: string }>()
   /** Tool-level dev-build quirks (DCHECKs) apply when true. */
   dcheckBuild = false
+  /** Shown in Helm's approval prompt; set from the MCP client's name. */
+  clientName = 'An AI agent'
+  private agentStateSupported?: boolean
+  private lastAgentState = new Map<string, { state: string; at: number }>()
 
   constructor(readonly cfg: HelmConfig) {}
 
@@ -111,7 +120,13 @@ export class Helm {
     } else if (this.cfg.attachUser) {
       const found = userHelmDataDirs().map(d => ({ d, ap: readActivePort(d) })).find(x => x.ap)
       if (!found) throw new ToolError('Your Helm is not accepting agent connections.', 'In Helm, open chrome://inspect/#remote-debugging and turn on "Allow remote debugging for this browser instance", then retry. Helm asks you to approve the connection once.')
-      wsUrl = found.ap!.url
+      // Helm's prompt names the client and offers "Always allow" for a
+      // token it remembers (stored hashed); the path id is ignored.
+      const u = new URL(found.ap!.url)
+      u.searchParams.set('client', this.clientName.slice(0, 40))
+      const token = await agentToken().catch(e => { log.warn('no agent token:', e.message); return null })
+      if (token) u.searchParams.set('token', token)
+      wsUrl = u.toString()
       this.attachedTo = `your Helm (${found.d}, approval mode)`
     } else {
       wsUrl = await this.launchOrReuse()
@@ -180,6 +195,30 @@ export class Helm {
     try { return isDevBuild(execFileSync('ps', ['-o', 'comm=', '-p', String(pid)]).toString()) } catch { return false }
   }
 
+  /**
+   * Tells Helm an agent is working in (or needs the person at) a tab: Helm
+   * keeps it painting and unthrottled and shows it in the tab strip. The
+   * state expires after ttlSeconds, so nothing stays marked if we stop.
+   * Fire-and-forget; older builds without the API are skipped.
+   */
+  async markTab(tab: Tab, state: 'working' | 'needs-you' | 'idle', ttlSeconds = 60) {
+    if (this.agentStateSupported === false || this.cfg.bridge === false || tab.closed) return
+    // 'working' crashed the 2026-11-29 dev build (the tab alert's Lottie
+    // spinner isn't in Helm's pak). Off unless HELM_MCP_AGENT_STATE=all
+    // until the fixed build is confirmed; 'needs-you' and 'idle' are safe.
+    if (state === 'working' && process.env.HELM_MCP_AGENT_STATE !== 'all') return
+    const prev = this.lastAgentState.get(tab.targetId)
+    if (state === 'working' && prev?.state === 'working' && Date.now() - prev.at < 20_000) return
+    this.lastAgentState.set(tab.targetId, { state, at: Date.now() })
+    try {
+      const r = await this.privileged.ext<string>(`
+        if (typeof chrome.helmPrivate?.setAgentTabState !== 'function') return 'unsupported'
+        await chrome.helmPrivate.setAgentTabState(await helm.tabIdFor(args.t), args.s, { ttlSeconds: args.ttl })
+        return 'ok'`, { t: tab.targetId, s: state, ttl: Math.max(1, Math.min(900, Math.round(ttlSeconds))) }, { fallback: false })
+      if (r === 'unsupported') this.agentStateSupported = false
+    } catch { /* agent contexts aren't visible to extensions; fine */ }
+  }
+
   // --- secrets (logins) ------------------------------------------------------
 
   arm(tab: Tab, secret: string, fieldBackendNodeId: number, sessionId: string) {
@@ -216,7 +255,8 @@ export class Helm {
   /** Launches Helm on our profile, or reuses the instance we launched earlier. */
   private async launchOrReuse(): Promise<string> {
     const dir = this.profileDir
-    const stateFile = join(dir, 'helm-mcp.json')
+    // Kept in Helm MCP's own folder, so nothing is written into a profile.
+    const stateFile = join(dataDir('instances'), createHash('sha1').update(dir).digest('hex').slice(0, 16) + '.json')
     if (existsSync(stateFile)) {
       try {
         const st = JSON.parse(readFileSync(stateFile, 'utf8'))
@@ -230,6 +270,10 @@ export class Helm {
         }
       } catch (e) { log.debug('reuse failed', e) }
     }
+    if (this.cfg.useMyProfile) {
+      const owner = profileOwner(dir)
+      if (owner) throw new ToolError(`Your Helm is open (pid ${owner}), so Helm MCP can't start it with agent access.`, 'Either quit Helm and retry (Helm MCP then starts it for you, with your tabs and logins), or turn on Settings > System > "Let AI agents control Helm" and run the server with --attach-user.')
+    }
     const l = await launchHelm({
       executable: this.cfg.executable,
       userDataDir: dir,
@@ -242,8 +286,7 @@ export class Helm {
     })
     this.launched = l
     this.reused = false
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(stateFile, JSON.stringify({ pid: l.pid, port: l.port, executable: l.executable, started: new Date().toISOString() }))
+    writeFileSync(stateFile, JSON.stringify({ pid: l.pid, port: l.port, executable: l.executable, profile: dir, started: new Date().toISOString() }))
     this.attachedTo = `Helm pid ${l.pid} on port ${l.port} (profile ${dir})`
     return l.wsUrl
   }
@@ -334,7 +377,7 @@ export class Helm {
     return pick
   }
 
-  async openTab(o: { url: string; background?: boolean; newWindow?: boolean; contextId?: string; windowId?: number }): Promise<Tab> {
+  async openTab(o: { url: string; background?: boolean; newWindow?: boolean; contextId?: string; windowId?: number; timeoutMs?: number }): Promise<Tab> {
     const conn = await this.ensure()
     const contextId = o.contextId ?? this.defaultContextId
     let targetId: string
@@ -360,7 +403,7 @@ export class Helm {
     const t = this.tabFor(info)
     await t.attach()
     if (o.url && o.url !== 'about:blank') {
-      await navigateTab(t, o.url, 'load', 30_000).catch(e => { t.notices.push(`Loading ${o.url} failed: ${e.message}`) })
+      await navigateTab(t, o.url, 'load', o.timeoutMs ?? 30_000).catch(e => { t.notices.push(`Loading ${o.url} failed: ${e.message}`) })
     }
     if (!o.background) this.current = t
     return t

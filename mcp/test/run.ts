@@ -17,7 +17,7 @@ import { homedir, tmpdir } from 'node:os'
 import { execFileSync, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { Connection } from '../src/cdp/connection.js'
-import { MAIN, FRAME, XFRAME, FORM, ARTICLE, LOGIN, WEBMCP } from './fixtures.js'
+import { MAIN, FRAME, XFRAME, FORM, ARTICLE, LOGIN, WEBMCP, INJECT } from './fixtures.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const SERVER = join(here, 'helm-mcp.mjs')
@@ -57,6 +57,7 @@ const fixtures = await listen(async (req, res) => {
     case '/article': return html(res, ARTICLE)
     case '/login': return html(res, LOGIN)
     case '/webmcp': return html(res, WEBMCP)
+    case '/inject': return html(res, INJECT)
     case '/echo': return html(res, `<!doctype html><title>Echo</title><h1>Received</h1><pre id="out">${[...u.searchParams].map(([k, v]) => `${k}=${v}`).join('\n')}</pre>`)
     case '/welcome': {
       const p = new URLSearchParams(await body(req))
@@ -163,7 +164,8 @@ function refOf(text: string, re: RegExp): string {
 }
 async function js(code: string, extra: Record<string, unknown> = {}) { return ok(await call('evaluate', { code, ...extra }), 'evaluate').text }
 async function snap(a: Record<string, unknown> = {}) { return ok(await call('snapshot', a), 'snapshot').text }
-async function home() { ok(await call('navigate', { url: BASE + '/' }), 'navigate home') }
+// The dev build can take 20+ s to start a renderer on a busy Mac.
+async function home() { ok(await call('navigate', { url: BASE + '/', timeout: 60_000 }), 'navigate home') }
 
 // --- tests ---------------------------------------------------------------------------
 
@@ -183,7 +185,7 @@ test('launch and status', async () => {
 })
 
 test('tabs: open, list', async () => {
-  const r = ok(await call('tab_open', { url: BASE + '/' }))
+  const r = ok(await call('tab_open', { url: BASE + '/', timeout: 60_000 }))
   has(r, 'Helm MCP test bench')
   const l = ok(await call('tabs_list'))
   has(l, 'Window'); has(l, '127.0.0.1')
@@ -404,7 +406,7 @@ test('scroll', async () => {
 test('snapshot diff', async () => {
   await home()
   await snap()
-  ok(await call('click', { selector: '#inc' }))
+  ok(await call('click', { selector: '#inc', observe: 'none' }))
   const d = ok(await call('snapshot', { diff: true })).text
   expect(/changed lines/.test(d) && /\+ .*Clicks/.test(d), 'diff shows the counter: ' + d.slice(0, 500))
   return d.split('\n').slice(1, 4).join(' / ')
@@ -802,6 +804,104 @@ test('webmcp: list and call a site tool', async () => {
   return r.text.split('\n').slice(1).join(' ').slice(0, 120)
 })
 
+
+test('fast path: plain-words targets, change reports, batch', async () => {
+  await home()
+  const c = ok(await call('click', { target: 'increment button' }))
+  has(c, 'Clicked button "Increment"'); has(c, /Changes on the page[\s\S]*Clicks/)
+  const f = ok(await call('fill', { target: 'name', value: 'Ada' }))
+  has(f, 'Filled textbox "Name"')
+  const b = ok(await call('batch', { steps: [
+    { tool: 'fill', args: { target: 'Bio', value: 'Sails' } },
+    { tool: 'check', args: { target: 'I agree' } },
+    { tool: 'select_option', args: { target: 'Colour', values: ['Green'] } },
+    { tool: 'click', args: { target: 'Increment' } },
+  ] }))
+  has(b, '4. click'); has(b, 'Changes on the page')
+  const v = JSON.parse(await js('(() => { const $ = s => document.querySelector(s); return { n: $("#name").value, b: $("#bio").value, a: $("#agree").checked, c: $("#color").value } })()'))
+  expect(v.n === 'Ada' && v.b === 'Sails' && v.a && v.c === 'g', 'batch results: ' + JSON.stringify(v))
+  const amb = await call('click', { target: 'Delete' })
+  expect(amb.isError && /fits 3 elements/.test(amb.text) && /\[ref=e\d+\]/.test(amb.text), 'ambiguous target lists refs: ' + amb.text)
+  has(ok(await call('click', { target: 'second Delete button', observe: 'none' })), 'Clicked button "Delete"')
+  const miss = await call('click', { target: 'purple elephant' })
+  expect(miss.isError && /Nothing on/.test(miss.text), 'no match message')
+  const bad = await call('batch', { steps: [{ tool: 'click', args: { target: 'Increment', observe: 'none' } }, { tool: 'nope' }] })
+  expect(bad.isError && /no tool "nope"/.test(bad.text), 'unknown step tool')
+  const nav = ok(await call('navigate', { url: BASE + '/form' }))
+  has(nav, /Page now[\s\S]*\[ref=e\d+\]/)
+  return b.text.split('\n')[0]
+})
+
+test('find ranks plain words', async () => {
+  await home()
+  const r = ok(await call('find', { text: 'the increment button' }))
+  expect(/^- button "Increment"/m.test(r.text.split('\n')[1]), 'best match first: ' + r.text)
+  has(ok(await call('find', { text: 'dark mode toggle' })), 'switch "Dark mode"')
+})
+
+test('extract: tables, lists, forms, meta', async () => {
+  ok(await call('navigate', { url: BASE + '/article', observe: 'none' }))
+  const e = has(ok(await call('extract', {})), /"Knot":"Bowline"/)
+  has(e, '"title":"Sailing basics"')
+  ok(await call('navigate', { url: BASE + '/form', observe: 'none' }))
+  const f = has(ok(await call('extract', { kinds: ['forms'] })), /"label":"Email"/)
+  has(f, '"options":["Choose…","India","United States","Japan"]')
+  await home()
+  has(ok(await call('extract', { kinds: ['links'] })), '/form')
+  has(ok(await call('extract', { kinds: ['list'], selector: '#rows' })), 'Charlie')
+})
+
+test('handoff waits for the person (simulated)', async () => {
+  await home()
+  await js('setTimeout(() => { const p = document.createElement("p"); p.textContent = "Verified human"; document.body.prepend(p) }, 1500)')
+  const r = ok(await call('handoff', { message: 'Please verify you are human, then click Done.', untilText: 'Verified human', timeout: 20_000, observe: 'none' }))
+  has(r, 'made "Verified human" appear')
+  const t = await call('handoff', { message: 'Nothing will happen', untilText: 'never', timeout: 1500 })
+  expect(t.isError && /Nobody finished/.test(t.text), 'handoff timeout')
+})
+
+test('media: play, pause, mute, speed', async () => {
+  await home()
+  has(ok(await call('media', { action: 'list' })), '"kind":"video"')
+  has(ok(await call('media', { action: 'play' })), '"paused":false')
+  has(ok(await call('media', { action: 'mute' })), '"muted":true')
+  has(ok(await call('media', { action: 'pause' })), '"paused":true')
+})
+
+test('clipboard read and write (user clipboard saved and restored)', async () => {
+  const saved = saveClipboard()
+  try {
+    ok(await call('clipboard', { action: 'write', text: 'helm clipboard check' }))
+    has(ok(await call('clipboard', { action: 'read' })), 'helm clipboard check')
+  } finally { restoreClipboard(saved) }
+})
+
+test('recently closed tabs reopen', async () => {
+  const h = /Opened (t\d+)/.exec(ok(await call('tab_open', { url: BASE + '/article', background: true, observe: 'none' })).text)![1]
+  ok(await call('tab_close', { tabs: [h] }))
+  has(ok(await call('recently_closed', { action: 'list' })), 'Sailing basics')
+  const r = has(ok(await call('recently_closed', { action: 'restore' })), /Reopened/)
+  const back = /Reopened (t\d+)/.exec(r.text)?.[1]
+  if (back) ok(await call('tab_close', { tabs: [back] }))
+})
+
+test('record a video with click markers', async () => {
+  await home()
+  ok(await call('tab_focus', { tab: (await call('browser_status')).text.match(/Current: (t\d+)/)![1] }))
+  ok(await call('record', { action: 'start' }))
+  for (let i = 0; i < 3; i++) { ok(await call('click', { target: 'Increment', observe: 'none' })); await new Promise(r => setTimeout(r, 300)) }
+  const r = ok(await call('record', { action: 'stop', path: join(WORK, 'run') }))
+  expect(existsSync(join(WORK, 'run.mp4')) && existsSync(join(WORK, 'run.gif')), 'mp4 and gif written: ' + r.text)
+  expect(r.images.length === 1, 'contact sheet image')
+  return r.text.split('\n')[0]
+})
+
+test('pages that try to steer the agent are flagged', async () => {
+  ok(await call('navigate', { url: BASE + '/inject', observe: 'none' }))
+  const r = ok(await call('page_text'))
+  expect(r.text.startsWith('Warning: this page contains text aimed at AI agents'), 'warning first: ' + r.text.slice(0, 200))
+})
+
 test('second agent: isolated server on the same Helm', async () => {
   const t2 = new StdioClientTransport({ command: process.execPath, args: [SERVER, '--port', String(helmPort), '--isolated'], env: { ...process.env as Record<string, string>, ...serverEnv(), HELM_MCP_LOG: LOG + '.agent2' }, stderr: 'ignore' })
   const c2 = new Client({ name: 'agent-2', version: '1' })
@@ -840,7 +940,7 @@ test('browser_connect: attach by port, then back to the launched profile', async
 
 test('browser_close quits the Helm it launched', async () => {
   has(ok(await call('browser_close')), `pid ${helmPid}`)
-  await new Promise(r => setTimeout(r, 3000))
+  await new Promise(r => setTimeout(r, 1000))
   let alive = true
   try { process.kill(helmPid, 0) } catch { alive = false }
   expect(!alive, `Helm pid ${helmPid} still running`)
@@ -854,6 +954,8 @@ const results: Result[] = []
 async function main() {
   console.error(`fixtures on ${BASE} and http://localhost:${B}; work dir ${WORK}`)
   setupKeychain()
+  // Killed mid-run? Still remove the throwaway keychain.
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, () => { teardownKeychain(); process.exit(130) })
   await startClient()
   const { tools } = await client.listTools()
   const toolNames = tools.map(t => t.name)

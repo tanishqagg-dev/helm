@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { tool, tabArg, lines, onTab, text } from './registry.js'
+import { tool, tabArg, observeArg, lines, onTab, text } from './registry.js'
+import { observe } from '../page/observe.js'
 import { ToolError } from '../util/errors.js'
 import { truncate } from '../util/text.js'
 import { sleep } from '../util/async.js'
@@ -74,14 +75,17 @@ tool({
     newWindow: z.boolean().optional().describe('Open in a new window.'),
     windowId: z.number().int().optional().describe('Open in this window (ids from tabs_list).'),
     context: z.string().optional().describe('Name of a browser context from contexts (separate cookies and storage).'),
+    timeout: z.number().int().positive().max(300_000).optional().describe('ms to wait for the page to load (default 30000).'),
+    observe: observeArg,
   },
   async handler(a, ctx) {
     const url = normalizeUrl(a.url)
     const contextId = a.context ? ctx.helm.contextId(a.context) : undefined
-    const t = await ctx.helm.openTab({ url, background: a.background, newWindow: a.newWindow, windowId: a.windowId, contextId })
+    const t = await ctx.helm.openTab({ url, background: a.background, newWindow: a.newWindow, windowId: a.windowId, contextId, timeoutMs: a.timeout })
     await refreshTitle(t)
     const notes = t.notices.splice(0)
-    return lines(`Opened ${t.handle}: ${t.title || '(untitled)'} — ${t.url}`, notes, a.background ? '' : `${t.handle} is now the current tab.`)
+    const page = url === 'about:blank' ? '' : await observe(t, a.observe ?? 'snapshot', true)
+    return lines(`Opened ${t.handle}: ${t.title || '(untitled)'} — ${t.url}`, notes, a.background ? '' : `${t.handle} is now the current tab.`, page)
   },
 })
 

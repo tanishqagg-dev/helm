@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { tool, tabArg, timeoutArg, onTab, lines } from './registry.js'
+import { tool, tabArg, timeoutArg, observeArg, onTab, lines } from './registry.js'
+import { observe } from '../page/observe.js'
 import { navigateTab } from '../browser/helm.js'
 import { normalizeUrl } from './tabs.js'
 import { ToolError } from '../util/errors.js'
@@ -18,14 +19,14 @@ tool({
   name: 'navigate',
   title: 'Go to a URL',
   toolset: 'core',
-  description: 'Loads a URL in a tab and waits for it. Bare hosts like "example.com" get https://. Refs from the previous page stop working; take a snapshot afterwards.',
-  schema: { url: z.string().min(1), tab: tabArg, waitUntil: waitArg, timeout: timeoutArg(30_000) },
+  description: 'Loads a URL in a tab, waits for it, and returns the new page\'s outline with refs (pass observe: "none" to skip it). Bare hosts like "example.com" get https://. Refs from the previous page stop working.',
+  schema: { url: z.string().min(1), tab: tabArg, waitUntil: waitArg, timeout: timeoutArg(30_000), observe: observeArg },
   async handler(a, ctx) {
     return onTab(ctx, a.tab, async t => {
       const t0 = Date.now()
       const r = await navigateTab(t, normalizeUrl(a.url), a.waitUntil ?? 'load', a.timeout ?? 30_000)
       await refreshTitle(t)
-      return lines(summary(t, Date.now() - t0, r.status), t.notices.splice(0), t.dialog ? `A ${t.dialog.type} dialog is open: "${truncate(t.dialog.message, 150)}". Call dialog.` : '')
+      return lines(summary(t, Date.now() - t0, r.status), t.notices.splice(0), t.dialog ? `A ${t.dialog.type} dialog is open: "${truncate(t.dialog.message, 150)}". Call dialog.` : '', await observe(t, a.observe ?? 'snapshot', true))
     })
   },
 })
@@ -50,8 +51,8 @@ tool({
   title: 'Back',
   toolset: 'core',
   description: 'Goes back one page in the tab history.',
-  schema: { tab: tabArg, waitUntil: waitArg, timeout: timeoutArg(30_000) },
-  handler: (a, ctx) => onTab(ctx, a.tab, t => history(t, -1, a.waitUntil ?? 'load', a.timeout ?? 30_000)),
+  schema: { tab: tabArg, waitUntil: waitArg, timeout: timeoutArg(30_000), observe: observeArg },
+  handler: (a, ctx) => onTab(ctx, a.tab, async t => lines(await history(t, -1, a.waitUntil ?? 'load', a.timeout ?? 30_000), await observe(t, a.observe ?? 'snapshot', true))),
 })
 
 tool({
@@ -59,8 +60,8 @@ tool({
   title: 'Forward',
   toolset: 'core',
   description: 'Goes forward one page in the tab history.',
-  schema: { tab: tabArg, waitUntil: waitArg, timeout: timeoutArg(30_000) },
-  handler: (a, ctx) => onTab(ctx, a.tab, t => history(t, 1, a.waitUntil ?? 'load', a.timeout ?? 30_000)),
+  schema: { tab: tabArg, waitUntil: waitArg, timeout: timeoutArg(30_000), observe: observeArg },
+  handler: (a, ctx) => onTab(ctx, a.tab, async t => lines(await history(t, 1, a.waitUntil ?? 'load', a.timeout ?? 30_000), await observe(t, a.observe ?? 'snapshot', true))),
 })
 
 tool({
@@ -68,7 +69,7 @@ tool({
   title: 'Reload',
   toolset: 'core',
   description: 'Reloads the page, optionally bypassing the cache.',
-  schema: { tab: tabArg, ignoreCache: z.boolean().optional(), waitUntil: waitArg, timeout: timeoutArg(30_000) },
+  schema: { tab: tabArg, ignoreCache: z.boolean().optional(), waitUntil: waitArg, timeout: timeoutArg(30_000), observe: observeArg },
   async handler(a, ctx) {
     return onTab(ctx, a.tab, async t => {
       const s = await t.attach()
@@ -77,7 +78,7 @@ tool({
       await s.send('Page.reload', { ignoreCache: a.ignoreCache ?? false })
       await settle(t, prevLoader, -1, a.waitUntil ?? 'load', a.timeout ?? 30_000, prevStop)
       await refreshTitle(t)
-      return summary(t, Date.now() - t0)
+      return lines(summary(t, Date.now() - t0), await observe(t, a.observe ?? 'snapshot', true))
     })
   },
 })

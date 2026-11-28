@@ -53,7 +53,7 @@ async function measure(label: string, n: number, fn: () => Promise<{ ms: number;
 const t0 = performance.now()
 await call('browser_status')
 const launchMs = performance.now() - t0
-await call('tab_open', { url: `http://127.0.0.1:${a.port}/` })
+await call('tab_open', { url: `http://127.0.0.1:${a.port}/`, observe: 'none' })
 
 rows.push('| Fixture page (frames, shadow DOM, ~60 controls) | runs | median ms | p95 ms | min ms | output |', '|---|---|---|---|---|---|')
 await measure('snapshot (full)', 15, () => call('snapshot'), true)
@@ -61,12 +61,17 @@ await measure('snapshot (interactive)', 15, () => call('snapshot', { mode: 'inte
 await measure('snapshot (viewport)', 15, () => call('snapshot', { scope: 'viewport' }), true)
 await measure('snapshot diff', 15, () => call('snapshot', { diff: true }), true)
 await measure('find text', 15, () => call('find', { text: 'button' }))
-await measure('click (ref)', 20, async () => { const s = await call('snapshot', { mode: 'interactive' }); const ref = /button "Increment"[^\n]*\[ref=(e\d+)\]/.exec(s.text)![1]; return call('click', { ref }) })
-await measure('click (selector)', 20, () => call('click', { selector: '#inc' }))
-await measure('fill', 20, () => call('fill', { selector: '#name', value: 'Ada Lovelace' }))
-await measure('type 20 chars', 10, () => call('type', { selector: '#bio', text: 'twenty characters!!!', clear: true }))
-await measure('press_key', 20, () => call('press_key', { selector: '#keys', keys: 'ArrowDown' }))
-await measure('select_option', 20, () => call('select_option', { selector: '#color', values: ['Green'] }))
+const incRef = /button "Increment"[^\n]*\[ref=(e\d+)\]/.exec((await call('snapshot', { mode: 'interactive' })).text)![1]
+await measure('click (ref, no report)', 20, () => call('click', { ref: incRef, observe: 'none' }))
+await measure('click (ref) + change report', 20, () => call('click', { ref: incRef }), true)
+await measure('click (plain-words target) + change report', 20, () => call('click', { target: 'Increment button' }), true)
+await measure('click (selector, no report)', 20, () => call('click', { selector: '#inc', observe: 'none' }))
+await measure('fill (no report)', 20, () => call('fill', { selector: '#name', value: 'Ada Lovelace', observe: 'none' }))
+await measure('type 20 chars (no report)', 10, () => call('type', { selector: '#bio', text: 'twenty characters!!!', clear: true, observe: 'none' }))
+await measure('press_key (no report)', 20, () => call('press_key', { selector: '#keys', keys: 'ArrowDown', observe: 'none' }))
+await measure('select_option (no report)', 20, () => call('select_option', { selector: '#color', values: ['Green'], observe: 'none' }))
+await measure('batch: 3 fills + click', 10, () => call('batch', { steps: [{ tool: 'fill', args: { target: 'Name', value: 'Ada' } }, { tool: 'fill', args: { target: 'Bio', value: 'Sails' } }, { tool: 'fill', args: { selector: '#date', value: '2026-11-28' } }, { tool: 'click', args: { target: 'Increment' } }] }), true)
+await measure('extract (auto)', 10, () => call('extract', {}), true)
 await measure('evaluate', 20, () => call('evaluate', { code: 'document.title' }))
 await measure('screenshot (viewport)', 10, () => call('screenshot'))
 await measure('page_text', 10, () => call('page_text'))
@@ -76,7 +81,7 @@ if (!offline) {
   rows.push('', '| Real sites | runs | median ms | p95 ms | min ms | output |', '|---|---|---|---|---|---|')
   for (const url of ['https://news.ycombinator.com/', 'https://en.wikipedia.org/wiki/Sailing', 'https://github.com/tanishqagg-dev/helm']) {
     try {
-      const nav = await call('navigate', { url, timeout: 60_000 })
+      const nav = await call('navigate', { url, timeout: 60_000, observe: 'none' })
       rows.push(`| navigate ${url} | 1 | ${nav.ms.toFixed(0)} | | | |`)
       await measure(`snapshot ${new URL(url).host}`, 5, () => call('snapshot'), true)
       await measure(`snapshot interactive ${new URL(url).host}`, 5, () => call('snapshot', { mode: 'interactive' }), true)

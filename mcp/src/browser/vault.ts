@@ -9,6 +9,7 @@
 // dialog (HELM_MCP_LOGIN_APPROVAL=dialog, the default; "none" for tests).
 // HELM_MCP_KEYCHAIN points at another keychain file (tests use a throwaway one).
 import { execFile, execFileSync, spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { dataDir } from '../util/paths.js'
@@ -32,19 +33,38 @@ function saveIndex(list: VaultEntry[]) { writeFileSync(indexFile(), JSON.stringi
 export async function vaultAdd(site: string, username: string, password: string) {
   if (process.platform !== 'darwin') throw new Error('The Helm MCP vault uses the macOS Keychain.')
   const s = normSite(site)
-  const q = (x: string) => '"' + x.replace(/(["\\])/g, '\\$1') + '"'
   const kc = keychainArgs().map(q).join(' ')
-  const cmd = `add-generic-password -U -s ${q(SERVICE)} -a ${q(account(s, username))} -l ${q(`Helm MCP: ${s} (${username})`)} -w ${q(password)} ${kc}\n`
-  await new Promise<void>((resolve, reject) => {
+  await securityStdin(`add-generic-password -U -s ${q(SERVICE)} -a ${q(account(s, username))} -l ${q(`Helm MCP: ${s} (${username})`)} -w ${q(password)} ${kc}\n`)
+  const list = vaultList().filter(e => !(e.site === s && e.username === username))
+  list.push({ site: s, username, added: new Date().toISOString() })
+  saveIndex(list)
+}
+
+const q = (x: string) => '"' + x.replace(/(["\\])/g, '\\$1') + '"'
+
+/** Runs a `security` command read from stdin, so secrets never appear in argv. */
+function securityStdin(cmd: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
     const p = spawn('security', ['-i'], { stdio: ['pipe', 'ignore', 'pipe'] })
     let err = ''
     p.stderr.on('data', d => { err += d })
     p.on('close', code => code === 0 && !/error/i.test(err) ? resolve() : reject(new Error(err.trim() || `security exited ${code}`)))
     p.stdin.end(cmd)
   })
-  const list = vaultList().filter(e => !(e.site === s && e.username === username))
-  list.push({ site: s, username, added: new Date().toISOString() })
-  saveIndex(list)
+}
+
+/**
+ * This Mac's token for Helm's "Always allow" approval: 32 random bytes as
+ * hex, made once and kept in the Keychain. Never logged.
+ */
+export async function agentToken(): Promise<string | null> {
+  if (process.platform !== 'darwin') return null
+  const kc = keychainArgs()
+  const read = () => new Promise<string>((resolve, reject) => execFile('security', ['find-generic-password', '-s', SERVICE, '-a', 'agent-token', '-w', ...kc], { timeout: 30_000 }, (e, out) => e ? reject(e) : resolve(out.trim())))
+  try { const t = await read(); if (t.length >= 32) return t } catch {}
+  const token = randomBytes(32).toString('hex')
+  await securityStdin(`add-generic-password -U -s ${q(SERVICE)} -a agent-token -l ${q('Helm MCP agent token')} -w ${token} ${kc.map(q).join(' ')}\n`)
+  return token
 }
 
 export function vaultRemove(site: string, username: string) {

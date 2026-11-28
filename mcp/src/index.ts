@@ -5,6 +5,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { Helm, type HelmConfig } from './browser/helm.js'
 import { createServer, VERSION, allTools } from './server.js'
+import { userHelmDataDirs } from './browser/launcher.js'
 import { TOOLSETS, type Toolset } from './tools/registry.js'
 import { log } from './util/log.js'
 import { vaultAdd, vaultRemove, vaultList } from './browser/vault.js'
@@ -17,7 +18,9 @@ Which Helm:
   (default)            Launch Helm with its own agent profile, or reuse the one launched before.
   --port <n>           Attach to a Helm started with --remote-debugging-port=<n>.
   --ws <url>           Attach to a browser DevTools WebSocket URL.
-  --attach-user        Attach to your everyday Helm (turn on chrome://inspect/#remote-debugging; Helm asks to approve).
+  --attach-user        Attach to your running everyday Helm (Settings > System > "Let AI agents control Helm",
+                       or chrome://inspect/#remote-debugging). Helm asks once; "Always allow" remembers this Mac.
+  --use-my-profile     When Helm isn't open, start it with your own profile (tabs, logins) and agent access.
   --profile <dir>      Profile folder for the launched Helm (default ~/Library/Application Support/Helm MCP/Profile).
   --executable <path>  Helm.app or its binary (default: /Applications/Helm.app, then the dev build).
   --headless           Launch without windows.
@@ -58,6 +61,7 @@ function parseArgs(argv: string[]) {
       case '--port': cfg.port = Number(val()); break
       case '--ws': cfg.wsUrl = val(); break
       case '--attach-user': cfg.attachUser = true; break
+      case '--use-my-profile': cfg.useMyProfile = true; break
       case '--profile': cfg.profile = val(); break
       case '--executable': cfg.executable = val(); break
       case '--headless': cfg.headless = true; break
@@ -76,6 +80,13 @@ function parseArgs(argv: string[]) {
     }
   }
   if (cfg.port === 9333) throw new Error('Port 9333 is reserved for another browser on this Mac; pick another port.')
+  if (cfg.useMyProfile) {
+    // Your real profile: real Keychain (a mock one would scramble saved
+    // cookies and passwords), and Helm stays open when the server exits.
+    cfg.profile = userHelmDataDirs()[0]
+    cfg.mockKeychain = false
+    cfg.closeOnExit = false
+  }
   return { cfg, toolsets, http, listTools }
 }
 

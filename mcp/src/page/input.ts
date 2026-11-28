@@ -6,6 +6,7 @@ import { ToolError } from '../util/errors.js'
 import { sleep } from '../util/async.js'
 import { keyDef, parseCombo, macCommands, MOD } from './keys.js'
 import { elementPoint, hitTest, resolveTarget, type Resolved, type TargetSpec } from './locate.js'
+import { markClick } from '../tools/record.js'
 
 export type Button = 'left' | 'right' | 'middle'
 const BUTTONS: Record<Button, number> = { left: 1, right: 2, middle: 4 }
@@ -35,6 +36,7 @@ export async function mouseMove(tab: Tab, x: number, y: number, steps = 1, butto
 
 export async function clickAt(tab: Tab, x: number, y: number, o: { button?: Button; clickCount?: number; modifiers?: number; holdMs?: number } = {}) {
   const s = tab.session!
+  if (tab.recording) await markClick(tab, x, y)
   const button = o.button ?? 'left'
   const count = o.clickCount ?? 1
   const modifiers = o.modifiers ?? 0

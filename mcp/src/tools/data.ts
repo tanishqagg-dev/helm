@@ -70,6 +70,9 @@ const LOOK_PREFS: Record<string, string> = {
   layout: 'helium.browser.layout', compactSidebar: 'helium.helm.look.compact', appIcon: 'helium.helm.look.app_icon', zenMode: 'helium.browser.zen_mode',
   roundedFrame: 'helium.browser.rounded_frame', centeredAddressBar: 'helium.browser.centered_location_bar', minimalAddressBar: 'helium.browser.minimal_location_bar',
   sidebarOnRight: 'helium.browser.vertical_right_aligned', density: 'helium.browser.ui_density', newTabNextToActive: 'helium.browser.new_tab_next_to_active',
+  // Allowlisted in newer Helm builds (NATIVE-REQUESTS.md item 4).
+  verticalTabs: 'helium.helm.look.vertical_tabs', newTabGlow: 'helium.helm.look.ntp_glow',
+  commandBar: 'helium.helm.features.command_bar', autoClean: 'helium.helm.features.autoclean', autoPip: 'helium.helm.features.auto_pip',
 }
 
 tool({
@@ -88,6 +91,11 @@ tool({
     sidebarOnRight: z.boolean().optional(),
     density: z.number().int().min(0).max(2).optional().describe('UI density: 0 default, 1 compact, 2 most compact.'),
     newTabNextToActive: z.boolean().optional(),
+    verticalTabs: z.boolean().optional().describe('Newer builds: vertical tabs.'),
+    newTabGlow: z.boolean().optional().describe('Newer builds: the Helm glow on the new tab page.'),
+    commandBar: z.boolean().optional().describe('Newer builds: the Cmd+E command bar.'),
+    autoClean: z.boolean().optional().describe('Newer builds: auto-clean of cookie banners and pop-ups.'),
+    autoPip: z.boolean().optional().describe('Newer builds: picture-in-picture when you switch tabs.'),
     buttons: z.object(Object.fromEntries(Object.keys(BUTTONS).map(k => [k, z.boolean().optional()])) as Record<string, z.ZodOptional<z.ZodBoolean>>).optional().describe(`Show or hide toolbar items: ${Object.keys(BUTTONS).join(', ')}.`),
   },
   async handler(a, ctx) {
@@ -113,6 +121,8 @@ tool({
       `Address bar: ${val(LOOK_PREFS.centeredAddressBar) ? 'centered' : 'left'}${val(LOOK_PREFS.minimalAddressBar) ? ', minimal' : ''}; new tabs open ${val(LOOK_PREFS.newTabNextToActive) ? 'next to the active tab' : 'at the end'}`,
       `Toolbar: ${Object.entries(BUTTONS).map(([k, p]) => `${k} ${val(p) ? 'shown' : 'hidden'}`).join(', ')}`,
     ]
+    const extra = (['verticalTabs', 'newTabGlow', 'commandBar', 'autoClean', 'autoPip'] as const).filter(k => val(LOOK_PREFS[k]) !== undefined)
+    if (extra.length) out.push(`Helm features: ${extra.map(k => `${k} ${val(LOOK_PREFS[k]) ? 'on' : 'off'}`).join(', ')}`)
     return lines(changes.length ? `Changed ${changes.length - failed.length} of ${changes.length} settings.` : '', failed.length ? `Helm refused: ${failed.join(', ')}.` : '', out)
   },
 })
@@ -129,13 +139,31 @@ tool({
   name: 'search_engines',
   title: 'Search engines',
   toolset: 'data',
-  description: 'Lists Helm\'s search engines or sets the default one (used by the address bar and the new tab page). Opens Settings in a background tab for a moment.',
+  description: 'Lists Helm\'s search engines or sets the default one (used by the address bar and the new tab page). On older Helm builds it opens Settings in a background tab for a moment.',
   schema: {
     action: z.enum(['list', 'set_default']),
     engine: z.string().optional().describe('set_default: name, keyword or id, e.g. "DuckDuckGo", "kagi.com" or "db:3".'),
   },
   async handler(a, ctx) {
     const h = ctx.helm
+    // Newer Helm builds expose chrome.search.listEngines/setDefault to the
+    // bridge, so no Settings tab is needed.
+    const native = await h.privileged.ext<any[] | null>(`
+      if (typeof chrome.search?.listEngines !== 'function') return null
+      return (await chrome.search.listEngines()).map(e => ({ id: e.id, name: e.name, keyword: e.keyword, isDefault: !!e.isDefault, canBeDefault: e.canBeDefault !== false, siteSearch: !!e.siteSearch }))`, {}, { fallback: false }).catch(() => null)
+    if (native) {
+      const fmt = (e: any) => `${e.isDefault ? '* ' : '  '}${e.name} (keyword ${e.keyword}, id ${e.id})${e.siteSearch ? ' [site search]' : ''}`
+      if (a.action === 'list') return lines(`${native.length} search engines (* = default):`, native.map(fmt))
+      if (!a.engine) throw new ToolError('Pass engine.')
+      const q = a.engine.toLowerCase()
+      const e = native.find(x => String(x.id) === a.engine) ?? native.find(x => x.name.toLowerCase() === q || x.keyword.toLowerCase() === q) ?? native.find(x => x.name.toLowerCase().includes(q))
+      if (!e) throw new ToolError(`No search engine matches "${a.engine}".`, `Engines: ${native.map(x => x.name).join(', ')}`)
+      if (!e.canBeDefault) throw new ToolError(`${e.name} can't be the default engine.`)
+      await h.privileged.ext('await chrome.search.setDefault(args.id)', { id: e.id }, { fallback: false })
+      const now = (await h.privileged.ext<any[]>('return await chrome.search.listEngines()', {}, { fallback: false })).find((x: any) => x.isDefault)
+      if (now?.name !== e.name) throw new ToolError(`Helm did not switch to ${e.name}; the default is still ${now?.name}.`, 'A policy may lock the default search engine.')
+      return `Default search engine is now ${now.name}.`
+    }
     const list = await h.privileged.inPage<any[]>('settings', ENGINE_LIST)
     const fmt = (e: any) => `${e.isDefault ? '* ' : '  '}${e.name} (keyword ${e.keyword}, id ${e.id})${e.kind !== 'default' ? ` [${e.kind}]` : ''}`
     if (a.action === 'list') return lines(`${list.length} search engines (* = default):`, list.map(fmt))

@@ -4,6 +4,23 @@ What the MCP server (`helm/mcp/`) needs from Helm's native side, for the browser
 
 Everything here was found while testing against the dev build (Chromium 158.0.8127.88) on 2026-11-28.
 
+## Status (2026-11-29)
+
+The browser chat has written these. They are compiling or being verified on the dev build; the server already uses each one when it's present, and falls back otherwise.
+
+| # | Request | State | Server side |
+|---|---|---|---|
+| 1 | Settings in a hidden target | `patches/helm/mcp/settings-hidden-target.patch` (null-checks the autofill client) | Search engines no longer open Settings (see 9), so nothing depends on it now |
+| 1b | DOMSnapshot on display-locked content | `patches/helm/mcp/dom-snapshot-display-lock.patch` (forces style, a real fix) | The style pre-pass stays on DCHECK builds until this is verified |
+| 2 | "Let AI agents control Helm" + remembered approval | Settings > System switch; prompt "Let Claude Code control Helm?" with Always allow / Allow once / Deny; token hash in `helm.agents.trusted` | `--attach-user` sends `?client=<name>&token=<Keychain token>` |
+| 3 | Bridge as a component extension | `patches/helm/mcp/mcp-bridge-component.patch`, same id, hidden | Uses it when it answers, else installs the unpacked copy |
+| 4 | Settings allowlist | The six Helm prefs plus `devtools.remote_debugging.user-enabled` | `helm_look` shows and sets them when present |
+| 6 | WebMCP on by default | kWebMCP feature override | `--enable-blink-features` flag still passed to launched Helms (harmless) |
+| 7 + 8 | Agent tab state | `chrome.helmPrivate.setAgentTabState(tabId, state, {ttlSeconds})` | `working` (60 s) on every tool call, `needs-you` during handoffs and login approval |
+| 9 | Search engines API | `chrome.search.listEngines()` / `setDefault(id)` | `search_engines` uses it first |
+
+Still open: 5 (password manager decision and "Fill for agent"), and the new 10–12 below.
+
 ---
 
 ## 1. Crash: `chrome://settings` in a hidden target (bug, small)
@@ -111,6 +128,25 @@ The design has the glow wake on the tab row and a rim on the page while an agent
 `chrome.search.getDefault()` already exists for component extensions (`patches/helm/search/search-get-default-api.patch`).
 
 - **Ask:** add `chrome.search.listEngines()` and `chrome.search.setDefault(id)` the same way. Then `search_engines` doesn't need request 1's background tab at all.
+
+## 10. Agent state for isolated agents (small)
+
+Tabs in CDP-created browser contexts (`--isolated`, the `contexts` tool) aren't visible to extensions, so `setAgentTabState` can't reach them. Those agents get no glow, and their background tabs get throttled.
+
+- **Ask:** accept a DevTools target id as well as a tab id (e.g. `setAgentTabState({targetId}, …)`). Alternatively, apply the 'working' treatment to any tab whose browser context was made over CDP while a DevTools client is attached to it.
+
+## 11. A native "needs you" sheet for handoffs (medium)
+
+`handoff` asks the person to solve a CAPTCHA, enter a 2FA code or approve a payment. Today it shows a banner inside the page, plus a macOS notification. The page can see, restyle or cover that banner, and it can't be trusted to look like Helm.
+
+- **Ask:** `chrome.helmPrivate.requestUserAction(tabId, { message, doneLabel }) → Promise<'done' | 'dismissed'>`. It would show the Ember sheet anchored to the tab, the same UI as login approval, and resolve when the person clicks Done.
+- **Server side:** `handoff` already sets `needs-you`, and would call this instead of injecting the banner when it exists.
+
+## 12. Helm commands for agents (small, later)
+
+Some things only exist as browser UI: split view, the command bar, find in page, reader mode, zen mode toggles, "move tab to new window". Agents can do most of them another way, but not all.
+
+- **Ask:** `chrome.helmPrivate.runCommand(tabId, name)` for a short list of Helm commands, component-only.
 
 ---
 

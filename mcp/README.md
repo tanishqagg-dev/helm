@@ -4,12 +4,31 @@ An MCP server that gives any AI agent (Claude Code, Codex, Cursor, Claude Deskto
 
 This is the first form of **Hitch**, the Helm↔AI bridge.
 
-- 58 tools. Every tool runs in the end-to-end test against the real dev Helm (49/49 scenarios pass; see [test/RESULTS.md](test/RESULTS.md)).
-- Accessibility snapshots with element refs that survive re-renders, across every frame including cross-origin iframes and closed shadow roots.
-- Real input (CDP `Input.*`), so clicks and keys are trusted events that work on any site.
-- Fast, even on the debug-heavy dev build. A snapshot takes 15 ms on a test page, 44 ms on Hacker News, 178 ms on GitHub and 478 ms on a long Wikipedia article. Clicks, fills and key presses take 55–85 ms end to end. Numbers are in [bench/RESULTS.md](bench/RESULTS.md).
-- Signing in with saved passwords the agent never sees ([LOGINS.md](LOGINS.md)).
-- What the native side should add is in [NATIVE-REQUESTS.md](NATIVE-REQUESTS.md).
+- **Built for speed with Claude Code.** Agents act in plain words (`click {target: "Sign in"}`) without looking first, every action reports what changed on the page, and `batch` runs a whole job in one call. On five everyday jobs that cut model turns from 24 to 6, about 3.8× faster end to end ([bench/JOBS.md](bench/JOBS.md)).
+- **65 tools.** They cover tabs, navigation, page reading, actions, data extraction, network control, emulation, storage, downloads, recordings, media, clipboard, and Helm's own settings, history, bookmarks and extensions. There are also hand-offs to the person, sign-ins whose passwords the agent never sees ([LOGINS.md](LOGINS.md)), and site tools (WebMCP). Every tool runs in the end-to-end test against the real dev Helm ([test/RESULTS.md](test/RESULTS.md)).
+- **Accessibility snapshots** with element refs that survive re-renders, across every frame, including cross-origin iframes and closed shadow roots.
+- **Real input** (CDP `Input.*`): trusted events that work on any site.
+- **Fast reads:** a snapshot takes 15 ms on a test page, 44 ms on Hacker News, 178 ms on GitHub, and 478 ms on a long Wikipedia article in the dev build. Actions take 55–85 ms plus the change report ([bench/RESULTS.md](bench/RESULTS.md)).
+- **Native side:** see [NATIVE-REQUESTS.md](NATIVE-REQUESTS.md) for what Helm adds (most of it is landing).
+
+## Compared with Claude in Chrome
+
+People's common complaints about Claude in Chrome, and what happens here instead:
+
+| Complaint | Helm MCP |
+|---|---|
+| "Extension not connected", disconnects mid-session, breaks after browser updates | No extension relay: one direct DevTools socket. If Helm restarts, the next call reconnects or relaunches it. |
+| Slow, and uses a lot of the usage limit | Text outlines instead of screenshots, plain-words targets with no look first, a change report on every action, and `batch`. 24 → 6 calls on the jobs benchmark. |
+| A pop-up dialog freezes it | Dialogs are reported and answered with `dialog`, or automatically by policy. |
+| Works only inside its own tab group | Every tab and window: pin, group, move, mute, duplicate, incognito, reopen closed tabs. |
+| Stuck on CAPTCHAs and 2FA | `handoff` asks you and waits. |
+| Can't download or upload files | Download folder and waiting for downloads; uploads from disk, including hidden inputs and file pickers. |
+| Can't touch settings or browser pages | Prefs, Helm's look, search engines, history, bookmarks, extensions, clearing data, `chrome://` pages. |
+| Read-only network and console | Also block, mock and edit requests and responses, throttle, go offline. |
+| No way to watch what it did | `record` makes an MP4 and a GIF with click markers, plus a contact sheet the agent can check. |
+| Only with Claude | Any MCP client: Claude Code, Codex, Cursor and others. |
+
+Where Claude in Chrome is still ahead: it chats in a side panel, runs recorded shortcuts on a schedule, and filters for prompt injection with a model. Here, injections are flagged by pattern.
 
 ## Setup
 
@@ -86,7 +105,8 @@ It listens on 127.0.0.1 only, with DNS-rebinding protection.
 | Fresh profile | `--profile <dir>` | The same, with another profile folder. |
 | Quit with the server | `--close-on-exit` | Quits the Helm it launched when the client disconnects. |
 | Attach to a port | `--port <n>` or `--ws <url>` | Drives a Helm started with `--remote-debugging-port=<n>`. |
-| Your everyday Helm | `--attach-user` | In Helm, open `chrome://inspect/#remote-debugging` and turn on "Allow remote debugging". The server reads the port from Helm's profile, and Helm asks you to approve the connection. A one-tap version is native request 2. |
+| Your everyday Helm, while it's open | `--attach-user` | Turn on Settings > System > "Let AI agents control Helm" (or `chrome://inspect/#remote-debugging` on older builds). Helm asks once ("Let Claude Code control Helm?"). **Always allow** remembers this Mac through a token in your Keychain, so later sessions connect without asking. |
+| Your everyday profile, when Helm is closed | `--use-my-profile` | Starts Helm with your own profile (tabs, logins, extensions) and agent access. It uses the real Keychain and leaves Helm open when the server exits. If Helm is already open, it says to quit Helm or use `--attach-user`. |
 | One context per agent | `--isolated` | This server's tabs live in their own browser context, with separate cookies, storage and cache. Run several agents on one Helm, one isolated server each. |
 
 The server never scans ports and never connects to a port you didn't give it. When it launches Helm, it checks that the browser on the other end of the socket has the PID it started.
@@ -102,7 +122,31 @@ Environment variables: `HELM_PATH`, `HELM_MCP_PROFILE`, `HELM_MCP_PORT`, `HELM_M
 
 ## How agents use it
 
-1. `snapshot` returns the page as an outline of its accessibility tree. This is real output for a small shop page:
+The fastest way is to act straight away, in plain words:
+
+```
+click  {target: "Add to cart"}
+→ Clicked button "Add to cart" [e8].
+  Changes on the page (+ added, - removed):
+  +   - link "Cart (1)" [ref=e3] → /cart
+  -   - link "Cart (0)" [ref=e3] → /cart
+```
+
+Steps you can already see go into one call:
+
+```
+batch {steps: [
+  {tool: "navigate", args: {url: "https://example.com/login"}},
+  {tool: "fill",     args: {target: "Email", value: "ada@example.com"}},
+  {tool: "fill",     args: {target: "Password", value: "…"}},
+  {tool: "click",    args: {target: "Sign in button"}}]}
+```
+
+- **Targets** match the label, name or nearby text, with role words ("button", "field", "link", "checkbox") and ordinals ("second Delete button"), plus common synonyms ("log in" = "sign in"). An ambiguous target fails with the candidates and their refs; it never guesses.
+- **Every action reports what changed** once the page settles: the requests it started have finished and the DOM has stopped changing. It sends the changed lines of the outline, or the new page's outline after a navigation. `observe: "none"` skips this; `"snapshot"` returns the whole outline.
+- **`navigate` and `tab_open` return the new page's outline.** Big pages show controls, headings and landmarks; `page_text`, `page_markdown` or `extract` give the content.
+- **`extract`** returns data as JSON: tables keyed by column, repeated items (results, products: title, link, price), links, forms and metadata.
+- **`snapshot`** gives the whole picture as an outline of the accessibility tree:
 
    ```
    Tab t1: Shop — http://127.0.0.1:55379/
@@ -121,15 +165,13 @@ Environment variables: `HELM_PATH`, `HELM_MCP_PROFILE`, `HELM_MCP_PORT`, `HELM_M
      - table
        - row: Size | Price
        - row: 10 m | $18
-       - row: 25 m | $40
      - Iframe "Support" [ref=e17]
        - button "Chat with us" [ref=e18]
-   [18 refs, 71 accessibility nodes, 10 ms]
    ```
 
-2. Act with refs: `click {ref: "e7"}`, `fill {ref: "e12", value: "…"}`, `fill_form`, `select_option`, `check`, `press_key`, `drag`, `upload_files`. `selector` also accepts CSS (which pierces open shadow roots), `text=…`, `role=button[name="…"]` or XPath.
-3. Action results report what happened: a navigation, a new tab (with its handle), a dialog, a URL change. Errors say what to do. For example: "button "Submit" is covered by div#cookie-banner, so a click would land there instead. Close the overlay first…"
-4. Big pages: `snapshot {mode: "interactive"}` (controls only), `{scope: "viewport"}`, `{root: "e40"}`, `{diff: true}` (only what changed), or `find {text, role}`.
+- **`handoff`** covers steps only a person can do (a CAPTCHA, a 2FA code, approving a payment). It brings the tab forward, shows a banner with a Done button, sends a notification, and waits.
+- **Errors say what to do next,** for example: "button "Submit" is covered by div#cookie-banner, so a click would land there instead. Close the overlay first…".
+- **Instructions written on pages are flagged,** never followed.
 
 ### How refs survive
 
@@ -142,34 +184,37 @@ A ref points at a DOM node, plus a fingerprint: frame, role, accessible name, an
 | Tool | What it does |
 |---|---|
 | `browser_status` | Shows which Helm this server controls (version, launched or attached, profile, port), whether the bridge extension is working, the current tab and open tab count. Connects (launching Helm if needed). |
-| `navigate` | Loads a URL in a tab and waits for it. Bare hosts like "example.com" get https://. Refs from the previous page stop working; take a snapshot afterwards. <br>Args: `url`, `tab`, `waitUntil`, `timeout` |
-| `go_back` | Goes back one page in the tab history. <br>Args: `tab`, `waitUntil`, `timeout` |
-| `go_forward` | Goes forward one page in the tab history. <br>Args: `tab`, `waitUntil`, `timeout` |
-| `reload` | Reloads the page, optionally bypassing the cache. <br>Args: `tab`, `ignoreCache`, `waitUntil`, `timeout` |
+| `navigate` | Loads a URL in a tab, waits for it, and returns the new page's outline with refs (pass observe: "none" to skip it). Bare hosts like "example.com" get https://. Refs from the previous page stop working. <br>Args: `url`, `tab`, `waitUntil`, `timeout`, `observe` |
+| `go_back` | Goes back one page in the tab history. <br>Args: `tab`, `waitUntil`, `timeout`, `observe` |
+| `go_forward` | Goes forward one page in the tab history. <br>Args: `tab`, `waitUntil`, `timeout`, `observe` |
+| `reload` | Reloads the page, optionally bypassing the cache. <br>Args: `tab`, `ignoreCache`, `waitUntil`, `timeout`, `observe` |
 | `wait_for` | Waits until text appears or disappears, an element becomes visible or hidden, the URL matches, the page loads, or the network goes idle. Combine conditions; all must hold. With only `time`, just sleeps. <br>Args: `tab`, `text`, `textGone`, `selector`, `selectorGone`, `url`, `load`, `time`, `timeout` |
 | `tabs_list` | Lists open tabs grouped by window, with handles (t1, t2, …), titles, URLs, and pinned, group, audio and active state. Other tools take these handles in `tab`. |
-| `tab_open` | Opens a new tab (optionally in a new window, an existing window, or an isolated browser context) and waits for it to load. It becomes the current tab unless `background` is true. <br>Args: `url`, `background`, `newWindow`, `windowId`, `context` |
+| `tab_open` | Opens a new tab (optionally in a new window, an existing window, or an isolated browser context) and waits for it to load. It becomes the current tab unless `background` is true. <br>Args: `url`, `background`, `newWindow`, `windowId`, `context`, `observe` |
 | `tab_close` | Closes one or more tabs. Pages that ask "leave site?" are closed anyway. <br>Args: `tabs` |
 | `tab_focus` | Brings a tab to the front of its window and focuses the window, so the user sees it. Agents can work in background tabs without this. <br>Args: `tab` |
-| `snapshot` | Returns the page as a compact outline of its accessibility tree (roles, names, values, states), across all frames including cross-origin iframes. Elements you can act on carry refs like [ref=e12]; pass them to click, fill and the other action tools. A node keeps its ref across snapshots, even when the page re-renders it. Use mode "interactive" for a short list of controls, scope "viewport" for what is on screen, root to zoom into a part, or diff to see only what changed since your last snapshot of this tab. <br>Args: `tab`, `mode`, `scope`, `root`, `rootSelector`, `diff`, `maxChars`, `urls`, `frames` |
-| `find` | Searches the page (all frames) for elements by visible text, accessible name, value and/or role, and returns them with refs and where they sit (landmark and heading path). Faster than reading a big snapshot. <br>Args: `tab`, `text`, `role`, `limit` |
-| `page_text` | Returns the visible text of the page or one element, laid out as a user would copy it. Long pages come in chunks (use offset). <br>Args: `tab`, `ref`, `selector`, `maxChars`, `offset` |
-| `page_markdown` | Converts the page (or one element) to clean Markdown: headings, lists, links, tables, code. mainOnly drops navigation, footers and sidebars. Best for reading articles and docs. <br>Args: `tab`, `ref`, `selector`, `mainOnly`, `links`, `images`, `maxChars`, `offset` |
-| `screenshot` | Captures the viewport, the full scrollable page, or one element, as an image you can see. Works on background tabs. Optionally saves it to a file. <br>Args: `tab`, `ref`, `selector`, `fullPage`, `format`, `quality`, `scale`, `path` |
-| `click` | Clicks an element (by ref or selector) or a point, with real mouse events. Scrolls it into view, refuses if it is disabled or covered by something else (says what), and waits for any navigation it starts. Reports new tabs, dialogs and URL changes. <br>Args: `tab`, `ref`, `selector`, `x`, `y`, `button`, `clickCount`, `modifiers`, `force` |
-| `hover` | Moves the mouse over an element (or point) to reveal menus and tooltips. <br>Args: `tab`, `ref`, `selector`, `x`, `y` |
-| `fill` | Replaces the value of a text field, textarea, contenteditable, or date/colour/range input. Fires the input and change events frameworks listen for. Use type for key-by-key typing (autocomplete, shortcuts). <br>Args: `tab`, `ref`, `selector`, `value`, `submit` |
-| `type` | Types text key by key with real keyboard events, into an element (clicked first) or whatever has focus. Use for search boxes with suggestions, editors and games; use fill to set a value quickly. <br>Args: `tab`, `ref`, `selector`, `text`, `clear`, `delayMs`, `submit` |
-| `press_key` | Presses a key or shortcut, e.g. "Enter", "Escape", "Tab", "ArrowDown", "Meta+A" (Cmd+A), "Control+Shift+ArrowLeft". Space-separate several to press them in order ("Tab Tab Enter"). Text-editing shortcuts work on macOS. <br>Args: `tab`, `keys`, `ref`, `selector`, `repeat` |
-| `select_option` | Selects options in a <select> by value or visible label (several for multi-selects). For custom dropdowns, click to open them and click the option instead. <br>Args: `tab`, `ref`, `selector`, `values` |
-| `check` | Sets a checkbox, radio button or switch to checked or unchecked (clicking only if needed) and confirms the result. <br>Args: `tab`, `ref`, `selector`, `checked` |
-| `fill_form` | Fills several fields in one call: text fields get the value, checkboxes and switches take "true"/"false", selects take an option label or value. Much faster than one call per field. <br>Args: `tab`, `fields`, `submit` |
-| `scroll` | Scrolls with the mouse wheel (by pixels or pages, in a direction), to the top or bottom, or brings an element into view. Scroll inside a panel by passing its ref. Reports the new position. <br>Args: `tab`, `ref`, `selector`, `direction`, `amount`, `to` |
-| `drag` | Drags from one element or point to another. Handles both HTML5 drag and drop and pointer-based dragging (sortable lists, sliders, canvases). <br>Args: `tab`, `from`, `to` |
-| `upload_files` | Puts local files into a file input, or into the file picker a button opens. Works on hidden inputs too. Paths must exist on this machine. <br>Args: `tab`, `ref`, `selector`, `files` |
-| `dialog` | Accepts or dismisses the open alert/confirm/prompt/"leave site?" dialog, or sets what happens to future dialogs on this tab (policy). <br>Args: `tab`, `accept`, `promptText`, `policy` |
+| `snapshot` | Returns the page as a compact outline of its accessibility tree (roles, names, values, states), across all frames including cross-origin iframes. Elements you can act on carry refs like [ref=e12]; pass them to click, fill and the other action tools. A node keeps its ref across snapshots, even when the page re-renders it. Big pages show only controls, headings and landmarks unless you pass mode "full". Use scope "viewport" for what is on screen, root to zoom into a part, or diff to see only what changed since your last look at this tab. You often don't need it: action tools take target (plain words like "Sign in button") and report what changed. <br>Args: `tab`, `mode`, `scope`, `root`, `rootSelector`, `diff`, `maxChars`, `urls`, `frames` |
+| `find` | Finds elements by what they say or do, across all frames, and returns them best match first with refs and where they sit. Takes plain words ("checkout button", "email", "next page") and/or a role (button, link, textbox, checkbox, heading, combobox; "clickable" = anything with a click handler). Cheaper than a snapshot on big pages. <br>Args: `tab`, `text`, `role`, `limit` |
+| `page_text` | Returns the visible text of the page or one element, laid out as a user would copy it. Long pages come in chunks (use offset). <br>Args: `tab`, `target`, `ref`, `selector`, `maxChars`, `offset` |
+| `page_markdown` | Converts the page (or one element) to clean Markdown: headings, lists, links, tables, code. mainOnly drops navigation, footers and sidebars. Best for reading articles and docs. <br>Args: `tab`, `target`, `ref`, `selector`, `mainOnly`, `links`, `images`, `maxChars`, `offset` |
+| `screenshot` | Captures the viewport, the full scrollable page, or one element, as an image you can see. Works on background tabs. Optionally saves it to a file. <br>Args: `tab`, `target`, `ref`, `selector`, `fullPage`, `format`, `quality`, `scale`, `path` |
+| `click` | Clicks an element (in plain words with target, or by ref or selector) or a point, with real mouse events. Scrolls it into view, refuses if it is disabled or covered by something else (says what), waits for any navigation it starts, and returns what changed on the page (new tabs, dialogs, URL, content). <br>Args: `tab`, `target`, `ref`, `selector`, `x`, `y`, `button`, `clickCount`, `modifiers`, `force`, `observe` |
+| `hover` | Moves the mouse over an element (or point) to reveal menus and tooltips. <br>Args: `tab`, `target`, `ref`, `selector`, `x`, `y`, `observe` |
+| `fill` | Replaces the value of a text field, textarea, contenteditable, or date/colour/range input. Fires the input and change events frameworks listen for. Use type for key-by-key typing (autocomplete, shortcuts). <br>Args: `tab`, `target`, `ref`, `selector`, `value`, `submit`, `observe` |
+| `type` | Types text key by key with real keyboard events, into an element (clicked first) or whatever has focus. Use for search boxes with suggestions, editors and games; use fill to set a value quickly. <br>Args: `tab`, `target`, `ref`, `selector`, `text`, `clear`, `delayMs`, `submit`, `observe` |
+| `press_key` | Presses a key or shortcut, e.g. "Enter", "Escape", "Tab", "ArrowDown", "Meta+A" (Cmd+A), "Control+Shift+ArrowLeft". Space-separate several to press them in order ("Tab Tab Enter"). Text-editing shortcuts work on macOS. <br>Args: `tab`, `keys`, `target`, `ref`, `selector`, `repeat`, `observe` |
+| `select_option` | Selects options in a <select> by value or visible label (several for multi-selects). For custom dropdowns, click to open them and click the option instead. <br>Args: `tab`, `target`, `ref`, `selector`, `values`, `observe` |
+| `check` | Sets a checkbox, radio button or switch to checked or unchecked (clicking only if needed) and confirms the result. <br>Args: `tab`, `target`, `ref`, `selector`, `checked`, `observe` |
+| `fill_form` | Fills several fields in one call: text fields get the value, checkboxes and switches take true/false, selects take an option label or value. Point at each field by label (target: "Email"), ref or selector. Optionally clicks a submit button at the end. Much faster than one call per field. <br>Args: `tab`, `fields`, `submit`, `observe` |
+| `scroll` | Scrolls with the mouse wheel (by pixels or pages, in a direction), to the top or bottom, or brings an element into view. Scroll inside a panel by passing its ref. Reports the new position. <br>Args: `tab`, `ref`, `selector`, `target`, `direction`, `amount`, `to` |
+| `drag` | Drags from one element or point to another. Handles both HTML5 drag and drop and pointer-based dragging (sortable lists, sliders, canvases). <br>Args: `tab`, `from`, `to`, `observe` |
+| `upload_files` | Puts local files into a file input, or into the file picker a button opens. Works on hidden inputs too. Paths must exist on this machine. <br>Args: `tab`, `target`, `ref`, `selector`, `files`, `observe` |
+| `dialog` | Accepts or dismisses the open alert/confirm/prompt/"leave site?" dialog, or sets what happens to future dialogs on this tab (policy). <br>Args: `tab`, `accept`, `promptText`, `policy`, `observe` |
 | `evaluate` | Runs JavaScript in the page and returns the result as JSON. Pass an expression ("document.title") or a function ("(el, n) => el.children.length * n") with args; with ref/selector the element is the first argument. world "main" (default) sees the page's own variables; "isolated" is a private world the page cannot see or tamper with. extensionId runs the code in that extension's service worker instead. <br>Args: `tab`, `code`, `args`, `ref`, `selector`, `world`, `frame`, `extensionId`, `timeout` |
 | `console_logs` | Returns the tab's recent console messages, uncaught exceptions and browser warnings (CSP, mixed content, failed loads), newest last. <br>Args: `tab`, `level`, `limit`, `filter`, `clear` |
+| `batch` | Runs several tool calls in one go, in order, stopping at the first error. Use it whenever you can see the next steps, e.g. [navigate to the login page, fill target "Email", fill target "Password", click target "Sign in"]. Each step is {tool, args} with the same args the tool takes. Only the last step reports what changed on the page (observe). <br>Args: `steps`, `continueOnError`, `observe` |
+| `extract` | Returns the page's data as JSON in one call: tables (rows keyed by column header), repeated items such as search results or products (title, text, link, image, price), links, forms (fields, values, options) and metadata (title, description, headings, JSON-LD). auto gives metadata, tables and the main list. Faster and more exact than reading a snapshot for data jobs. <br>Args: `tab`, `kinds`, `target`, `ref`, `selector`, `limit` |
+| `handoff` | Asks the person to do a step only they can do (solve a CAPTCHA, type a 2FA code, approve a payment, sign in) and waits for them. Brings the tab to the front, shows a banner with your message and a Done button, sends a macOS notification, and returns when they click Done, when the page reaches untilUrl or shows untilText, or at the timeout. Then reports the page. <br>Args: `tab`, `message`, `untilUrl`, `untilText`, `timeout`, `observe` |
 
 **tabs**
 
@@ -182,13 +227,17 @@ A ref points at a DOM node, plus a fingerprint: frame, role, accessible name, an
 | `tab_group` | Puts tabs in a tab group (new, or an existing one by id) and sets its title, colour and collapsed state. Call with only `group` to rename or recolour an existing group. <br>Args: `tabs`, `group`, `title`, `color`, `collapsed` |
 | `tab_ungroup` | Takes tabs out of their tab groups. <br>Args: `tabs` |
 | `windows` | Lists, opens, resizes, focuses or closes browser windows. action=new can open an incognito window or a window in an agent context. <br>Args: `action`, `windowId`, `url`, `incognito`, `context`, `state`, `left`, `top`, `width`, `height`, `focused` |
+| `recently_closed` | Lists recently closed tabs and windows, and reopens one with its back/forward history (like Cmd+Shift+T). <br>Args: `action`, `id` |
 
 **page**
 
 | Tool | What it does |
 |---|---|
 | `pdf` | Prints the page to a PDF file (like Save as PDF) and returns its path. <br>Args: `tab`, `path`, `landscape`, `printBackground`, `paper`, `scale`, `pageRanges` |
+| `record` | Records what happens in a tab, as an MP4 and an animated GIF with click markers (start, do the work, stop). stop returns the file paths and a contact sheet of frames so you can check the run. Needs ffmpeg for the video files; without it the frames are saved as JPEGs. <br>Args: `action`, `tab`, `path`, `format`, `maxWidth` |
 | `init_scripts` | Adds JavaScript that runs at the start of every new document in a tab (or all tabs), before the page's own scripts. Use to stub APIs, set globals or record events. Lists and removes scripts too. <br>Args: `action`, `script`, `tab`, `allTabs`, `world`, `id` |
+| `media` | Lists and controls video and audio on the page (and same-origin frames): play, pause, seek, mute, volume, speed, picture-in-picture and fullscreen. Without index it acts on the playing or largest video. <br>Args: `tab`, `action`, `index`, `time`, `value` |
+| `clipboard` | Reads or replaces the text on this Mac's clipboard, e.g. to pick up what the person copied, or to hand them text to paste anywhere. Paste into a page with press_key "Meta+v". <br>Args: `action`, `text` |
 
 **network**
 
@@ -224,8 +273,8 @@ A ref points at a DOM node, plus a fingerprint: frame, role, accessible name, an
 | Tool | What it does |
 |---|---|
 | `prefs` | Reads and changes Helm's preferences (the ones Settings can change: about 250, including every helium.* and helium.helm.* look pref). list filters by key prefix, e.g. "helium.", "browser.", "download.". <br>Args: `action`, `key`, `value`, `prefix` |
-| `helm_look` | Reads or changes how Helm looks: layout (classic, compact, vertical sidebar, dynamic), compact sidebar, app icon (glow, midnight, paper, ember, ocean, mono), zen mode, rounded frame, address bar style, sidebar side, and which toolbar buttons show. Call with no arguments to see the current look. Changes apply live. <br>Args: `layout`, `compactSidebar`, `appIcon`, `zenMode`, `roundedFrame`, `centeredAddressBar`, `minimalAddressBar`, `sidebarOnRight`, `density`, `newTabNextToActive`, `buttons` |
-| `search_engines` | Lists Helm's search engines or sets the default one (used by the address bar and the new tab page). Opens Settings in a background tab for a moment. <br>Args: `action`, `engine` |
+| `helm_look` | Reads or changes how Helm looks: layout (classic, compact, vertical sidebar, dynamic), compact sidebar, app icon (glow, midnight, paper, ember, ocean, mono), zen mode, rounded frame, address bar style, sidebar side, and which toolbar buttons show. Call with no arguments to see the current look. Changes apply live. <br>Args: `layout`, `compactSidebar`, `appIcon`, `zenMode`, `roundedFrame`, `centeredAddressBar`, `minimalAddressBar`, `sidebarOnRight`, `density`, `newTabNextToActive`, `verticalTabs`, `newTabGlow`, `commandBar`, `autoClean`, `autoPip`, `buttons` |
+| `search_engines` | Lists Helm's search engines or sets the default one (used by the address bar and the new tab page). On older Helm builds it opens Settings in a background tab for a moment. <br>Args: `action`, `engine` |
 | `history` | Searches browsing history (title and URL), or deletes entries: one URL, everything in a time range, or all of it. <br>Args: `action`, `query`, `since`, `until`, `url`, `limit` |
 | `bookmarks` | Searches, lists, creates, edits, moves and deletes bookmarks and folders. Folder "1" is the bookmarks bar and "2" is Other bookmarks. create without url makes a folder. <br>Args: `action`, `query`, `id`, `title`, `url`, `parentId`, `index`, `depth` |
 | `extensions` | Manages extensions: list, details (permissions, site access, errors), enable, disable, reload, set access (incognito, file URLs, site access), install an unpacked folder, or uninstall. Use evaluate with extensionId to run code inside one. <br>Args: `action`, `id`, `path`, `incognito`, `fileAccess`, `siteAccess` |
@@ -254,7 +303,8 @@ A ref points at a DOM node, plus a fingerprint: frame, role, accessible name, an
 
 ```bash
 npm test          # builds, then dist/test.mjs: every tool against a fresh Helm
-npm run bench     # latency through the full MCP path; add --offline to skip real sites
+npm run bench       # latency through the full MCP path; add --offline to skip real sites
+npm run bench:jobs  # everyday jobs, step by step vs fast (bench/JOBS.md)
 node dist/test.mjs --only snapshot,click --keep    # a subset; keep the profile
 ```
 
@@ -283,13 +333,15 @@ src/
     network-log.ts    request log and in-flight tracking
     vault.ts          Keychain login vault
   page/
-    snapshot.ts       AX tree + DOMSnapshot → outline, diff, find
+    snapshot.ts       AX tree + DOMSnapshot → outline (auto/full/interactive), diff, find
+    match.ts          plain-words targets: role words, ordinals, synonyms, ranking
+    observe.ts        settle (network + DOM quiet), then "what changed" after actions
     refs.ts           ref registry
     locate.ts         ref/selector → node, re-finding, hit testing, OOPIF offsets
     input.ts          mouse, keyboard, fill, select, check, upload, drag
     keys.ts           US layout and macOS editing commands
     extract.ts        visible text and Markdown, run in an isolated world
-  tools/*.ts          the tools
+  tools/*.ts          the tools (batch.ts runs several in one call; extract.ts, record.ts, more.ts: handoff, media, clipboard)
 bridge/               the Helm MCP Bridge extension (bundled into dist and written out at run time)
 test/                 end-to-end test and fixtures
 bench/                latency benchmark
@@ -303,10 +355,10 @@ Privileged access goes through three paths, so nothing it does needs a visible t
 
 ## Limitations
 
-- **Bridge-only features:** tab groups, pin/mute/zoom/move, duplicate and incognito windows need the bridge extension. It installs itself over CDP and shows in the extensions list until native request 3 lands.
+- **Bridge-only features:** tab groups, pin/mute/zoom/move, duplicate, incognito windows, history and reopening closed tabs need the bridge. New Helm builds ship it built in. On older builds the server installs it over CDP, and it shows in the extensions list.
 - **Logins** use the Keychain vault, because Helium disables Chromium's password manager. See [LOGINS.md](LOGINS.md).
-- **WebMCP** works only in Helms the server launched (native request 6).
-- **Attaching to your everyday Helm** requires turning on chrome://inspect remote debugging and approving each connection (native request 2).
+- **Recordings** need ffmpeg for MP4 and GIF (`brew install ffmpeg`); without it, frames are saved as JPEGs.
+- **Isolated agents:** tabs in an `--isolated` browser context are invisible to extensions, so pinning, groups and the agent glow don't apply there.
 - **Dev-build speed:** the component dev build takes about 4 s to start each new renderer on a busy Mac, which slows first loads. Release builds don't.
 
 ## License
