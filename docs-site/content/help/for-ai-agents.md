@@ -4,7 +4,7 @@ kind: reference
 synonyms: ai agents, mcp, mcp server, change settings by name, pref names, preferences file, automate helm, script settings, prefs.json, local state, settingsPrivate, agent change setting, prefs tool, helm_look
 origin: helm
 status: shipped
-related: helm-mcp, connect-your-ai, open-settings
+related: helm-mcp, let-ai-agents-control-helm, connect-your-ai, open-settings
 order: 2
 source: docs-site/build.py
 source: mcp/src/tools/data.ts
@@ -32,7 +32,7 @@ Most of Helm's own prefs start with `helium.helm.` because the setup screens Hel
 ## Changing a pref
 
 - **In Settings.** Each page's steps change the pref for you.
-- **Through Helm's MCP server.** Its `prefs` tool reads and sets any pref that Settings can change, about 250 of them: `prefs {action: "set", key: "helium.browser.layout", value: 2}`. Use `action: "list"` with a `prefix` to browse. The `helm_look` tool takes friendlier names for the common look settings: `helm_look {layout: "vertical", compactSidebar: true}`. See [[helm-mcp]].
+- **Through Helm's MCP server.** Its `prefs` tool reads and sets any pref that Settings can change, including Helm's own `helium.helm.*` prefs: `prefs {action: "set", key: "helium.browser.layout", value: 2}`. Use `action: "list"` with a `prefix` to browse. The `helm_look` tool takes friendlier names for the common look settings: `helm_look {layout: "vertical", compactSidebar: true}`. See [[helm-mcp]].
 - **By editing files.** Profile prefs are in `~/Library/Application Support/company.overboard.helm/Default/Preferences`, and browser-wide ones in `Local State` next to it. Quit Helm first: it rewrites both files while it runs.
 
 ## Rules that keep a change safe

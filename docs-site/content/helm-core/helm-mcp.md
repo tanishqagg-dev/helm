@@ -4,11 +4,13 @@ kind: feature
 synonyms: mcp, mcp server, helm mcp, password for ai, ai logins, agent sign in, keychain logins, let ai control the browser, browser automation, claude code browser, codex browser, cursor browser, claude desktop, agent tools, ai agent drives helm, model context protocol, hitch
 origin: helm
 status: shipped
-related: for-ai-agents, connect-your-ai, agent-panel, passwords
+related: let-ai-agents-control-helm, webmcp, for-ai-agents, connect-your-ai, passwords
 order: 3
 source: mcp/README.md
 source: mcp/LOGINS.md
 source: mcp/src/tools/data.ts
+source: patches/helm/search/search-engines-api.patch
+source: patches/helm/mcp/agent-tab-state-api.patch
 ---
 
 Helm's MCP server lets an AI agent on your Mac, such as Claude Code, Codex, Cursor or Claude Desktop, use Helm: open tabs, read pages, click and type, and change Helm's settings. It's the first part of Hitch, Helm's bridge to your AI.
@@ -22,7 +24,7 @@ Helm's MCP server lets an AI agent on your Mac, such as Claude Code, Codex, Curs
 ## Which Helm it uses
 
 - **Its own profile (the default).** The server starts Helm with a separate profile, so the agent can't see your everyday tabs, cookies or history. Sign-ins you make there are kept.
-- **Your everyday Helm.** Go to helm://inspect/#remote-debugging and turn on **Allow remote debugging**, then add `--attach-user` to the server's command. Helm asks you to approve the connection.
+- **Your everyday Helm.** Turn on **Settings** > **System** > **Let AI agents control Helm**, then add `--attach-user` to the server's command. Helm asks before the app connects, and **Always allow** skips the question next time. See [[let-ai-agents-control-helm]].
 - **One space per agent.** Add `--isolated` and each agent gets its own cookies, storage and cache.
 
 ## What agents can do
@@ -31,7 +33,8 @@ Helm's MCP server lets an AI agent on your Mac, such as Claude Code, Codex, Curs
 |---|---|
 | Pages | Read a page as an outline or Markdown, find elements, click, type, fill forms, upload files, take screenshots, save as PDF |
 | Tabs and windows | Open, close, switch, pin, mute, group and move tabs; open windows, including incognito |
-| Helm's settings | Read and change any pref that Settings can change (`prefs`), switch layout, app icon and toolbar buttons (`helm_look`), set the search engine |
+| Helm's settings | Read and change any pref that Settings can change, including Helm's own (`prefs`), switch layout, app icon and toolbar buttons (`helm_look`), list and set search engines (`search_engines`) |
+| Site tools | Use tools that websites offer to agents. See [[webmcp]]. |
 | Your data | Search history, manage bookmarks and extensions, delete browsing data, manage downloads |
 | Testing | Watch and block network requests, throttle the connection, pretend to be a phone or another place |
 
@@ -47,6 +50,7 @@ The agent can't add logins, can't send one to a different site, and can't run it
 
 ## Good to know
 
+- While an agent works in a tab, Helm marks the tab and keeps it running in the background. See [[let-ai-agents-control-helm]].
 - Setup takes a terminal for now. The one-tap version comes with Hitch. See [[connect-your-ai]].
 - Pref names and values for the `prefs` tool are on each setting's page and in [the pref reference](pref-reference.html). See [[for-ai-agents]].
 - Over HTTP, the server only listens on your own Mac (127.0.0.1).

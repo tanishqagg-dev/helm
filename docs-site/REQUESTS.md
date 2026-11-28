@@ -134,9 +134,8 @@ behaviour and will be updated when these land.
     "UI density: 0 default, 1 compact, 2 most compact" and accepts 0 to 2, but
     `helium.browser.ui_density` is `HeliumUiDensity`: 0 Default, 1 Spacious
     (`chrome/browser/ui/layout_constants.h:381`). Setting 2 is out of range.
-28. **Allowlist gaps for agents.** The MCP `prefs` tool only reaches prefs on
-    Settings' allowlist. Among documented ones it can't set: `helium.crash_reporting.mode`
-    (Helium's own handler), `helium.browser.custom_accelerators`,
-    `omnibox.prevent_url_elisions` (Always Show Full URLs) and Helm's own
-    `helium.helm.ai.client` and `helium.helm.features.*`. Add the Helm ones to
-    `prefs_util.cc` if agents should change them.
+28. **Allowlist gaps for agents.** Helm's own prefs were added in a69e8d3
+    (`agent-prefs-allowlist.patch`). Still out of reach for the MCP `prefs`
+    tool: `helium.crash_reporting.mode` (Helium's own handler),
+    `helium.browser.custom_accelerators` and `omnibox.prevent_url_elisions`
+    (Always Show Full URLs).

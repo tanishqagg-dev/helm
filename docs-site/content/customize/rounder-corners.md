@@ -14,6 +14,7 @@ related: corner-style, customize-helm, app-icon, compact-sidebar
 order: 2
 source: patches/helm/look/corner-style.patch
 source: patches/helm/look/rounder-chrome.patch
+source: patches/helm/look/round-icon-buttons.patch
 source: chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
 source: chrome/browser/ui/browser_ui_prefs.cc:141
 ---
@@ -39,6 +40,7 @@ On the same page, turn **Show a rounded frame around web contents** on or off. T
 | Tabs in the sidebar | 14 px | 8 px | 4 px |
 | Toolbar and page area | 16 px | 8 px | 4 px |
 | Menus | 16 px, with pill highlights | 8 px | 4 px |
+| Toolbar buttons | circles (pills when they have a label) | Chromium's | Chromium's |
 | Fields, buttons and bubbles | 6 to 24 px | 4 to 24 px | 2 to 8 px |
 
 ## Good to know

@@ -216,7 +216,7 @@
    "title": "Automatic picture-in-picture",
    "settings_path": "helm://settings/content/autoPictureInPicture",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "safety_hub.unused_site_permissions_revocation.enabled",
@@ -444,7 +444,7 @@
    "title": "Command bar",
    "settings_path": null,
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.layout",
@@ -480,7 +480,7 @@
    "title": "Connect your AI",
    "settings_path": null,
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.settings.a11y.copy_page_url_shortcut",
@@ -1115,6 +1115,30 @@
    "page": "pages/keep-sites-active.html",
    "title": "Always keep these sites active",
    "settings_path": "helm://settings/performance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "devtools.remote_debugging.user-enabled",
+   "type": "boolean",
+   "default": "false",
+   "values": "true lets AI apps on this Mac connect, after you approve each one",
+   "scope": "local",
+   "page": "pages/let-ai-agents-control-helm.html",
+   "title": "Let AI agents control Helm",
+   "settings_path": "helm://settings/system",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helm.agents.trusted",
+   "type": "list",
+   "default": "[]",
+   "values": "The apps you picked **Always allow** for: a name, a hash of the app's token and the date added. Remove entries in Settings.",
+   "scope": "local",
+   "page": "pages/let-ai-agents-control-helm.html",
+   "title": "Let AI agents control Helm",
+   "settings_path": "helm://settings/system",
    "status": "shipped",
    "agents_can_set": true
   },

@@ -486,6 +486,40 @@ def where_panel(p, r):
 
 
 TREE_CACHE = None
+PATCH_CACHE = None
+PATCH_TYPES = {"Boolean": "boolean", "Integer": "integer", "String": "string", "List": "list",
+               "Dictionary": "dictionary", "Double": "double", "Time": "time", "Int64": "int64"}
+
+
+def patch_prefs():
+    """Prefs registered or allowlisted by patches in helm/patches/helm, read from
+    their added lines. Constants resolve through the tree index."""
+    global PATCH_CACHE
+    if PATCH_CACHE is not None:
+        return PATCH_CACHE
+    tree = json.loads(TREE_PREFS.read_text())["prefs"] if TREE_PREFS.exists() else {}
+    by_const = {}
+    for name, entry in tree.items():
+        for reg in entry.get("registrations", []):
+            m = re.search(r"(k\w+)$", reg.get("expr", ""))
+            if m:
+                by_const.setdefault(m.group(1), name)
+    registered, allowed = {}, set()
+    for patch in sorted((HELM / "patches" / "helm").glob("**/*.patch")):
+        added = "\n".join(l[1:] for l in patch.read_text(errors="replace").splitlines()
+                          if l.startswith("+") and not l.startswith("+++"))
+        for kind, name in re.findall(r'Register(\w+)Pref\(\s*"([^"]+)"', added):
+            registered[name] = PATCH_TYPES.get(kind, kind.lower())
+        for expr in re.findall(r"\(\*s_allowlist\)\s*\[\s*([^\]]+?)\s*\]", added):
+            expr = expr.strip()
+            if expr.startswith('"'):
+                allowed.add(expr.strip('"'))
+            else:
+                m = re.search(r"(k\w+)$", expr)
+                if m and m.group(1) in by_const:
+                    allowed.add(by_const[m.group(1)])
+    PATCH_CACHE = (registered, allowed)
+    return PATCH_CACHE
 
 
 def agents_can_set(name):
@@ -494,7 +528,7 @@ def agents_can_set(name):
     global TREE_CACHE
     if TREE_CACHE is None:
         TREE_CACHE = json.loads(TREE_PREFS.read_text())["prefs"] if TREE_PREFS.exists() else {}
-    return "settings_private" in TREE_CACHE.get(name, {})
+    return "settings_private" in TREE_CACHE.get(name, {}) or name in patch_prefs()[1]
 
 
 def agents_cell(name):
@@ -800,10 +834,13 @@ def check(pages, problems):
         if tree is not None and p["status"] == "shipped":
             for pr in p["prefs"]:
                 name = pr["name"]
-                if name not in tree:
-                    problems.append(f"{where}: pref {name} isn't registered in the tree")
+                patched = patch_prefs()[0]
+                if name not in tree and name not in patched:
+                    problems.append(f"{where}: pref {name} isn't registered in the tree or a Helm patch")
                     continue
-                types = {r["type"] for r in tree[name]["registrations"]}
+                types = {r["type"] for r in tree.get(name, {}).get("registrations", [])}
+                if name in patched:
+                    types.add(patched[name])
                 if types and pr["type"] not in types:
                     problems.append(f"{where}: pref {name} is {'/'.join(types)} in the tree, page says {pr['type']}")
         if routes is not None:
@@ -883,7 +920,7 @@ def main(argv):
                 "name": pr["name"], "type": pr["type"], "default": pr["default"], "values": pr["values"],
                 "scope": pr["scope"], "page": f"pages/{p['id']}.html", "title": p["title"],
                 "settings_path": p["path"][0] if p["path"] else None, "status": p["status"],
-                "agents_can_set": "settings_private" in entry,
+                "agents_can_set": agents_can_set(pr["name"]),
             })
     (ROOT / "prefs.json").write_text(json.dumps(
         {"generated": date.today().isoformat(),

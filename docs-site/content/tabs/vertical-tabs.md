@@ -1,6 +1,6 @@
 ---
 title: Vertical tabs
-synonyms: sidebar tabs, tabs on the side, side tabs, tab sidebar, arc style, arc tabs, edge vertical tabs, tabs on the left, tab list, turn off vertical tabs, tabs on top, horizontal tabs, move tabs back to the top
+synonyms: new tab button in sidebar, new tab row, sidebar tabs, tabs on the side, side tabs, tab sidebar, arc style, arc tabs, edge vertical tabs, tabs on the left, tab list, turn off vertical tabs, tabs on top, horizontal tabs, move tabs back to the top
 origin: helium
 status: shipped
 path: helm://settings/appearance
@@ -16,6 +16,7 @@ source: chrome/browser/ui/tabs/tab_strip_prefs.cc:40
 source: chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc:722
 source: chrome/browser/ui/views/frame/system_menu_model_builder.cc:186
 source: patches/helm/core/helm-prefs-and-sidebar-default.patch
+source: patches/helm/ui/new-tab-row.patch
 ---
 
 Your tabs sit in a sidebar on the left of the window instead of in a row along the top. The toolbar and address bar stay in a row across the top.
@@ -32,6 +33,7 @@ To put tabs back on top, pick **Classic** instead. See [[browser-layouts]] for t
 
 ## Good to know
 
+- The **New Tab** row in the sidebar opens a new tab, like <kbd>⌘T</kbd>. When the sidebar is wide, the row shows the shortcut.
 - Drag the sidebar's edge to change its width. It goes from 160 to 400 pixels. Drag it narrower than about 100 pixels and it collapses to a strip of icons. See [[collapse-sidebar]].
 - Each window remembers its own sidebar width and whether it's collapsed.
 - The sidebar also holds pinned tabs and tab groups.

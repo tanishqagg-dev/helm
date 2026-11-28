@@ -18,6 +18,7 @@ source: chrome/browser/performance_manager/policies/memory_saver_mode_policy.cc:
 source: chrome/browser/performance_manager/policies/discard_eligibility_policy.cc:286
 source: patches/helm/memory/memory-saver-default-1h.patch
 source: helium-chromium/patches/helium/core/memory-saving-by-default.patch
+source: patches/helm/mcp/agent-tab-state-api.patch
 ---
 
 Memory Saver puts tabs you haven't looked at for a while to sleep, which frees their memory for the tabs and apps you're using. A sleeping tab loads again when you click it.
@@ -39,6 +40,7 @@ Memory Saver puts tabs you haven't looked at for a while to sleep, which frees t
 
 ## Good to know
 
+- Tabs an AI agent is working in never go to sleep. See [[let-ai-agents-control-helm]].
 - In Helm's own test, with 7 of 9 background tabs asleep, Helm used 36% less memory (1.9 GB down to 1.2 GB).
 - Memory Saver leaves some tabs awake: the tab you're looking at, pinned tabs, tabs playing sound or picture-in-picture, tabs using your camera, microphone or screen, tabs where you've typed into a form, and sites you've allowed to send notifications.
 - Time your Mac spends asleep doesn't count toward the wait.
