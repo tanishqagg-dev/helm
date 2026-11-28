@@ -1,0 +1,35 @@
+--- a/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.h
++++ b/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.h
+@@ -37,6 +37,7 @@
+       const std::u16string& formatted_url) const override;
+   bool GetURL(GURL* url) const override;
+   bool ShouldPreventElision() override;
++  bool ShouldTrimDisplayUrlAfterHostName() const override;
+   bool ShouldDisplayURL() const override;
+   security_state::SecurityLevel GetSecurityLevel() const override;
+   net::CertStatus GetCertStatus() const override;
+--- a/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc
++++ b/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc
+@@ -87,6 +87,22 @@
+     return true;
+   }
+   return net::IsCertStatusError(GetVisibleSecurityState()->cert_status);
++}
++
++// Helm: in the compact sidebar the address pill shows where you are, the
++// site ("github.com"), not a path squeezed into the sidebar's width. Clicking
++// or focusing shows the full address. "Always show full URLs" and
++// certificate errors keep the full address (UI council #16).
++bool ChromeLocationBarModelDelegate::ShouldTrimDisplayUrlAfterHostName() const {
++  Profile* const profile = GetProfile();
++  if (!profile) {
++    return false;
++  }
++  PrefService* prefs = profile->GetPrefs();
++  return prefs->GetInteger("helium.browser.layout") == 2 &&
++         prefs->GetBoolean("helium.helm.look.compact") &&
++         !prefs->GetBoolean(omnibox::kPreventUrlElisionsInOmnibox) &&
++         !net::IsCertStatusError(GetVisibleSecurityState()->cert_status);
+ }
+ 
+ bool ChromeLocationBarModelDelegate::ShouldDisplayURL() const {
