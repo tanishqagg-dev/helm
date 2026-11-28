@@ -95,7 +95,7 @@
  #if defined(UPDATES_SUPPORTED)
 -constexpr std::string_view kUpdateBaseUrl = "https://updates.helium.computer/";
 +constexpr std::string_view kUpdateBaseUrl =
-+    "https://helm-updates-not-configured.invalid/";  // Helm: own feed TBD.
++    "https://raw.githubusercontent.com/tanishqagg-dev/helm/updates/";  // Helm
  constexpr const char kUpdatePath[] =
  #if BUILDFLAG(IS_MAC)
      "mac/appcast-" CPU_ARCH_STR ".xml";

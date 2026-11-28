@@ -1,0 +1,14 @@
+--- a/build/apple/tweak_info_plist.py
++++ b/build/apple/tweak_info_plist.py
+@@ -521,7 +521,10 @@
+             # http://lists.apple.com/archives/carbon-dev/2006/Jun/msg00139.html
+             # BUILD will always be an increasing value, so BUILD_PATH gives us
+             # something unique that meetings what LS wants.
+-            'CFBundleVersion': '@MAJOR@.@MINOR@.@BUILD@.@PATCH@',
++            # Helm: append the Helium revision and Helm's release number, so
++            # every Helm release is newer to Sparkle even on the same Chromium.
++            'CFBundleVersion':
++            '@MAJOR@.@MINOR@.@BUILD@.@PATCH@.@HELIUM_PATCH@.@HELIUM_PLATFORM@',
+         }
+     else:
+         version_format_for_key = {

@@ -69,3 +69,11 @@ jobs:
             --title "Helm ${{ steps.bake.outputs.release_name }}" \
             --notes-file ./github_release_note.md --prerelease \
             "./release_asset/${{ steps.bake.outputs.arm64_file_name }}"
+      - name: Publish to the Helm update feed (Sparkle)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HELM_SPARKLE_ED_PRIVATE_KEY_PEM: ${{ secrets.HELM_SPARKLE_ED_PRIVATE_KEY_PEM }}
+        run: |
+          ./helm_publish_update.sh \
+            "./release_asset/${{ steps.bake.outputs.arm64_file_name }}" \
+            "${{ steps.bake.outputs.release_tag_version }}"
