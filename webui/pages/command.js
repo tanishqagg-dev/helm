@@ -10,7 +10,10 @@ const list = $('list')
 const status = $('status')
 const send = (message, ...args) => chrome.send(message, args)
 
-let state = { tabs: [], engine: 'Google', vertical: false, compact: false, icon: 'glow', ublock: false }
+let state = { mode: 'command', tabs: [], engine: 'Google', vertical: false, compact: false, icon: 'glow', ublock: false }
+// ⌘T and New Tab open this same page as the new tab card (mode "newtab"):
+// going somewhere opens a new tab, and nothing typed opens a new tab page.
+const card = () => state.mode === 'newtab'
 let shown = []
 let selected = 0
 let busy = false
@@ -130,6 +133,8 @@ function groups() {
     .filter(tab => tab.points > 0)
     .sort((a, b) => b.points - a.points)
     .slice(0, q ? 5 : 4)
+  // The new tab card starts with just your open tabs; actions show once you type.
+  if (card() && !q) return tabs.length ? [['Tabs', tabs]] : []
   const actions = ACTIONS.filter(action => !action.when || action.when(state))
     .map(action => ({ kind: 'action', action, title: titleOf(action), sub: action.sub || '', keys: action.keys, lead: ICON[action.icon] || ICON.gear,
       points: score(q, titleOf(action), action.words) }))
@@ -196,8 +201,14 @@ function row(item, index) {
     }
     li.append(keys)
   }
+  // The selected row's quiet hint on the right, in the new tab card.
+  const hint = document.createElement('span')
+  hint.className = 'hint'
+  hint.textContent = item.kind === 'tab' ? 'Switch to Tab' : item.kind === 'go' ? 'Open' : 'Run'
+  hint.append(Object.assign(document.createElement('kbd'), { textContent: '↵' }))
+  li.append(hint)
   li.addEventListener('mousemove', () => select(index))
-  li.addEventListener('click', event => run(item, event.metaKey))
+  li.addEventListener('click', event => run(item, card() ? !event.metaKey : event.metaKey))
   return li
 }
 
@@ -246,17 +257,33 @@ input.addEventListener('keydown', event => {
     select(selected - 1)
   } else if (event.key === 'Enter') {
     event.preventDefault()
-    run(shown[selected], event.metaKey || event.ctrlKey)
+    const here = event.metaKey || event.ctrlKey
+    // The card opens things in a new tab (⌘↵ for this tab); with nothing
+    // typed, Enter gives you an ordinary new tab page.
+    if (card() && !input.value.trim()) return send('helmCmdNewTabPage')
+    run(shown[selected], card() ? !here : here)
   } else if (event.key === 'Escape') {
     event.preventDefault()
     send('helmCmdClose')
   }
 })
 
+const PLACEHOLDER = {
+  command: 'Search tabs, run an action, or type an address',
+  newtab: 'Search or type a URL',
+}
 async function refresh() {
   try { state = { ...state, ...(await call('helmCmdState')) } } catch {}
+  document.body.dataset.mode = state.mode
+  input.placeholder = PLACEHOLDER[state.mode] || PLACEHOLDER.command
+  input.setAttribute('aria-label', input.placeholder)
   render()
 }
+
+// The theme's colours (chrome://theme/colors.css). Reloaded each time the bar
+// opens, so a new accent shows up without restarting Helm.
+const theme = document.getElementById('theme')
+const reloadTheme = () => { theme.href = `chrome://theme/colors.css?sets=ui,chrome&t=${Date.now()}` }
 
 // The bar is preloaded and reused: every time it's shown, start fresh.
 document.addEventListener('visibilitychange', () => {
@@ -264,7 +291,10 @@ document.addEventListener('visibilitychange', () => {
   input.value = ''
   selected = 0
   say('')
-  refresh()
+  reloadTheme()
+  // The bubble is reused, and it only appears once the page says it's ready:
+  // every open, not just the first.
+  refresh().then(() => send('helmCmdShow'))
   input.focus()
 })
 

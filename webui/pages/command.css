@@ -32,6 +32,8 @@ body { width: 640px; -webkit-font-smoothing: antialiased; }
 .item { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: 12px; cursor: default;
   transition: background-color 120ms var(--ease); }
 .item[aria-selected="true"] { background: var(--sel); }
+.item .hint { display: none; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); white-space: nowrap; }
+.item .hint kbd { background: none; padding: 0; }
 .item[aria-disabled="true"] { opacity: .45; }
 .item .lead { width: 20px; height: 20px; flex: none; display: grid; place-items: center; }
 .item .lead img { width: 16px; height: 16px; border-radius: 3px; }
@@ -50,3 +52,25 @@ footer kbd { margin-right: 3px; }
   .bar { animation: in 180ms var(--ease) both; }
   @keyframes in { from { opacity: 0; transform: translateY(-4px) scale(.99); } }
 }
+
+/* The new tab card (⌘T, Arc-style): the theme's own colours, a bigger field,
+   the selected row filled with the accent, and no footer. */
+body[data-mode="newtab"] {
+  --bg: var(--color-sys-base, #fbfaf7); --text: var(--color-sys-on-surface, #17171a);
+  --dim: var(--color-sys-on-surface-subtle, rgb(23 23 26 / .58));
+  --faint: var(--color-sys-on-surface-subtle, rgb(23 23 26 / .38));
+  --hair: var(--color-sys-divider, rgb(0 0 0 / .08));
+}
+body[data-mode="newtab"] .field { height: 64px; padding: 0 22px; border-bottom: 0; }
+body[data-mode="newtab"] .field input { font-size: 19px; }
+body[data-mode="newtab"] #list { padding: 0 8px 8px; }
+body[data-mode="newtab"] .item { height: 44px; border-radius: 12px; }
+body[data-mode="newtab"] .item[aria-selected="true"] {
+  background: var(--color-sys-tonal-container, rgb(123 59 255 / .14));
+  color: var(--color-sys-on-tonal-container, inherit);
+}
+body[data-mode="newtab"] .item[aria-selected="true"] .s { display: none; }
+body[data-mode="newtab"] .item[aria-selected="true"] .hint { display: flex; color: inherit; opacity: .7; }
+body[data-mode="newtab"] .item .k { display: none; }
+body[data-mode="newtab"] footer { display: none; }
+body[data-mode="newtab"] #list:not(:empty) { border-top: 1px solid var(--hair); padding-top: 8px; }

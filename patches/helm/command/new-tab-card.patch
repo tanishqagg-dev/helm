@@ -1,0 +1,419 @@
+--- a/chrome/browser/ui/helm/helm_commands.h
++++ b/chrome/browser/ui/helm/helm_commands.h
+@@ -5,6 +5,10 @@
+ #ifndef CHROME_BROWSER_UI_HELM_HELM_COMMANDS_H_
+ #define CHROME_BROWSER_UI_HELM_HELM_COMMANDS_H_
+ 
++#include <optional>
++
++#include "ui/gfx/geometry/rect.h"
++
+ class BrowserWindowInterface;
+ 
+ namespace helm {
+@@ -35,6 +39,28 @@
+ // Slides the sidebar and toolbar in. Safe to call when they're showing.
+ void RevealBrowserChrome(BrowserWindowInterface* browser);
+ 
++// New Tab as a card, Arc-style: ⌘T, File > New Tab and the sidebar's New Tab
++// pill open the command bar as a search card over the current page instead
++// of adding a tab. Views register the handler; it returns false when it
++// didn't show the card (setting off, incognito, no tabs yet, ...) and the
++// caller opens an ordinary new tab.
++using NewTabCardHandler = bool (*)(BrowserWindowInterface* browser);
++void SetNewTabCardHandler(NewTabCardHandler handler);
++bool MaybeShowNewTabCard(BrowserWindowInterface* browser);
++
++// Which way the command bar in `browser` was last opened: as the new tab card
++// (true) or with ⌘E (false). Its page reads this to pick its behaviour.
++void SetCommandBarNewTabMode(BrowserWindowInterface* browser, bool new_tab);
++bool IsCommandBarNewTabMode(BrowserWindowInterface* browser);
++
++// The sidebar's New Tab pill, so the card can grow out of it. Views (the
++// sidebar) register this; nullopt when the pill isn't drawn.
++using NewTabPillBoundsQuery =
++    std::optional<gfx::Rect> (*)(BrowserWindowInterface* browser);
++void SetNewTabPillBoundsHook(NewTabPillBoundsQuery query);
++std::optional<gfx::Rect> GetNewTabPillScreenBounds(
++    BrowserWindowInterface* browser);
++
+ }  // namespace helm
+ 
+ #endif  // CHROME_BROWSER_UI_HELM_HELM_COMMANDS_H_
+--- a/chrome/browser/ui/helm/helm_commands.cc
++++ b/chrome/browser/ui/helm/helm_commands.cc
+@@ -4,12 +4,25 @@
+ 
+ #include "chrome/browser/ui/helm/helm_commands.h"
+ 
++#include "base/containers/flat_set.h"
++#include "base/no_destructor.h"
++
+ namespace helm {
+ 
+ namespace {
+ CommandBarHandler g_command_bar_handler = nullptr;
+ ImmersiveSetupQuery g_is_immersive_setup = nullptr;
+ RevealChrome g_reveal_chrome = nullptr;
++NewTabCardHandler g_new_tab_card_handler = nullptr;
++NewTabPillBoundsQuery g_new_tab_pill_bounds = nullptr;
++
++// Windows whose command bar was last opened as the new tab card. Only ever
++// compared, never dereferenced.
++base::flat_set<const BrowserWindowInterface*>& NewTabModeWindows() {
++  static base::NoDestructor<base::flat_set<const BrowserWindowInterface*>>
++      windows;
++  return *windows;
++}
+ }  // namespace
+ 
+ void SetCommandBarHandler(CommandBarHandler handler) {
+@@ -38,4 +51,34 @@
+   }
+ }
+ 
++void SetNewTabCardHandler(NewTabCardHandler handler) {
++  g_new_tab_card_handler = handler;
++}
++
++bool MaybeShowNewTabCard(BrowserWindowInterface* browser) {
++  return g_new_tab_card_handler && browser && g_new_tab_card_handler(browser);
++}
++
++void SetCommandBarNewTabMode(BrowserWindowInterface* browser, bool new_tab) {
++  if (new_tab) {
++    NewTabModeWindows().insert(browser);
++  } else {
++    NewTabModeWindows().erase(browser);
++  }
++}
++
++bool IsCommandBarNewTabMode(BrowserWindowInterface* browser) {
++  return NewTabModeWindows().contains(browser);
++}
++
++void SetNewTabPillBoundsHook(NewTabPillBoundsQuery query) {
++  g_new_tab_pill_bounds = query;
++}
++
++std::optional<gfx::Rect> GetNewTabPillScreenBounds(
++    BrowserWindowInterface* browser) {
++  return g_new_tab_pill_bounds && browser ? g_new_tab_pill_bounds(browser)
++                                          : std::nullopt;
++}
++
+ }  // namespace helm
+--- a/chrome/browser/ui/helm/BUILD.gn
++++ b/chrome/browser/ui/helm/BUILD.gn
+@@ -8,4 +8,5 @@
+     "helm_commands.h",
+   ]
+   deps = [ "//base" ]
++  public_deps = [ "//ui/gfx/geometry" ]
+ }
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -808,7 +808,10 @@
+       CloseWindow(browser_);
+       break;
+     case IDC_NEW_TAB: {
+-      NewTab(browser_, NewTabTypes::kNewTabCommand);
++      // Helm: ⌘T opens the new tab card over this page when it can.
++      if (!helm::MaybeShowNewTabCard(browser_)) {
++        NewTab(browser_, NewTabTypes::kNewTabCommand);
++      }
+       break;
+     }
+     case IDC_NEW_TAB_TO_RIGHT: {
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -50,6 +50,7 @@
+ #include "chrome/browser/ui/accelerator_table.h"
+ #include "chrome/browser/ui/autofill/payments/payments_churned_users_bubble_controller.h"
+ #include "chrome/browser/ui/bookmarks/bookmark_stats.h"
++#include "chrome/browser/ui/helm/helm_commands.h"
+ #include "chrome/browser/ui/interaction/browser_elements.h"
+ #include "chrome/browser/ui/page_action/page_action_icon_type.h"
+ #include "chrome/browser/ui/page_info/about_this_site_icon.h"
+@@ -1218,7 +1219,10 @@
+           base::BindRepeating(
+               [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+                  actions::ActionInvocationContext context) {
+-                chrome::NewTab(bwi, NewTabTypes::kNewTabCommand);
++                // Helm: the sidebar's New Tab pill opens the new tab card.
++                if (!helm::MaybeShowNewTabCard(bwi)) {
++                  chrome::NewTab(bwi, NewTabTypes::kNewTabCommand);
++                }
+               },
+               bwi))
+           .SetActionId(kActionNewTab)
+--- a/chrome/browser/ui/views/helm/helm_command_bar.h
++++ b/chrome/browser/ui/views/helm/helm_command_bar.h
+@@ -26,12 +26,20 @@
+   // Registered with helm::SetCommandBarHandler at startup.
+   static void Toggle(BrowserWindowInterface* browser);
+ 
++  // Registered with helm::SetNewTabCardHandler: ⌘T and New Tab open the bar
++  // as the new tab card. False when the card doesn't apply here.
++  static bool ShowNewTabCard(BrowserWindowInterface* browser);
++
+   // Call once, early in startup.
+   static void RegisterHandler();
+ 
+  private:
+-  void ToggleImpl();
++  static HelmCommandBar* GetOrCreate(BrowserView* browser_view);
+ 
++  // Shows the bar as the ⌘E command bar or as the new tab card; if it's
++  // already open, closes it.
++  void ToggleImpl(bool new_tab);
++
+   const raw_ptr<BrowserView> browser_view_;
+   std::unique_ptr<WebUIBubbleManager> bubble_manager_;
+ };
+--- a/chrome/browser/ui/views/helm/helm_command_bar.cc
++++ b/chrome/browser/ui/views/helm/helm_command_bar.cc
+@@ -6,7 +6,10 @@
+ 
+ #include <algorithm>
+ 
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "components/prefs/pref_service.h"
+ #include "chrome/browser/ui/helm/helm_commands.h"
+ #include "chrome/browser/ui/views/bubble/webui_bubble_manager.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+@@ -35,31 +38,61 @@
+ // static
+ void HelmCommandBar::RegisterHandler() {
+   helm::SetCommandBarHandler(&HelmCommandBar::Toggle);
++  helm::SetNewTabCardHandler(&HelmCommandBar::ShowNewTabCard);
+ }
+ 
+ // static
+-void HelmCommandBar::Toggle(BrowserWindowInterface* browser) {
+-  BrowserView* browser_view = BrowserView::GetBrowserViewForBrowser(browser);
+-  if (!browser_view) {
+-    return;
+-  }
++HelmCommandBar* HelmCommandBar::GetOrCreate(BrowserView* browser_view) {
+   HelmCommandBar* bar = browser_view->GetProperty(kHelmCommandBarKey);
+   if (!bar) {
+     bar = browser_view->SetProperty(
+         kHelmCommandBarKey, std::make_unique<HelmCommandBar>(browser_view));
+   }
+-  bar->ToggleImpl();
++  return bar;
+ }
+ 
+-void HelmCommandBar::ToggleImpl() {
++// static
++void HelmCommandBar::Toggle(BrowserWindowInterface* browser) {
++  if (BrowserView* browser_view =
++          BrowserView::GetBrowserViewForBrowser(browser)) {
++    GetOrCreate(browser_view)->ToggleImpl(/*new_tab=*/false);
++  }
++}
++
++// static
++bool HelmCommandBar::ShowNewTabCard(BrowserWindowInterface* browser) {
++  BrowserView* browser_view = BrowserView::GetBrowserViewForBrowser(browser);
++  Profile* profile = browser->GetProfile();
++  // A real tab instead: the setting is off, incognito (no WebUI bubbles
++  // there), app or popup windows, a window with no tab to cover yet, or one
++  // that isn't on screen.
++  if (!browser_view || profile->IsOffTheRecord() ||
++      browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
++      browser->GetTabStripModel()->empty() ||
++      !profile->GetPrefs()->GetBoolean("helium.helm.look.new_tab_card") ||
++      !browser_view->GetWidget() || !browser_view->GetWidget()->IsVisible() ||
++      browser_view->GetWidget()->IsMinimized()) {
++    return false;
++  }
++  GetOrCreate(browser_view)->ToggleImpl(/*new_tab=*/true);
++  return true;
++}
++
++void HelmCommandBar::ToggleImpl(bool new_tab) {
++  BrowserWindowInterface* browser = browser_view_->browser();
+   if (views::Widget* widget = bubble_manager_->GetBubbleWidget();
+       widget && widget->IsVisible()) {
+     bubble_manager_->CloseBubble();
+     return;
+   }
+-  // Centred, a little below the top of the window, like a spotlight.
++  // The page asks for this when it's shown (helmCmdState "mode").
++  helm::SetCommandBarNewTabMode(browser, new_tab);
++  // Centred like a spotlight: the command bar near the top of the window,
++  // the new tab card a little lower, over the middle of the page.
+   const gfx::Rect window = browser_view_->GetBoundsInScreen();
+-  const int top = window.y() + std::clamp(window.height() / 7, 56, 160);
++  const int top =
++      window.y() + (new_tab ? std::clamp(window.height() / 5, 80, 220)
++                            : std::clamp(window.height() / 7, 56, 160));
+   bubble_manager_->ShowBubble(gfx::Rect(window.CenterPoint().x(), top, 0, 0),
+                               views::BubbleBorder::TOP_CENTER);
+ }
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.h
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.h
+@@ -37,6 +37,8 @@
+   void HandleRun(const base::ListValue& args);
+   void HandleShow(const base::ListValue& args);
+   void HandleClose(const base::ListValue& args);
++  // The new tab card with nothing typed: open an ordinary new tab page.
++  void HandleNewTabPage(const base::ListValue& args);
+ 
+   void Close();
+   BrowserWindowInterface* GetBrowser();
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -17,6 +17,8 @@
+ #include "chrome/browser/search_engines/template_url_service_factory.h"
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/helm/helm_commands.h"
++#include "chrome/browser/ui/tabs/tab_enums.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+ #include "chrome/browser/ui/side_panel/side_panel_entry_id.h"
+@@ -105,6 +107,10 @@
+   web_ui()->RegisterMessageCallback(
+       "helmCmdClose", base::BindRepeating(&HelmCommandHandler::HandleClose,
+                                           base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmCmdNewTabPage",
++      base::BindRepeating(&HelmCommandHandler::HandleNewTabPage,
++                          base::Unretained(this)));
+ }
+ 
+ BrowserWindowInterface* HelmCommandHandler::GetBrowser() {
+@@ -131,12 +137,25 @@
+   Close();
+ }
+ 
++void HelmCommandHandler::HandleNewTabPage(const base::ListValue& args) {
++  BrowserWindowInterface* browser = GetBrowser();
++  Close();
++  if (browser) {
++    // chrome::NewTab adds the tab directly; only ⌘T and the New Tab pill go
++    // through the card, so this can't loop.
++    chrome::NewTab(browser, NewTabTypes::kNewTabCommand);
++  }
++}
++
+ void HelmCommandHandler::HandleState(const base::ListValue& args) {
+   AllowJavascript();
+   base::DictValue state;
+   Profile* profile = GetProfile();
+ 
+   base::ListValue tabs;
++  // "newtab" when ⌘T or New Tab opened the bar as the new tab card.
++  state.Set("mode", helm::IsCommandBarNewTabMode(GetBrowser()) ? "newtab"
++                                                               : "command");
+   if (BrowserWindowInterface* browser = GetBrowser()) {
+     TabStripModel* model = browser->GetTabStripModel();
+     for (int i = 0; i < model->count(); ++i) {
+--- a/chrome/browser/ui/webui/helm_command/helm_command_ui.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_ui.cc
+@@ -9,6 +9,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/webui/favicon_source.h"
+ #include "chrome/browser/ui/webui/helm_command/helm_command_handler.h"
++#include "chrome/browser/ui/webui/theme_source.h"
+ #include "components/favicon_base/favicon_url_parser.h"
+ #include "components/helm_pages/resources/grit/helm_pages_resources.h"
+ #include "components/helm_pages/resources/grit/helm_pages_resources_map.h"
+@@ -28,9 +29,12 @@
+   using network::mojom::CSPDirectiveName;
+   source->OverrideContentSecurityPolicy(CSPDirectiveName::ScriptSrc,
+                                         "script-src 'self';");
+-  source->OverrideContentSecurityPolicy(CSPDirectiveName::StyleSrc,
+-                                        "style-src 'self' 'unsafe-inline';");
++  // chrome://theme/colors.css: the theme's colours, so the selected row and
++  // the new tab card take the window's colour.
+   source->OverrideContentSecurityPolicy(
++      CSPDirectiveName::StyleSrc,
++      "style-src 'self' 'unsafe-inline' chrome://theme;");
++  source->OverrideContentSecurityPolicy(
+       CSPDirectiveName::ImgSrc, "img-src 'self' chrome://favicon2 data: blob:;");
+   source->OverrideContentSecurityPolicy(CSPDirectiveName::FontSrc,
+                                         "font-src 'self';");
+@@ -39,6 +43,7 @@
+   content::URLDataSource::Add(
+       profile, std::make_unique<FaviconSource>(
+                    profile, chrome::FaviconUrlFormat::kFavicon2));
++  content::URLDataSource::Add(profile, std::make_unique<ThemeSource>(profile));
+ 
+   web_ui->AddMessageHandler(std::make_unique<HelmCommandHandler>(this));
+ }
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -157,6 +157,8 @@
+   registry->RegisterBooleanPref("helium.helm.look.vertical_tabs", true);
+   registry->RegisterBooleanPref("helium.helm.look.compact", false);
+   registry->RegisterBooleanPref("helium.helm.look.ntp_glow", true);
++  // ⌘T and New Tab open a search card over the page, Arc-style.
++  registry->RegisterBooleanPref("helium.helm.look.new_tab_card", true);
+   // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
+   registry->RegisterStringPref("helium.helm.look.app_icon", "glow");
+ 
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -261,6 +261,8 @@
+   (*s_allowlist)["helium.helm.look.vertical_tabs"] =
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)["helium.helm.look.ntp_glow"] =
++      settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.helm.look.new_tab_card"] =
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)["helium.helm.features.command_bar"] =
+       settings_api::PrefType::kBoolean;
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -111,6 +111,10 @@
+       label="Command bar"
+       sub-label="Press ⌘E to switch tabs, go anywhere and run Helm's actions">
+   </settings-toggle-button>
++  <settings-toggle-button class="hr" pref-key="helium.helm.look.new_tab_card"
++      label="New tabs open as a search card"
++      sub-label="⌘T shows a search card over the page. Off, it opens a new tab page.">
++  </settings-toggle-button>
+ </settings-section>
+ <!--_html_template_end_-->`;
+   // clang-format on
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -296,6 +296,7 @@
+     sources = [ "browser_actions.cc" ]
+     public_deps = [ "//base" ]
+     deps = [
++      "//chrome/browser/ui/helm:helm_commands",
+       ":browser_actions",
+       ":browser_command_controller",
+       ":browser_commands",
+--- a/chrome/browser/ui/views/helm/BUILD.gn
++++ b/chrome/browser/ui/views/helm/BUILD.gn
+@@ -10,8 +10,11 @@
+   deps = [
+     "//base",
+     "//chrome/app:generated_resources",
++    "//chrome/browser/profiles:profile",
+     "//chrome/browser/ui/browser_window",
+     "//chrome/browser/ui/helm:helm_commands",
++    "//chrome/browser/ui/tabs:tab_strip",
++    "//components/prefs",
+     "//chrome/browser/ui/webui:helm_command",
+     "//ui/base",
+     "//ui/views",
+--- a/chrome/browser/ui/webui/BUILD.gn
++++ b/chrome/browser/ui/webui/BUILD.gn
+@@ -732,6 +732,8 @@
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/search_engines",
+     "//chrome/browser/ui/browser_window",
++    "//chrome/browser/ui/helm:helm_commands",
++    ":theme_source",
+     "//components/favicon_base",
+     "//components/helium_services",
+     "//components/helm_core",
