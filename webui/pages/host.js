@@ -51,6 +51,9 @@ export const suggest = text => call('helmNtpSuggest', String(text))
 export const getPrefs = names => call('helmNtpGetPrefs', names)
 export const setPref = (name, value) => call('helmNtpSetPref', name, value)
 
+// History, newest first; with text, the pages matching it: [{ url, title, time }].
+export const history = (text = '', max = 20) => call('helmNtpHistory', String(text), max)
+
 // Opens a URL (including chrome:// pages) in a new foreground tab.
 export const openTab = url => chrome.send('helmNtpOpenTab', [String(url)])
 

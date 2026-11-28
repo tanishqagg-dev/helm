@@ -5,7 +5,7 @@
     "META": {"sizes": {"includes": [48],}},
      "includes": [7510],
 +  },
-+  "<(SHARED_INTERMEDIATE_DIR)/components/helm_new_tab/resources.grd": {
++  "<(SHARED_INTERMEDIATE_DIR)/components/helm_pages/resources.grd": {
 +   "META": {"sizes": {"includes": [40],}},
 +    "includes": [7560],
    },
@@ -17,14 +17,14 @@
          "$root_gen_dir/chrome/default_browser_modal_resources.pak",
          "$root_gen_dir/chrome/profile_picker_resources.pak",
          "$root_gen_dir/components/helium_onboarding/resources/helium_onboarding_generated.pak",
-+        "$root_gen_dir/components/helm_new_tab/resources/helm_new_tab_resources.pak",
++        "$root_gen_dir/components/helm_pages/resources/helm_pages_resources.pak",
        ]
        deps += [
          "//chrome/browser/resources/default_browser/default_browser_modal:resources",
          "//chrome/browser/resources/intro:resources",
          "//chrome/browser/resources/signin/profile_picker:resources",
          "//components/helium_onboarding:generated_resources",
-+        "//components/helm_new_tab",
++        "//components/helm_pages",
        ]
      }
  
@@ -38,7 +38,7 @@
      ":ntp_tiles_internals_ui",
      ":onboarding",
      ":signin_internals_ui",
-@@ -707,6 +708,36 @@
+@@ -707,6 +708,38 @@
    }
  }
  
@@ -61,10 +61,12 @@
 +  ]
 +  deps = [
 +    "//base",
++    "//chrome/browser/history",
 +    "//chrome/browser/profiles:profile",
 +    "//chrome/browser/search_engines",
 +    "//components/favicon_base",
-+    "//components/helm_new_tab",
++    "//components/helm_pages",
++    "//components/keyed_service/core",
 +    "//net",
 +    "//services/network/public/cpp",
 +    "//ui/base",
@@ -97,7 +99,7 @@
  #endif  // BUILDFLAG(ENABLE_WEBUI_NTP)
 --- /dev/null
 +++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,83 @@
 +// Copyright 2026 Overboard
 +// You can use, redistribute, and/or modify this source code under
 +// the terms of the GPL-3.0 license that can be found in the LICENSE file.
@@ -112,6 +114,7 @@
 +#include "base/memory/raw_ptr.h"
 +#include "base/memory/weak_ptr.h"
 +#include "base/scoped_observation.h"
++#include "base/task/cancelable_task_tracker.h"
 +#include "base/values.h"
 +#include "components/history/core/browser/history_types.h"
 +#include "components/prefs/pref_change_registrar.h"
@@ -154,6 +157,9 @@
 +  void HandleGetPrefs(const base::ListValue& args);
 +  void HandleSetPref(const base::ListValue& args);
 +  void HandleOpenTab(const base::ListValue& args);
++  void HandleHistory(const base::ListValue& args);
++
++  void OnHistory(std::string callback_id, history::QueryResults results);
 +
 +  void OnTopSites(std::string callback_id,
 +                  const history::MostVisitedURLList& urls);
@@ -167,6 +173,7 @@
 +  base::ScopedObservation<TemplateURLService, TemplateURLServiceObserver>
 +      engine_observation_{this};
 +  PrefChangeRegistrar pref_registrar_;
++  base::CancelableTaskTracker history_tracker_;
 +
 +  // One suggestion request at a time; a newer one answers the older with null.
 +  std::unique_ptr<network::SimpleURLLoader> suggest_loader_;
@@ -178,25 +185,30 @@
 +#endif  // CHROME_BROWSER_UI_WEBUI_HELM_NEW_TAB_HELM_NEW_TAB_HANDLER_H_
 --- /dev/null
 +++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
-@@ -0,0 +1,342 @@
+@@ -0,0 +1,396 @@
 +// Copyright 2026 Overboard
 +// You can use, redistribute, and/or modify this source code under
 +// the terms of the GPL-3.0 license that can be found in the LICENSE file.
 +
 +#include "chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h"
 +
++#include <algorithm>
 +#include <string_view>
++#include <vector>
 +#include <utility>
 +
 +#include "base/functional/bind.h"
 +#include "base/strings/string_util.h"
 +#include "base/strings/utf_string_conversions.h"
 +#include "base/time/time.h"
++#include "chrome/browser/history/history_service_factory.h"
 +#include "chrome/browser/history/top_sites_factory.h"
 +#include "chrome/browser/profiles/profile.h"
 +#include "chrome/browser/search_engines/template_url_service_factory.h"
 +#include "chrome/common/pref_names.h"
++#include "components/history/core/browser/history_service.h"
 +#include "components/history/core/browser/top_sites.h"
++#include "components/keyed_service/core/service_access_type.h"
 +#include "components/prefs/pref_service.h"
 +#include "components/search_engines/template_url.h"
 +#include "components/search_engines/util.h"
@@ -299,6 +311,10 @@
 +  web_ui()->RegisterMessageCallback(
 +      "helmNtpOpenTab", base::BindRepeating(&HelmNewTabHandler::HandleOpenTab,
 +                                            base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpHistory", base::BindRepeating(&HelmNewTabHandler::HandleHistory,
++                                            base::Unretained(this)));
++
 +}
 +
 +void HelmNewTabHandler::OnJavascriptAllowed() {
@@ -521,6 +537,51 @@
 +                             /*is_renderer_initiated=*/false),
 +      /*navigation_handle_callback=*/{});
 +}
++
++void HelmNewTabHandler::HandleHistory(const base::ListValue& args) {
++  AllowJavascript();
++  std::string callback_id = args[0].GetString();
++  std::u16string text = base::UTF8ToUTF16(
++      args.size() > 1 && args[1].is_string() ? args[1].GetString() : "");
++  int max = 20;
++  if (args.size() > 2 && args[2].is_int()) {
++    max = args[2].GetInt();
++  } else if (args.size() > 2 && args[2].is_double()) {
++    max = static_cast<int>(args[2].GetDouble());
++  }
++  history::HistoryService* history = HistoryServiceFactory::GetForProfile(
++      profile_, ServiceAccessType::EXPLICIT_ACCESS);
++  if (!history) {
++    ResolveJavascriptCallback(base::Value(callback_id),
++                              base::Value(base::ListValue()));
++    return;
++  }
++  history::QueryOptions options;
++  options.max_count = std::clamp(max, 1, 50);
++  options.duplicate_policy = history::QueryOptions::REMOVE_ALL_DUPLICATES;
++  history->QueryHistory(
++      text, options,
++      base::BindOnce(&HelmNewTabHandler::OnHistory,
++                     weak_factory_.GetWeakPtr(), std::move(callback_id)),
++      &history_tracker_);
++}
++
++void HelmNewTabHandler::OnHistory(std::string callback_id,
++                                  history::QueryResults results) {
++  base::ListValue list;
++  for (const auto& result : results) {
++    if (!result.url().SchemeIsHTTPOrHTTPS()) {
++      continue;
++    }
++    list.Append(base::DictValue()
++                    .Set("url", result.url().spec())
++                    .Set("title", result.title())
++                    .Set("time",
++                         result.visit_time().InMillisecondsFSinceUnixEpoch()));
++  }
++  ResolveJavascriptCallback(base::Value(callback_id),
++                            base::Value(std::move(list)));
++}
 --- /dev/null
 +++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_ui.h
 @@ -0,0 +1,38 @@
@@ -575,8 +636,8 @@
 +#include "chrome/browser/ui/webui/favicon_source.h"
 +#include "chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h"
 +#include "components/favicon_base/favicon_url_parser.h"
-+#include "components/helm_new_tab/resources/grit/helm_new_tab_resources.h"
-+#include "components/helm_new_tab/resources/grit/helm_new_tab_resources_map.h"
++#include "components/helm_pages/resources/grit/helm_pages_resources.h"
++#include "components/helm_pages/resources/grit/helm_pages_resources_map.h"
 +#include "content/public/browser/url_data_source.h"
 +#include "content/public/browser/web_contents.h"
 +#include "content/public/browser/web_ui.h"
@@ -592,8 +653,8 @@
 +  Profile* profile = Profile::FromWebUI(web_ui);
 +  content::WebUIDataSource* source = content::WebUIDataSource::CreateAndAdd(
 +      profile, chrome::kChromeUINewTabPageHost);
-+  source->AddResourcePaths(kHelmNewTabResources);
-+  source->SetDefaultResource(IDR_HELM_NEW_TAB_NEWTAB_HTML);
++  source->AddResourcePaths(kHelmPagesResources);
++  source->SetDefaultResource(IDR_HELM_PAGES_NEWTAB_HTML);
 +
 +  // The page is plain modules from this host; no inline script. It draws with
 +  // inline styles, shows the browser's favicons and a pasted image (data: or

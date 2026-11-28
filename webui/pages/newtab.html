@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New Tab</title>
+<meta name="color-scheme" content="dark light">
+<link rel="preload" href="fonts/Geist-Variable.subset.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="newtab.css">
+<link rel="modulepreload" href="newtab.js">
+<link rel="modulepreload" href="host.js">
+</head>
+<body data-bg="aurora">
+<script src="boot.js"></script>
+<div class="aurora" aria-hidden="true"><canvas id="glow"></canvas></div>
+
+<main class="page">
+  <h1 class="logo in" aria-label="Helm">
+    <svg viewBox="0 0 256 256" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M30.38 5.12L76.8 5.12L76.8 159.57C106.92 141.02 144.72 140.21 175.6 157.46C206.48 174.71 225.62 207.31 225.62 242.69L225.62 250.88L179.2 250.88L179.2 242.69C179.2 214.41 156.28 191.49 128 191.49C99.72 191.49 76.8 214.41 76.8 242.69L76.8 250.88L30.38 250.88ZM89.77 6.49C150.3 35.91 201.19 96.92 207.19 165.49C176.72 134.24 130.73 123.83 89.77 138.91L89.77 6.49Z"/></svg>
+    <span aria-hidden="true">helm</span>
+  </h1>
+
+  <form class="box in" style="--d:.1s" role="search" aria-label="Search" novalidate>
+    <div class="inner">
+      <ul class="atts" aria-label="Attachments"></ul>
+      <div class="row">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+        <input id="q" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggest"
+          aria-label="Search Google or type a URL" placeholder="Search Google or type a URL" autocomplete="off" spellcheck="false">
+        <button type="button" class="tool attach" aria-label="Attach files" title="Attach files"><svg class="ico" viewBox="0 0 24 24"><path d="m21.4 11.1-8.9 8.9a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg></button>
+        <button type="button" class="tool lens" aria-label="Search with an image" title="Search with an image"><svg class="ico" viewBox="0 0 24 24"><path d="M14 4a2 2 0 0 1 1.76 1.05l.49.9A2 2 0 0 0 18 7h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2a2 2 0 0 0 1.76-1.05l.49-.9A2 2 0 0 1 10 4z"/><circle cx="12" cy="13" r="3"/></svg></button>
+        <button type="submit" class="send" aria-label="Search" tabindex="-1"><svg class="ico" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      </div>
+    </div>
+    <div class="dropzone" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M5 21h14"/></svg>Drop to search with it</div>
+    <div class="suggest" id="suggest" role="listbox" aria-label="Suggestions" hidden></div>
+    <input type="file" class="picker" multiple hidden>
+  </form>
+
+  <nav class="tiles" aria-label="Shortcuts"></nav>
+</main>
+
+<img class="boat" src="boat-sailing.svg" alt="">
+<button type="button" class="customize" aria-haspopup="dialog" aria-controls="panel"><svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.4 3.6a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>Customize</button>
+
+<div class="pop" id="tile-menu" role="menu" hidden></div>
+
+<aside class="panel" id="panel" aria-label="Customize this page" inert>
+  <header><h2>Customize</h2><button type="button" class="tool" data-close aria-label="Close"><svg class="ico" viewBox="0 0 24 24"><path d="M17 7 7 17M7 7l10 10"/></svg></button></header>
+  <h3>Background</h3>
+  <div class="swatches" role="radiogroup" aria-label="Background">
+    <button type="button" class="swatch" role="radio" data-bg="aurora"><span class="pv pv-aurora"></span>Aurora</button>
+    <button type="button" class="swatch" role="radio" data-bg="plain"><span class="pv pv-plain"></span>Plain</button>
+    <button type="button" class="swatch" role="radio" data-bg="paper"><span class="pv pv-paper"></span>Paper</button>
+  </div>
+  <h3>Shortcuts</h3>
+  <div class="opts">
+    <label><input type="radio" name="mode" value="mine"><span>My shortcuts<small>You choose them</small></span></label>
+    <label><input type="radio" name="mode" value="most"><span>Most visited<small>From your history</small></span></label>
+    <label><input type="checkbox" name="showTiles"><span>Show shortcuts</span></label>
+  </div>
+  <section class="helm-only" hidden>
+    <h3>App icon</h3>
+    <div class="swatches icons" role="radiogroup" aria-label="App icon">
+      <button type="button" class="swatch" role="radio" data-icon="glow"><img src="app-icons/glow.webp" alt="">Glow</button>
+      <button type="button" class="swatch" role="radio" data-icon="midnight"><img src="app-icons/midnight.webp" alt="">Midnight</button>
+      <button type="button" class="swatch" role="radio" data-icon="paper"><img src="app-icons/paper.webp" alt="">Paper</button>
+      <button type="button" class="swatch" role="radio" data-icon="ember"><img src="app-icons/ember.webp" alt="">Ember</button>
+      <button type="button" class="swatch" role="radio" data-icon="ocean"><img src="app-icons/ocean.webp" alt="">Ocean</button>
+      <button type="button" class="swatch" role="radio" data-icon="mono"><img src="app-icons/mono.webp" alt="">Mono</button>
+    </div>
+    <div class="opts sidebar-opt" hidden>
+      <label><input type="checkbox" name="compact"><span>Compact sidebar<small>The address bar and buttons move into the sidebar</small></span></label>
+    </div>
+  </section>
+  <button type="button" class="btn reset">Reset to default</button>
+</aside>
+
+<dialog class="dlg" id="dlg">
+  <form method="dialog">
+    <h2 id="dlg-title">Add shortcut</h2>
+    <label>Name<input name="name" autocomplete="off"></label>
+    <label>URL<input name="url" autocomplete="off" spellcheck="false" inputmode="url"></label>
+    <div class="acts"><button type="button" class="btn" value="cancel" data-cancel>Cancel</button><button class="btn primary" value="ok" disabled>Done</button></div>
+  </form>
+</dialog>
+
+<div class="toast" role="status" aria-live="polite"></div>
+
+<script src="glow-data.js"></script>
+<script src="glow.js"></script>
+<script type="module" src="newtab.js"></script>
+</body>
+</html>
