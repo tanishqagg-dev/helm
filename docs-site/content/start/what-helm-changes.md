@@ -18,6 +18,8 @@ Helm is Chromium with Helium's changes on top, plus Helm's own. This page lists 
 |---|---|
 | Tabs live in a sidebar by default. Helium and Chrome put them on top. | [[vertical-tabs]] |
 | A compact sidebar can hold the address bar and buttons. | [[compact-sidebar]] |
+| Helm starts in colour: Violet, as a soft Tonal theme. Helium starts in grey. | [[accent-colour]] |
+| <kbd>⌘T</kbd> opens a search card over the page, like Arc. | [[new-tab-search-card]] |
 | **Make Helm yours** in Settings: mode, accent colour, grayscale, corners, toolbar buttons and the app icon in one card. | [[customize-helm]] |
 | Six app icons to pick from. | [[app-icon]] |
 | Rounder chrome: a pill address bar, bigger corners on tabs, menus and dialogs. Pick Round, Standard or Sharp. | [[rounder-corners]] |

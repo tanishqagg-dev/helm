@@ -6,16 +6,12 @@ behaviour and will be updated when these land.
 
 ## Helm Core and setup
 
-1. **Setup's feature switches do nothing.** `helium.helm.features.autoclean`,
-   `helium.helm.features.auto_pip` and `helium.helm.features.command_bar` are
-   registered (`patches/helm/core/helm-prefs-and-sidebar-default.patch`) and set
-   by onboarding, but nothing reads them: auto picture-in-picture and the command
-   bar stay on whatever the user picks. Auto-clean no longer runs at all since
-   e8c4de3 (Helm Core injects no `clean.js`), so setup's auto-clean switch offers
-   a feature that's gone. Either wire them up or drop
-   them from setup. Same for `helium.helm.look.ntp_glow` (the native new tab page
-   doesn't read it) and `helium.helm.look.vertical_tabs` (setup writes
-   `helium.browser.layout` for the layout).
+1. ~~**Setup's feature switches do nothing.**~~ Fixed in e2d6b72
+   (`setup-switches-work.patch`): glow off gives the Plain background, command
+   bar off disables ⌘E, auto picture-in-picture off blocks it everywhere.
+   Still open: auto-clean no longer exists, but setup offers its switch
+   (`helium.helm.features.autoclean`); the browser chat has asked the
+   onboarding chat to drop it.
 2. **⌘E and ⌘J can't be rebound.** ⌘E (`IDC_HELM_COMMAND_BAR`) is hidden from
    the keyboard shortcuts page on purpose (`browser_shortcut_metadata.cc`, "isn't
    listed or rebindable yet"). ⌘J belongs to Helm Core, a hidden component

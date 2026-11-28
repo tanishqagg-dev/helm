@@ -6,8 +6,8 @@ origin: helm
 status: shipped
 path: helm://settings/appearance
 menu: Settings > Appearance and behavior > Make Helm yours > Colour style
-default: Tonal
-pref: browser.theme.color_variant2 | integer | 0 | 0 = follow the default (shown as Tonal), 1 = Tonal, 2 = Neutral, 3 = Vibrant, 4 = Expressive
+default: Tonal (new profiles start with it set)
+pref: browser.theme.color_variant2 | integer | 0 | 0 = follow the default (shown as Tonal), 1 = Tonal, 2 = Neutral, 3 = Vibrant, 4 = Expressive. New profiles start with 1.
 related: accent-colour, grayscale, customize-helm
 order: 2
 source: patches/helm/look/make-helm-yours.patch

@@ -6,24 +6,26 @@ origin: helm
 status: shipped
 path: helm://settings/appearance
 menu: Settings > Appearance and behavior > Make Helm yours > Accent colour
-default: Helm (no accent, grayscale ink)
-pref: browser.theme.user_color2 | integer | 0 | The colour as a signed 32-bit ARGB number, for example -12756226 for #3D5AFE. 0 means Helm's own colours.
+default: Violet, with the Tonal colour style
+pref: browser.theme.user_color2 | integer | 0 | The colour as a signed 32-bit ARGB number, for example -8700929 for Violet (#7B3BFF). New profiles start with Violet. 0 means no accent (Ink).
 related: colour-style, grayscale, light-and-dark, themes, customize-helm
 order: 1
 source: patches/helm/look/make-helm-yours.patch
 source: chrome/browser/themes/theme_service.cc:325
+source: patches/helm/look/colour-by-default.patch
 ---
 
-Pick a colour and Helm recolours its tabs, toolbar, menus and its own pages to match. Leave it on **Helm** for the default grey ink look.
+Pick a colour and Helm recolours its tabs, toolbar, menus and its own pages to match. Helm starts with Violet. **Ink** is the colourless grey look.
 
 ## Steps
 
 1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
-2. Under **Make Helm yours**, next to **Accent colour**, click a swatch: **Helm**, **Signal**, **Violet**, **Rose**, **Ember**, **Sun**, **Mint**, **Ocean** or **Slate**.
+2. Under **Make Helm yours**, next to **Accent colour**, click a swatch: **Violet**, **Signal**, **Rose**, **Ember**, **Sun**, **Mint**, **Ocean**, **Slate** or **Ink**.
 3. For any other colour, click the last swatch and pick one.
 
 ## Good to know
 
-- Picking a colour turns **Grayscale** off so the colour shows. Picking **Helm** turns it back on. See [[grayscale]].
+- Picking a colour turns **Grayscale** off so the colour shows. Picking **Ink** turns it on. See [[grayscale]].
+- Resetting the theme puts Violet back.
 - **Colour style** sets how strongly the colour tints Helm. See [[colour-style]].
 - Websites keep their own colours.

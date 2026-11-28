@@ -8,18 +8,18 @@ path: helm://newtab
 menu: ⌘T > Customize (bottom right)
 default: Helm's search page, with your most visited sites
 helm: Helm draws its own new tab page, in the shape of google.com. There's no AI on it.
-related: new-tab-shortcuts, new-tab-background, search-from-the-new-tab-page, image-search-google-lens, app-icon
+related: new-tab-search-card, new-tab-shortcuts, new-tab-background, search-from-the-new-tab-page, image-search-google-lens, app-icon
 order: 1
 source: webui/pages/newtab.html
 source: webui/pages/newtab.js
 source: patches/helm/ntp/native-new-tab-page.patch
 ---
 
-Every new tab opens Helm's search page: the Helm mark, one search box, and a row of shortcuts to sites. The **Customize** button in the bottom right changes how it looks.
+Helm's new tab page is a search page: the Helm mark, one search box, and a row of shortcuts to sites. The **Customize** button in the bottom right changes how it looks.
 
 ## Steps
 
-1. Press <kbd>⌘T</kbd> to open a new tab.
+1. Press <kbd>⌘T</kbd>, then <kbd>⏎</kbd> with nothing typed. (<kbd>⌘T</kbd> opens a search card first; see [[new-tab-search-card]].)
 2. Click **Customize** in the bottom right corner.
 3. Pick a background, choose which shortcuts show, and, in Helm, the app icon.
 4. Close the panel with the ✕, <kbd>esc</kbd>, or a click outside it. Changes apply at once.

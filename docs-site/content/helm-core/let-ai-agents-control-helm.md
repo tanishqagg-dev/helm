@@ -15,6 +15,7 @@ order: 2
 source: patches/helm/mcp/agent-approval-prompt.patch
 source: patches/helm/mcp/agent-prefs-allowlist.patch
 source: patches/helm/mcp/agent-tab-state-api.patch
+source: patches/helm/ui/agent-wake.patch
 ---
 
 With this switch on, AI apps on your Mac, such as Claude Code, Codex or Cursor using Helm MCP, can use your everyday Helm: your tabs and the sites you're signed in to. Helm asks you before each app connects.
@@ -40,7 +41,7 @@ Helm can't check that an app really is what it says. Allow it only if you just s
 
 A bar across the window says "An AI agent is controlling Helm". Click **Stop** to turn **Let AI agents control Helm** off and disconnect every agent at once.
 
-Tabs an agent is working in are marked, and keep running at full speed in the background: Helm doesn't slow them down or put them to sleep. When the agent waits for you, for example on a CAPTCHA, a two-factor code or a sign-in approval, the tab shows that the agent needs you.
+While an agent works in a tab, a thin strip of the Helm glow slides along the bottom of the tab's row. The tab keeps running at full speed in the background: Helm doesn't slow it down or put it to sleep. When the agent waits for you, for example on a CAPTCHA, a two-factor code or a sign-in approval, the glow stops and the tab gets an Ember (orange-red) ring.
 
 ## Remove an app you always allowed
 
@@ -51,4 +52,5 @@ Tabs an agent is working in are marked, and keep running at full speed in the ba
 ## Good to know
 
 - Helm MCP's own separate profile doesn't need this switch. It's only for your everyday Helm. See [[helm-mcp]].
+- With **Reduce motion** on in macOS, the glow strip holds still.
 - Both prefs are browser-wide (Local State), the same for every profile.

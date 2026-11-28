@@ -6,9 +6,10 @@ origin: helm
 status: shipped
 menu: Any window > ⌘E
 default: On, opens with ⌘E
-related: full-page-screenshot, hide-distractions, agent-panel, switch-tabs, keyboard-shortcuts
+path: helm://settings/appearance
+related: new-tab-search-card, full-page-screenshot, hide-distractions, agent-panel, switch-tabs, keyboard-shortcuts
 order: 1
-pref: helium.helm.features.command_bar | boolean | true | Saved by setup. Nothing reads it yet, so the bar can't be turned off.
+pref: helium.helm.features.command_bar | boolean | true | false turns ⌘E off. Setup and Make Helm yours both set it.
 source: patches/helm/command/native-command-bar.patch
 source: webui/pages/command.js
 source: webui/pages/command.html
@@ -52,4 +53,5 @@ New tab, New window, New incognito window, Reopen closed tab, Duplicate tab, Clo
 - In Chrome on the Mac, <kbd>⌘E</kbd> is **Edit** > **Find** > **Use Selection for Find**. Helm took the shortcut off that menu item so the bar can have it. Websites keep <kbd>⌘K</kbd> for their own search.
 - You can't change the bar's key yet: it isn't listed on Helm's keyboard shortcuts page. If you give <kbd>⌘E</kbd> to an extension at helm://extensions/shortcuts, the extension gets it instead.
 - The two hiding actions only show while uBlock Origin is on.
-- Setup has a switch for the command bar. It's saved as `helium.helm.features.command_bar`, but nothing reads it yet, so the bar stays on.
+- To turn ⌘E off, press <kbd>⌘,</kbd>, click **Appearance and behavior**, and under **Make Helm yours** turn off **Command bar**. Setup has the same switch.
+- <kbd>⌘T</kbd> opens the same bar as a search card for new tabs. See [[new-tab-search-card]].

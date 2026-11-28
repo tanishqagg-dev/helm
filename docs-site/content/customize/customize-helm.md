@@ -6,14 +6,16 @@ origin: helm
 status: shipped
 path: helm://settings/appearance
 menu: Settings > Appearance and behavior > Make Helm yours
-default: System mode, Helm colours, Grayscale on, Round corners, every toolbar button shown, Glow icon
+default: System mode, Violet accent (Tonal), Grayscale off, Round corners, every toolbar button shown, Glow icon, command bar and new tab card on
 related: light-and-dark, accent-colour, colour-style, grayscale, corner-style, hide-toolbar-buttons, app-icon
 order: 0
 source: patches/helm/look/make-helm-yours.patch
+source: patches/helm/look/colour-by-default.patch
+source: patches/helm/command/new-tab-card.patch
 source: chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
 ---
 
-**Make Helm yours** is the first card in **Appearance and behavior**. It holds Helm's look in one place: light or dark, the accent colour, corners, toolbar buttons and the app icon.
+**Make Helm yours** is the first card in **Appearance and behavior**. It holds Helm's look in one place: light or dark, the accent colour, corners, toolbar buttons and the app icon, plus switches for the command bar and the new tab search card.
 
 ## Steps
 
@@ -26,12 +28,14 @@ source: chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
 | Row | Choices | Page |
 |---|---|---|
 | **Mode** | System, Light, Dark | [[light-and-dark]] |
-| **Accent colour** | Helm, Signal, Violet, Rose, Ember, Sun, Mint, Ocean, Slate, or any colour | [[accent-colour]] |
+| **Accent colour** | Violet, Signal, Rose, Ember, Sun, Mint, Ocean, Slate, Ink, or any colour | [[accent-colour]] |
 | **Colour style** | Tonal, Neutral, Vibrant, Expressive | [[colour-style]] |
 | **Grayscale** | On or off | [[grayscale]] |
 | **Corners** | Sharp, Standard, Round | [[corner-style]] |
 | **Toolbar buttons** | Back and forward, Reload, Extensions, Media controls, Profile, Menu | [[hide-toolbar-buttons]] |
 | **App icon** | Glow, Midnight, Paper, Ember, Ocean, Mono | [[app-icon]] |
+| **Command bar** | On or off (<kbd>⌘E</kbd>) | [[command-bar]] |
+| **New tabs open as a search card** | On or off (<kbd>⌘T</kbd>) | [[new-tab-search-card]] |
 
 ## Still to come
 

@@ -8,10 +8,11 @@ path: helm://settings/content/autoPictureInPicture
 menu: Settings > Privacy and security > Site settings > Additional permissions > Automatic picture-in-picture
 default: On. The site setting shows **Sites can enter picture-in-picture automatically**.
 helm: Chrome only does this for sites that ask. Helm pops any playing video out when you switch tabs.
-pref: helium.helm.features.auto_pip | boolean | true | Saved by setup. Nothing reads it yet.
+pref: helium.helm.features.auto_pip | boolean | true | false stops videos popping out on every site; true leaves it to the site setting
 related: picture-in-picture, site-settings, troubleshooting
 order: 2
 source: patches/helm/media/auto-pip-on-tab-switch.patch
+source: patches/helm/core/setup-switches-work.patch
 source: chrome/browser/resources/settings/route.ts
 ---
 
@@ -26,4 +27,4 @@ When a video is playing and you switch to another tab, Helm moves the video into
 
 ## Good to know
 
-- Setup's "auto picture-in-picture" switch is saved as `helium.helm.features.auto_pip`, but nothing reads it yet. Use the site setting above.
+- To stop it on every site at once, turn off setup's "Pop videos out when you switch tabs" switch (`helium.helm.features.auto_pip`). With it on, the site setting above decides.

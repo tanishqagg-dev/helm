@@ -39,7 +39,7 @@ In the notes, **Helm only** means only Helm has the shortcut. **Helium only** me
 ### Tabs and windows
 
 ```shortcuts
-⌘T | Open a new tab | File > New Tab
+⌘T | Open a new tab | File > New Tab | Opens a search card over the page first. See [[new-tab-search-card]].
 ⌘N | Open a new window | File > New Window
 ⌘⇧N | Open a new Incognito window | File > New Incognito Window | If your organization turns on Isolated mode, the keys open File > New Isolated Window instead.
 ⌘W | Close the tab | File > Close Tab | In a window without tabs, such as a pop-up, ⌘W closes the window.
