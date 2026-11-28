@@ -1,0 +1,119 @@
+{
+ "round": 2,
+ "pages": [
+  [
+   "chrome://newtab/",
+   "New tab"
+  ]
+ ],
+ "idle": {
+  "seconds": 120,
+  "total": {
+   "cpu_ms": 1744.9655,
+   "interrupt_wakeups": 8647,
+   "idle_wakeups": 0,
+   "energy_j": 0.861498914
+  },
+  "rate": {
+   "cpu_pct": 1.4541379166666666,
+   "wakeups_per_s": 72.05833333333334,
+   "power_mw": 7.179157616666667
+  },
+  "by_kind": {
+   "browser": {
+    "cpu_ms": 437.80125,
+    "interrupt_wakeups": 538,
+    "idle_wakeups": 0,
+    "energy_j": 0.210976685
+   },
+   "gpu": {
+    "cpu_ms": 1205.23325,
+    "interrupt_wakeups": 7800,
+    "idle_wakeups": 0,
+    "energy_j": 0.576137236
+   },
+   "utility:NetworkService": {
+    "cpu_ms": 12.46075,
+    "interrupt_wakeups": 55,
+    "idle_wakeups": 0,
+    "energy_j": 0.004745369
+   },
+   "utility:StorageService": {
+    "cpu_ms": 6.691333333333336,
+    "interrupt_wakeups": 48,
+    "idle_wakeups": 0,
+    "energy_j": 0.002342752
+   },
+   "renderer": {
+    "cpu_ms": 44.08891666666667,
+    "interrupt_wakeups": 103,
+    "idle_wakeups": 0,
+    "energy_j": 0.027168085
+   },
+   "extension": {
+    "cpu_ms": 38.69,
+    "interrupt_wakeups": 103,
+    "idle_wakeups": 0,
+    "energy_j": 0.040128787
+   }
+  }
+ },
+ "memory": {
+  "bytes": 406365880,
+  "by_kind": {
+   "browser": 89605944,
+   "gpu": 184042840,
+   "utility:NetworkService": 10814592,
+   "utility:StorageService": 6620168,
+   "renderer": 50645776,
+   "extension": 64636560
+  },
+  "counts": {
+   "browser": 1,
+   "gpu": 1,
+   "utility:NetworkService": 1,
+   "utility:StorageService": 1,
+   "renderer": 2,
+   "extension": 1
+  },
+  "pressure": 1,
+  "samples": [
+   406365880,
+   406365880,
+   406415032
+  ]
+ },
+ "host_before": {
+  "load": [
+   8.2,
+   9.96,
+   12.06
+  ],
+  "pressure": 1,
+  "t": 1795875992.43285
+ },
+ "host_after": {
+  "load": [
+   6.63,
+   8.74,
+   11.2
+  ],
+  "pressure": 1,
+  "t": 1795876147.7996202,
+  "build": null
+ },
+ "variant": "helium",
+ "browser": "helium",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.4.1",
+ "product": "Chrome/158.0.8127.88",
+ "metrics": {
+  "idle_cpu_pct": 1.4541379166666666,
+  "idle_wakeups_per_s": 72.05833333333334,
+  "idle_power_mw": 7.179157616666667,
+  "memory_mb": 387.5407028198242,
+  "processes": 7
+ },
+ "tag": "baseline"
+}

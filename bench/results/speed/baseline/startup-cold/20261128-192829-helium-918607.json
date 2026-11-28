@@ -1,0 +1,101 @@
+{
+ "metrics": {
+  "to_window_paint": 617.0,
+  "to_tab_paint": 725.0,
+  "to_tab_fcp": 781.0,
+  "cpu_first_10s_ms": 1745.3003333333334,
+  "energy_first_10s_j": 4.460138991,
+  "footprint_10s_mb": 445.4779510498047,
+  "processes_10s": 7
+ },
+ "histograms": {
+  "Startup.LoadTime.ProcessCreateToApplicationStart": 29.0,
+  "Startup.BrowserMessageLoopStartTime": 464.0,
+  "Startup.BrowserWindowDisplay": 463.0,
+  "Startup.BrowserWindow.FirstPaint": 588.0,
+  "Startup.FirstWebContents.MainNavigationStart": 432.0,
+  "Startup.FirstWebContents.MainNavigationFinished": 584.0,
+  "Startup.FirstWebContents.NonEmptyPaint3": 696.0,
+  "Startup.FirstWebContents.FirstContentfulPaint": 752.0,
+  "Startup.FirstWebContents.FinishReason": 0.0,
+  "Startup.Temperature": 0.0,
+  "Startup.BrowserMessageLoopStartHardFaultCount": 5094.0,
+  "Startup.BrowserMessageLoopFirstIdle": 607.0,
+  "Startup.CreateFirstProfile": 105.0,
+  "Startup.StartupBrowserCreator.LaunchBrowser": 129.0,
+  "Startup.BrowserMainRunnerImplInitializeLongTime": 310.0
+ },
+ "pages": [
+  [
+   "chrome://newtab/",
+   "New tab"
+  ]
+ ],
+ "app_resident_before_launch": 0,
+ "procs": [
+  {
+   "kind": "browser",
+   "cpu_ns": 876526875.0,
+   "footprint": 94078656
+  },
+  {
+   "kind": "gpu",
+   "cpu_ns": 302973291.6666666,
+   "footprint": 194020672
+  },
+  {
+   "kind": "utility:NetworkService",
+   "cpu_ns": 53387000.0,
+   "footprint": 10929256
+  },
+  {
+   "kind": "utility:StorageService",
+   "cpu_ns": 31035541.666666664,
+   "footprint": 6734832
+  },
+  {
+   "kind": "renderer",
+   "cpu_ns": 51608791.666666664,
+   "footprint": 13387000
+  },
+  {
+   "kind": "renderer",
+   "cpu_ns": 188135125.0,
+   "footprint": 49858072
+  },
+  {
+   "kind": "extension",
+   "cpu_ns": 241633708.3333333,
+   "footprint": 98109000
+  }
+ ],
+ "variant": "helium",
+ "browser": "helium",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.4.1",
+ "product": "Chrome/158.0.8127.88",
+ "mode": "cold",
+ "round": 2,
+ "host_before": {
+  "load": [
+   11.32,
+   13.83,
+   17.92
+  ],
+  "pressure": 1,
+  "t": 1795874299.357305
+ },
+ "host_after": {
+  "load": [
+   10.33,
+   13.54,
+   17.77
+  ],
+  "pressure": 1,
+  "t": 1795874309.824246,
+  "build": null
+ },
+ "warmup": false,
+ "tag": "baseline"
+}

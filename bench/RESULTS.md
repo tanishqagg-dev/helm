@@ -1,4 +1,107 @@
-# Helium memory flags: what actually saves RAM
+# Helm vs Helium: speed
+
+Living record for the performance work (performance chat, "Helm speed"). Every number here
+comes from `suite.py` runs whose raw JSON is in `results/speed/<campaign>/`, and
+`report.py <campaign>` regenerates each table. Part 2 below is the earlier RAM-flag study.
+
+## The suite
+
+| benchmark | what is measured | how |
+|---|---|---|
+| startup, warm and cold | process creation → first paint of the startup new tab (`Startup.LoadTime.ProcessCreateToApplicationStart` + `Startup.FirstWebContents.NonEmptyPaint3`), window first paint, CPU and energy in the first 10 s | Chrome's own startup histograms, read over CDP 3 s after launch. Cold: every file of the app bundle and profile is evicted from the page cache first (`msync(MS_INVALIDATE)`, what `vmtouch -e` does) |
+| new tab | Cmd+T path (`Target.createTarget chrome://newtab/`, which goes through `Navigate()` like Cmd+T) → first contentful paint, load event, CPU per open | 12 opens per session; the first open after launch is reported separately |
+| tab switch | `Browser.Tabs.TotalSwitchDuration3` (switch → frame presented), and in-page visible + 2 frames | 30 switches over 10 replayed pages |
+| page load | 10 real sites, replayed from one Web Page Replay archive: load event, FCP, LCP, CPU per load (all processes, including uBlock's), requests made | cold visit then repeat visit, fresh profile per run, a discarded warm-up navigation first |
+| memory | sum of `phys_footprint` over every process of the instance, 60 s after loading 10 or 30 replayed tabs (1 foreground) | median of 3 samples |
+| idle CPU, wakeups, energy | 120 s idle window: CPU time, interrupt + package-idle wakeups, `ri_energy_nj` (CPU energy the kernel bills to each process) summed over the instance | with 10 tabs open, and with only the new tab page |
+| Speedometer 3.1, JetStream 2.2 | official scores | served locally from the WebKit repos (`release/3.1`, `JetStream2.2` branches) |
+
+Rules that apply to every run:
+- Every run starts from a clone of a warmed template profile (launched once for 90 s so uBlock
+  has compiled its lists, then once more). Fresh profiles spend about 2.7 s of CPU on uBlock's
+  first-run list compilation, which would swamp startup numbers.
+- Variants run interleaved in a new random order each round. Every result records the 1-minute
+  load average and whether another chat's build was running; runs wait up to 30 min for a build
+  to finish and up to 5 min for load < 12.
+- Same switches for every variant: `--no-first-run --no-default-browser-check --use-mock-keychain
+  --window-size=1440,950 --disable-backgrounding-occluded-windows`. The last one stops
+  "the user's own window happens to cover the benchmark window" from deciding whether a run
+  paints. Replay runs add WPR's host-resolver rules, its certificate SPKI and `--disable-quic`.
+- Verdicts: a difference is called real only if the bootstrap 95% CI of the median ratio
+  excludes zero **and** Mann-Whitney p < 0.05. Everything else is "noise", whatever the median says.
+- Helium is a `ditto` copy of `/Applications/Helium.app` (0.22.4.1, Chromium 158.0.8127.88) in
+  `~/Developer/helm-bench.noindex/apps/`, so cold-start cache eviction never touches the user's
+  running Helium. Heavy files (apps, profiles, WPR archive, benchmark sources) live in
+  `~/Developer/helm-bench.noindex/`.
+
+Machine: Apple M5 (4 performance + 6 efficiency cores), 24 GB, macOS 27. It is shared with two
+other chats' Chromium builds and with iCloud and Spotlight daemons, so timing noise is high.
+Memory and CPU-time numbers are the sturdier ones.
+
+## Baseline: Helium 0.22.4.1 (campaign `baseline`, 2026-11-28, load average 7 to 12)
+
+No release-grade Helm build existed yet, so the baseline is Helium alone, interleaved with the
+first candidate (below). The only local Helm build is the dev component build with DCHECKs,
+which takes 7.3 s to paint at startup and isn't comparable.
+
+| metric | Helium median | n |
+|---|---|---|
+| warm start → new tab painted | 456 ms | 12 |
+| warm start → window painted | 373 ms | 12 |
+| cold start → new tab painted | 732 ms | 9 |
+| cold start → window painted | 624 ms | 9 |
+| new tab → painted (FCP) | 90 ms | 4 sessions × 11 |
+| first new tab after launch → painted | 109 ms | 4 |
+| tab switch → frame shown | 59.5 ms | 3 × 30 |
+| page load, geomean of 10 sites | 494 ms (FCP 229, LCP 374) | 4 |
+| CPU per page load, geomean | 2121 ms | 4 |
+| memory, 10 tabs | 1652 MB (17 renderers) | 3 |
+| idle, 10 tabs | 11.3% CPU, 190 wakeups/s, 50.5 mW | 3 |
+| idle, new tab page only | 1.03% CPU, 52 wakeups/s, 5.3 mW, 362 MB | 4 |
+| Speedometer 3.1 | 58.3 | 3 |
+| JetStream 2.2 | 424 | 3 |
+
+Where Helium's warm start goes (histogram medians): about 20 ms dyld and framework load, 150 ms
+`BrowserMainRunnerImpl::Initialize`, 40 to 90 ms first profile, 75 ms `LaunchBrowser`, then the
+new tab page: navigation starts at about 210 ms, commits at about 280 ms and paints at about
+340 ms. Helm's own new tab page can only win on that last stretch, so I don't expect a 50%
+startup win.
+
+Idle with 10 tabs (Wikipedia in front): renderers 6.4% CPU, GPU process 4.9% CPU with
+114 wakeups/s, everything else under 0.3%.
+
+## Candidate 1: Chrome's field-trial performance features (`finch_bundles.py`)
+
+Helium builds with `disable_fieldtrial_testing_config=true` and has no variations seed, so none
+of what Google ships to Chrome-on-Mac through Finch reaches it. Of 1,089 studies in Chromium
+158's `fieldtrial_testing_config.json`, 533 have a Mac experiment, and 520 of the features they
+turn on are off by default in code. I picked 112 performance and resource features (startup
+deferral, V8 Turbolev, Sparkplug+ and IC work, GPU and memory trims, idle-wakeup inhibition,
+DNS and QUIC racing), each with its study's own params. I left out everything that talks to a
+Google service, UI swaps, and preloading of pages the user hasn't opened. None of the 112 is
+switched off by a Helium or ungoogled-chromium patch.
+
+Tested on Helium's own release binary as `--enable-features=…` (`helium+finch`), interleaved
+with plain Helium:
+
+| metric | Helium | Helium + all bundles | difference |
+|---|---|---|---|
+| warm start → new tab painted | 456 ms | 448 ms | −1.8% [−30, +45], noise |
+| cold start → new tab painted | 732 ms | 756 ms | +3.3% [−9, +15], noise |
+| new tab → painted | 90 ms | 104 ms | +15% [−43, +56], noise |
+| page load, geomean | 494 ms | 550 ms | +11% [−38, +46], noise |
+| memory, 10 tabs | 1652 MB | 1701 MB | +2.9% [−1, +4], noise |
+| idle CPU, 10 tabs | 11.3% | 9.7% | −14% [−19, −4], p = 0.08, noise |
+| idle CPU power, 10 tabs | 50.5 mW | 29.4 mW | −42% [−45, +26], noise |
+| JetStream 2.2 | 424 | 410 | −3.3% [−48, +31], noise |
+| Speedometer 3.1 | 58.3 | 59.7 (1 of 3 runs finished) | **hung in 2 of 3 runs** |
+
+Verdict so far: **not shippable as one bundle.** Nothing improved beyond noise, and something in
+it hangs Speedometer (two runs never finished in 25 minutes). The idle-power hint is the only
+lead, so the power sub-bundle gets its own A/B with more runs. The bundles are kept as variants
+(`helium+startup`, `+renderer`, `+gpu`, `+memory`, `+power`, `+net`).
+
+# Part 2. Helium memory flags: what actually saves RAM (2026-11-27/28)
 
 Measured 2026-11-27/28 for Helm's built-in defaults. Raw JSON for every run is in `results/`; `analyze.py` regenerates every table below from it (`results/summary-main.json`).
 
