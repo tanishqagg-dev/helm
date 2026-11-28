@@ -1,0 +1,197 @@
+--- a/chrome/browser/ui/helm/helm_commands.h
++++ b/chrome/browser/ui/helm/helm_commands.h
+@@ -19,6 +19,22 @@
+ // Shows the command bar in `browser`, or hides it if it's open.
+ void ToggleCommandBar(BrowserWindowInterface* browser);
+ 
++// Immersive first run (helm/onboarding/CONTRACT.md): views hide the sidebar
++// and toolbar of the window that shows chrome://setup, and slide them in when
++// setup hands off to the new tab. Views register both at startup; until then
++// the window is never immersive and revealing does nothing.
++using ImmersiveSetupQuery = bool (*)(BrowserWindowInterface* browser);
++using RevealChrome = void (*)(BrowserWindowInterface* browser);
++
++void SetImmersiveSetupHooks(ImmersiveSetupQuery is_immersive,
++                            RevealChrome reveal);
++
++// True if `browser` is the first-run window with its chrome hidden.
++bool IsImmersiveSetupWindow(BrowserWindowInterface* browser);
++
++// Slides the sidebar and toolbar in. Safe to call when they're showing.
++void RevealBrowserChrome(BrowserWindowInterface* browser);
++
+ }  // namespace helm
+ 
+ #endif  // CHROME_BROWSER_UI_HELM_HELM_COMMANDS_H_
+--- a/chrome/browser/ui/helm/helm_commands.cc
++++ b/chrome/browser/ui/helm/helm_commands.cc
+@@ -8,6 +8,8 @@
+ 
+ namespace {
+ CommandBarHandler g_command_bar_handler = nullptr;
++ImmersiveSetupQuery g_is_immersive_setup = nullptr;
++RevealChrome g_reveal_chrome = nullptr;
+ }  // namespace
+ 
+ void SetCommandBarHandler(CommandBarHandler handler) {
+@@ -20,4 +22,20 @@
+   }
+ }
+ 
++void SetImmersiveSetupHooks(ImmersiveSetupQuery is_immersive,
++                            RevealChrome reveal) {
++  g_is_immersive_setup = is_immersive;
++  g_reveal_chrome = reveal;
++}
++
++bool IsImmersiveSetupWindow(BrowserWindowInterface* browser) {
++  return g_is_immersive_setup && browser && g_is_immersive_setup(browser);
++}
++
++void RevealBrowserChrome(BrowserWindowInterface* browser) {
++  if (g_reveal_chrome && browser) {
++    g_reveal_chrome(browser);
++  }
++}
++
+ }  // namespace helm
+--- a/chrome/browser/ui/webui/BUILD.gn
++++ b/chrome/browser/ui/webui/BUILD.gn
+@@ -801,7 +801,9 @@
+     "//chrome/browser:browser_process",
+     "//chrome/browser/extensions",
+     "//chrome/browser/profiles",
++    "//chrome/browser/ui/helm:helm_commands",
+     "//chrome/browser/ui/webui/settings",
++    "//components/tabs:public",
+     "//components/helium_onboarding:generated_resources",
+     "//components/helium_onboarding:localized_strings",
+     "//components/helium_services",
+--- a/chrome/browser/ui/webui/onboarding/onboarding_page_ui.cc
++++ b/chrome/browser/ui/webui/onboarding/onboarding_page_ui.cc
+@@ -8,6 +8,7 @@
+ #include "base/strings/strcat.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/helm/helm_commands.h"
+ #include "chrome/browser/ui/webui/onboarding/onboarding_handler.h"
+ #include "chrome/browser/ui/webui/settings/brave_import_data_handler.h"
+ #include "chrome/browser/ui/webui/settings/search_engines_handler.h"
+@@ -17,6 +18,7 @@
+ #include "components/helium_onboarding/resources/grit/helium_onboarding_generated.h"
+ #include "components/helium_onboarding/resources/grit/helium_onboarding_generated_map.h"
+ #include "components/push_messaging/push_messaging_features.h"
++#include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_ui_controller.h"
+ #include "content/public/browser/web_ui_data_source.h"
+@@ -41,6 +43,13 @@
+   source->UseStringsJs();
+   source->AddBoolean("webPushAvailable",
+                      base::FeatureList::IsEnabled(features::kHeliumWebPush));
++  // Helm: setup fills the window and hands off with finishOnboarding only in
++  // the window views made immersive, so the page and the window agree.
++  tabs::TabInterface* tab =
++      tabs::TabInterface::MaybeGetFromContents(web_ui->GetWebContents());
++  source->AddBoolean(
++      "helmImmersiveSetup",
++      tab && helm::IsImmersiveSetupWindow(tab->GetBrowserWindowInterface()));
+ 
+ #if BUILDFLAG(IS_MAC)
+   source->AddBoolean("showMacImportPermissionNotice",
+--- a/chrome/browser/ui/webui/onboarding/onboarding_handler.h
++++ b/chrome/browser/ui/webui/onboarding/onboarding_handler.h
+@@ -43,6 +43,9 @@
+   void HandleSetProfileName(const base::ListValue& args);
+   void HandleGetExtensions(const base::ListValue& args);
+   void HandleInstallExtension(const base::ListValue& args);
++  // Helm: setup's last step in the immersive window. Opens the new tab here
++  // and reveals the sidebar and toolbar when it first paints.
++  void HandleFinishOnboarding(const base::ListValue& args);
+ #if BUILDFLAG(IS_MAC)
+   void HandleOpenFilesAndFoldersSettings(const base::ListValue& args);
+ #endif
+--- a/chrome/browser/ui/webui/onboarding/onboarding_handler.cc
++++ b/chrome/browser/ui/webui/onboarding/onboarding_handler.cc
+@@ -20,7 +20,16 @@
+ #include "components/helium_services/schema.h"
+ #include "components/prefs/pref_change_registrar.h"
+ #include "components/prefs/pref_service.h"
++#include "chrome/browser/ui/helm/helm_commands.h"
++#include "chrome/common/webui_url_constants.h"
++#include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "content/public/common/referrer.h"
++#include "content/public/common/url_constants.h"
++#include "ui/base/page_transition_types.h"
++#include "url/gurl.h"
+ #include "content/public/browser/web_ui.h"
+ #include "extensions/browser/extension_registrar.h"
+ #include "extensions/browser/extension_registry.h"
+@@ -91,6 +100,53 @@
+   AllowJavascript();
+   FireWebUIListener("extension-state-changed",
+                     base::DictValue().Set(extension->id(), false));
++}
++
++namespace {
++
++// Helm: waits for the new tab's first paint after setup, then reveals the
++// window's chrome. Owns itself: setup's WebUI (and its handler) goes away as
++// soon as the tab navigates. Views also reveal on their own after 1.5 s, so a
++// page that never paints can't leave the window without its toolbar.
++class HelmRevealOnFirstPaint : public content::WebContentsObserver {
++ public:
++  explicit HelmRevealOnFirstPaint(content::WebContents* contents)
++      : content::WebContentsObserver(contents) {}
++
++  void DidFirstVisuallyNonEmptyPaint() override {
++    if (!web_contents()->GetLastCommittedURL().SchemeIs(
++            content::kChromeUIScheme) ||
++        web_contents()->GetLastCommittedURL().host() ==
++            chrome::kHeliumSetupHost) {
++      return;
++    }
++    if (tabs::TabInterface* tab =
++            tabs::TabInterface::MaybeGetFromContents(web_contents())) {
++      helm::RevealBrowserChrome(tab->GetBrowserWindowInterface());
++    }
++    delete this;
++  }
++
++  void WebContentsDestroyed() override { delete this; }
++};
++
++}  // namespace
++
++void OnboardingMessageHandler::HandleFinishOnboarding(
++    const base::ListValue& args) {
++  GURL url(args.size() == 1 && args[0].is_string() ? args[0].GetString()
++                                                   : std::string());
++  // Only Helm's own new tab: setup must never be able to open anything else.
++  if (!url.SchemeIs(content::kChromeUIScheme) ||
++      (url.host() != chrome::kChromeUINewTabHost &&
++       url.host() != chrome::kChromeUINewTabPageHost)) {
++    url = GURL(chrome::kChromeUINewTabURL);
++  }
++  content::WebContents* contents = web_ui()->GetWebContents();
++  new HelmRevealOnFirstPaint(contents);
++  contents->GetController().LoadURL(url, content::Referrer(),
++                                    ui::PAGE_TRANSITION_AUTO_TOPLEVEL,
++                                    std::string());
+ }
+ 
+ void OnboardingMessageHandler::RegisterMessages() {
+@@ -122,6 +178,10 @@
+       "installExtension",
+       base::BindRepeating(&OnboardingMessageHandler::HandleInstallExtension,
+                           base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "finishOnboarding",
++      base::BindRepeating(&OnboardingMessageHandler::HandleFinishOnboarding,
++                          base::Unretained(this)));
+ #if BUILDFLAG(IS_MAC)
+   web_ui()->RegisterMessageCallback(
+       "openFilesAndFoldersSettings",

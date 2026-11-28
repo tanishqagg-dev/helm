@@ -1,0 +1,54 @@
+--- a/chrome/browser/extensions/component_loader.h
++++ b/chrome/browser/extensions/component_loader.h
+@@ -251,6 +251,7 @@
+   void AddUBlock();
+   void AddExtstoreFixups();
+   void AddHelmCore();
++  void AddHelmMcpBridge();
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+   void AddChromeApp();
+--- a/chrome/browser/extensions/component_loader.cc
++++ b/chrome/browser/extensions/component_loader.cc
+@@ -670,6 +670,15 @@
+ void ComponentLoader::AddHelmCore() {
+   Add(IDR_HELM_CORE_MANIFEST_JSON,
+       base::FilePath(FILE_PATH_LITERAL("helm_core")));
++}
++
++// Helm MCP Bridge: a UI-less page the Helm MCP server (helm/mcp) drives over
++// the DevTools protocol to reach tab groups, bookmarks, history, downloads and
++// browsing data. Built in, so the server never installs anything. It ships in
++// Helm Core's pak but is its own extension with its own permissions.
++void ComponentLoader::AddHelmMcpBridge() {
++  Add(IDR_HELM_CORE_MCP_BRIDGE_MANIFEST_JSON,
++      base::FilePath(FILE_PATH_LITERAL("helm_core/mcp_bridge")));
+ }
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+@@ -752,6 +761,7 @@
+     AddUBlock();
+     AddExtstoreFixups();
+     AddHelmCore();
++    AddHelmMcpBridge();
+ #if BUILDFLAG(IS_CHROMEOS)
+     AddChromeApp();
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+--- a/chrome/browser/extensions/component_extensions_allowlist/allowlist.cc
++++ b/chrome/browser/extensions/component_extensions_allowlist/allowlist.cc
+@@ -57,6 +57,7 @@
+       helium::kUBlockOriginComponentId,
+       helium::kExtstoreFixupsExtensionId,
+       helm::kHelmCoreExtensionId,
++      helm::kHelmMcpBridgeExtensionId,
+ #if BUILDFLAG(IS_CHROMEOS)
+       extension_misc::kAssessmentAssistantExtensionId,
+       extension_misc::kAccessibilityCommonExtensionId,
+@@ -121,6 +122,7 @@
+     case IDR_UBLOCK_MANIFEST_JSON:
+     case IDR_EXTSTORE_FIXUPS_MANIFEST_JSON:
+     case IDR_HELM_CORE_MANIFEST_JSON:
++    case IDR_HELM_CORE_MCP_BRIDGE_MANIFEST_JSON:
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+     // Separate ChromeOS list, as it is quite large.

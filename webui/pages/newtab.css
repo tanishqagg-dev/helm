@@ -54,6 +54,8 @@ body:has(.box:focus-within) .aurora { height: calc(42vh + 70px); }
 body.dragging .aurora { height: calc(60vh + 70px); }
 .aurora canvas.swell { animation: swell .55s var(--ease); }
 .aurora canvas.flare { animation: flare-sky 1s var(--ease); }
+/* The glow script sets data-idle after 5 s without input; nothing loops then. */
+:root[data-idle] .aurora { animation-play-state: paused; }
 @keyframes aurora-in { from { opacity: 0; transform: scaleY(.2); } }
 @keyframes breathe { from { transform: scaleY(.94); } to { transform: scaleY(1.06); } }
 @keyframes swell { 35% { transform: scaleY(1.1); } }

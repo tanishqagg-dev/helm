@@ -12,5 +12,20 @@
     if (preview) document.body.style.setProperty('--photo', `url("${preview}")`)
     else bg = 'aurora'
   }
+  // Setup hands off with chrome://newtab/#from=setup&theme=dark[&glow=off]:
+  // its last frame is dark, so the first frame here is too, and newtab.js
+  // then blends to the real look. "Glow off" in setup means Plain from now on.
+  const handoff = new URLSearchParams(location.hash.slice(1))
+  if (handoff.get('from') === 'setup') {
+    if (handoff.get('glow') === 'off' && !saved.bg) {
+      bg = saved.bg = 'plain'
+      try { localStorage.setItem('helm-ntp:settings', JSON.stringify(saved)) } catch {}
+    }
+    if (handoff.get('theme') === 'dark' && bg === 'paper') {
+      document.documentElement.dataset.handoff = bg
+      bg = 'aurora'
+    }
+    history.replaceState(null, '', location.pathname + location.search)
+  }
   document.body.dataset.bg = bg
 })()

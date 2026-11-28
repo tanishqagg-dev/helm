@@ -58,29 +58,63 @@ window.mountGlow = function mountGlow(canvas, options = {}) {
   gl.uniform1f(U('u_sigma'), spec.sigma);
 
   const mouse = { x: .5, y: .5, tx: .5, ty: .5 };
-  addEventListener('pointermove', (e) => {
-    const r = canvas.getBoundingClientRect();
-    mouse.tx = (e.clientX - r.left) / r.width; mouse.ty = (e.clientY - r.top) / r.height;
-  }, { passive: true });
-
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const t0 = performance.now();
-  const frame = (now) => {
+
+  // The glow only moves while someone is here. It draws at up to 30 fps for
+  // IDLE_MS after the last pointer, key or focus event, then stops on the
+  // current frame (the drift is slow enough that the stop doesn't show) and
+  // marks <html data-idle> so CSS can pause its own loops too. Hidden or
+  // covered (o.active false) means no frames at all.
+  const IDLE_MS = 5000, STEP_MS = 1000 / 30;
+  let clock = 0, last = 0, drawn = 0, awakeUntil = 0, queued = false;
+  const root = document.documentElement;
+
+  const draw = () => {
     const w = Math.max(1, Math.round(canvas.clientWidth * o.scale)), h = Math.max(1, Math.round(canvas.clientHeight * o.scale));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.viewport(0, 0, w, h);
-    mouse.x += (mouse.tx - mouse.x) * .04; mouse.y += (mouse.ty - mouse.y) * .04;
     gl.uniform2f(U('u_res'), w, h);
-    gl.uniform1f(U('u_t'), still ? 0 : (now - t0) / 1000);
+    gl.uniform1f(U('u_t'), still ? 0 : clock / 1000);
     gl.uniform2f(U('u_mouse'), mouse.x, mouse.y);
     gl.uniform1f(U('u_sat'), o.sat); gl.uniform1f(U('u_gain'), o.gain);
     gl.uniform1f(U('u_drift'), o.drift); gl.uniform1f(U('u_lean'), still ? 0 : o.lean);
     gl.uniform1f(U('u_zoom'), o.zoom); gl.uniform2f(U('u_off'), o.ox, o.oy);
     gl.uniform1f(U('u_mirror'), o.mirror ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (!still && !document.hidden) requestAnimationFrame(frame);
   };
-  requestAnimationFrame(frame);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !still) requestAnimationFrame(frame); });
-  return { set(next) { Object.assign(o, next); } };
+
+  const frame = (now) => {
+    queued = false;
+    if (document.hidden || o.active === false) return;
+    // Time only runs while awake, so waking up continues the drift, no jump.
+    clock += Math.min(now - (last || now), 100);
+    last = now;
+    if (now - drawn >= STEP_MS - 2) {
+      drawn = now;
+      mouse.x += (mouse.tx - mouse.x) * .1; mouse.y += (mouse.ty - mouse.y) * .1;
+      draw();
+    }
+    if (!still && now < awakeUntil) { queued = true; requestAnimationFrame(frame); }
+    else { last = 0; root.dataset.idle = ''; }
+  };
+
+  const wake = () => {
+    awakeUntil = performance.now() + IDLE_MS;
+    if (root.dataset.idle !== undefined) delete root.dataset.idle;
+    if (!queued && !document.hidden && o.active !== false) { queued = true; requestAnimationFrame(frame); }
+  };
+
+  addEventListener('pointermove', (e) => {
+    const r = canvas.getBoundingClientRect();
+    mouse.tx = (e.clientX - r.left) / r.width; mouse.ty = (e.clientY - r.top) / r.height;
+    wake();
+  }, { passive: true });
+  for (const type of ['keydown', 'pointerdown', 'focusin', 'wheel', 'resize', 'helm-surge', 'helm-send', 'helm-keystroke']) {
+    addEventListener(type, wake, { passive: true });
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+  wake();
+  return {
+    set(next) { Object.assign(o, next); if (o.active !== false) { if (still) draw(); wake(); } },
+  };
 }

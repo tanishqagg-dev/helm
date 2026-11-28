@@ -50,6 +50,11 @@ helm_core_sources() {
   local src="$_root_dir/extension/helm-core" dest="$_src_dir/components/helm_core"
   rm -rf "$dest" && mkdir -p "$dest" || return
   rsync -a --exclude README.md --exclude .DS_Store "$src/" "$dest/" || return
+  # The Helm MCP Bridge (mcp/bridge) rides in the same pak but loads as its own
+  # component extension with its own, narrower permissions.
+  if [ -f "$_root_dir/mcp/bridge/manifest.json" ]; then
+    rsync -a --exclude README.md --exclude .DS_Store "$_root_dir/mcp/bridge/" "$dest/mcp_bridge/" || return
+  fi
   python3 "$_root_dir/utils/helm_core_gn.py" "$dest" || return
 }
 

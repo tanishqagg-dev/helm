@@ -1,0 +1,74 @@
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -461,12 +461,16 @@
+   html_source->AddBoolean("downloadBubblePartialViewControlledByPref",
+                           download_bubble_controlled_by_pref);
+ 
++  // Helm: a DevTools hidden target (Target.createTarget hidden:true) has no
++  // tab helpers, so there is no autofill client. Don't crash the browser.
++  autofill::ContentAutofillClient* helm_autofill_client =
++      autofill::ContentAutofillClient::FromWebContents(
++          web_ui->GetWebContents());
+   html_source->AddBoolean(
+       "shouldShowPayOverTimeSettings",
+-      autofill::ContentAutofillClient::FromWebContents(web_ui->GetWebContents())
+-          ->GetPaymentsAutofillClient()
+-          ->GetPaymentsDataManager()
+-          .ShouldShowBnplSettings());
++      helm_autofill_client && helm_autofill_client->GetPaymentsAutofillClient()
++                                  ->GetPaymentsDataManager()
++                                  .ShouldShowBnplSettings());
+ 
+   html_source->AddBoolean(
+       "shoppingIntegrationEnabled",
+@@ -628,14 +632,12 @@
+   html_source->AddBoolean("showGeicSettings", show_geic_section);
+   html_source->AddBoolean("glicDisallowedByAdmin", glic_disallowed_by_admin);
+ 
+-  const auto& autofill_client =
+-      *autofill::ContentAutofillClient::FromWebContents(
+-          web_ui->GetWebContents());
+   html_source->AddBoolean(
+       "showAutofillAiControl",
+-      autofill::MayPerformAutofillAiAction(
+-          autofill_client,
+-          autofill::AutofillAiAction::kListEntityInstancesInSettings));
++      helm_autofill_client &&
++          autofill::MayPerformAutofillAiAction(
++              *helm_autofill_client,
++              autofill::AutofillAiAction::kListEntityInstancesInSettings));
+   auto* dictation_keyed_service =
+       dictation::DictationKeyedService::Get(profile);
+   bool show_dictation_control =
+@@ -707,19 +709,23 @@
+ 
+   personal_context::PersonalContextEligibilityService* eligibility_service =
+       PersonalContextEligibilityServiceFactory::GetForProfile(profile);
+-  html_source->AddBoolean("showSuggestionsFromGeminiSettings",
+-                          autofill::ShouldShowPersonalContextAutofillSetting(
+-                              autofill_client, eligibility_service));
+   html_source->AddBoolean(
++      "showSuggestionsFromGeminiSettings",
++      helm_autofill_client && autofill::ShouldShowPersonalContextAutofillSetting(
++                                  *helm_autofill_client, eligibility_service));
++  html_source->AddBoolean(
+       "isAtMemoryEnabled",
+-      autofill::MayPerformAtMemoryAction(
+-          autofill::AtMemoryAction::kShowAtMemoryInSettings, autofill_client));
++      helm_autofill_client &&
++          autofill::MayPerformAtMemoryAction(
++              autofill::AtMemoryAction::kShowAtMemoryInSettings,
++              *helm_autofill_client));
+ 
+   html_source->AddBoolean(
+       "isAtMemoryTriggerCustomizationAllowed",
+-      autofill::MayPerformAtMemoryAction(
+-          autofill::AtMemoryAction::kAllowCustomizeAtMemoryShortcut,
+-          autofill_client));
++      helm_autofill_client &&
++          autofill::MayPerformAtMemoryAction(
++              autofill::AtMemoryAction::kAllowCustomizeAtMemoryShortcut,
++              *helm_autofill_client));
+ 
+   html_source->AddBoolean("isAtMemoryDoubleCtrlEnabled",
+                           base::FeatureList::IsEnabled(

@@ -1,0 +1,526 @@
+--- a/content/public/browser/devtools_manager_delegate.h
++++ b/content/public/browser/devtools_manager_delegate.h
+@@ -183,6 +183,13 @@
+   // Called when a new debugging connection is received if the
+   // remote debugging server is started in approval mode.
+   virtual void AcceptDebugging(AcceptCallback);
++  // Helm: AcceptDebugging() plus what the client says about itself, from the
++  // browser WebSocket URL: ?client=<display name>&token=<secret it keeps>.
++  // Both may be empty and neither is verified; the token only lets an
++  // embedder remember an approval. The default ignores them.
++  virtual void AcceptDebuggingFrom(const std::string& client,
++                                   const std::string& token,
++                                   AcceptCallback callback);
+   // Called when the number of active WebSocket connections changes
+   // The embedder can use this information to update the UI.
+   virtual void SetActiveWebSocketConnections(size_t count);
+--- a/content/public/browser/devtools_manager_delegate.cc
++++ b/content/public/browser/devtools_manager_delegate.cc
+@@ -133,6 +133,12 @@
+       content::DevToolsManagerDelegate::AcceptConnectionResult::kDeny);
+ }
+ 
++void DevToolsManagerDelegate::AcceptDebuggingFrom(const std::string& client,
++                                                  const std::string& token,
++                                                  AcceptCallback callback) {
++  AcceptDebugging(std::move(callback));
++}
++
+ void DevToolsManagerDelegate::SetActiveWebSocketConnections(size_t count) {}
+ 
+ DevToolsManagerDelegate::~DevToolsManagerDelegate() = default;
+--- a/content/browser/devtools/devtools_http_handler.cc
++++ b/content/browser/devtools/devtools_http_handler.cc
+@@ -58,6 +58,7 @@
+ #include "net/server/http_server_response_info.h"
+ #include "net/socket/server_socket.h"
+ #include "net/traffic_annotation/network_traffic_annotation.h"
++#include "url/gurl.h"
+ #include "url/origin.h"
+ #include "v8/include/v8-version-string.h"
+ 
+@@ -868,7 +869,16 @@
+       DevToolsAgentHost::RemoteDebuggingServerMode::kWithApprovalOnly) {
+     if (base::StartsWith(request.path, kBrowserUrlPrefix,
+                          base::CompareCase::SENSITIVE)) {
+-      delegate_->AcceptDebugging(
++      // Helm: the client may name itself and bring a token it keeps, so the
++      // approval prompt can say who is asking and remember "Always allow".
++      GURL url("http://localhost" + request.path);
++      std::string client, token;
++      if (url.is_valid()) {
++        net::GetValueForKeyInQuery(url, "client", &client);
++        net::GetValueForKeyInQuery(url, "token", &token);
++      }
++      delegate_->AcceptDebuggingFrom(
++          client, token,
+           base::BindOnce(&DevToolsHttpHandler::HandleDebuggingApproval,
+                          weak_factory_.GetWeakPtr(), connection_id, request));
+ 
+--- a/chrome/browser/devtools/BUILD.gn
++++ b/chrome/browser/devtools/BUILD.gn
+@@ -334,6 +334,8 @@
+       "//components/prefs",
+       "//components/search_engines",
+       "//components/services/app_service",
++      # Helm: hashes AI agent tokens for "Always allow" (devtools_connection_dialog.cc).
++      "//crypto",
+       "//components/sessions",
+       "//components/signin/public/identity_manager",
+       "//components/sync/service",
+--- a/chrome/browser/devtools/chrome_devtools_manager_delegate.h
++++ b/chrome/browser/devtools/chrome_devtools_manager_delegate.h
+@@ -100,6 +100,9 @@
+       bool new_window) override;
+   bool HasBundledFrontendResources() override;
+   void AcceptDebugging(AcceptCallback) override;
++  void AcceptDebuggingFrom(const std::string& client,
++                           const std::string& token,
++                           AcceptCallback callback) override;
+   void SetActiveWebSocketConnections(size_t count) override;
+ 
+   void DevicesAvailable(
+--- a/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
++++ b/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
+@@ -538,6 +538,15 @@
+ }
+ 
+ void ChromeDevToolsManagerDelegate::AcceptDebugging(AcceptCallback callback) {
++  AcceptDebuggingFrom(std::string(), std::string(), std::move(callback));
++}
++
++// Helm: a connecting AI agent gets Helm's prompt, which names it and can
++// remember it ("Always allow"); a remembered token connects without asking.
++void ChromeDevToolsManagerDelegate::AcceptDebuggingFrom(
++    const std::string& client,
++    const std::string& token,
++    AcceptCallback callback) {
+   auto wrapped_callback = base::BindOnce(
+       [](AcceptCallback inner_callback,
+          content::DevToolsManagerDelegate::AcceptConnectionResult result) {
+@@ -551,12 +560,18 @@
+         std::move(inner_callback).Run(result);
+       },
+       std::move(callback));
++  if (DevToolsConnectionDialog::IsTrustedAgentToken(token)) {
++    std::move(wrapped_callback)
++        .Run(content::DevToolsManagerDelegate::AcceptConnectionResult::kAllow);
++    return;
++  }
+   Profile* profile = Profile::FromBrowserContext(GetDefaultBrowserContext());
+   ProfileBrowserCollection* collection =
+       profile ? ProfileBrowserCollection::GetForProfile(profile) : nullptr;
+   BrowserWindowInterface* last_active =
+       collection ? collection->GetLastActiveBrowser() : nullptr;
+-  DevToolsConnectionDialog::Show(last_active, std::move(wrapped_callback));
++  DevToolsConnectionDialog::ShowForAgent(last_active, client, token,
++                                         std::move(wrapped_callback));
+ }
+ 
+ void ChromeDevToolsManagerDelegate::SetActiveWebSocketConnections(
+--- a/chrome/browser/devtools/devtools_connection_dialog.h
++++ b/chrome/browser/devtools/devtools_connection_dialog.h
+@@ -5,6 +5,8 @@
+ #ifndef CHROME_BROWSER_DEVTOOLS_DEVTOOLS_CONNECTION_DIALOG_H_
+ #define CHROME_BROWSER_DEVTOOLS_DEVTOOLS_CONNECTION_DIALOG_H_
+ 
++#include <string>
++
+ #include "base/callback_list.h"
+ #include "base/memory/weak_ptr.h"
+ #include "content/public/browser/devtools_manager_delegate.h"
+@@ -27,6 +29,19 @@
+   static DevToolsConnectionDialog* Show(BrowserWindowInterface* browser,
+                                         AcceptCallback callback);
+ 
++  // Helm: the prompt for an AI agent connecting to Helm (Helm MCP, or any
++  // DevTools client), naming the app that asks. `client` is the name it gave
++  // and isn't verified. A `token` of 16+ characters adds "Always allow",
++  // which remembers a hash of it in local state (kHelmTrustedAgentsPref).
++  static DevToolsConnectionDialog* ShowForAgent(
++      BrowserWindowInterface* browser,
++      const std::string& client,
++      const std::string& token,
++      AcceptCallback callback);
++
++  // Helm: true if "Always allow" was picked before for this token.
++  static bool IsTrustedAgentToken(const std::string& token);
++
+   base::WeakPtr<views::Widget> GetDialogWidgetForTesting() {
+     return dialog_widget_;
+   }
+@@ -34,9 +49,15 @@
+  private:
+   explicit DevToolsConnectionDialog(BrowserWindowInterface* browser,
+                                     AcceptCallback callback);
++  DevToolsConnectionDialog(BrowserWindowInterface* browser,
++                           const std::u16string& client,
++                           const std::string& token,
++                           AcceptCallback callback);
+   ~DevToolsConnectionDialog();
+ 
+   void OnAccept();
++  void OnAlwaysAllow();
++  void OnAllowOnce(const ui::Event& event);
+   void OnCancel();
+   void OnDisable(const ui::Event& event);
+   void OnClose();
+@@ -47,6 +68,9 @@
+ 
+   raw_ptr<BrowserWindowInterface> browser_;
+   AcceptCallback callback_;
++  // Helm: the agent's token, remembered if the user picks "Always allow".
++  std::string agent_token_;
++  std::u16string agent_name_;
+   bool handled_ = false;
+ };
+ 
+--- a/chrome/browser/devtools/devtools_connection_dialog.cc
++++ b/chrome/browser/devtools/devtools_connection_dialog.cc
+@@ -6,7 +6,16 @@
+ 
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/time/time.h"
++#include "base/values.h"
+ #include "build/build_config.h"
++#include "chrome/browser/browser_process.h"
++#include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
++#include "crypto/hash.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/dialogs/browser_dialogs.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+@@ -22,7 +31,170 @@
+ 
+ DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kCancelButtonId);
+ 
++namespace {
++
++// Helm: apps the user picked "Always allow" for. Local state, a list of
++// { "name": string, "token_sha256": hex, "added": seconds since epoch }.
++// Registered in browser_prefs.cc; Settings > System lists and removes them.
++constexpr char kHelmTrustedAgentsPref[] = "helm.agents.trusted";
++constexpr size_t kHelmMinTokenLength = 16;
++constexpr size_t kHelmMaxTrustedAgents = 20;
++
++std::string HelmTokenHash(const std::string& token) {
++  return base::ToLowerASCII(base::HexEncode(crypto::hash::Sha256(token)));
++}
++
++PrefService* HelmLocalState() {
++  PrefService* local_state =
++      g_browser_process ? g_browser_process->local_state() : nullptr;
++  return local_state && local_state->FindPreference(kHelmTrustedAgentsPref)
++             ? local_state
++             : nullptr;
++}
++
++// The name the client gave, made safe to show: one line, at most 40
++// characters. Empty if it gave none or sent something unprintable.
++std::u16string HelmAgentName(const std::string& client) {
++  if (client.empty() || !base::IsStringUTF8(client)) {
++    return std::u16string();
++  }
++  std::u16string name = base::CollapseWhitespace(
++      base::UTF8ToUTF16(client), /*trim_sequences_with_line_breaks=*/true);
++  std::erase_if(name, [](char16_t c) { return c < 0x20 || c == 0x7f; });
++  if (name.size() > 40) {
++    name = name.substr(0, 39) + u"…";
++  }
++  return name;
++}
++
++}  // namespace
++
+ // static
++bool DevToolsConnectionDialog::IsTrustedAgentToken(const std::string& token) {
++  PrefService* local_state = HelmLocalState();
++  if (!local_state || token.size() < kHelmMinTokenLength) {
++    return false;
++  }
++  const std::string hash = HelmTokenHash(token);
++  for (const base::Value& entry :
++       local_state->GetList(kHelmTrustedAgentsPref)) {
++    const std::string* stored =
++        entry.is_dict() ? entry.GetDict().FindString("token_sha256") : nullptr;
++    if (stored && *stored == hash) {
++      return true;
++    }
++  }
++  return false;
++}
++
++// static
++DevToolsConnectionDialog* DevToolsConnectionDialog::ShowForAgent(
++    BrowserWindowInterface* browser,
++    const std::string& client,
++    const std::string& token,
++    DevToolsConnectionDialog::AcceptCallback callback) {
++  return new DevToolsConnectionDialog(browser, HelmAgentName(client), token,
++                                      std::move(callback));
++}
++
++DevToolsConnectionDialog::DevToolsConnectionDialog(
++    BrowserWindowInterface* browser,
++    const std::u16string& client,
++    const std::string& token,
++    DevToolsConnectionDialog::AcceptCallback callback)
++    : browser_(browser),
++      callback_(std::move(callback)),
++      agent_token_(token.size() >= kHelmMinTokenLength && HelmLocalState()
++                       ? token
++                       : std::string()),
++      agent_name_(client) {
++  CHECK_CURRENTLY_ON(content::BrowserThread::UI, base::NotFatalUntil::M161);
++  if (!browser) {
++    RunCallbackAndDie(
++        content::DevToolsManagerDelegate::AcceptConnectionResult::kDeny);
++    return;
++  }
++  if (browser->GetWindow()) {
++    browser->GetWindow()->Activate();
++  }
++
++  const bool named = !client.empty();
++  const std::u16string who = named ? client : u"An app on this Mac";
++  ui::DialogModel::Builder builder;
++  builder.SetTitle(named ? u"Let " + client + u" control Helm?"
++                         : u"Let an app control Helm?")
++      .AddParagraph(ui::DialogModelLabel(
++          who +
++          u" is asking to use Helm. It could open, read and use your tabs, "
++          u"and act as you on sites where you're signed in."))
++      .AddParagraph(ui::DialogModelLabel(
++          named ? u"Helm can't check that this really is " + client +
++                      u". Allow it only if you just started it."
++                : u"It didn't say what it is. Allow it only if you just "
++                  u"started an AI agent or another tool yourself."));
++  if (!agent_token_.empty()) {
++    builder
++        .AddOkButton(base::BindOnce(&DevToolsConnectionDialog::OnAlwaysAllow,
++                                    base::Unretained(this)),
++                     ui::DialogModel::Button::Params()
++                         .SetStyle(ui::ButtonStyle::kTonal)
++                         .SetLabel(u"Always allow"))
++        .AddExtraButton(
++            base::BindRepeating(&DevToolsConnectionDialog::OnAllowOnce,
++                                base::Unretained(this)),
++            ui::DialogModel::Button::Params().SetLabel(u"Allow once"));
++  } else {
++    builder.AddOkButton(base::BindOnce(&DevToolsConnectionDialog::OnAccept,
++                                       base::Unretained(this)),
++                        ui::DialogModel::Button::Params()
++                            .SetStyle(ui::ButtonStyle::kTonal)
++                            .SetLabel(u"Allow"));
++  }
++  builder
++      .AddCancelButton(base::BindOnce(&DevToolsConnectionDialog::OnCancel,
++                                      base::Unretained(this)),
++                       ui::DialogModel::Button::Params()
++                           .SetStyle(ui::ButtonStyle::kTonal)
++                           .SetLabel(u"Deny")
++                           .SetId(kCancelButtonId))
++      .SetCloseActionCallback(base::BindOnce(
++          &DevToolsConnectionDialog::OnClose, base::Unretained(this)))
++      .SetInitiallyFocusedField(kCancelButtonId)
++      .OverrideDefaultButton(ui::mojom::DialogButton::kNone);
++  views::Widget* widget = chrome::ShowBrowserModal(browser, builder.Build());
++  dialog_widget_ = widget->GetWeakPtr();
++}
++
++void DevToolsConnectionDialog::OnAlwaysAllow() {
++  if (PrefService* local_state = HelmLocalState()) {
++    const std::string hash = HelmTokenHash(agent_token_);
++    ScopedListPrefUpdate update(local_state, kHelmTrustedAgentsPref);
++    base::ListValue& list = update.Get();
++    list.EraseIf([&](const base::Value& entry) {
++      const std::string* stored = entry.is_dict()
++                                      ? entry.GetDict().FindString("token_sha256")
++                                      : nullptr;
++      return stored && *stored == hash;
++    });
++    while (list.size() >= kHelmMaxTrustedAgents) {
++      list.erase(list.begin());
++    }
++    list.Append(
++        base::DictValue()
++            .Set("name", agent_name_.empty() ? u"Unnamed app" : agent_name_)
++            .Set("token_sha256", hash)
++            .Set("added", base::Time::Now().InSecondsFSinceUnixEpoch()));
++  }
++  RunCallbackAndDie(
++      content::DevToolsManagerDelegate::AcceptConnectionResult::kAllow);
++}
++
++void DevToolsConnectionDialog::OnAllowOnce(const ui::Event& event) {
++  RunCallbackAndDie(
++      content::DevToolsManagerDelegate::AcceptConnectionResult::kAllow);
++}
++
++// static
+ DevToolsConnectionDialog* DevToolsConnectionDialog::Show(
+     BrowserWindowInterface* browser,
+     DevToolsConnectionDialog::AcceptCallback callback) {
+--- a/chrome/browser/devtools/devtools_remote_server_infobar_delegate.cc
++++ b/chrome/browser/devtools/devtools_remote_server_infobar_delegate.cc
+@@ -14,12 +14,15 @@
+ #include "base/no_destructor.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/time/time.h"
++#include "chrome/browser/browser_process.h"
+ #include "chrome/browser/devtools/global_confirm_info_bar.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
++#include "chrome/common/pref_names.h"
+ #include "chrome/grit/generated_resources.h"
++#include "components/prefs/pref_service.h"
+ #include "components/infobars/core/confirm_infobar_delegate.h"
+ #include "components/infobars/core/infobar_delegate.h"
+ #include "ui/base/l10n/l10n_util.h"
+@@ -44,8 +47,10 @@
+   return false;
+ }
+ 
++// Helm: this bar shows while an app the user approved is connected (approval
++// mode, "Let AI agents control Helm"), so say so, and let one click stop it.
+ std::u16string DevToolsRemoteServerInfobarDelegate::GetMessageText() const {
+-  return l10n_util::GetStringUTF16(IDS_CONTROLLED_BY_AUTOMATION);
++  return u"An AI agent is controlling Helm";
+ }
+ 
+ int DevToolsRemoteServerInfobarDelegate::GetButtons() const {
+@@ -60,20 +65,16 @@
+ 
+ std::u16string DevToolsRemoteServerInfobarDelegate::GetButtonLabel(
+     InfoBarButton button) const {
+-  return l10n_util::GetStringUTF16(
+-      IDS_DEV_TOOLS_CONNECTION_DIALOG_DISABLE_TEXT);
++  return u"Stop";
+ }
+ 
+ bool DevToolsRemoteServerInfobarDelegate::Accept() {
+   // See comment in GetButtons() above.
+-  BrowserWindowInterface* browser =
+-      GlobalBrowserCollection::GetInstance()->GetLastActiveBrowser();
+-  if (!browser) {
+-    return ConfirmInfoBarDelegate::Accept();
++  // Helm: "Stop" turns "Let AI agents control Helm" off. That stops the
++  // DevTools server, which drops every agent connection and hides this bar.
++  // Settings > System turns it back on.
++  if (PrefService* local_state = g_browser_process->local_state()) {
++    local_state->SetBoolean(prefs::kDevToolsRemoteDebuggingEnabled, false);
+   }
+-  GURL internal_url("chrome://inspect#remote-debugging");
+-  NavigateParams params(browser, internal_url, ui::PAGE_TRANSITION_LINK);
+-  params.disposition = WindowOpenDisposition::kNewForegroundTab;
+-  Navigate(&params);
+   return ConfirmInfoBarDelegate::Accept();
+ }
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -1735,6 +1735,9 @@
+   // Helm: corner style for the whole UI (0 sharp, 1 standard, 2 round), read
+   // when Helm starts. Set in Settings > Appearance > Make Helm yours.
+   registry->RegisterIntegerPref("helm.ui.corner_style", 2);
++  // Helm: AI agents the user picked "Always allow" for when they connected
++  // (chrome/browser/devtools/devtools_connection_dialog.cc).
++  registry->RegisterListPref("helm.agents.trusted");
+   ChromeContentBrowserClient::RegisterLocalStatePrefs(registry);
+ #if BUILDFLAG(CHROME_FOR_TESTING)
+   chrome_for_testing::RegisterPrefs(registry);
+--- a/chrome/browser/resources/settings/system_page/system_page.ts
++++ b/chrome/browser/resources/settings/system_page/system_page.ts
+@@ -60,6 +60,12 @@
+   };
+ }
+ 
++// Helm: one entry of the helm.agents.trusted local-state list.
++interface HelmTrustedAgent {
++  name?: string;
++  added?: number;
++}
++
+ const SettingsSystemPageElementBase = RouteObserverMixinLit(
+     WebUiListenerMixinLit(
+         PrefServiceObserverMixinLit(RelaunchMixinLit(CrLitElement))));
+@@ -96,6 +102,7 @@
+       proxyPref_: {type: Object},
+       proxyOverrideRulesPref_: {type: Object},
+       hardwareAccelerationModeEnabledPref_: {type: Object},
++      helmTrustedAgentsPref_: {type: Object},
+       // <if expr="is_win">
+       isolationStateEnabledPref_: {type: Object},
+       // </if>
+@@ -130,10 +137,36 @@
+       chrome.settingsPrivate.PrefObject<boolean>|undefined;
+   // </if>
+ 
++  // Helm: apps that may control Helm without asking ("Always allow").
++  protected accessor helmTrustedAgentsPref_:
++      chrome.settingsPrivate.PrefObject<HelmTrustedAgent[]>|undefined;
++
++  protected helmTrustedAgents_(): Array<{name: string, since: string}> {
++    const list = this.helmTrustedAgentsPref_?.value;
++    return (Array.isArray(list) ? list : []).map(agent => ({
++      name: agent?.name || 'Unnamed app',
++      since: agent?.added ?
++          new Date(agent.added * 1000).toLocaleDateString(
++              undefined, {day: 'numeric', month: 'short', year: 'numeric'}) :
++          '',
++    }));
++  }
++
++  protected onHelmForgetAgentClick_(e: Event) {
++    const index = Number((e.currentTarget as HTMLElement).dataset['index']);
++    const list = this.helmTrustedAgentsPref_?.value;
++    if (!Array.isArray(list) || !(index >= 0 && index < list.length)) {
++      return;
++    }
++    PrefService.getInstance().setPrefValue(
++        'helm.agents.trusted', list.filter((_, i) => i !== index));
++  }
++
+   override connectedCallback() {
+     super.connectedCallback();
+ 
+     this.mirrorPrefs({
++      'helm.agents.trusted': 'helmTrustedAgentsPref_',
+       'proxy': 'proxyPref_',
+       'proxy_override_rules': 'proxyOverrideRulesPref_',
+       'hardware_acceleration_mode.enabled':
+--- a/chrome/browser/resources/settings/system_page/system_page.html.ts
++++ b/chrome/browser/resources/settings/system_page/system_page.html.ts
+@@ -36,6 +36,27 @@
+       </cr-button>
+     ` : ''}
+   </settings-toggle-button>
++  <div class="hr"></div>
++  <!-- Helm: Chromium's chrome://inspect switch, said plainly. It starts the
++       DevTools server in approval mode, so Helm MCP can attach to this Helm
++       and Helm asks before each new connection. -->
++  <settings-toggle-button id="helmAgents"
++      pref-key="devtools.remote_debugging.user-enabled"
++      label="Let AI agents control Helm"
++      sub-label="Claude Code, Codex and other AI apps on this Mac can use your tabs through Helm MCP. Helm asks you before each one connects.">
++  </settings-toggle-button>
++  ${this.helmTrustedAgents_().map((agent, index) => html`
++    <div class="settings-box continuation">
++      <div class="start">
++        <div>${agent.name}</div>
++        <div class="secondary">
++          Connects without asking${agent.since ? ` · since ${agent.since}` : ''}
++        </div>
++      </div>
++      <cr-button data-index="${index}" @click="${this.onHelmForgetAgentClick_}">
++        Remove
++      </cr-button>
++    </div>`)}
+ <if expr="is_win">
+   ${this.showProcessIsolationSetting_ ? html`
+     <div class="hr"></div>

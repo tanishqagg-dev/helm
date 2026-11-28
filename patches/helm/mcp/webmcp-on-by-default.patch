@@ -1,0 +1,44 @@
+--- a/chrome/browser/metrics/BUILD.gn
++++ b/chrome/browser/metrics/BUILD.gn
+@@ -269,6 +269,8 @@
+   public_deps = [ ":metrics" ]
+ 
+   deps = [
++    # Helm: blink::features::kWebMCP, on by default (chrome_feature_list_creator.cc).
++    "//third_party/blink/public/common",
+     "//build/config/compiler:compiler_buildflags",
+     "//chrome/browser:browser_process_platform_part",
+     "//chrome/browser:buildflags",
+--- a/chrome/browser/metrics/chrome_feature_list_creator.cc
++++ b/chrome/browser/metrics/chrome_feature_list_creator.cc
+@@ -38,6 +38,7 @@
+ #include "components/variations/variations_switches.h"
+ #include "components/webui/flags/pref_service_flags_storage.h"
+ #include "content/public/common/content_switch_dependent_feature_overrides.h"
++#include "third_party/blink/public/common/features_generated.h"
+ #include "content/public/common/content_switches.h"
+ #include "services/network/public/cpp/network_switches.h"
+ #include "services/network/public/cpp/shared_url_loader_factory.h"
+@@ -256,11 +257,18 @@
+ 
+   variations::VariationsService* variations_service =
+       metrics_services_manager_->GetVariationsService();
+-  variations_service->SetUpFieldTrials(
+-      variation_ids,
++  std::vector<base::FeatureList::FeatureOverrideInfo> extra_overrides =
+       content::GetSwitchDependentFeatureOverrides(
+-          *base::CommandLine::ForCurrentProcess()),
+-      std::move(feature_list), browser_field_trials_.get());
++          *base::CommandLine::ForCurrentProcess());
++  // Helm: WebMCP on by default, so sites can offer tools to the user's AI
++  // agents (document.modelContext, <form toolname>). Overriding kWebMCP turns
++  // on both imperative and declarative WebMCP (content/child/runtime_features.cc).
++  // --disable-features=WebMCP still wins: the command line is applied first.
++  extra_overrides.emplace_back(std::cref(blink::features::kWebMCP),
++                               base::FeatureList::OVERRIDE_ENABLE_FEATURE);
++  variations_service->SetUpFieldTrials(variation_ids, extra_overrides,
++                                       std::move(feature_list),
++                                       browser_field_trials_.get());
+   metrics_services_manager_client_->OnFieldTrialsInitialized();
+ 
+   initial_seed_.reset();

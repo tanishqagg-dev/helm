@@ -84,6 +84,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // Most visited comes from the browser; sites you hide stay hidden.
   let mostVisited = [];
   let hidden = store.get('hidden', []);
+  let glow = null;
   const save = () => { store.set('settings', settings); store.set('shortcuts', shortcuts); store.set('hidden', hidden); };
   async function loadMostVisited() {
     let sites = await host.topSites().catch(() => []);
@@ -255,7 +256,12 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     if (t.name === 'compact') { helm.compact = t.checked; host.setPref(COMPACT_PREF, t.checked).catch(() => {}); return; }
     save();
   });
-  function applyBg() { document.body.dataset.bg = settings.bg || systemBg(); renderTiles(); }
+  function applyBg() {
+    document.body.dataset.bg = settings.bg || systemBg();
+    // Plain and photo backgrounds hide the glow, so it shouldn't draw at all.
+    glow?.set({ active: !['plain', 'photo'].includes(document.body.dataset.bg) });
+    renderTiles();
+  }
 
   // Your own photo. The full image comes from IndexedDB; boot.js has already
   // painted the small preview.
@@ -530,7 +536,8 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
 
   // ---- aurora ----
   const sky = $('#glow');
-  if (window.mountGlow) mountGlow(sky, { zoom: 0.8, oy: 0.46, sat: 1.15, gain: 1.05, drift: 2.2, lean: 0.8, scale: 0.35 });
+  // Starts asleep; applyBg() below wakes it unless the background hides it.
+  glow = window.mountGlow?.(sky, { zoom: 0.8, oy: 0.46, sat: 1.15, gain: 1.05, drift: 2.2, lean: 0.8, scale: 0.35, active: false });
   const kick = cls => { sky.classList.remove('swell', 'flare'); void sky.offsetWidth; sky.classList.add(cls); };
   addEventListener('helm-keystroke', () => kick('swell'));
   addEventListener('helm-surge', () => kick('swell'));
@@ -551,8 +558,18 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   }).catch(() => {});
   host.on('engine-changed', info => showEngine(info?.name));
 
-  document.body.dataset.bg = settings.bg || systemBg();
-  renderTiles(); update(); syncPanel();
+  if (document.documentElement.dataset.handoff) {
+    // From setup: keep its dark last frame on screen, then crossfade (the
+    // body's .4 s background transition) to your theme.
+    glow?.set({ active: true });
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => {
+      delete document.documentElement.dataset.handoff;
+      applyBg(); syncPanel();
+    }, 120)));
+    update();
+  } else {
+    applyBg(); update(); syncPanel();
+  }
   loadMostVisited(); loadHelmPrefs();
   // Coming back to an old new tab: refresh what may have changed.
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadMostVisited(); });

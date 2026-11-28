@@ -1,0 +1,339 @@
+--- a/chrome/common/extensions/api/_api_features.json
++++ b/chrome/common/extensions/api/_api_features.json
+@@ -788,6 +788,11 @@
+     "contexts": ["privileged_extension"],
+     "location": "component"
+   },
++  "helmPrivate": {
++    "channel": "stable",
++    "contexts": ["privileged_extension"],
++    "location": "component"
++  },
+   "search.listEngines": {
+     "dependencies": ["permission:search"],
+     "contexts": ["privileged_extension"],
+--- a/chrome/common/extensions/api/api_sources.gni
++++ b/chrome/common/extensions/api/api_sources.gni
+@@ -26,6 +26,7 @@
+   "font_settings.json",
+   "gcm.json",
+   "glic_private.webidl",
++  "helm_private.json",
+   "history.json",
+   "identity.webidl",
+   "instance_id.json",
+--- a/chrome/browser/extensions/api/BUILD.gn
++++ b/chrome/browser/extensions/api/BUILD.gn
+@@ -51,6 +51,7 @@
+     "//chrome/browser/extensions/api/processes",
+     "//chrome/browser/extensions/api/reading_list",
+     "//chrome/browser/extensions/api/runtime",
++    "//chrome/browser/extensions/api/helm_private",
+     "//chrome/browser/extensions/api/search",
+     "//chrome/browser/extensions/api/side_panel",
+     "//chrome/browser/extensions/api/sync_vault_provider",
+--- /dev/null
++++ b/chrome/common/extensions/api/helm_private.json
+@@ -0,0 +1,60 @@
++// Copyright 2026 Overboard. GPL-3.0, see LICENSE.
++
++[
++  {
++    "namespace": "helmPrivate",
++    "description": "Helm's own API for its built-in extensions, such as the Helm MCP Bridge.",
++    "compiler_options": {
++      "implemented_in": "chrome/browser/extensions/api/helm_private/helm_private_api.h"
++    },
++    "types": [
++      {
++        "id": "AgentTabState",
++        "type": "string",
++        "enum": ["working", "needs-you", "idle"],
++        "description": "What an AI agent is doing in a tab. <code>working</code> and <code>needs-you</code> keep the tab running and painting in the background, never throttled or discarded, and show it on the tab. <code>idle</code> returns the tab to normal."
++      },
++      {
++        "id": "AgentTabStateOptions",
++        "type": "object",
++        "properties": {
++          "ttlSeconds": {
++            "type": "integer",
++            "optional": true,
++            "minimum": 1,
++            "maximum": 900,
++            "description": "How long the state lasts before the tab goes back to idle on its own, so a crashed agent can't keep a tab awake. Defaults to 120. Calling again restarts the clock."
++          }
++        }
++      }
++    ],
++    "functions": [
++      {
++        "name": "setAgentTabState",
++        "type": "function",
++        "description": "Sets an AI agent's state in a tab.",
++        "parameters": [
++          {
++            "name": "tabId",
++            "type": "integer",
++            "minimum": 0
++          },
++          {
++            "name": "state",
++            "$ref": "AgentTabState"
++          },
++          {
++            "name": "options",
++            "$ref": "AgentTabStateOptions",
++            "optional": true
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
++      }
++    ]
++  }
++]
+--- /dev/null
++++ b/chrome/browser/extensions/api/helm_private/BUILD.gn
+@@ -0,0 +1,25 @@
++# Copyright 2026 Overboard. GPL-3.0, see LICENSE.
++
++import("//extensions/buildflags/buildflags.gni")
++
++assert(enable_extensions_core)
++
++source_set("helm_private") {
++  sources = [
++    "helm_private_api.cc",
++    "helm_private_api.h",
++  ]
++
++  public_deps = [ "//extensions/browser" ]
++
++  deps = [
++    "//base",
++    "//chrome/browser/extensions",
++    "//chrome/browser/ui/tabs:tabs_public",
++    "//chrome/browser/ui/tabs/alert:tab_alert",
++    "//chrome/common/extensions/api",
++    "//components/tabs:public",
++    "//content/public/browser",
++    "//ui/gfx/geometry",
++  ]
++}
+--- /dev/null
++++ b/chrome/browser/extensions/api/helm_private/helm_private_api.h
+@@ -0,0 +1,25 @@
++// Copyright 2026 Overboard. GPL-3.0, see LICENSE.
++
++#ifndef CHROME_BROWSER_EXTENSIONS_API_HELM_PRIVATE_HELM_PRIVATE_API_H_
++#define CHROME_BROWSER_EXTENSIONS_API_HELM_PRIVATE_HELM_PRIVATE_API_H_
++
++#include "extensions/browser/extension_function.h"
++
++namespace extensions {
++
++// chrome.helmPrivate.setAgentTabState(tabId, state, options): an AI agent
++// (Helm MCP, through the Helm MCP Bridge) says what it's doing in a tab.
++// Built-in extensions only (_api_features.json, "location": "component").
++class HelmPrivateSetAgentTabStateFunction : public ExtensionFunction {
++ public:
++  DECLARE_EXTENSION_FUNCTION("helmPrivate.setAgentTabState", UNKNOWN)
++  HelmPrivateSetAgentTabStateFunction() = default;
++
++ private:
++  ~HelmPrivateSetAgentTabStateFunction() override = default;
++  ResponseAction Run() override;
++};
++
++}  // namespace extensions
++
++#endif  // CHROME_BROWSER_EXTENSIONS_API_HELM_PRIVATE_HELM_PRIVATE_API_H_
+--- /dev/null
++++ b/chrome/browser/extensions/api/helm_private/helm_private_api.cc
+@@ -0,0 +1,124 @@
++// Copyright 2026 Overboard. GPL-3.0, see LICENSE.
++
++#include "chrome/browser/extensions/api/helm_private/helm_private_api.h"
++
++#include <optional>
++
++#include "base/functional/bind.h"
++#include "base/functional/callback_helpers.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/time/time.h"
++#include "base/timer/timer.h"
++#include "chrome/browser/extensions/extension_tab_util.h"
++#include "chrome/browser/ui/tabs/alert/tab_alert_controller.h"
++#include "chrome/common/extensions/api/helm_private.h"
++#include "components/tabs/public/tab_alert.h"
++#include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_contents_user_data.h"
++#include "extensions/common/extension.h"
++#include "extensions/common/mojom/manifest.mojom-shared.h"
++#include "ui/gfx/geometry/size.h"
++
++namespace extensions {
++
++namespace {
++
++using AgentTabState = api::helm_private::AgentTabState;
++
++constexpr base::TimeDelta kDefaultTtl = base::Seconds(120);
++
++// An AI agent's state in one tab. While it is working or needs the user, the
++// tab counts as being captured (hidden): it keeps painting and running timers
++// in the background, and memory saver won't discard it. The state shows on the tab
++// as an alert. It lapses on its own after the TTL, so an agent that crashes
++// mid-task can't keep a tab awake forever.
++class HelmAgentTabState
++    : public content::WebContentsUserData<HelmAgentTabState> {
++ public:
++  // The capturer count closure holds a WeakPtr, so dropping it while the
++  // WebContents is going away is safe; the alert goes with the tab.
++  ~HelmAgentTabState() override = default;
++
++  void Set(AgentTabState state, base::TimeDelta ttl) {
++    if (state == AgentTabState::kIdle) {
++      Clear();
++      return;
++    }
++    if (!keep_awake_) {
++      keep_awake_ = GetWebContents().IncrementCapturerCount(
++          gfx::Size(), /*stay_hidden=*/true,
++          // No display wake lock: the screen may sleep while an agent works.
++          /*stay_awake=*/false, /*is_activity=*/false);
++    }
++    expiry_.Start(FROM_HERE, ttl,
++                  base::BindOnce(&HelmAgentTabState::Clear,
++                                 base::Unretained(this)));
++    ShowAlert(state == AgentTabState::kNeedsYou
++                  ? tabs::TabAlert::kActorWaitingOnUser
++                  : tabs::TabAlert::kActorAccessing);
++  }
++
++ private:
++  explicit HelmAgentTabState(content::WebContents* contents)
++      : content::WebContentsUserData<HelmAgentTabState>(*contents) {}
++  friend content::WebContentsUserData<HelmAgentTabState>;
++  WEB_CONTENTS_USER_DATA_KEY_DECL();
++
++  void Clear() {
++    expiry_.Stop();
++    keep_awake_.RunAndReset();
++    ShowAlert(tabs::TabAlert::kNone);
++  }
++
++  void ShowAlert(tabs::TabAlert alert) {
++    tabs::TabInterface* tab =
++        tabs::TabInterface::MaybeGetFromContents(&GetWebContents());
++    if (tabs::TabAlertController* alerts =
++            tab ? tabs::TabAlertController::From(tab) : nullptr) {
++      alerts->SetHelmAgentAlert(alert);
++    }
++  }
++
++  base::ScopedClosureRunner keep_awake_;
++  base::OneShotTimer expiry_;
++};
++
++WEB_CONTENTS_USER_DATA_KEY_IMPL(HelmAgentTabState);
++
++}  // namespace
++
++ExtensionFunction::ResponseAction HelmPrivateSetAgentTabStateFunction::Run() {
++  // _api_features.json already limits this to component extensions.
++  if (extension()->location() != mojom::ManifestLocation::kComponent) {
++    return RespondNow(Error("Only built-in extensions can use helmPrivate."));
++  }
++  std::optional<api::helm_private::SetAgentTabState::Params> params =
++      api::helm_private::SetAgentTabState::Params::Create(args());
++  EXTENSION_FUNCTION_VALIDATE(params);
++
++  content::WebContents* contents = nullptr;
++  if (!ExtensionTabUtil::GetTabById(params->tab_id, browser_context(),
++                                    include_incognito_information(),
++                                    &contents) ||
++      !contents) {
++    return RespondNow(
++        Error("No tab with id " + base::NumberToString(params->tab_id) + "."));
++  }
++
++  base::TimeDelta ttl = kDefaultTtl;
++  if (params->options && params->options->ttl_seconds) {
++    ttl = base::Seconds(*params->options->ttl_seconds);
++  }
++  if (params->state == AgentTabState::kIdle) {
++    if (auto* state = HelmAgentTabState::FromWebContents(contents)) {
++      state->Set(AgentTabState::kIdle, ttl);
++    }
++  } else {
++    HelmAgentTabState::GetOrCreateForWebContents(contents)->Set(params->state,
++                                                                ttl);
++  }
++  return RespondNow(NoArguments());
++}
++
++}  // namespace extensions
+--- a/chrome/browser/ui/tabs/alert/tab_alert_controller.h
++++ b/chrome/browser/ui/tabs/alert/tab_alert_controller.h
+@@ -65,6 +65,11 @@
+   // Records metrics for when a tab is closed.
+   static void RecordCloseTabMetrics(const TabAlert alert_state);
+ 
++  // Helm: an AI agent's state in this tab, from
++  // chrome.helmPrivate.setAgentTabState(). kActorAccessing means working,
++  // kActorWaitingOnUser means it needs the user, anything else clears both.
++  void SetHelmAgentAlert(TabAlert alert);
++
+   using AlertToShowChangedCallback =
+       base::RepeatingCallback<void(std::optional<TabAlert>)>;
+   base::CallbackListSubscription AddAlertToShowChangedCallback(
+--- a/chrome/browser/ui/tabs/alert/tab_alert_controller.cc
++++ b/chrome/browser/ui/tabs/alert/tab_alert_controller.cc
+@@ -209,10 +209,11 @@
+     case TabAlert::kVrPresentingInHeadset:
+       return l10n_util::GetStringUTF16(
+           IDS_TOOLTIP_TAB_ALERT_STATE_VR_PRESENTING);
++    // Helm: agents here are the user's own (Helm MCP), never Gemini.
+     case TabAlert::kActorAccessing:
++      return u"An AI agent is working in this tab";
+     case TabAlert::kActorWaitingOnUser:
+-      return l10n_util::GetStringUTF16(
+-          IDS_TOOLTIP_TAB_ALERT_STATE_ACTOR_ACCESSING);
++      return u"An AI agent needs you in this tab";
+     case TabAlert::kGlicAccessing:
+       return l10n_util::GetStringUTF16(
+           IDS_TOOLTIP_TAB_ALERT_STATE_GLIC_ACCESSING);
+@@ -469,6 +470,13 @@
+ void TabAlertController::OnGlicAccessingStateChange(bool is_accessing) {
+   ScopedAlertNotifier notifier(this);
+   UpdateAlertState(TabAlert::kGlicAccessing, is_accessing);
++}
++
++void TabAlertController::SetHelmAgentAlert(TabAlert alert) {
++  UpdateAlertState(TabAlert::kActorWaitingOnUser,
++                   alert == TabAlert::kActorWaitingOnUser);
++  UpdateAlertState(TabAlert::kActorAccessing,
++                   alert == TabAlert::kActorAccessing);
+ }
+ 
+ void TabAlertController::OnActorTabIndicatorStateChanged(
+--- a/chrome/app/actor_strings.grdp
++++ b/chrome/app/actor_strings.grdp
+@@ -63,10 +63,10 @@
+     </message>
+   </if>
+   <if expr="not is_android">
+-    <message name="IDS_TAB_AX_LABEL_ACTOR_ACCESSING" is_accessibility_with_no_ui="true" desc="Accessibility label text, when the Gemini is working on tab">
++    <message name="IDS_TAB_AX_LABEL_ACTOR_ACCESSING" is_accessibility_with_no_ui="true" desc="Accessibility label text, when an AI agent is working in the tab">
+       <ph name="WINDOW_TITLE">
+         $1<ex>Wikipedia</ex>
+-      </ph> - Gemini is working on your task...
++      </ph> - An AI agent is using this tab
+     </message>
+   </if>
+   <message name="IDS_ACTOR_PIP_WORKING_STATUS" desc="Status text shown in Picture-in-Picture when the actor is actively performing a task." formatter_data="android_java">

@@ -1,0 +1,187 @@
+--- a/chrome/common/extensions/api/search.idl
++++ b/chrome/common/extensions/api/search.idl
+@@ -52,6 +52,37 @@
+ 
+   callback GetDefaultCallback = void(DefaultEngine engine);
+ 
++  // Helm: one engine from the list in Settings > Search engine.
++  dictionary SearchEngine {
++    // Pass this to setDefault().
++    DOMString id;
++
++    // The engine's display name, such as "Google".
++    DOMString name;
++
++    // The engine's keyword, such as "google.com".
++    DOMString keyword;
++
++    // Results URL with <code>%s</code> where the search text goes.
++    DOMString searchUrl;
++
++    // The built-in engine's ID, or 0 for an engine the user or a site added.
++    long prepopulateId;
++
++    // Whether this is the engine Helm searches with now.
++    boolean isDefault;
++
++    // Whether setDefault() can pick this engine.
++    boolean canBeDefault;
++
++    // A site search you turned on (a shortcut such as "@yt"), not one of the
++    // search engines Settings offers as the default.
++    boolean siteSearch;
++  };
++
++  callback ListEnginesCallback = void(SearchEngine[] engines);
++  callback SetDefaultCallback = void();
++
+   interface Functions {
+     // Used to query the default search provider.
+     // In case of an error,
+@@ -62,5 +93,13 @@
+ 
+     // Helm: returns the default search engine. Built-in extensions only.
+     static void getDefault(GetDefaultCallback callback);
++
++    // Helm: lists the search engines and the site searches you turned on, as
++    // Settings shows them. Built-in extensions only.
++    static void listEngines(ListEnginesCallback callback);
++
++    // Helm: makes the engine with this <code>id</code> (from listEngines())
++    // the default. Built-in extensions only.
++    static void setDefault(DOMString id, optional SetDefaultCallback callback);
+   };
+ };
+--- a/chrome/common/extensions/api/_api_features.json
++++ b/chrome/common/extensions/api/_api_features.json
+@@ -784,6 +784,16 @@
+     "contexts": ["privileged_extension"]
+   },
+   "search.getDefault": {
++    "dependencies": ["permission:search"],
++    "contexts": ["privileged_extension"],
++    "location": "component"
++  },
++  "search.listEngines": {
++    "dependencies": ["permission:search"],
++    "contexts": ["privileged_extension"],
++    "location": "component"
++  },
++  "search.setDefault": {
+     "dependencies": ["permission:search"],
+     "contexts": ["privileged_extension"],
+     "location": "component"
+--- a/chrome/browser/extensions/api/search/search_api.h
++++ b/chrome/browser/extensions/api/search/search_api.h
+@@ -36,6 +36,28 @@
+   ResponseAction Run() override;
+ };
+ 
++// Helm: chrome.search.listEngines() and setDefault(), for Helm's own
++// components (the Helm MCP Bridge lets AI agents pick the engine).
++class SearchListEnginesFunction : public ExtensionFunction {
++ public:
++  DECLARE_EXTENSION_FUNCTION("search.listEngines", UNKNOWN)
++  SearchListEnginesFunction() = default;
++
++ private:
++  ~SearchListEnginesFunction() override = default;
++  ResponseAction Run() override;
++};
++
++class SearchSetDefaultFunction : public ExtensionFunction {
++ public:
++  DECLARE_EXTENSION_FUNCTION("search.setDefault", UNKNOWN)
++  SearchSetDefaultFunction() = default;
++
++ private:
++  ~SearchSetDefaultFunction() override = default;
++  ResponseAction Run() override;
++};
++
+ }  // namespace extensions
+ 
+ #endif  // CHROME_BROWSER_EXTENSIONS_API_SEARCH_SEARCH_API_H_
+--- a/chrome/browser/extensions/api/search/search_api.cc
++++ b/chrome/browser/extensions/api/search/search_api.cc
+@@ -249,6 +249,80 @@
+   }
+   return RespondNow(
+       ArgumentList(api::search::GetDefault::Results::Create(result)));
++}
++
++ExtensionFunction::ResponseAction SearchListEnginesFunction::Run() {
++  if (extension()->location() != mojom::ManifestLocation::kComponent) {
++    return RespondNow(Error("Only built-in extensions can list engines."));
++  }
++  TemplateURLService* url_service = TemplateURLServiceFactory::GetForProfile(
++      Profile::FromBrowserContext(browser_context()));
++  if (!url_service || !url_service->loaded()) {
++    if (url_service) {
++      url_service->Load();
++    }
++    return RespondNow(Error("Search engines are still loading."));
++  }
++  const TemplateURL* default_engine = url_service->GetDefaultSearchProvider();
++  const SearchTermsData& search_terms_data = url_service->search_terms_data();
++  std::vector<api::search::SearchEngine> engines;
++  for (TemplateURL* engine : url_service->GetTemplateURLs()) {
++    // What Settings lists: search engines plus site searches the user turned
++    // on. Not @tabs or @history, and not the thousands of inactive shortcuts.
++    const bool in_defaults = url_service->ShowInDefaultList(engine);
++    if (url_service->HiddenFromLists(engine) ||
++        !(in_defaults || url_service->ShowInActivesList(engine)) ||
++        engine->starter_pack_id() !=
++            template_url_starter_pack_data::StarterPackId::kNone ||
++        !engine->url_ref().SupportsReplacement(search_terms_data)) {
++      continue;
++    }
++    api::search::SearchEngine& item = engines.emplace_back();
++    item.id = base::NumberToString(engine->id().GetUnsafeValue());
++    item.name = base::UTF16ToUTF8(engine->short_name());
++    item.keyword = base::UTF16ToUTF8(engine->keyword());
++    item.search_url = HelmTemplate(engine->url_ref(), search_terms_data);
++    item.prepopulate_id = engine->prepopulate_id();
++    item.is_default = engine == default_engine;
++    item.site_search = !in_defaults;
++    item.can_be_default = !url_service->is_default_search_managed() &&
++                          url_service->CanMakeDefault(engine);
++  }
++  return RespondNow(
++      ArgumentList(api::search::ListEngines::Results::Create(engines)));
+ }
+ 
++ExtensionFunction::ResponseAction SearchSetDefaultFunction::Run() {
++  if (extension()->location() != mojom::ManifestLocation::kComponent) {
++    return RespondNow(Error("Only built-in extensions can set the engine."));
++  }
++  std::optional<api::search::SetDefault::Params> params =
++      api::search::SetDefault::Params::Create(args());
++  EXTENSION_FUNCTION_VALIDATE(params);
++  int64_t id = 0;
++  if (!base::StringToInt64(params->id, &id)) {
++    return RespondNow(Error("Unknown search engine id."));
++  }
++  TemplateURLService* url_service = TemplateURLServiceFactory::GetForProfile(
++      Profile::FromBrowserContext(browser_context()));
++  if (!url_service || !url_service->loaded()) {
++    return RespondNow(Error("Search engines are still loading."));
++  }
++  if (url_service->is_default_search_managed()) {
++    return RespondNow(Error("An administrator sets the search engine."));
++  }
++  for (TemplateURL* engine : url_service->GetTemplateURLs()) {
++    if (engine->id().GetUnsafeValue() != id) {
++      continue;
++    }
++    if (!url_service->CanMakeDefault(engine)) {
++      return RespondNow(Error("This engine can't be the default."));
++    }
++    url_service->SetUserSelectedDefaultSearchProvider(
++        engine, search_engines::ChoiceMadeLocation::kSearchSettings);
++    return RespondNow(NoArguments());
++  }
++  return RespondNow(Error("Unknown search engine id."));
++}
++
+ }  // namespace extensions

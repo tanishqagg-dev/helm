@@ -1,0 +1,48 @@
+--- a/third_party/blink/renderer/core/inspector/inspector_dom_snapshot_agent.cc
++++ b/third_party/blink/renderer/core/inspector/inspector_dom_snapshot_agent.cc
+@@ -9,6 +9,7 @@
+ #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+ #include "third_party/blink/renderer/core/css/css_computed_style_declaration.h"
+ #include "third_party/blink/renderer/core/css/parser/css_property_parser.h"
++#include "third_party/blink/renderer/core/display_lock/display_lock_document_state.h"
+ #include "third_party/blink/renderer/core/dom/attribute.h"
+ #include "third_party/blink/renderer/core/dom/attribute_collection.h"
+ #include "third_party/blink/renderer/core/dom/character_data.h"
+@@ -172,6 +173,24 @@
+   Vector<int> path_to_current_node_;
+ };
+ 
++// Helm: content under a display lock (content-visibility, hidden=until-found,
++// closed <details>) keeps stale style until something forces it. Bring it up
++// to date the way getComputedStyle() does, so the snapshot reports real
++// styles instead of tripping BuildStylesForNode's clean-style check.
++void UpdateDisplayLockedStyles(Document& document) {
++  if (!document.GetDisplayLockDocumentState().LockedDisplayLockCount()) {
++    return;
++  }
++  for (Node& node : FlatTreeTraversal::DescendantsOf(document)) {
++    auto* element = DynamicTo<Element>(node);
++    if (element &&
++        document.NeedsLayoutTreeUpdateForNodeIncludingDisplayLocked(*element)) {
++      document.UpdateStyleAndLayoutTreeForElement(
++          element, DocumentUpdateReason::kInspector);
++    }
++  }
++}
++
+ }  // namespace
+ 
+ // Returns |layout_object|'s bounding box in document coordinates.
+@@ -294,6 +313,12 @@
+   auto* main_window = inspected_frames_->Root()->DomWindow();
+   if (!main_window)
+     return protocol::Response::ServerError("Document is not available");
++
++  for (LocalFrame* frame : *inspected_frames_) {
++    if (Document* document = frame->GetDocument()) {
++      UpdateDisplayLockedStyles(*document);
++    }
++  }
+ 
+   // Update layout before traversal of document so that we inspect a
+   // current and consistent state of all trees.

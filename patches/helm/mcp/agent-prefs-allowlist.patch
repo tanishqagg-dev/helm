@@ -1,0 +1,30 @@
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -255,7 +255,27 @@
+   (*s_allowlist)["helm.ui.corner_style"] = settings_api::PrefType::kNumber;
+   // Helm: the compact sidebar (vertical tabs with the toolbar inside).
+   (*s_allowlist)["helium.helm.look.compact"] =
++      settings_api::PrefType::kBoolean;
++  // Helm: the rest of Helm's own prefs, so settings pages and AI agents (Helm
++  // MCP) can read and change them like every other setting.
++  (*s_allowlist)["helium.helm.look.vertical_tabs"] =
++      settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.helm.look.ntp_glow"] =
++      settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.helm.features.command_bar"] =
++      settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.helm.features.autoclean"] =
++      settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.helm.features.auto_pip"] =
+       settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.helm.ai.client"] = settings_api::PrefType::kString;
++  // Helm: "Let AI agents control Helm". Chromium's chrome://inspect switch
++  // (local state): starts the DevTools server in per-connection approval mode.
++  (*s_allowlist)[::prefs::kDevToolsRemoteDebuggingEnabled] =
++      settings_api::PrefType::kBoolean;
++  // Helm: the AI agents that may connect without asking (Settings > System
++  // lists them and removes them; the token hashes are never shown).
++  (*s_allowlist)["helm.agents.trusted"] = settings_api::PrefType::kList;
+ 
+   // Miscellaneous
+   (*s_allowlist)[::embedder_support::kAlternateErrorPagesEnabled] =
