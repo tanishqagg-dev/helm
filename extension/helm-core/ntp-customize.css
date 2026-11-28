@@ -62,6 +62,8 @@
 .swatches input:focus-visible + .swatch .preview { outline: 2px solid var(--accent); outline-offset: 4px; }
 .preview.solid { background: linear-gradient(135deg, var(--solid-dark) 62%, var(--solid-light) 62%); }
 [data-theme="light"] .preview.solid { background: linear-gradient(135deg, var(--solid-light) 62%, var(--solid-dark) 62%); }
+.swatches.icons { grid-template-columns: repeat(3, 1fr); }
+.preview.app-icon { width: 60px; height: 60px; margin: 0 auto; border-radius: 15px; background-size: 124%; background-color: transparent; }
 .preview.add { display: grid; place-items: center; color: var(--box-text-2); background: var(--row-active); }
 .swatch.upload:hover .preview.add { color: var(--box-text); }
 .swatch.upload:focus-visible { outline: none; }

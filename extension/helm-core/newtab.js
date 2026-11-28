@@ -4,7 +4,7 @@
 import { GLOW_PALETTES, glowSwatches, mountGlow } from './glow.js'
 import { icon } from './icons.js'
 import { animate, installSprings, reduced, ringColors } from './motion.js'
-import { getPhoto, load, mirrored, onChange, save, scrimAlpha, themeFor } from './ntp-settings.js'
+import { getPhoto, load, mirrored, onChange, refreshBrowserEngine, save, scrimAlpha, themeFor } from './ntp-settings.js'
 import { mountSearch } from './ntp-search.js'
 import { mountTiles } from './ntp-tiles.js'
 
@@ -349,6 +349,12 @@ onChange(change => {
   if (change.settings && JSON.stringify(change.settings) !== JSON.stringify(settings)) apply(change.settings)
   else if (change.shortcuts) tiles.render()
 })
+// Helm's search engine can change in Settings while this tab sits in the
+// background, so ask again whenever the page comes back.
+const checkEngine = () => refreshBrowserEngine().then(changed => changed && search.update())
+checkEngine()
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkEngine())
+addEventListener('pageshow', event => event.persisted && checkEngine())
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
   if (settings.theme === 'system') apply({ ...settings }, { tilesToo: false })
 })

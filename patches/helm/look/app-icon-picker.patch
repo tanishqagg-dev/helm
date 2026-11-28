@@ -1,0 +1,120 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -157,6 +157,8 @@
+   registry->RegisterBooleanPref("helium.helm.look.vertical_tabs", true);
+   registry->RegisterBooleanPref("helium.helm.look.compact", false);
+   registry->RegisterBooleanPref("helium.helm.look.ntp_glow", true);
++  // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
++  registry->RegisterStringPref("helium.helm.look.app_icon", "glow");
+ 
+   registry->RegisterBooleanPref(prefs::kHomePageIsNewTabPage, true,
+                                 pref_registration_flags);
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -239,6 +239,9 @@
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)[::prefs::kHeliumNativeFrameMaterials] =
+       settings_api::PrefType::kBoolean;
++  // Helm: the app icon, set from the new tab page's Customize panel.
++  (*s_allowlist)["helium.helm.look.app_icon"] =
++      settings_api::PrefType::kString;
+ 
+   // Miscellaneous
+   (*s_allowlist)[::embedder_support::kAlternateErrorPagesEnabled] =
+--- a/chrome/common/extensions/api/_permission_features.json
++++ b/chrome/common/extensions/api/_permission_features.json
+@@ -892,6 +892,16 @@
+     "location": "component",
+     // "desktop_android" is not supported.
+     "platforms": ["chromeos", "linux", "mac", "win"]
++  },
++  {
++    // Helm Core: its new tab page sets Helm's look prefs (the app icon).
++    "channel": "stable",
++    "extension_types": ["extension"],
++    "location": "component",
++    "platforms": ["linux", "mac", "win"],
++    "allowlist": [
++      "58D7FD8DB1A6C93E46508A647B82C3AC1978EE9F"  // Helm Core
++    ]
+   },
+   {
+     // TODO(devlin): Remove these entries. Unfortunately, this causes a bit of
+--- a/chrome/browser/app_controller_mac.mm
++++ b/chrome/browser/app_controller_mac.mm
+@@ -125,6 +125,7 @@
+ #include "components/enterprise/browser/controller/chrome_browser_cloud_management_controller.h"
+ #include "components/handoff/handoff_manager.h"
+ #include "components/handoff/handoff_utility.h"
++#include "components/helm_core/resources/grit/helm_core_resources.h"
+ #include "components/keep_alive_registry/keep_alive_registry.h"
+ #include "components/keep_alive_registry/keep_alive_types.h"
+ #include "components/keep_alive_registry/scoped_keep_alive.h"
+@@ -144,6 +145,7 @@
+ #import "ui/base/cocoa/nsmenuitem_additions.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/l10n/l10n_util_mac.h"
++#include "ui/base/resource/resource_bundle.h"
+ #include "ui/base/window_open_disposition.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/color/color_provider_manager.h"
+@@ -154,6 +156,39 @@
+ #include "url/gurl.h"
+ 
+ namespace {
++
++// Helm: the app icon picked in the new tab page's Customize panel. "glow" (or
++// anything unknown) is the icon in the app bundle. macOS shows the pick in the
++// Dock and the app switcher while Helm runs.
++constexpr char kHelmAppIconPref[] = "helium.helm.look.app_icon";
++
++void HelmApplyAppIcon(Profile* profile) {
++  static constexpr struct {
++    const char* name;
++    int resource_id;
++  } kIcons[] = {
++      {"midnight", IDR_HELM_CORE_APP_ICONS_MIDNIGHT_WEBP},
++      {"paper", IDR_HELM_CORE_APP_ICONS_PAPER_WEBP},
++      {"ember", IDR_HELM_CORE_APP_ICONS_EMBER_WEBP},
++      {"ocean", IDR_HELM_CORE_APP_ICONS_OCEAN_WEBP},
++      {"mono", IDR_HELM_CORE_APP_ICONS_MONO_WEBP},
++  };
++  const std::string& picked = profile->GetPrefs()->GetString(kHelmAppIconPref);
++  NSImage* image = nil;
++  for (const auto& icon : kIcons) {
++    if (picked == icon.name) {
++      std::string bytes =
++          ui::ResourceBundle::GetSharedInstance().LoadDataResourceString(
++              icon.resource_id);
++      image = [[NSImage alloc]
++          initWithData:[NSData dataWithBytes:bytes.data()
++                                      length:bytes.size()]];
++      break;
++    }
++  }
++  // nil puts back the bundle's icon.
++  NSApp.applicationIconImage = image;
++}
+ 
+ // True while AppController is calling chrome::NewEmptyWindow(). We need a
+ // global flag here, analogue to StartupBrowserCreator::InProcessStartup()
+@@ -2330,6 +2365,9 @@
+   _profilePrefRegistrar = std::make_unique<PrefChangeRegistrar>();
+   _profilePrefRegistrar->Init(_lastProfile->GetPrefs());
+   _profilePrefRegistrar->Add(
++      kHelmAppIconPref, base::BindRepeating(&HelmApplyAppIcon, _lastProfile));
++  HelmApplyAppIcon(_lastProfile);
++  _profilePrefRegistrar->Add(
+       policy::policy_prefs::kIncognitoModeAvailability,
+       base::BindRepeating(&chrome::BrowserCommandController::
+                               UpdateSharedCommandsForIncognitoAvailability,
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1840,6 +1840,7 @@
+     deps += [
+       ":app_controller_mac",
+       ":chrome_browser_application_mac",
++      "//components/helm_core",
+       ":chrome_browser_main_mac",
+       ":fullscreen",
+       ":global_keyboard_shortcuts_mac",

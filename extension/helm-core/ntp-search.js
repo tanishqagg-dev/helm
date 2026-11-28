@@ -1,14 +1,14 @@
 // The search box: suggestions while typing, the keyboard, and search by image.
 //
-// Text goes to the engine picked in Customize (Google by default), addresses
-// open directly. Images go to Google Lens whatever the engine: paste one
+// Text goes to Helm's search engine (Google unless you change it in Settings),
+// or to the one picked in Customize for this page; addresses open directly. Images go to Google Lens whatever the engine: paste one
 // (Cmd+V, anywhere on the page), drop one, pick one with the camera button,
 // or paste an image link. Nothing about an image leaves the Mac until Enter;
 // then it is a normal top-level form POST in this tab, the same request
 // Chromium's own "Search image with Google Lens" sends.
 import { icon } from './icons.js'
 import { animate, hoverPill, reduced, ring as makeRing, stagger } from './motion.js'
-import { ENGINES } from './ntp-settings.js'
+import { engineFor } from './ntp-settings.js'
 import { addressFor, faviconFor, hostOf } from './site.js'
 
 const LENS_UPLOAD = 'https://lens.google.com/v3/upload'
@@ -111,9 +111,9 @@ export function mountSearch({ getSettings, localSites, announce, onFocus = () =>
 
   // ------------------------------------------------------------ placeholder
   function placeholder() {
-    const engine = ENGINES[getSettings().engine]
+    const engine = engineFor(getSettings())
     const text = attachment ? 'Add words to your search'
-      : engine.search ? `Search ${engine.name} or type a URL` : 'Search the web or type a URL'
+      : `Search ${engine.name} or type a URL`
     input.placeholder = text
     input.setAttribute('aria-label', attachment ? 'Add words to your image search' : text)
   }
@@ -236,9 +236,9 @@ export function mountSearch({ getSettings, localSites, announce, onFocus = () =>
 
   async function fetchSuggestions(text) {
     const settings = getSettings()
-    const engine = ENGINES[settings.engine]
+    const engine = engineFor(settings)
     if (!settings.suggest || !engine.suggest) return []
-    const key = `${settings.engine}\n${text}`
+    const key = `${engine.name}\n${text}`
     if (cache.has(key)) return cache.get(key)
     inflight?.abort()
     const controller = new AbortController()
@@ -308,7 +308,7 @@ export function mountSearch({ getSettings, localSites, announce, onFocus = () =>
     location.assign(url)
   }
   function search(text) {
-    const engine = ENGINES[getSettings().engine]
+    const engine = engineFor(getSettings())
     if (engine.search) return navigate(engine.search(text))
     busy(true)
     ring.flash()

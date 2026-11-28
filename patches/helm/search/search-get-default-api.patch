@@ -1,0 +1,154 @@
+--- a/chrome/common/extensions/api/search.idl
++++ b/chrome/common/extensions/api/search.idl
+@@ -31,6 +31,27 @@
+ 
+   callback QueryCallback = void();
+ 
++  // Helm: the engine the browser searches with, so built-in pages can match it.
++  dictionary DefaultEngine {
++    // The engine's display name, such as "Google".
++    DOMString name;
++
++    // The engine's keyword, such as "google.com".
++    DOMString keyword;
++
++    // Results URL with <code>%s</code> where the search text goes.
++    DOMString searchUrl;
++
++    // Suggestions URL with <code>%s</code> where the search text goes, if the
++    // engine has one.
++    DOMString? suggestUrl;
++
++    // The built-in engine's ID, or 0 for an engine the user added.
++    long prepopulateId;
++  };
++
++  callback GetDefaultCallback = void(DefaultEngine engine);
++
+   interface Functions {
+     // Used to query the default search provider.
+     // In case of an error,
+@@ -38,5 +59,8 @@
+     static void query(
+         QueryInfo queryInfo,
+         optional QueryCallback callback);
++
++    // Helm: returns the default search engine. Built-in extensions only.
++    static void getDefault(GetDefaultCallback callback);
+   };
+ };
+--- a/chrome/common/extensions/api/_api_features.json
++++ b/chrome/common/extensions/api/_api_features.json
+@@ -783,6 +783,11 @@
+     "dependencies": ["permission:search"],
+     "contexts": ["privileged_extension"]
+   },
++  "search.getDefault": {
++    "dependencies": ["permission:search"],
++    "contexts": ["privileged_extension"],
++    "location": "component"
++  },
+   "sessions": {
+     "dependencies": ["permission:sessions"],
+     "contexts": ["privileged_extension"]
+--- a/chrome/browser/extensions/api/search/search_api.h
++++ b/chrome/browser/extensions/api/search/search_api.h
+@@ -25,6 +25,17 @@
+   void OnNavigate();
+ };
+ 
++// Helm: lets built-in pages (the new tab page) follow the browser's engine.
++class SearchGetDefaultFunction : public ExtensionFunction {
++ public:
++  DECLARE_EXTENSION_FUNCTION("search.getDefault", UNKNOWN)
++  SearchGetDefaultFunction() = default;
++
++ private:
++  ~SearchGetDefaultFunction() override = default;
++  ResponseAction Run() override;
++};
++
+ }  // namespace extensions
+ 
+ #endif  // CHROME_BROWSER_EXTENSIONS_API_SEARCH_SEARCH_API_H_
+--- a/chrome/browser/extensions/api/search/search_api.cc
++++ b/chrome/browser/extensions/api/search/search_api.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/extensions/api/search/search_api.h"
+ 
+ #include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
+ #include "base/strings/stringprintf.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/extensions/extension_tab_util.h"
+@@ -15,11 +16,15 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/common/extensions/api/search.h"
++#include "components/search_engines/template_url.h"
++#include "components/search_engines/template_url_service.h"
+ #include "components/search_engines/util.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/web_contents.h"
+ #include "extensions/browser/api/constants.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "extensions/common/extension.h"
++#include "extensions/common/mojom/manifest.mojom-shared.h"
+ #include "ui/base/page_transition_types.h"
+ #include "ui/base/window_open_disposition.h"
+ 
+@@ -196,4 +201,54 @@
+   Respond(NoArguments());
+ }
+ 
++namespace {
++
++// Stands in for the search text, then becomes %s. Letters only, so URL
++// encoding leaves it as it is.
++constexpr char kHelmQuery[] = "HELMQUERYTEXT";
++constexpr char16_t kHelmQuery16[] = u"HELMQUERYTEXT";
++
++// The engine's URL for the stand-in text, with %s where the text goes.
++std::string HelmTemplate(const TemplateURLRef& ref,
++                         const SearchTermsData& search_terms_data) {
++  std::string url = ref.ReplaceSearchTerms(
++      TemplateURLRef::SearchTermsArgs(kHelmQuery16),
++      search_terms_data);
++  base::ReplaceSubstringsAfterOffset(&url, 0, kHelmQuery, "%s");
++  return url;
++}
++
++}  // namespace
++
++ExtensionFunction::ResponseAction SearchGetDefaultFunction::Run() {
++  // _api_features.json already limits this to component extensions.
++  if (extension()->location() != mojom::ManifestLocation::kComponent) {
++    return RespondNow(Error("Only built-in extensions can read the engine."));
++  }
++
++  TemplateURLService* url_service = TemplateURLServiceFactory::GetForProfile(
++      Profile::FromBrowserContext(browser_context()));
++  const TemplateURL* engine =
++      url_service ? url_service->GetDefaultSearchProvider() : nullptr;
++  if (!engine) {
++    return RespondNow(Error("Missing default search provider."));
++  }
++  const SearchTermsData& search_terms_data = url_service->search_terms_data();
++  if (!engine->url_ref().SupportsReplacement(search_terms_data)) {
++    return RespondNow(Error("The default search provider has no search URL."));
++  }
++
++  api::search::DefaultEngine result;
++  result.name = base::UTF16ToUTF8(engine->short_name());
++  result.keyword = base::UTF16ToUTF8(engine->keyword());
++  result.prepopulate_id = engine->prepopulate_id();
++  result.search_url = HelmTemplate(engine->url_ref(), search_terms_data);
++  if (engine->suggestions_url_ref().SupportsReplacement(search_terms_data)) {
++    result.suggest_url =
++        HelmTemplate(engine->suggestions_url_ref(), search_terms_data);
++  }
++  return RespondNow(
++      ArgumentList(api::search::GetDefault::Results::Create(result)));
++}
++
+ }  // namespace extensions

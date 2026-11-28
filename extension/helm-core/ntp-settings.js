@@ -12,7 +12,7 @@ export const DEFAULTS = Object.freeze({
   shortcuts: true,
   source: 'top',        // 'top' (most visited) | 'custom' (my shortcuts)
   rows: 1,              // 1 | 2
-  engine: 'google',     // key of ENGINES
+  engine: 'default',    // key of ENGINES; 'default' follows Helm's search engine
   suggest: true,        // fetch suggestions while typing
   clock: false,         // clock and greeting
   boat: true,           // the Paper Boat
@@ -29,6 +29,9 @@ export const SOLIDS = {
 }
 
 export const ENGINES = {
+  // Helm's own search engine (Settings > Search engine). Its name and URLs come
+  // from chrome.search.getDefault, which only Helm has; see browserEngine().
+  default: { name: 'Same as Helm', search: null, suggest: null },
   google: {
     name: 'Google',
     search: q => `https://www.google.com/search?q=${encodeURIComponent(q)}`,
@@ -49,10 +52,50 @@ export const ENGINES = {
     search: q => `https://search.brave.com/search?q=${encodeURIComponent(q)}`,
     suggest: q => `https://search.brave.com/api/suggest?q=${encodeURIComponent(q)}`
   },
-  // chrome.search.query: whatever engine the browser is set to. Its suggest
-  // endpoint is not exposed to extensions, so this one has no suggestions.
-  default: { name: 'Browser default', search: null, suggest: null }
 }
+
+// ------------------------------------------------------------ Helm's engine
+//
+// chrome.search.getDefault (a Helm addition, built-in extensions only) gives
+// the engine's name and its URLs with %s for the text. The last answer is kept
+// in localStorage so the placeholder is right on the first paint; until the
+// first answer, it is Google, Helm's default. Searches still go through
+// chrome.search.query, so the browser builds the exact request.
+const ENGINE_MIRROR = 'helm.engine'
+const fill = (template, q) => template.replace('%s', encodeURIComponent(q))
+
+function engineFrom(info) {
+  if (!info?.name || !info.searchUrl) return null
+  return {
+    name: info.name,
+    keyword: info.keyword || '',
+    search: null,
+    suggest: info.suggestUrl ? q => fill(info.suggestUrl, q) : null,
+    info
+  }
+}
+
+let helmEngine = (() => {
+  try { return engineFrom(JSON.parse(localStorage.getItem(ENGINE_MIRROR) || 'null')) } catch { return null }
+})() || { ...ENGINES.google, search: null, info: null }
+
+export const browserEngine = () => helmEngine
+
+// Asks the browser again; true if the engine changed. Without the API (Helm
+// Core loaded into another Chromium) the guess stays as it is.
+export async function refreshBrowserEngine() {
+  if (typeof chrome.search?.getDefault !== 'function') return false
+  let next = null
+  try { next = engineFrom(await chrome.search.getDefault()) } catch {}
+  if (!next) return false
+  const changed = JSON.stringify(next.info) !== JSON.stringify(helmEngine.info)
+  helmEngine = next
+  try { localStorage.setItem(ENGINE_MIRROR, JSON.stringify(next.info)) } catch {}
+  return changed
+}
+
+// The engine a search box uses for these settings.
+export const engineFor = settings => settings.engine === 'default' ? helmEngine : ENGINES[settings.engine]
 
 const KEY = 'ntp'
 const MIRROR = 'helm.ntp'

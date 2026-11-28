@@ -4,7 +4,7 @@
 import { glowSwatches } from './glow.js'
 import { icon } from './icons.js'
 import { animate, reduced, stagger } from './motion.js'
-import { DEFAULTS, ENGINES, SOLIDS, deletePhoto, getPhoto, preparePhoto, putPhoto, reset, themeFor } from './ntp-settings.js'
+import { DEFAULTS, ENGINES, SOLIDS, browserEngine, deletePhoto, engineFor, getPhoto, preparePhoto, putPhoto, reset, themeFor } from './ntp-settings.js'
 
 const GLOWS = [['helm', 'Helm'], ['ocean', 'Ocean'], ['sunset', 'Sunset'], ['mono', 'Mono']]
 
@@ -57,6 +57,11 @@ function toggle(label, detail, checked, onFlip) {
     input)
 }
 
+// The app icon is a browser pref, not a page setting: Helm lets Helm Core
+// write it through chrome.settingsPrivate, and macOS shows it in the Dock.
+const APP_ICON_PREF = 'helium.helm.look.app_icon'
+const APP_ICONS = [['glow', 'Glow'], ['midnight', 'Midnight'], ['paper', 'Paper'], ['ember', 'Ember'], ['ocean', 'Ocean'], ['mono', 'Mono']]
+
 export function mountCustomize({ getSettings, change, apply, photoChanged, setScrims, tiles, button }) {
   const ready = loadStyles()
   const panel = el('aside', { class: 'panel', role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': 'cz-title', hidden: true })
@@ -72,6 +77,11 @@ export function mountCustomize({ getSettings, change, apply, photoChanged, setSc
   const fileInput = el('input', { type: 'file', accept: 'image/*', hidden: true })
   panel.append(fileInput)
 
+  const appIcon = { available: typeof chrome.settingsPrivate?.getPref === 'function', value: 'glow' }
+  const appIconReady = appIcon.available
+    ? chrome.settingsPrivate.getPref(APP_ICON_PREF).then(pref => { appIcon.value = pref?.value || 'glow' }).catch(() => { appIcon.available = false })
+    : Promise.resolve()
+
   let swatchCache = { theme: '', urls: [] }
   let busyPhoto = false
   let photoRecord = null
@@ -86,11 +96,33 @@ export function mountCustomize({ getSettings, change, apply, photoChanged, setSc
   async function render() {
     const s = getSettings()
     const theme = themeFor(s)
-    const [previews, photo] = await Promise.all([glowPreviews(theme), getPhoto()])
+    const [previews, photo] = await Promise.all([glowPreviews(theme), getPhoto(), appIconReady])
     photoRecord = photo
     const focusedId = document.activeElement?.id
     const scrollTop = body.scrollTop
     const pick = async patch => { await change(patch); render() }
+
+    // App icon
+    let appIconSection = null
+    if (appIcon.available) {
+      const icons = el('div', { class: 'swatches icons', role: 'radiogroup', 'aria-label': 'App icon' })
+      for (const [key, name] of APP_ICONS) {
+        const id = `cz-icon-${key}`
+        const input = el('input', { type: 'radio', name: 'cz-icon', id, value: key })
+        input.checked = appIcon.value === key
+        input.addEventListener('change', async () => {
+          if (!input.checked) return
+          appIcon.value = key
+          await chrome.settingsPrivate.setPref(APP_ICON_PREF, key).catch(() => {})
+          render()
+        })
+        icons.append(input, el('label', { for: id, class: 'swatch', title: name },
+          el('span', { class: 'preview app-icon', style: `background-image:url("app-icons/${key}.webp")` }),
+          el('span', { class: 'name' }, name)))
+      }
+      appIconSection = el('section', {}, el('h3', {}, 'App icon'), icons,
+        el('p', { class: 'note' }, 'Shows in the Dock and the app switcher while Helm is open.'))
+    }
 
     // Appearance
     const appearance = el('section', {},
@@ -175,13 +207,17 @@ export function mountCustomize({ getSettings, change, apply, photoChanged, setSc
       const input = el('input', { type: 'radio', name: 'cz-engine', id, value: key })
       input.checked = s.engine === key
       input.addEventListener('change', () => input.checked && pick({ engine: key }))
-      engines.append(el('div', { class: 'radio' }, input, el('label', { for: id }, engine.name,
-        key === 'default' ? el('span', { class: 'detail' }, 'The engine set in Helm’s settings') : null)))
+      const follows = key === 'default'
+      engines.append(el('div', { class: 'radio' }, input, el('label', { for: id },
+        follows ? `Same as Helm (${browserEngine().name})` : engine.name,
+        el('span', { class: 'detail' }, follows ? 'Follows Settings › Search engine' : 'This page only'))))
     }
-    const engine = ENGINES[s.engine]
+    const engine = engineFor(s)
     const search = el('section', {}, el('h3', {}, 'Search engine'), engines,
+      el('div', { class: 'buttons' },
+        el('button', { type: 'button', class: 'pill', onclick: () => chrome.tabs.create({ url: 'chrome://settings/search' }) }, 'Change Helm’s engine')),
       el('p', { class: 'note' }, 'Searching with an image always uses Google Lens.'),
-      toggle('Suggestions while typing', engine.suggest ? `Sends what you type to ${engine.name}, without cookies` : 'Not available for the browser default',
+      toggle('Suggestions while typing', engine.suggest ? `Sends what you type to ${engine.name}, without cookies` : `${engine.name} has no suggestions`,
         s.suggest, on => pick({ suggest: on })))
 
     // Page
@@ -195,7 +231,7 @@ export function mountCustomize({ getSettings, change, apply, photoChanged, setSc
       const thumb = group.querySelector('.seg-thumb')
       thumbs.set(group.dataset.name, thumb.getBoundingClientRect())
     }
-    body.replaceChildren(appearance, background, shortcuts, search, page)
+    body.replaceChildren(...[appIconSection, appearance, background, shortcuts, search, page].filter(Boolean))
     body.scrollTop = scrollTop
     placeThumbs()
     const same = focusedId && document.getElementById(focusedId)

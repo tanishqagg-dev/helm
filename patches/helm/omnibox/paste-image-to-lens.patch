@@ -1,0 +1,203 @@
+--- a/chrome/browser/ui/tab_contents/core_tab_helper.h
++++ b/chrome/browser/ui/tab_contents/core_tab_helper.h
+@@ -17,6 +17,7 @@
+ #include "content/public/browser/web_contents_observer.h"
+ #include "mojo/public/cpp/bindings/associated_remote.h"
+ #include "ui/base/unowned_user_data/scoped_unowned_user_data.h"
++#include "ui/base/window_open_disposition.h"
+ #include "ui/gfx/geometry/size.h"
+ #include "ui/gfx/image/image.h"
+ #include "url/gurl.h"
+@@ -102,6 +103,11 @@
+   // the request will open in side panel instead of a new tab.
+   void SearchByImage(const gfx::Image& image);
+ 
++  // Helm: searches an image pasted into the address bar. Uses the default
++  // engine's image search, or Google Lens when the engine has none. Results
++  // replace a new tab page; from any other page they open in a new tab.
++  void SearchPastedImage(const gfx::Image& image);
++
+   int content_restrictions() const { return content_restrictions_; }
+ 
+  private:
+@@ -145,7 +151,10 @@
+       lens::mojom::ImageFormat& image_format);
+ 
+   // Posts the bytes and content type to the specified URL in a new tab.
+-  void PostContentToURL(TemplateURLRef::PostContent post_content, GURL url);
++  void PostContentToURL(TemplateURLRef::PostContent post_content,
++                        GURL url,
++                        WindowOpenDisposition disposition =
++                            WindowOpenDisposition::kNewForegroundTab);
+ 
+   // Creates a thumbnail to POST to search engine for the image that triggered
+   // the context menu.  The |src_url| is passed to the search request and is
+--- a/chrome/browser/ui/tab_contents/core_tab_helper.cc
++++ b/chrome/browser/ui/tab_contents/core_tab_helper.cc
+@@ -21,6 +21,7 @@
+ #include "chrome/browser/search_engines/template_url_service_factory.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/common/chrome_render_frame.mojom.h"
++#include "chrome/common/webui_url_constants.h"
+ #include "chrome/common/chrome_switches.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/lens/buildflags.h"
+@@ -41,6 +42,7 @@
+ #include "content/public/browser/render_view_host.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/common/content_switches.h"
++#include "content/public/common/url_constants.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "net/base/load_states.h"
+ #include "net/http/http_request_headers.h"
+@@ -272,6 +274,52 @@
+ void CoreTabHelper::SearchByImage(const gfx::Image& image) {
+   SearchByImageImpl(image,
+                     /*additional_query_params=*/std::string());
++}
++
++void CoreTabHelper::SearchPastedImage(const gfx::Image& original_image) {
++  if (original_image.IsEmpty()) {
++    return;
++  }
++  TemplateURLService* template_url_service = GetTemplateURLService();
++  if (!template_url_service) {
++    return;
++  }
++  const SearchTermsData& search_terms_data =
++      template_url_service->search_terms_data();
++  auto searches_images = [&](const TemplateURL* engine) {
++    return engine && !engine->image_url().empty() &&
++           engine->image_url_ref().IsValid(search_terms_data);
++  };
++  const TemplateURL* engine = template_url_service->GetDefaultSearchProvider();
++  if (!searches_images(engine)) {
++    // Like the new tab page: images go to Google Lens whatever the engine.
++    engine = template_url_service->GetTemplateURLForKeyword(u"google.com");
++  }
++  if (!searches_images(engine)) {
++    return;
++  }
++
++  gfx::Image image = NeedsDownscale(original_image)
++                         ? DownscaleImage(original_image)
++                         : original_image;
++  TemplateURLRef::SearchTermsArgs search_args{std::u16string()};
++  size_t encoded_size_bytes = 0;
++  EncodeImageIntoSearchArgs(image, encoded_size_bytes, search_args);
++  if (search_args.image_thumbnail_content.empty()) {
++    return;
++  }
++  search_args.image_original_size = original_image.Size();
++  TemplateURLRef::PostContent post_content;
++  GURL search_url(engine->image_url_ref().ReplaceSearchTerms(
++      search_args, search_terms_data, &post_content));
++
++  const GURL& visible_url = web_contents()->GetVisibleURL();
++  const bool on_new_tab_page =
++      visible_url.SchemeIs(content::kChromeUIScheme) &&
++      visible_url.host() == chrome::kChromeUINewTabHost;
++  PostContentToURL(post_content, search_url,
++                   on_new_tab_page ? WindowOpenDisposition::kCurrentTab
++                                   : WindowOpenDisposition::kNewForegroundTab);
+ }
+ 
+ void CoreTabHelper::SearchByImageImpl(
+@@ -567,14 +615,14 @@
+ }
+ 
+ void CoreTabHelper::PostContentToURL(TemplateURLRef::PostContent post_content,
+-                                     GURL url) {
++                                     GURL url,
++                                     WindowOpenDisposition disposition) {
+   if (!url.is_valid()) {
+     return;
+   }
+   content::OpenURLParams open_url_params =
+       content::OpenURLParams::CreateBrowserInitiated(
+-          url, WindowOpenDisposition::kNewForegroundTab,
+-          ui::PAGE_TRANSITION_LINK);
++          url, disposition, ui::PAGE_TRANSITION_LINK);
+   const std::string& content_type = post_content.first;
+   const std::string& post_data = post_content.second;
+   if (!post_data.empty()) {
+--- a/chrome/browser/ui/views/omnibox/omnibox_view_views.h
++++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.h
+@@ -280,6 +280,8 @@
+   // necessary.
+   void OnOmniboxPaste();
+   void OnOmniboxPasteComplete(std::u16string text);
++  // Helm: an image on the clipboard (and no text) searches with Google Lens.
++  void OnOmniboxPasteImage(const std::vector<uint8_t>& png);
+ 
+   void HandleCutOrCopyAdjustments(ui::ClipboardBuffer clipboard_buffer,
+                                   std::u16string* text);
+--- a/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
+@@ -69,6 +69,7 @@
+ #include "chrome/browser/ui/views/page_action/page_action_view.h"
+ #include "chrome/browser/ui/views/send_tab_to_self/send_tab_to_self_bubble_controller.h"
+ #include "chrome/common/pref_names.h"
++#include "chrome/browser/ui/tab_contents/core_tab_helper.h"
+ #include "chrome/common/webui_url_constants.h"
+ #include "chrome/grit/branded_strings.h"
+ #include "chrome/grit/generated_resources.h"
+@@ -110,6 +111,7 @@
+ #include "ui/base/clipboard/clipboard.h"
+ #include "ui/base/clipboard/clipboard_buffer.h"
+ #include "ui/base/clipboard/scoped_clipboard_writer.h"
++#include "ui/base/data_transfer_policy/data_transfer_endpoint.h"
+ #include "ui/base/dragdrop/drag_drop_types.h"
+ #include "ui/base/dragdrop/mojom/drag_drop_types.mojom.h"
+ #include "ui/base/dragdrop/os_exchange_data.h"
+@@ -1011,6 +1013,16 @@
+ }
+ 
+ void OmniboxViewViews::OnOmniboxPasteComplete(std::u16string text) {
++  if (text.empty() &&
++      controller()->edit_model()->focus_state() != OMNIBOX_FOCUS_INVISIBLE) {
++    // Nothing to paste as text: see if it's an image.
++    ui::Clipboard::GetForCurrentThread()->ReadPng(
++        ui::ClipboardBuffer::kCopyPaste,
++        ui::DataTransferEndpoint(ui::EndpointType::kDefault),
++        base::BindOnce(&OmniboxViewViews::OnOmniboxPasteImage,
++                       weak_factory_.GetWeakPtr()));
++    return;
++  }
+   if (text.empty() ||
+       // When the fakebox is focused, ignore pasted whitespace because if the
+       // fakebox is hidden and there's only whitespace in the omnibox, it's
+@@ -1031,6 +1043,23 @@
+   UpdateAccessibleTextSelection();
+ }
+ 
++void OmniboxViewViews::OnOmniboxPasteImage(const std::vector<uint8_t>& png) {
++  if (png.empty() || !location_bar_view_) {
++    return;
++  }
++  content::WebContents* web_contents = location_bar_view_->GetWebContents();
++  CoreTabHelper* core_tab_helper =
++      web_contents ? CoreTabHelper::FromWebContents(web_contents) : nullptr;
++  gfx::Image image = gfx::Image::CreateFrom1xPNGBytes(png);
++  if (!core_tab_helper || image.IsEmpty()) {
++    return;
++  }
++  // Put the address back and hand focus to the page the results load in.
++  RevertAll();
++  web_contents->Focus();
++  core_tab_helper->SearchPastedImage(image);
++}
++
+ bool OmniboxViewViews::HandleEarlyTabActions(const ui::KeyEvent& event) {
+   // This must run before accelerator handling invokes a focus change on tab.
+   // Note the parallel with SkipDefaultKeyEventProcessing above.
+--- a/chrome/browser/ui/views/omnibox/BUILD.gn
++++ b/chrome/browser/ui/views/omnibox/BUILD.gn
+@@ -145,6 +145,7 @@
+     "//chrome/browser/ui/omnibox",
+     "//chrome/browser/ui/page_action:icon_type",
+     "//chrome/browser/ui/send_tab_to_self",
++    "//chrome/browser/ui/tab_contents",
+     "//chrome/browser/ui/views:layout_provider",
+     "//chrome/browser/ui/views:theme_copying_widget",
+     "//chrome/browser/ui/views/frame:browser_view_header",
