@@ -116,7 +116,13 @@ def to_svg_d(subpaths, nd=2):
 
 def to_chromium_icon(subpaths, canvas, header):
     """Chromium .icon vector format (see components/vector_icons/README.md)."""
-    fmt = lambda v: (f'{v:.2f}'.rstrip('0').rstrip('.') + ('f' if abs(v - round(v)) > 1e-6 else ''))
+    def fmt(v):
+        # Chromium .icon numbers: integers bare, fractions with an 'f' suffix.
+        # Decide on the rounded value, or 12.004 becomes the invalid "12f".
+        r = round(v, 2)
+        if abs(r - round(r)) < 1e-9:
+            return str(int(round(r)))
+        return f'{r:.2f}'.rstrip('0') + 'f'
     lines = [header, '', f'CANVAS_DIMENSIONS, {canvas},', 'FILL_RULE_NONZERO,']
     for sp in subpaths:
         for seg in sp:
