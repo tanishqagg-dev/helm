@@ -1,6 +1,6 @@
 --- a/chrome/browser/ui/browser_ui_prefs.cc
 +++ b/chrome/browser/ui/browser_ui_prefs.cc
-@@ -160,6 +160,18 @@
+@@ -160,6 +160,16 @@
    registry->RegisterBooleanPref("helium.helm.look.ntp_glow", true);
    // ⌘T and New Tab open a search card over the page, Arc-style.
    registry->RegisterBooleanPref("helium.helm.look.new_tab_card", true);
@@ -14,28 +14,24 @@
 +  registry->RegisterIntegerPref("helium.helm.look.address_ring", 0);
 +  // Tab close buttons: 0 hover and selected, 1 selected only, 2 always.
 +  registry->RegisterIntegerPref("helium.helm.look.close_buttons", 0);
-+  // Show the hidden sidebar when the pointer rests at the window's left edge.
-+  registry->RegisterBooleanPref("helium.helm.look.edge_peek", false);
    // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
    registry->RegisterStringPref("helium.helm.look.app_icon", "glow");
  
 --- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
 +++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
-@@ -263,6 +263,14 @@
-   (*s_allowlist)["helium.helm.look.ntp_glow"] =
+@@ -264,6 +264,12 @@
        settings_api::PrefType::kBoolean;
    (*s_allowlist)["helium.helm.look.new_tab_card"] =
-+      settings_api::PrefType::kBoolean;
+       settings_api::PrefType::kBoolean;
 +  (*s_allowlist)["helium.helm.look.density"] = settings_api::PrefType::kNumber;
 +  (*s_allowlist)["helium.helm.look.tint"] = settings_api::PrefType::kNumber;
 +  (*s_allowlist)["helium.helm.look.address_ring"] =
 +      settings_api::PrefType::kNumber;
 +  (*s_allowlist)["helium.helm.look.close_buttons"] =
 +      settings_api::PrefType::kNumber;
-+  (*s_allowlist)["helium.helm.look.edge_peek"] =
-       settings_api::PrefType::kBoolean;
    // Helm: so AI agents can also change keyboard shortcuts and "Always show
    // full URLs".
+   (*s_allowlist)["helium.browser.custom_accelerators"] =
 --- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
 +++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
 @@ -28,6 +28,16 @@
@@ -167,7 +163,7 @@
      if (this.cornerStyleAtStart_ === undefined &&
 --- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
 +++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
-@@ -107,6 +107,26 @@
+@@ -107,6 +107,27 @@
          </button>`)}
      </div>
    </div>
@@ -187,7 +183,8 @@
 +      label="Toolbar in the sidebar"
 +      sub-label="With vertical tabs, the address field and buttons sit at the top of the sidebar, so pages get the full height">
 +  </settings-toggle-button>
-+  <settings-toggle-button class="hr" pref-key="helium.helm.look.edge_peek"
++  <!-- Chromium's own "expand on hover" for the collapsed sidebar. -->
++  <settings-toggle-button class="hr" pref-key="vertical_tabs.expand_on_hover"
 +      label="Peek at the sidebar from the edge"
 +      sub-label="When the sidebar is hidden, rest the pointer at the window's left edge to show it">
 +  </settings-toggle-button>
