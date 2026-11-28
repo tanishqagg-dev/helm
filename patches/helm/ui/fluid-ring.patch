@@ -1,0 +1,515 @@
+--- /dev/null
++++ b/chrome/browser/ui/views/location_bar/helm_fluid_ring.h
+@@ -0,0 +1,91 @@
++// Copyright 2026 Overboard. All rights reserved.
++// Use of this source code is governed by a GPL-3.0 license.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_LOCATION_BAR_HELM_FLUID_RING_H_
++#define CHROME_BROWSER_UI_VIEWS_LOCATION_BAR_HELM_FLUID_RING_H_
++
++#include "base/memory/raw_ptr.h"
++#include "base/time/time.h"
++#include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/compositor/compositor_animation_observer.h"
++#include "ui/gfx/geometry/rect.h"
++#include "ui/views/view.h"
++
++namespace ui {
++class Compositor;
++}
++
++// Helm's signature search-field ring (design/prototype/MOTION.md, "Fluid
++// ring"): a living gradient border in the Helm glow colours around the
++// address pill. At rest it is a faint, static hairline and produces no
++// frames. Hover brightens it and sets it turning; focus thickens it, adds a
++// bloom outside the field and bursts the rotation before it settles; each
++// keystroke sends a brief surge through the bloom.
++//
++// It paints into its own layer above the location bar, outset by the bloom
++// margin, and ignores events.
++class HelmFluidRing : public views::View,
++                      public ui::CompositorAnimationObserver {
++  METADATA_HEADER(HelmFluidRing, views::View)
++
++ public:
++  enum class State { kRest, kHover, kFocus };
++
++  HelmFluidRing();
++  HelmFluidRing(const HelmFluidRing&) = delete;
++  HelmFluidRing& operator=(const HelmFluidRing&) = delete;
++  ~HelmFluidRing() override;
++
++  // The field this ring surrounds, in the parent's coordinates, and its
++  // corner radius.
++  void SetFieldBounds(const gfx::Rect& field_bounds, int radius);
++  void SetState(State state);
++  // Inputs; focus wins over hover.
++  void SetFocused(bool focused);
++  void SetHovered(bool hovered);
++  // A keystroke: a short brightening of the bloom.
++  void Surge();
++
++  // views::View:
++  void OnPaint(gfx::Canvas* canvas) override;
++  void RemovedFromWidget() override;
++
++  // ui::CompositorAnimationObserver:
++  void OnAnimationStep(base::TimeTicks timestamp) override;
++  void OnCompositingShuttingDown(ui::Compositor* compositor) override;
++
++ private:
++  struct Fade {
++    double At(base::TimeTicks now) const;
++    bool Running(base::TimeTicks now) const;
++    void To(double value, base::TimeDelta duration, base::TimeTicks now);
++
++    double from = 0;
++    double to = 0;
++    base::TimeTicks start;
++    base::TimeDelta duration;
++  };
++
++  // Rotation speed multiplier (1 = one turn per 16 s).
++  double RateAt(base::TimeTicks now) const;
++  bool NeedsFrames(base::TimeTicks now) const;
++  void Tick(base::TimeTicks now);
++  void EnsureTicking();
++  void StopTicking();
++
++  State state_ = State::kRest;
++  bool focused_ = false;
++  bool hovered_ = false;
++  int radius_ = 0;
++  Fade edge_;
++  Fade width_;
++  Fade bloom_;
++  base::TimeTicks surge_start_;
++  base::TimeTicks burst_start_;
++  // Radians.
++  double angle_ = 0;
++  base::TimeTicks last_tick_;
++  raw_ptr<ui::Compositor> compositor_ = nullptr;
++};
++
++#endif  // CHROME_BROWSER_UI_VIEWS_LOCATION_BAR_HELM_FLUID_RING_H_
+--- /dev/null
++++ b/chrome/browser/ui/views/location_bar/helm_fluid_ring.cc
+@@ -0,0 +1,303 @@
++// Copyright 2026 Overboard. All rights reserved.
++// Use of this source code is governed by a GPL-3.0 license.
++
++#include "chrome/browser/ui/views/location_bar/helm_fluid_ring.h"
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <numbers>
++#include <utility>
++
++#include "cc/paint/paint_filter.h"
++#include "cc/paint/paint_flags.h"
++#include "cc/paint/paint_shader.h"
++#include "chrome/browser/ui/views/animations/helm_motion.h"
++#include "third_party/skia/include/core/SkMatrix.h"
++#include "third_party/skia/include/core/SkRRect.h"
++#include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/compositor/compositor.h"
++#include "ui/compositor/layer.h"
++#include "ui/gfx/animation/animation.h"
++#include "ui/gfx/canvas.h"
++#include "ui/gfx/geometry/skia_conversions.h"
++#include "ui/gfx/scoped_canvas.h"
++#include "ui/views/widget/widget.h"
++
++namespace {
++
++// Room around the field for the bloom.
++constexpr int kBloomMargin = 10;
++
++// One turn per 16 s at rate 1 (MOTION.md `base` layer).
++constexpr double kRadiansPerSecond = 2 * std::numbers::pi / 16.0;
++
++// MOTION.md state table.
++struct StateParams {
++  double edge;
++  double width;
++  double bloom;
++  double rate;
++};
++constexpr StateParams kRest{0.16, 1.0, 0.0, 0.0};
++constexpr StateParams kHover{0.85, 1.6, 0.30, 1.0};
++constexpr StateParams kFocus{1.0, 2.25, 0.62, 1.0};
++
++constexpr base::TimeDelta kEdgeDuration = base::Milliseconds(260);
++constexpr base::TimeDelta kBloomDuration = base::Milliseconds(380);
++constexpr base::TimeDelta kSurgeDuration = base::Milliseconds(520);
++constexpr double kSurgeBloom = 0.22;
++
++// The focus burst: rotation rate keyframes (ms, rate).
++constexpr std::array<std::pair<int, double>, 5> kBurst = {
++    {{0, 3.4}, {120, 2.5}, {260, 1.8}, {420, 1.35}, {620, 1.0}}};
++
++// The glow, sampled around the icon glow (assets/glow.json), warm and cool
++// halves meeting through violet.
++constexpr std::array<SkColor4f, 12> kGlow = {{
++    {0xF8 / 255.f, 0x2E / 255.f, 0x21 / 255.f, 1},
++    {0xFA / 255.f, 0x86 / 255.f, 0x08 / 255.f, 1},
++    {0xFF / 255.f, 0xC2 / 255.f, 0x1A / 255.f, 1},
++    {0xFA / 255.f, 0x86 / 255.f, 0x08 / 255.f, 1},
++    {0xC4 / 255.f, 0x4A / 255.f, 0x4C / 255.f, 1},
++    {0x91 / 255.f, 0x57 / 255.f, 0xE9 / 255.f, 1},
++    {0x3B / 255.f, 0x1A / 255.f, 0xD2 / 255.f, 1},
++    {0x03 / 255.f, 0x30 / 255.f, 0xF9 / 255.f, 1},
++    {0x00 / 255.f, 0xC8 / 255.f, 0xFF / 255.f, 1},
++    {0x7B / 255.f, 0x3B / 255.f, 0xFF / 255.f, 1},
++    {0xA5 / 255.f, 0x58 / 255.f, 0xBC / 255.f, 1},
++    {0xF8 / 255.f, 0x2E / 255.f, 0x21 / 255.f, 1},
++}};
++
++const StateParams& ParamsFor(HelmFluidRing::State state) {
++  switch (state) {
++    case HelmFluidRing::State::kRest:
++      return kRest;
++    case HelmFluidRing::State::kHover:
++      return kHover;
++    case HelmFluidRing::State::kFocus:
++      return kFocus;
++  }
++  return kRest;
++}
++
++bool RichAnimations() {
++  return gfx::Animation::ShouldRenderRichAnimation();
++}
++
++}  // namespace
++
++double HelmFluidRing::Fade::At(base::TimeTicks now) const {
++  if (duration.is_zero() || now >= start + duration) {
++    return to;
++  }
++  const double t = std::max(0.0, (now - start) / duration);
++  return from + (to - from) * helm_motion::OutQuint(t);
++}
++
++bool HelmFluidRing::Fade::Running(base::TimeTicks now) const {
++  return !duration.is_zero() && now < start + duration;
++}
++
++void HelmFluidRing::Fade::To(double value,
++                             base::TimeDelta fade_duration,
++                             base::TimeTicks now) {
++  from = At(now);
++  to = value;
++  start = now;
++  duration = RichAnimations() ? fade_duration : base::TimeDelta();
++}
++
++HelmFluidRing::HelmFluidRing() {
++  SetCanProcessEventsWithinSubtree(false);
++  SetPaintToLayer();
++  layer()->SetFillsBoundsOpaquely(false);
++  const base::TimeTicks now = base::TimeTicks::Now();
++  edge_.To(kRest.edge, base::TimeDelta(), now);
++  width_.To(kRest.width, base::TimeDelta(), now);
++  bloom_.To(kRest.bloom, base::TimeDelta(), now);
++}
++
++HelmFluidRing::~HelmFluidRing() {
++  StopTicking();
++}
++
++void HelmFluidRing::SetFieldBounds(const gfx::Rect& field_bounds, int radius) {
++  radius_ = radius;
++  gfx::Rect bounds = field_bounds;
++  bounds.Outset(kBloomMargin);
++  SetBoundsRect(bounds);
++  SchedulePaint();
++}
++
++void HelmFluidRing::SetState(State state) {
++  if (state_ == state) {
++    return;
++  }
++  const base::TimeTicks now = base::TimeTicks::Now();
++  if (state == State::kFocus && state_ != State::kFocus) {
++    burst_start_ = now;
++  }
++  state_ = state;
++  const StateParams& p = ParamsFor(state);
++  edge_.To(p.edge, kEdgeDuration, now);
++  width_.To(p.width, kEdgeDuration, now);
++  bloom_.To(p.bloom, kBloomDuration, now);
++  Tick(now);
++  EnsureTicking();
++}
++
++void HelmFluidRing::SetFocused(bool focused) {
++  focused_ = focused;
++  SetState(focused_ ? State::kFocus : hovered_ ? State::kHover : State::kRest);
++}
++
++void HelmFluidRing::SetHovered(bool hovered) {
++  hovered_ = hovered;
++  SetState(focused_ ? State::kFocus : hovered_ ? State::kHover : State::kRest);
++}
++
++void HelmFluidRing::Surge() {
++  if (state_ != State::kFocus || !RichAnimations()) {
++    return;
++  }
++  surge_start_ = base::TimeTicks::Now();
++  EnsureTicking();
++}
++
++double HelmFluidRing::RateAt(base::TimeTicks now) const {
++  if (!RichAnimations()) {
++    return 0;
++  }
++  // Nothing turns in a window that isn't in front.
++  if (!GetWidget() || !GetWidget()->ShouldPaintAsActive()) {
++    return 0;
++  }
++  const double rate = ParamsFor(state_).rate;
++  if (state_ != State::kFocus) {
++    return rate;
++  }
++  const double ms = (now - burst_start_).InMillisecondsF();
++  for (size_t i = 1; i < kBurst.size(); ++i) {
++    if (ms < kBurst[i].first) {
++      const double t = (ms - kBurst[i - 1].first) /
++                       (kBurst[i].first - kBurst[i - 1].first);
++      return kBurst[i - 1].second +
++             (kBurst[i].second - kBurst[i - 1].second) * std::max(0.0, t);
++    }
++  }
++  return rate;
++}
++
++bool HelmFluidRing::NeedsFrames(base::TimeTicks now) const {
++  return RateAt(now) > 0 || edge_.Running(now) || width_.Running(now) ||
++         bloom_.Running(now) ||
++         (!surge_start_.is_null() && now < surge_start_ + kSurgeDuration);
++}
++
++void HelmFluidRing::Tick(base::TimeTicks now) {
++  if (!last_tick_.is_null() && now > last_tick_) {
++    angle_ = std::fmod(
++        angle_ + RateAt(now) * kRadiansPerSecond * (now - last_tick_).InSecondsF(),
++        2 * std::numbers::pi);
++  }
++  last_tick_ = now;
++  SchedulePaint();
++  if (!NeedsFrames(now)) {
++    StopTicking();
++  }
++}
++
++void HelmFluidRing::EnsureTicking() {
++  if (compositor_ || !GetWidget() || !GetWidget()->GetCompositor()) {
++    return;
++  }
++  last_tick_ = base::TimeTicks::Now();
++  compositor_ = GetWidget()->GetCompositor();
++  compositor_->AddAnimationObserver(this);
++}
++
++void HelmFluidRing::StopTicking() {
++  if (!compositor_) {
++    return;
++  }
++  compositor_->RemoveAnimationObserver(this);
++  compositor_ = nullptr;
++}
++
++void HelmFluidRing::OnAnimationStep(base::TimeTicks timestamp) {
++  Tick(std::max(timestamp, base::TimeTicks::Now()));
++}
++
++void HelmFluidRing::OnCompositingShuttingDown(ui::Compositor* compositor) {
++  StopTicking();
++}
++
++void HelmFluidRing::RemovedFromWidget() {
++  StopTicking();
++}
++
++void HelmFluidRing::OnPaint(gfx::Canvas* canvas) {
++  const base::TimeTicks now = base::TimeTicks::Now();
++  gfx::RectF field(GetLocalBounds());
++  field.Inset(kBloomMargin);
++  if (field.IsEmpty()) {
++    return;
++  }
++  const float edge = static_cast<float>(edge_.At(now));
++  const float width = static_cast<float>(width_.At(now));
++  double bloom = bloom_.At(now);
++  if (!surge_start_.is_null() && now < surge_start_ + kSurgeDuration) {
++    const double t = (now - surge_start_) / kSurgeDuration;
++    bloom += kSurgeBloom * (1 - helm_motion::OutQuint(t));
++  }
++
++  // A sweep around the field's centre, stretched to the field's aspect so
++  // the colours spread evenly round a long pill instead of bunching at its
++  // ends, then turned by the current angle.
++  const gfx::PointF c = field.CenterPoint();
++  SkMatrix matrix = SkMatrix::Translate(c.x(), c.y());
++  matrix.preScale(field.width() / std::max(1.f, field.height()), 1);
++  matrix.preRotate(static_cast<float>(angle_ * 180 / std::numbers::pi));
++  std::array<SkScalar, kGlow.size()> positions;
++  for (size_t i = 0; i < kGlow.size(); ++i) {
++    positions[i] = static_cast<SkScalar>(i) / (kGlow.size() - 1);
++  }
++  const sk_sp<cc::PaintShader> shader = cc::PaintShader::MakeSweepGradient(
++      0, 0, kGlow.data(), positions.data(), static_cast<int>(kGlow.size()),
++      SkTileMode::kClamp, 0, 360, SkGradient::Interpolation(), 0, &matrix);
++
++  const float max_radius = field.height() / 2;
++  const float radius = std::min<float>(radius_, max_radius);
++
++  // Bloom: a soft glow outside the field only, so text stays crisp.
++  if (bloom > 0.01) {
++    gfx::ScopedCanvas scoped(canvas);
++    const SkRRect field_rrect =
++        SkRRect::MakeRectXY(gfx::RectFToSkRect(field), radius, radius);
++    canvas->sk_canvas()->clipRRect(field_rrect, SkClipOp::kDifference, true);
++    cc::PaintFlags glow;
++    glow.setAntiAlias(true);
++    glow.setStyle(cc::PaintFlags::kStroke_Style);
++    glow.setStrokeWidth(width + 5);
++    glow.setShader(shader);
++    glow.setAlphaf(static_cast<float>(std::min(1.0, bloom)));
++    glow.setImageFilter(sk_make_sp<cc::BlurPaintFilter>(
++        5.f, 5.f, SkTileMode::kDecal, nullptr));
++    canvas->DrawRoundRect(field, radius, glow);
++  }
++
++  // The ring: the field's edge, `width` thick.
++  cc::PaintFlags ring;
++  ring.setAntiAlias(true);
++  ring.setStyle(cc::PaintFlags::kStroke_Style);
++  ring.setStrokeWidth(width);
++  ring.setShader(shader);
++  ring.setAlphaf(edge);
++  gfx::RectF ring_rect = field;
++  ring_rect.Inset(width / 2);
++  canvas->DrawRoundRect(ring_rect, std::max(0.f, radius - width / 2), ring);
++}
++
++BEGIN_METADATA(HelmFluidRing)
++END_METADATA
+--- a/chrome/browser/ui/views/location_bar/BUILD.gn
++++ b/chrome/browser/ui/views/location_bar/BUILD.gn
+@@ -94,6 +94,8 @@
+       "location_bar_layout.cc",
+       "location_bar_progress_view.cc",
+       "location_bar_progress_view.h",
++      "helm_fluid_ring.cc",
++      "helm_fluid_ring.h",
+       "location_bar_view.cc",
+       "location_icon_state_helper.cc",
+       "location_icon_view.cc",
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/views/location_bar/location_bar_view.h"
+ 
++#include "chrome/browser/ui/views/location_bar/helm_fluid_ring.h"
++
+ #include <algorithm>
+ #include <array>
+ #include <memory>
+@@ -188,6 +190,16 @@
+   }
+ };
+ 
++// Helm: the location bar's fluid ring (a child view), if it has one.
++HelmFluidRing* HelmRingOf(const views::View* location_bar) {
++  for (views::View* child : location_bar->children()) {
++    if (auto* ring = views::AsViewClass<HelmFluidRing>(child)) {
++      return ring;
++    }
++  }
++  return nullptr;
++}
++
+ int IncrementalMinimumWidth(const views::View* view) {
+   return (view && view->GetVisible()) ? view->GetMinimumSize().width() : 0;
+ }
+@@ -283,8 +295,9 @@
+           // Show focus ring when the Omnibox is visibly focused and either the
+           // popup is closed or it's the full WebUI popup, which keeps the
+           // focused look (see `ShouldUsePopupOpenAppearance()`).
++          // Helm: the fluid ring shows focus instead.
+           return v->GetOmniboxController()->edit_model()->is_caret_visible() &&
+-                 !v->ShouldUsePopupOpenAppearance();
++                 !v->ShouldUsePopupOpenAppearance() && !HelmRingOf(v);
+         }));
+     views::FocusRing::Get(this)->SetOutsetFocusRingDisabled(true);
+ 
+@@ -575,6 +588,11 @@
+   Update(nullptr);
+ 
+   hover_animation_.SetSlideDuration(base::Milliseconds(200));
++
++  // Helm: the fluid ring around the address pill (MOTION.md).
++  if (!is_popup_mode_) {
++    AddChildView(std::make_unique<HelmFluidRing>());
++  }
+ 
+   is_initialized_ = true;
+ }
+@@ -1107,6 +1125,9 @@
+   }
+ 
+   loading_progress_view_->SetBoundsRect(GetLocalBounds());
++  if (HelmFluidRing* ring = HelmRingOf(this)) {
++    ring->SetFieldBounds(GetLocalBounds(), GetBorderRadius());
++  }
+ 
+   LayoutSuperclass<View>(this);
+ }
+@@ -2211,6 +2232,12 @@
+   InvalidateLayout();
+   SchedulePaint();
+   UpdateChipVisibility();
++  // Helm: typing sends a surge through the fluid ring.
++  if (HelmFluidRing* ring = HelmRingOf(this);
++      ring && omnibox_view_ && omnibox_view_->HasFocus() &&
++      GetOmniboxController()->edit_model()->user_input_in_progress()) {
++    ring->Surge();
++  }
+   // The AI mode page action visibility depends on whether or not
+   // user text has been entered into the omnibox, so refresh the icon on
+   // changes.
+@@ -2227,6 +2254,9 @@
+ 
+ void LocationBarView::OnOmniboxFocused() {
+   loading_progress_view_->SetLocationBarFocused(true);
++  if (HelmFluidRing* ring = HelmRingOf(this)) {
++    ring->SetFocused(true);
++  }
+ 
+   if (views::FocusRing::Get(this)) {
+     views::FocusRing::Get(this)->Refresh();
+@@ -2253,6 +2283,9 @@
+ 
+ void LocationBarView::OnOmniboxBlurred() {
+   loading_progress_view_->SetLocationBarFocused(IsFocusWithin());
++  if (HelmFluidRing* ring = HelmRingOf(this)) {
++    ring->SetFocused(false);
++  }
+ 
+   if (views::FocusRing::Get(this)) {
+     views::FocusRing::Get(this)->Refresh();
+@@ -2272,6 +2305,9 @@
+ }
+ 
+ void LocationBarView::OnOmniboxHovered(bool is_hovering) {
++  if (HelmFluidRing* ring = HelmRingOf(this)) {
++    ring->SetHovered(is_hovering);
++  }
+   if (is_hovering) {
+     // Only show the hover animation when omnibox is in unfocused steady state.
+     if (!omnibox_view_->HasFocus()) {

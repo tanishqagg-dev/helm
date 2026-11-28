@@ -1,0 +1,40 @@
+--- a/ui/color/ref_color_mixer.cc
++++ b/ui/color/ref_color_mixer.cc
+@@ -90,21 +90,23 @@
+ 
+   // Sets new neutral ref colors in dark mode. These colors will also be
+   // used for light mode in the future.
+-  if (color_mode == ColorProviderKey::ColorMode::kDark &&
+-      base::FeatureList::IsEnabled(features::kChromeDarkNeutrals26)) {
++  // Helm: dark mode is always "ink" (design/prototype README, ink ramp at
++  // OKLCH hue 275): Chromium's cool 2026 dark neutrals, a step deeper at the
++  // low end so the chrome recedes and the page card leads.
++  if (color_mode == ColorProviderKey::ColorMode::kDark) {
+     mixer[kColorRefNeutral0] = {SkColorSetRGB(0x00, 0x00, 0x00)};
+-    mixer[kColorRefNeutral4] = {SkColorSetRGB(0x0B, 0x0B, 0x0D)};
+-    mixer[kColorRefNeutral6] = {SkColorSetRGB(0x11, 0x12, 0x14)};
+-    mixer[kColorRefNeutral8] = {SkColorSetRGB(0x15, 0x17, 0x1A)};
+-    mixer[kColorRefNeutral10] = {SkColorSetRGB(0x19, 0x1B, 0x1F)};
+-    mixer[kColorRefNeutral12] = {SkColorSetRGB(0x1C, 0x1E, 0x22)};
+-    mixer[kColorRefNeutral15] = {SkColorSetRGB(0x22, 0x24, 0x2A)};
+-    mixer[kColorRefNeutral17] = {SkColorSetRGB(0x27, 0x29, 0x30)};
+-    mixer[kColorRefNeutral20] = {SkColorSetRGB(0x27, 0x2A, 0x30)};
+-    mixer[kColorRefNeutral22] = {SkColorSetRGB(0x2C, 0x2E, 0x35)};
+-    mixer[kColorRefNeutral24] = {SkColorSetRGB(0x2F, 0x31, 0x38)};
+-    mixer[kColorRefNeutral25] = {SkColorSetRGB(0x36, 0x38, 0x40)};
+-    mixer[kColorRefNeutral30] = {SkColorSetRGB(0x42, 0x44, 0x4D)};
++    mixer[kColorRefNeutral4] = {SkColorSetRGB(0x06, 0x07, 0x09)};
++    mixer[kColorRefNeutral6] = {SkColorSetRGB(0x0A, 0x0B, 0x0E)};
++    mixer[kColorRefNeutral8] = {SkColorSetRGB(0x0C, 0x0D, 0x10)};
++    mixer[kColorRefNeutral10] = {SkColorSetRGB(0x0E, 0x0F, 0x13)};
++    mixer[kColorRefNeutral12] = {SkColorSetRGB(0x11, 0x12, 0x16)};
++    mixer[kColorRefNeutral15] = {SkColorSetRGB(0x16, 0x17, 0x1C)};
++    mixer[kColorRefNeutral17] = {SkColorSetRGB(0x1A, 0x1B, 0x21)};
++    mixer[kColorRefNeutral20] = {SkColorSetRGB(0x1F, 0x20, 0x26)};
++    mixer[kColorRefNeutral22] = {SkColorSetRGB(0x23, 0x24, 0x2A)};
++    mixer[kColorRefNeutral24] = {SkColorSetRGB(0x27, 0x28, 0x2F)};
++    mixer[kColorRefNeutral25] = {SkColorSetRGB(0x2C, 0x2D, 0x34)};
++    mixer[kColorRefNeutral30] = {SkColorSetRGB(0x38, 0x3A, 0x42)};
+     mixer[kColorRefNeutral40] = {SkColorSetRGB(0x4E, 0x50, 0x59)};
+     mixer[kColorRefNeutral50] = {SkColorSetRGB(0x65, 0x67, 0x73)};
+     mixer[kColorRefNeutral60] = {SkColorSetRGB(0x7F, 0x81, 0x8C)};

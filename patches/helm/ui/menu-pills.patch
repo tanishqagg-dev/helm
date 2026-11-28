@@ -1,0 +1,37 @@
+--- a/ui/views/controls/menu/menu_config.cc
++++ b/ui/views/controls/menu/menu_config.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "ui/views/controls/menu/menu_config.h"
+ 
++#include "ui/views/layout/helm_corner_style.h"
++
+ #include "base/debug/dump_without_crashing.h"
+ #include "base/no_destructor.h"
+ #include "ui/base/ui_base_features.h"
+@@ -89,6 +91,12 @@
+   submenu_horizontal_overlap = 0;
+   item_vertical_margin = 6;
+   item_horizontal_border_padding = 12;
++  // Helm (round corner style): taller rows whose hover highlight is an
++  // inset pill inside the popover, like the prototype's menus.
++  if (GetHelmCornerStyle() == HelmCornerStyle::kRound) {
++    item_vertical_margin = 8;
++    item_corner_radius = 10;
++  }
+   arrow_size = 16;
+   separator_height = 17;
+   separator_spacing_height = 4;
+--- a/ui/views/controls/menu/menu_item_view.cc
++++ b/ui/views/controls/menu/menu_item_view.cc
+@@ -1489,6 +1489,10 @@
+         item_bounds.set_width(item_bounds.width() -
+                               config.actionable_submenu_width - 1);
+       }
++    }
++    // Helm: rounded highlights sit inset from the menu's edges.
++    if (config.item_corner_radius > 0) {
++      item_bounds.Inset(gfx::Insets::VH(1, 6));
+     }
+     AdjustBoundsForRTLUI(&item_bounds);
+ 
