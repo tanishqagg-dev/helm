@@ -45,4 +45,4 @@ source: chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
 
 ## Still to come
 
-**Peek at the sidebar from the edge** is saved now and takes effect in a coming update. Tab and address bar styles are planned too. See [[tab-style]] and [[address-bar-style]].
+Tab and address bar styles are planned. See [[tab-style]] and [[address-bar-style]].

@@ -699,15 +699,15 @@
    "agents_can_set": true
   },
   {
-   "name": "helium.helm.look.edge_peek",
+   "name": "vertical_tabs.expand_on_hover",
    "type": "boolean",
    "default": "false",
-   "values": "true shows a hidden sidebar when the pointer rests at the window's left edge",
+   "values": "true slides a collapsed sidebar out when the pointer rests at the window's left edge",
    "scope": "profile",
    "page": "pages/edge-peek.html",
    "title": "Peek at the sidebar from the edge",
    "settings_path": "helm://settings/appearance",
-   "status": "coming-soon",
+   "status": "shipped",
    "agents_can_set": true
   },
   {

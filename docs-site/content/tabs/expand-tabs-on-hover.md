@@ -7,7 +7,7 @@ path: helm://settings/appearance
 menu: Settings > Appearance and behavior > Layout > Auto expand tabs on hover
 default: Off
 pref: vertical_tabs.expand_on_hover | boolean | false | true expands a collapsed sidebar while the pointer is over it
-related: collapse-sidebar, vertical-tabs, frameless-mode
+related: edge-peek, collapse-sidebar, vertical-tabs, frameless-mode
 order: 4
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts:57
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.ts
@@ -27,4 +27,5 @@ When the tab sidebar is collapsed to icons, moving the pointer over it opens the
 ## Good to know
 
 - It only matters while the sidebar is collapsed. See [[collapse-sidebar]].
+- **Make Helm yours** has the same switch, called **Peek at the sidebar from the edge**. See [[edge-peek]].
 - In [[frameless-mode]] with **Always show the sidebar** off, the switch shows as on and greyed out. The floating sidebar always opens in full there.

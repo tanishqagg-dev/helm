@@ -695,13 +695,18 @@ def pref_reference(pages, sections, by_section, tree):
     for p in pages.values():
         for pr in p["prefs"]:
             allp.append((pr["name"], pr, p))
-    allp.sort(key=lambda x: x[0])
+    allp.sort(key=lambda x: (x[0], x[2]["title"]))
+    # One row per pref, listing every page that documents it.
+    grouped = {}
     for name, pr, p in allp:
+        grouped.setdefault(name, (pr, []))[1].append(p)
+    for name, (pr, pgs) in grouped.items():
         scope = "Local State" if pr["scope"] == "local" else "Profile"
+        links = ", ".join(f'<a href="{x["id"]}.html">{html.escape(x["title"])}</a>' for x in pgs)
         rows.append(f'<tr id="pref-{slug(name)}"><td><code>{html.escape(name)}</code>'
                     f'<button class="copy" type="button" data-copy="{html.escape(name)}" aria-label="Copy {html.escape(name)}">{ICONS["copy"]}</button></td>'
                     f'<td>{html.escape(pr["type"])}</td><td><code>{html.escape(pr["default"])}</code></td>'
-                    f'<td>{scope}</td>{agents_cell(name)}<td><a href="{p["id"]}.html">{html.escape(p["title"])}</a></td></tr>')
+                    f'<td>{scope}</td>{agents_cell(name)}<td>{links}</td></tr>')
     body = f"""
 <p>Every pref these docs mention, with its type and Helm's default. The same list is in
 <code>docs-site/prefs.json</code> for scripts and AI agents.</p>
@@ -714,7 +719,7 @@ and sets them by name with the <code>prefs</code> tool, for example
 change. Keep the type listed here (an integer stays an integer). Prefs marked No can only be changed by hand while
 Helm is closed. More in <a href="for-ai-agents.html">For AI agents and power users</a>.</p>
 <h2 id="all-prefs">All prefs</h2>
-<div class="table"><table><thead><tr><th>Pref</th><th>Type</th><th>Default</th><th>Stored in</th><th>Agents can set</th><th>Page</th></tr></thead>
+<div class="table"><table><thead><tr><th>Pref</th><th>Type</th><th>Default</th><th>Stored in</th><th>Agents can set</th><th>Pages</th></tr></thead>
 <tbody>{"".join(rows)}</tbody></table></div>"""
     return f"""{head("Pref reference · Helm docs", root, "Every pref name, type and default in Helm.")}
 <body data-root="{root}" data-page="pref-reference">

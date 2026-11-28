@@ -15,6 +15,7 @@ source: components/omnibox/browser/omnibox_prefs.cc:35
 source: components/omnibox/browser/history_url_provider.cc:496
 source: components/omnibox/browser/history_quick_provider.cc:67
 source: components/omnibox/browser/bookmark_provider.cc:56
+source: patches/helm/omnibox/title-and-site-columns.patch
 ---
 
 Two switches decide whether the address bar suggests pages from your browsing history and from your bookmarks while you type. Both read only data stored on your Mac.
@@ -28,6 +29,7 @@ Two switches decide whether the address bar suggests pages from your browsing hi
 
 ## Good to know
 
+- In the suggestion list, a page's title is on the left and its address sits in its own column on the right. Long titles are cut short first, so you can always read the site.
 - With **Show browsing history** off, the address bar also stops finishing addresses you've visited before as you type them.
 - Turning a switch off hides suggestions only. Your history and bookmarks stay where they are.
 - The `@history` and `@bookmarks` shortcuts read the same sources, so they find nothing while the matching switch is off. See [[site-search-shortcuts]].
