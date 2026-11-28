@@ -1,0 +1,367 @@
+--- /dev/null
++++ b/chrome/browser/ui/views/frame/helm_chrome_reveal.h
+@@ -0,0 +1,46 @@
++// Copyright 2026 Overboard. All rights reserved.
++// Use of this source code is governed by a GPL-3.0 license.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_FRAME_HELM_CHROME_REVEAL_H_
++#define CHROME_BROWSER_UI_VIEWS_FRAME_HELM_CHROME_REVEAL_H_
++
++class BrowserWindowInterface;
++
++// Helm's immersive first run (helm/onboarding/CONTRACT.md, "Immersive first
++// run"). The setup page fills its window; at the end, the sidebar slides in
++// from the left, the toolbar drops in 60 ms later and the page settles into
++// the page frame.
++//
++// Non-views code reaches these through helm::IsImmersiveSetupWindow() and
++// helm::RevealBrowserChrome() in chrome/browser/ui/helm/helm_commands.h,
++// which RegisterHooks() connects at startup.
++namespace helm_reveal {
++
++// Connects the helm_commands.h hooks to the functions below. Call once at
++// startup (ChromeBrowserMainExtraPartsViews::PreProfileInit).
++void RegisterHooks();
++
++// True for a normal window whose profile hasn't finished onboarding and whose
++// first tab is chrome://setup. Such a window starts with its sidebar and
++// toolbar hidden (the traffic lights stay).
++bool IsImmersiveSetupWindow(BrowserWindowInterface* browser);
++
++// Plays the reveal: 560 ms, cubic-bezier(0.22, 1, 0.36, 1); a 150 ms
++// crossfade with reduced motion. Does nothing if the chrome isn't hidden.
++// If the setup tab navigates away and this isn't called within 1.5 s, the
++// chrome reveals itself.
++void RevealBrowserChrome(BrowserWindowInterface* browser);
++
++// For the browser layout: how far each part has come in, eased, 0 (hidden)
++// to 1 (in place). `active` is false once the chrome is fully in.
++struct ChromeRevealState {
++  bool active = false;
++  double sidebar = 1;
++  double toolbar = 1;
++  double page = 1;
++};
++ChromeRevealState GetChromeRevealState(BrowserWindowInterface* browser);
++
++}  // namespace helm_reveal
++
++#endif  // CHROME_BROWSER_UI_VIEWS_FRAME_HELM_CHROME_REVEAL_H_
+--- /dev/null
++++ b/chrome/browser/ui/views/frame/helm_chrome_reveal.cc
+@@ -0,0 +1,218 @@
++// Copyright 2026 Overboard. All rights reserved.
++// Use of this source code is governed by a GPL-3.0 license.
++
++#include "chrome/browser/ui/views/frame/helm_chrome_reveal.h"
++
++#include <algorithm>
++#include <map>
++#include <memory>
++
++#include "base/command_line.h"
++#include "base/functional/bind.h"
++#include "base/memory/raw_ptr.h"
++#include "base/no_destructor.h"
++#include "base/timer/timer.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/helm/helm_commands.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/views/animations/helm_motion.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/frame/top_container_view.h"
++#include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
++#include "chrome/common/chrome_switches.h"
++#include "chrome/common/webui_url_constants.h"
++#include "components/helium_services/pref_names.h"
++#include "components/prefs/pref_service.h"
++#include "content/public/browser/page.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "ui/compositor/layer.h"
++#include "ui/gfx/animation/animation.h"
++#include "ui/gfx/animation/slide_animation.h"
++#include "ui/views/animation/animation_builder.h"
++#include "ui/views/animation/animation_delegate_views.h"
++#include "ui/views/view_utils.h"
++#include "url/gurl.h"
++
++namespace helm_reveal {
++namespace {
++
++// helm/onboarding/CONTRACT.md: 560 ms ease-out-quint, the toolbar 60 ms
++// after the sidebar; reduced motion is a 150 ms crossfade.
++constexpr base::TimeDelta kDuration = base::Milliseconds(560);
++constexpr base::TimeDelta kToolbarDelay = base::Milliseconds(60);
++constexpr base::TimeDelta kCrossfade = base::Milliseconds(150);
++// If the setup tab leaves chrome://setup and nobody asks for the reveal, the
++// chrome comes back by itself after this long.
++constexpr base::TimeDelta kFallback = base::Milliseconds(1500);
++
++bool IsSetupUrl(const GURL& url) {
++  static const base::NoDestructor<GURL> kSetup(chrome::kHeliumSetupURL);
++  return url.scheme() == kSetup->scheme() && url.host() == kSetup->host();
++}
++
++bool IsImmersiveSetupCandidate(BrowserWindowInterface* browser) {
++  if (!browser || browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
++      base::CommandLine::ForCurrentProcess()->HasSwitch(
++          switches::kNoFirstRun)) {
++    return false;
++  }
++  Profile* const profile = browser->GetProfile();
++  if (!profile || profile->IsOffTheRecord() ||
++      profile->GetPrefs()->GetBoolean(prefs::kHeliumDidOnboarding)) {
++    return false;
++  }
++  TabStripModel* const tabs = browser->GetTabStripModel();
++  return tabs && tabs->count() > 0 && tabs->GetWebContentsAt(0) &&
++         IsSetupUrl(tabs->GetWebContentsAt(0)->GetVisibleURL());
++}
++
++// One window's reveal. Made on the window's first layout with a tab; for
++// every other window it is made already done.
++class Reveal : public views::AnimationDelegateViews,
++               public content::WebContentsObserver {
++ public:
++  Reveal(BrowserWindowInterface* browser, BrowserView* browser_view,
++         bool hidden)
++      : views::AnimationDelegateViews(browser_view),
++        browser_view_(browser_view),
++        done_(!hidden) {
++    animation_.SetSlideDuration(kDuration + kToolbarDelay);
++    animation_.SetTweenType(gfx::Tween::LINEAR);
++    if (hidden) {
++      Observe(browser->GetTabStripModel()->GetWebContentsAt(0));
++    }
++  }
++
++  bool hidden() const { return !done_ && !started_; }
++
++  void Start() {
++    if (done_ || started_) {
++      return;
++    }
++    started_ = true;
++    fallback_.Stop();
++    Observe(nullptr);
++    if (!gfx::Animation::ShouldRenderRichAnimation()) {
++      // Reduced motion: everything in place at once, the chrome crossfades.
++      done_ = true;
++      browser_view_->InvalidateLayout();
++      for (views::View* child : browser_view_->children()) {
++        if ((views::IsViewClass<VerticalTabStripRegionView>(child) ||
++             child == static_cast<views::View*>(
++                          browser_view_->top_container())) &&
++            child->layer()) {
++          child->layer()->SetOpacity(0);
++          views::AnimationBuilder().Once().SetDuration(kCrossfade).SetOpacity(
++              child, 1.f);
++        }
++      }
++      return;
++    }
++    animation_.Reset(0);
++    animation_.Show();
++  }
++
++  ChromeRevealState State() const {
++    if (done_) {
++      return {};
++    }
++    if (!started_) {
++      return {.active = true, .sidebar = 0, .toolbar = 0, .page = 0};
++    }
++    const double elapsed_ms = animation_.GetCurrentValue() *
++                              (kDuration + kToolbarDelay).InMillisecondsF();
++    const double total_ms = kDuration.InMillisecondsF();
++    const double sidebar = helm_motion::OutQuint(elapsed_ms / total_ms);
++    const double toolbar = helm_motion::OutQuint(
++        (elapsed_ms - kToolbarDelay.InMillisecondsF()) / total_ms);
++    return {.active = true, .sidebar = sidebar, .toolbar = toolbar,
++            .page = sidebar};
++  }
++
++  // views::AnimationDelegateViews:
++  void AnimationProgressed(const gfx::Animation* animation) override {
++    browser_view_->InvalidateLayout();
++  }
++  void AnimationEnded(const gfx::Animation* animation) override {
++    done_ = true;
++    browser_view_->InvalidateLayout();
++  }
++
++  // content::WebContentsObserver:
++  void PrimaryPageChanged(content::Page& page) override {
++    if (!IsSetupUrl(web_contents()->GetLastCommittedURL()) &&
++        !fallback_.IsRunning()) {
++      fallback_.Start(FROM_HERE, kFallback,
++                      base::BindOnce(&Reveal::Start, base::Unretained(this)));
++    }
++  }
++  void WebContentsDestroyed() override { Start(); }
++
++ private:
++  const raw_ptr<BrowserView> browser_view_;
++  gfx::SlideAnimation animation_{this};
++  bool started_ = false;
++  bool done_;
++  base::OneShotTimer fallback_;
++};
++
++struct Entry {
++  std::unique_ptr<Reveal> reveal;
++  base::CallbackListSubscription on_close;
++};
++
++std::map<BrowserWindowInterface*, Entry>& Registry() {
++  static base::NoDestructor<std::map<BrowserWindowInterface*, Entry>> map;
++  return *map;
++}
++
++Reveal* Find(BrowserWindowInterface* browser) {
++  auto it = Registry().find(browser);
++  return it == Registry().end() ? nullptr : it->second.reveal.get();
++}
++
++}  // namespace
++
++void RegisterHooks() {
++  helm::SetImmersiveSetupHooks(&IsImmersiveSetupWindow, &RevealBrowserChrome);
++}
++
++bool IsImmersiveSetupWindow(BrowserWindowInterface* browser) {
++  if (Reveal* reveal = Find(browser)) {
++    return reveal->hidden();
++  }
++  return IsImmersiveSetupCandidate(browser);
++}
++
++void RevealBrowserChrome(BrowserWindowInterface* browser) {
++  if (Reveal* reveal = Find(browser)) {
++    reveal->Start();
++  }
++}
++
++ChromeRevealState GetChromeRevealState(BrowserWindowInterface* browser) {
++  if (!browser) {
++    return {};
++  }
++  if (Reveal* reveal = Find(browser)) {
++    return reveal->State();
++  }
++  // Decide once the window has a tab (layouts can run before the first tab
++  // is added; the window isn't shown yet then, so nothing flashes).
++  TabStripModel* const tabs = browser->GetTabStripModel();
++  BrowserView* const browser_view =
++      BrowserView::GetBrowserViewForBrowser(browser);
++  if (!tabs || tabs->count() == 0 || !browser_view) {
++    return {};
++  }
++  Entry& entry = Registry()[browser];
++  entry.reveal = std::make_unique<Reveal>(
++      browser, browser_view, IsImmersiveSetupCandidate(browser));
++  entry.on_close = browser->RegisterBrowserDidClose(base::BindRepeating(
++      [](BrowserWindowInterface* closed) { Registry().erase(closed); }));
++  return entry.reveal->State();
++}
++
++}  // namespace helm_reveal
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -3028,7 +3028,11 @@
+ 
+ source_set("browser_view_tabbed_layout_impl") {
+   public = [ "layout/browser_view_tabbed_layout_impl.h" ]
+-  sources = [ "layout/browser_view_tabbed_layout_impl.cc" ]
++  sources = [
++    "helm_chrome_reveal.cc",
++    "helm_chrome_reveal.h",
++    "layout/browser_view_tabbed_layout_impl.cc",
++  ]
+   public_deps = [
+     ":browser_view_layout",
+     ":browser_view_layout_delegate",
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+@@ -4,6 +4,11 @@
+ 
+ #include "chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.h"
+ 
++#include <cmath>
++
++#include "chrome/browser/ui/views/frame/helm_chrome_reveal.h"
++#include "ui/gfx/animation/tween.h"
++
+ #include <algorithm>
+ #include <memory>
+ #include <optional>
+@@ -1707,6 +1712,47 @@
+     }
+     layout.AddChild(views().side_panel_content_transition_scrim, scrim_bounds,
+                     is_scrim_visible);
++  }
++
++  // Helm: the immersive first run (helm_chrome_reveal.h). While the chrome is
++  // hidden or coming in, the sidebar is pushed off the leading edge, the
++  // toolbar off the top (in the compact sidebar it rides with the sidebar),
++  // and the page eases from the full window into its frame.
++  if (auto* browser_view =
++          views::AsViewClass<BrowserView>(views().browser_view.get())) {
++    const helm_reveal::ChromeRevealState reveal =
++        helm_reveal::GetChromeRevealState(browser_view->browser());
++    if (reveal.active) {
++      auto find = [&](views::View* view) -> ProposedLayout* {
++        auto it = layout.children.find(view);
++        return it == layout.children.end() ? nullptr : &it->second;
++      };
++      int sidebar_dx = 0;
++      if (ProposedLayout* side = find(views().vertical_tab_strip_region_view)) {
++        sidebar_dx = -static_cast<int>(
++            std::lround((1 - reveal.sidebar) * side->bounds.right()));
++        side->bounds.Offset(sidebar_dx, 0);
++      }
++      if (ProposedLayout* top = find(views().top_container)) {
++        HeliumLayoutStateController* const controller =
++            GetHelmLayoutController(views().browser_view.get());
++        if (controller && controller->IsCompactSidebarEnabled()) {
++          top->bounds.Offset(sidebar_dx, 0);
++        } else {
++          top->bounds.Offset(0, -static_cast<int>(std::lround(
++                                    (1 - reveal.toolbar) * top->bounds.bottom())));
++        }
++      }
++      const gfx::Rect& full = browser_params.visual_client_area;
++      for (views::View* page :
++           {static_cast<views::View*>(views().multi_contents_view.get()),
++            views().main_background_region.get(),
++            views().main_shadow_overlay.get()}) {
++        if (ProposedLayout* l = find(page)) {
++          l->bounds = gfx::Tween::RectValueBetween(reveal.page, full, l->bounds);
++        }
++      }
++    }
+   }
+ 
+   return layout;
+--- a/chrome/browser/ui/views/chrome_browser_main_extra_parts_views.cc
++++ b/chrome/browser/ui/views/chrome_browser_main_extra_parts_views.cc
+@@ -5,6 +5,8 @@
+ #include "chrome/browser/ui/views/helm/helm_command_bar.h"
+ #include "chrome/browser/ui/views/chrome_browser_main_extra_parts_views.h"
+ 
++#include "chrome/browser/ui/views/frame/helm_chrome_reveal.h"
++
+ #include <utility>
+ 
+ #include "base/command_line.h"
+@@ -119,6 +121,8 @@
+ void ChromeBrowserMainExtraPartsViews::PreProfileInit() {
+   infobars::RegisterPreProfileInitInfoBars();
+   HelmCommandBar::RegisterHandler();
++  // Helm UI: the immersive first run's chrome reveal (helm_chrome_reveal.h).
++  helm_reveal::RegisterHooks();
+   if (ui_devtools::UiDevToolsServer::IsUiDevToolsEnabled(
+           ui_devtools::switches::kEnableUiDevTools)) {
+     base::FilePath output_dir;
