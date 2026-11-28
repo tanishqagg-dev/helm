@@ -1,0 +1,14 @@
+--- a/chrome/browser/ui/views/find_bar_host.cc
++++ b/chrome/browser/ui/views/find_bar_host.cc
+@@ -658,6 +658,11 @@
+     x += find_bar_bounds.width() - prefsize.width() + insets.width();
+   }
+   int y = find_bar_bounds.y();
++  // Helm: the find bar floats inside the page card as a rounded popover, an
++  // 8 px gap from its edges (MOTION.md), instead of hanging off the top.
++  constexpr int kHelmFloatGap = 8;
++  x += base::i18n::IsRTL() ? kHelmFloatGap : -kHelmFloatGap;
++  y += kHelmFloatGap;
+   const gfx::Rect view_location(x, y, prefsize.width(), prefsize.height());
+ 
+   // When we get Find results back, we specify a selection rect, which we

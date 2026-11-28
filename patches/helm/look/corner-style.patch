@@ -1,0 +1,244 @@
+--- /dev/null
++++ b/ui/views/layout/helm_corner_style.h
+@@ -0,0 +1,30 @@
++// Copyright 2026 Overboard. All rights reserved.
++// Use of this source code is governed by a GPL-3.0 license.
++
++#ifndef UI_VIEWS_LAYOUT_HELM_CORNER_STYLE_H_
++#define UI_VIEWS_LAYOUT_HELM_CORNER_STYLE_H_
++
++#include "ui/views/views_export.h"
++
++namespace views {
++
++// Helm: Settings > Appearance > Make Helm yours > corner style (local state
++// `helm.ui.corner_style`). The browser sets it once at startup, before any
++// view asks for a radius; it applies from the next launch.
++enum class HelmCornerStyle {
++  kSharp = 0,
++  // Chromium's radii.
++  kStandard = 1,
++  // Helm's radius tokens (design/prototype/MOTION.md). The default.
++  kRound = 2,
++};
++
++VIEWS_EXPORT void SetHelmCornerStyle(HelmCornerStyle style);
++VIEWS_EXPORT HelmCornerStyle GetHelmCornerStyle();
++
++// Picks the radius for the current style.
++VIEWS_EXPORT int HelmCornerRadius(int round, int standard, int sharp);
++
++}  // namespace views
++
++#endif  // UI_VIEWS_LAYOUT_HELM_CORNER_STYLE_H_
+--- a/ui/views/layout/layout_provider.cc
++++ b/ui/views/layout/layout_provider.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "ui/views/layout/layout_provider.h"
+ 
++#include "ui/views/layout/helm_corner_style.h"
++
+ #include <algorithm>
+ 
+ #include "base/containers/fixed_flat_map.h"
+@@ -188,17 +190,41 @@
+                            dialog_insets.right());
+ }
+ 
++namespace {
++HelmCornerStyle g_helm_corner_style = HelmCornerStyle::kRound;
++}  // namespace
++
++void SetHelmCornerStyle(HelmCornerStyle style) {
++  g_helm_corner_style = style;
++}
++
++HelmCornerStyle GetHelmCornerStyle() {
++  return g_helm_corner_style;
++}
++
++int HelmCornerRadius(int round, int standard, int sharp) {
++  switch (g_helm_corner_style) {
++    case HelmCornerStyle::kSharp:
++      return sharp;
++    case HelmCornerStyle::kStandard:
++      return standard;
++    case HelmCornerStyle::kRound:
++      return round;
++  }
++  return round;
++}
++
+ int LayoutProvider::GetCornerRadiusMetric(Emphasis emphasis,
+                                           const gfx::Size& size) const {
+   switch (emphasis) {
+     case Emphasis::kNone:
+       return 0;
+-    // Helm: rounder everywhere.
++    // Helm: rounder everywhere (per the corner style setting).
+     case Emphasis::kLow:
+     case Emphasis::kMedium:
+-      return 8;
++      return HelmCornerRadius(8, 4, 2);
+     case Emphasis::kHigh:
+-      return 12;
++      return HelmCornerRadius(12, 8, 4);
+     case Emphasis::kMaximum:
+       return std::min(size.width(), size.height()) / 2;
+   }
+@@ -226,6 +252,11 @@
+   ShapeSysTokens token = GetShapeSysToken(id);
+   DCHECK_NE(token, ShapeSysTokens::kDefault)
+       << "kDefault token means there is a missing mapping between shape tokens";
++  // Helm: menus are popovers (MOTION.md --r-pop, less their 4 px inset).
++  if (id == ShapeContextTokens::kMenuRadius ||
++      id == ShapeContextTokens::kMenuAuxRadius) {
++    return HelmCornerRadius(16, 8, 4);
++  }
+   return GetCornerRadiusMetric(token, size);
+ }
+ 
+@@ -247,19 +278,20 @@
+ int LayoutProvider::GetCornerRadiusMetric(ShapeSysTokens token,
+                                           const gfx::Size& size) const {
+   switch (token) {
+-    // Helm: rounder menus, dialogs, fields and bubbles.
++    // Helm: rounder menus, dialogs, fields and bubbles (per the corner style
++    // setting; standard is Chromium's).
+     case ShapeSysTokens::kXSmall:
+-      return 6;
++      return HelmCornerRadius(6, 4, 2);
+     case ShapeSysTokens::kMSmall:
+-      return 10;
++      return HelmCornerRadius(10, 7, 3);
+     case ShapeSysTokens::kSmall:
+-      return 12;
++      return HelmCornerRadius(12, 8, 4);
+     case ShapeSysTokens::kMediumSmall:
+-      return 16;
++      return HelmCornerRadius(16, 12, 4);
+     case ShapeSysTokens::kMedium:
+-      return 20;
++      return HelmCornerRadius(20, 16, 6);
+     case ShapeSysTokens::kLarge:
+-      return 24;
++      return HelmCornerRadius(24, 24, 8);
+     case ShapeSysTokens::kFull:
+       return std::min(size.width(), size.height()) / 2;
+     default:
+--- a/ui/views/BUILD.gn
++++ b/ui/views/BUILD.gn
+@@ -297,6 +297,7 @@
+     "layout/flex_layout_view.h",
+     "layout/layout_manager.h",
+     "layout/layout_manager_base.h",
++    "layout/helm_corner_style.h",
+     "layout/layout_provider.h",
+     "layout/layout_types.h",
+     "layout/normalized_geometry.h",
+--- a/chrome/browser/ui/views/chrome_layout_provider.cc
++++ b/chrome/browser/ui/views/chrome_layout_provider.cc
+@@ -8,11 +8,14 @@
+ 
+ #include "base/containers/fixed_flat_map.h"
+ #include "base/feature_list.h"
++#include "chrome/browser/browser_process.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/chrome_typography.h"
+ #include "components/omnibox/common/omnibox_features.h"
+ #include "ui/base/pointer/touch_ui_controller.h"
+ #include "ui/gfx/shadow_value.h"
++#include "components/prefs/pref_service.h"
++#include "ui/views/layout/helm_corner_style.h"
+ #include "ui/views/layout/layout_provider.h"
+ 
+ namespace {
+@@ -22,6 +25,13 @@
+ }  // namespace
+ 
+ ChromeLayoutProvider::ChromeLayoutProvider() {
++  // Helm: the corner style from Settings applies to the whole session.
++  PrefService* local_state =
++      g_browser_process ? g_browser_process->local_state() : nullptr;
++  if (local_state && local_state->FindPreference("helm.ui.corner_style")) {
++    views::SetHelmCornerStyle(static_cast<views::HelmCornerStyle>(std::clamp(
++        local_state->GetInteger("helm.ui.corner_style"), 0, 2)));
++  }
+   CHECK_EQ(nullptr, g_chrome_layout_provider, base::NotFatalUntil::M162);
+   g_chrome_layout_provider = this;
+ }
+--- a/chrome/browser/ui/layout_constants.cc
++++ b/chrome/browser/ui/layout_constants.cc
+@@ -37,6 +37,25 @@
+   return density;
+ }
+ 
++namespace {
++
++// Helm: Settings > Appearance > corner style (local state
++// `helm.ui.corner_style`: 0 sharp, 1 standard, 2 round), read once so the
++// whole session uses the same shapes.
++int HelmCornerRadius(int round, int standard, int sharp) {
++  static const int style = [] {
++    PrefService* local_state =
++        g_browser_process ? g_browser_process->local_state() : nullptr;
++    if (!local_state || !local_state->FindPreference("helm.ui.corner_style")) {
++      return 2;
++    }
++    return std::clamp(local_state->GetInteger("helm.ui.corner_style"), 0, 2);
++  }();
++  return style == 0 ? sharp : style == 1 ? standard : round;
++}
++
++}  // namespace
++
+ int GetLayoutConstant(LayoutConstant constant) {
+   const bool touch_ui = ui::TouchUiController::Get()->touch_ui();
+   const bool spacious = IsSpaciousUiDensity();
+@@ -78,7 +97,8 @@
+     case LayoutConstant::kLocationBarChildInternalSpacing:
+       return touch_ui ? 10 : (spacious ? 4 : 7);
+     case LayoutConstant::kLocationBarChildCornerRadius:
+-      return 12;  // Helm: chips and icons in the address bar are pills.
++      // Helm: chips and icons in the address bar are pills.
++      return HelmCornerRadius(12, 6, 3);
+     case LayoutConstant::kLocationBarChipIconSize:
+       return 16;
+     case LayoutConstant::kLocationBarChipPadding:
+@@ -189,9 +209,10 @@
+     // Helm: rounder chrome (design/prototype/MOTION.md, "radius tokens").
+     case LayoutConstant::kMainBackgroundRegionCornerRadius:
+     case LayoutConstant::kToolbarCornerRadius:
+-      return 16;
++      return HelmCornerRadius(16, 8, 4);
+     case LayoutConstant::kVerticalTabCornerRadius:
+-      return 14;  // MOTION.md --r-row: 24 window - 10 inset.
++      // MOTION.md --r-row: 24 window - 10 inset.
++      return HelmCornerRadius(14, 8, 4);
+     case LayoutConstant::kVerticalTabHeight:
+       // Spacious density matches the height of horizontal tabs.
+       // Helm: 34 px rows (MOTION.md), a comfortable hit target.
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -157,6 +157,7 @@
+ #include "ui/views/controls/button/image_button.h"
+ #include "ui/views/controls/button/image_button_factory.h"
+ #include "ui/views/controls/focus_ring.h"
++#include "ui/views/layout/helm_corner_style.h"
+ #include "ui/views/controls/highlight_path_generator.h"
+ #include "ui/views/controls/label.h"
+ #include "ui/views/focus/focus_manager.h"
+@@ -575,7 +576,11 @@
+ 
+ // static
+ int LocationBarView::ComputeBorderRadius(gfx::Size size) {
+-  // Helm: the address bar is a pill.
++  // Helm: the address bar is a pill (or Chromium's 8 / sharp 4, per the
++  // corner style setting).
++  if (views::GetHelmCornerStyle() != views::HelmCornerStyle::kRound) {
++    return views::HelmCornerRadius(0, 8, 4);
++  }
+   return ChromeLayoutProvider::Get()->GetCornerRadiusMetric(
+       views::Emphasis::kMaximum, size);
+ }

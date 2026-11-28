@@ -1,0 +1,42 @@
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -158,6 +158,7 @@
+ #include "ui/views/controls/button/image_button_factory.h"
+ #include "ui/views/controls/focus_ring.h"
+ #include "ui/views/layout/helm_corner_style.h"
++#include "ui/gfx/geometry/size_conversions.h"
+ #include "ui/views/controls/highlight_path_generator.h"
+ #include "ui/views/controls/label.h"
+ #include "ui/views/focus/focus_manager.h"
+@@ -177,6 +178,16 @@
+ 
+ namespace {
+ 
++// Helm: the focus ring follows the location bar's current radius.
++class HelmLocationBarHighlightPathGenerator
++    : public views::HighlightPathGenerator {
++ public:
++  std::optional<gfx::RRectF> GetRoundRect(const gfx::RectF& rect) override {
++    return gfx::RRectF(rect, LocationBarView::ComputeBorderRadius(
++                                 gfx::ToRoundedSize(rect.size())));
++  }
++};
++
+ int IncrementalMinimumWidth(const views::View* view) {
+   return (view && view->GetVisible()) ? view->GetMinimumSize().width() : 0;
+ }
+@@ -277,9 +288,11 @@
+         }));
+     views::FocusRing::Get(this)->SetOutsetFocusRingDisabled(true);
+ 
+-    // Same radius as the location bar.
+-    views::InstallRoundRectHighlightPathGenerator(
+-        this, gfx::Insets(), GetBorderRadius());
++    // Same radius as the location bar. Helm: measured when the ring paints;
++    // the size is still empty here, which left the focus ring with a smaller
++    // radius than the pill.
++    views::HighlightPathGenerator::Install(
++        this, std::make_unique<HelmLocationBarHighlightPathGenerator>());
+ 
+ #if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
+     if (features::IsOsLevelGeolocationPermissionSupportEnabled()) {
