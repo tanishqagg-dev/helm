@@ -1,0 +1,635 @@
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -1400,24 +1400,51 @@
+ 
+ namespace {
+ 
+-// Helm: with vertical tabs, a new tab goes to the top of today's tabs, right
+-// under the pinned ones and the New Tab pill, newest first (Arc). A tab that
+-// joined a group stays where the group put it.
+-void HelmMoveNewTabToTop(BrowserWindowInterface* browser,
+-                         content::WebContents* contents) {
+-  if (!contents ||
+-      browser->GetProfile()->GetPrefs()->GetInteger("helium.browser.layout") !=
+-          2) {
++// Helm: puts a tab the user just opened (⌘T, the New Tab pill, the new tab
++// card) where Make Helm yours > New tabs open says
++// (helium.helm.tabs.new_tab_position): 0 the bottom of today's tabs, 1 the
++// top, right under the pinned ones, newest first (Arc), 2 right after `from`,
++// the tab that was showing. With tabs across the top, top and bottom both
++// mean the end. A tab that joined a group stays where the group put it.
++// browser_commands.cc and helm_command_handler.cc each carry a copy.
++void HelmPlaceNewTab(BrowserWindowInterface* browser,
++                     content::WebContents* contents,
++                     tabs::TabInterface* from) {
++  if (!contents) {
+     return;
+   }
+   TabStripModel* model = browser->GetTabStripModel();
+   const int index = model->GetIndexOfWebContents(contents);
+-  const int top = model->IndexOfFirstNonPinnedTab();
+-  if (index == TabStripModel::kNoTab || index <= top ||
+-      model->GetTabGroupForTab(index)) {
++  if (index == TabStripModel::kNoTab || model->GetTabGroupForTab(index)) {
+     return;
+   }
+-  model->MoveWebContentsAt(index, top, /*select_after_move=*/true);
++  PrefService* prefs = browser->GetProfile()->GetPrefs();
++  const int first = model->IndexOfFirstNonPinnedTab();
++  int target = model->count() - 1;
++  switch (prefs->GetInteger("helium.helm.tabs.new_tab_position")) {
++    case 1:
++      if (prefs->GetInteger("helium.browser.layout") == 2) {
++        target = first;
++      }
++      break;
++    case 2: {
++      int after = from ? model->GetIndexOfTab(from) : TabStripModel::kNoTab;
++      if (after == TabStripModel::kNoTab || after == index) {
++        break;
++      }
++      // Past the rest of a split view, so the new tab doesn't land inside it.
++      while (from->GetSplit() && after + 1 < model->count() &&
++             after + 1 != index &&
++             model->GetTabAtIndex(after + 1)->GetSplit() == from->GetSplit()) {
++        ++after;
++      }
++      target = std::max(first, after < index ? after + 1 : after);
++      break;
++    }
++  }
++  if (target != index) {
++    model->MoveWebContentsAt(index, target, /*select_after_move=*/true);
++  }
+ }
+ 
+ }  // namespace
+@@ -1447,11 +1474,13 @@
+ 
+   if (WindowFeatureController::From(browser)->SupportsWindowFeature(
+           WindowFeatureController::WindowFeature::kFeatureTabStrip)) {
++    tabs::TabInterface* const from =
++        browser->GetTabStripModel()->GetActiveTab();
+     content::WebContents* contents =
+         AddAndReturnTabAt(browser, GURL(), -1, /*foreground=*/true,
+                           std::nullopt, /*pinned=*/false, window_action);
+     if (context != NewTabTypes::kNoUserAction) {
+-      HelmMoveNewTabToTop(browser, contents);
++      HelmPlaceNewTab(browser, contents, from);
+     }
+     return *contents;
+   }
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -190,24 +190,51 @@
+ 
+ namespace {
+ 
+-// Helm: with vertical tabs, a new tab goes to the top of today's tabs, right
+-// under the pinned ones and the New Tab pill, newest first (Arc). A tab that
+-// joined a group stays where the group put it.
+-void HelmMoveNewTabToTop(BrowserWindowInterface* browser,
+-                         content::WebContents* contents) {
+-  if (!contents ||
+-      browser->GetProfile()->GetPrefs()->GetInteger("helium.browser.layout") !=
+-          2) {
++// Helm: puts a tab the user just opened (⌘T, the New Tab pill, the new tab
++// card) where Make Helm yours > New tabs open says
++// (helium.helm.tabs.new_tab_position): 0 the bottom of today's tabs, 1 the
++// top, right under the pinned ones, newest first (Arc), 2 right after `from`,
++// the tab that was showing. With tabs across the top, top and bottom both
++// mean the end. A tab that joined a group stays where the group put it.
++// browser_commands.cc and helm_command_handler.cc each carry a copy.
++void HelmPlaceNewTab(BrowserWindowInterface* browser,
++                     content::WebContents* contents,
++                     tabs::TabInterface* from) {
++  if (!contents) {
+     return;
+   }
+   TabStripModel* model = browser->GetTabStripModel();
+   const int index = model->GetIndexOfWebContents(contents);
+-  const int top = model->IndexOfFirstNonPinnedTab();
+-  if (index == TabStripModel::kNoTab || index <= top ||
+-      model->GetTabGroupForTab(index)) {
++  if (index == TabStripModel::kNoTab || model->GetTabGroupForTab(index)) {
+     return;
+   }
+-  model->MoveWebContentsAt(index, top, /*select_after_move=*/true);
++  PrefService* prefs = browser->GetProfile()->GetPrefs();
++  const int first = model->IndexOfFirstNonPinnedTab();
++  int target = model->count() - 1;
++  switch (prefs->GetInteger("helium.helm.tabs.new_tab_position")) {
++    case 1:
++      if (prefs->GetInteger("helium.browser.layout") == 2) {
++        target = first;
++      }
++      break;
++    case 2: {
++      int after = from ? model->GetIndexOfTab(from) : TabStripModel::kNoTab;
++      if (after == TabStripModel::kNoTab || after == index) {
++        break;
++      }
++      // Past the rest of a split view, so the new tab doesn't land inside it.
++      while (from->GetSplit() && after + 1 < model->count() &&
++             after + 1 != index &&
++             model->GetTabAtIndex(after + 1)->GetSplit() == from->GetSplit()) {
++        ++after;
++      }
++      target = std::max(first, after < index ? after + 1 : after);
++      break;
++    }
++  }
++  if (target != index) {
++    model->MoveWebContentsAt(index, target, /*select_after_move=*/true);
++  }
+ }
+ 
+ }  // namespace
+@@ -233,12 +260,13 @@
+     return;
+   }
+   Close();
++  tabs::TabInterface* const from = browser->GetTabStripModel()->GetActiveTab();
+   NavigateParams params(browser, match.destination_url, match.transition);
+   params.disposition = new_tab ? WindowOpenDisposition::kNewForegroundTab
+                                : WindowOpenDisposition::kCurrentTab;
+   Navigate(&params);
+   if (new_tab) {
+-    HelmMoveNewTabToTop(browser, params.navigated_or_inserted_contents);
++    HelmPlaceNewTab(browser, params.navigated_or_inserted_contents, from);
+   }
+ }
+ 
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -198,9 +198,9 @@
+   // The address field at rest: 0 the site, 1 the full address, 2 the full
+   // address on hover.
+   registry->RegisterIntegerPref("helium.helm.look.address_display", 0);
+-  // New tabs open at: 0 the bottom of Today, 1 the top, 2 next to the
+-  // current tab.
+-  registry->RegisterIntegerPref("helium.helm.tabs.new_tab_position", 0);
++  // New tabs open at: 0 the bottom of Today, 1 the top (newest first, Arc),
++  // 2 next to the current tab.
++  registry->RegisterIntegerPref("helium.helm.tabs.new_tab_position", 1);
+   // After closing a tab, select: 0 the one you used before, 1 the one below,
+   // 2 the one above.
+   registry->RegisterIntegerPref("helium.helm.tabs.select_after_close", 0);
+@@ -208,6 +208,11 @@
+   registry->RegisterIntegerPref("helium.helm.tabs.auto_archive_hours", 0);
+   // Swiping a tab in the sidebar: 0 closes it, 1 archives it, 2 pins it.
+   registry->RegisterIntegerPref("helium.helm.look.swipe_action", 0);
++  // The toolbar's order, as item ids: back, forward, reload, home, split,
++  // address, new_tab, extensions, pinned, media, avatar, menu. Empty is the
++  // stock order; unknown ids are ignored and missing ones follow in stock
++  // order. Hiding stays on Helium's show_* prefs.
++  registry->RegisterListPref("helium.helm.look.toolbar_order");
+   // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
+   registry->RegisterStringPref("helium.helm.look.app_icon", "glow");
+ 
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -288,6 +288,8 @@
+   }
+   (*s_allowlist)["helium.helm.look.contrast"] =
+       settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.helm.look.toolbar_order"] =
++      settings_api::PrefType::kList;
+   // Helium's sidebar side, for Make Helm yours > Sidebar.
+   (*s_allowlist)[::prefs::kHeliumVerticalRightAligned] =
+       settings_api::PrefType::kBoolean;
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -297,8 +297,8 @@
+     {
+       pref: 'helium.helm.tabs.new_tab_position',
+       label: 'New tabs open',
+-      sub: '',
+-      fallback: 0,
++      sub: 'With tabs across the top, top and bottom both mean the end',
++      fallback: 1,
+       choices: [
+         {value: 0, label: 'At the bottom'},
+         {value: 1, label: 'At the top'},
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -252,6 +252,40 @@
+   }
+ 
+   return page_node;
++}
++
++// Helm: when each tab was last brought to the front, for Make Helm yours >
++// After closing a tab, go to > Last used. Kept on the WebContents because
++// Chromium's own last-active time is also the creation time of tabs opened in
++// the background, which were never used.
++struct HelmLastShown : public base::SupportsUserData::Data {
++  base::TimeTicks when;
++};
++const char kHelmLastShownKey = 0;
++
++void HelmStampShown(content::WebContents* contents) {
++  if (!contents) {
++    return;
++  }
++  auto stamp = std::make_unique<HelmLastShown>();
++  stamp->when = base::TimeTicks::Now();
++  contents->SetUserData(&kHelmLastShownKey, std::move(stamp));
++}
++
++base::TimeTicks HelmGetLastShown(content::WebContents* contents) {
++  const auto* stamp =
++      static_cast<HelmLastShown*>(contents->GetUserData(&kHelmLastShownKey));
++  return stamp ? stamp->when : base::TimeTicks();
++}
++
++// helium.helm.tabs.select_after_close: 0 the tab used last, 1 the one below,
++// 2 the one above; -1 without the pref (tests), which keeps Chromium's order.
++int HelmSelectAfterClose(Profile* profile) {
++  const PrefService::Preference* pref =
++      profile ? profile->GetPrefs()->FindPreference(
++                    "helium.helm.tabs.select_after_close")
++              : nullptr;
++  return pref && pref->GetValue()->is_int() ? pref->GetValue()->GetInt() : -1;
+ }
+ 
+ }  // namespace
+@@ -4575,6 +4609,9 @@
+   CHECK(selection_model_.Valid());
+   selection.new_tab = GetActiveTab();
+   selection.new_contents = GetActiveWebContents();
++  if (selection.active_tab_changed()) {
++    HelmStampShown(selection.new_contents);
++  }
+ 
+   if (!triggered_by_other_operation &&
+       (selection.active_tab_changed() || selection.selection_changed())) {
+@@ -6256,6 +6293,45 @@
+       return !IsTabCollapsed(index) && is_valid_for_focus(index) &&
+              !helium_pins::WouldShowHibernatedPin(*this, index);
+     };
++
++    // Helm: Make Helm yours > After closing a tab, go to. When nothing fits,
++    // for example nothing below the last tab, Chromium's order follows.
++    const int block_start = static_cast<int>(block_tabs.start());
++    const int block_end = static_cast<int>(block_tabs.end());
++    switch (HelmSelectAfterClose(profile())) {
++      case 0: {
++        int last_used = kNoTab;
++        base::TimeTicks last_used_at;
++        for (int i = 0; i < count(); ++i) {
++          if ((i >= block_start && i < block_end) || !is_eligible(i)) {
++            continue;
++          }
++          const base::TimeTicks shown = HelmGetLastShown(GetWebContentsAt(i));
++          if (!shown.is_null() && shown > last_used_at) {
++            last_used = i;
++            last_used_at = shown;
++          }
++        }
++        if (last_used != kNoTab) {
++          return GetTabIndexAfterClosing(last_used, block_tabs);
++        }
++        break;
++      }
++      case 1:
++        for (int i = block_end; i < count(); ++i) {
++          if (is_eligible(i)) {
++            return GetTabIndexAfterClosing(i, block_tabs);
++          }
++        }
++        break;
++      case 2:
++        for (int i = block_start - 1; i >= 0; --i) {
++          if (is_eligible(i)) {
++            return GetTabIndexAfterClosing(i, block_tabs);
++          }
++        }
++        break;
++    }
+ 
+     // First preference is a tab the block opened.
+     int new_selected_index =
+--- a/chrome/browser/ui/browser.cc
++++ b/chrome/browser/ui/browser.cc
+@@ -89,6 +89,7 @@
+ #include "chrome/browser/ui/global_error/global_error.h"
+ #include "chrome/browser/ui/global_error/global_error_service.h"
+ #include "chrome/browser/ui/global_error/global_error_service_factory.h"
++#include "chrome/browser/ui/helm/helm_tab_archiver.h"
+ #include "chrome/browser/ui/location_bar/location_bar.h"
+ #include "chrome/browser/ui/page_action/page_action_icon_type.h"
+ #include "chrome/browser/ui/sad_tab.h"
+@@ -331,6 +332,11 @@
+   // All initialization is complete; after this point, the browser should be on
+   // the browser list until it is marked for destruction.
+   is_initialized_ = true;
++
++  // Helm: Make Helm yours > Archive unused tabs.
++  if (type_ == TYPE_NORMAL) {
++    helm::EnsureTabArchiver(profile_);
++  }
+ 
+   if (profile_->IsGuestSession()) {
+     base::UmaHistogramCounts100(
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1364,7 +1364,11 @@
+   }
+ 
+   source_set("core") {
+-    sources = [ "browser.cc" ]
++    sources = [
++      "browser.cc",
++      "helm/helm_tab_archiver.cc",
++      "helm/helm_tab_archiver.h",
++    ]
+     deps = [
+       ":browser_command_controller",
+       ":browser_header",
+--- a/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc
++++ b/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc
+@@ -15,6 +15,7 @@
+ #include "chrome/browser/search/search.h"
+ #include "chrome/browser/search_engines/template_url_service_factory.h"
+ #include "chrome/browser/ssl/chrome_security_state_util.h"
++#include "chrome/browser/ui/helm/helm_commands.h"
+ #include "chrome/browser/ui/login/login_tab_helper.h"
+ #include "chrome/common/pref_names.h"
+ #include "chrome/common/url_constants.h"
+@@ -99,11 +100,16 @@
+     return false;
+   }
+   PrefService* prefs = profile->GetPrefs();
+-  // The compact sidebar exists only with the sidebar on the left.
+-  return prefs->GetInteger("helium.browser.layout") == 2 &&
+-         prefs->GetBoolean("helium.helm.look.compact") &&
+-         !prefs->GetBoolean("helium.browser.vertical_right_aligned") &&
+-         !prefs->GetBoolean(omnibox::kPreventUrlElisionsInOmnibox) &&
++  // Helm: Make Helm yours > Address field (helium.helm.look.address_display):
++  // 0 just the site, 1 the full address, 2 the full address while the pointer
++  // is over it (the omnibox marks the page, helm::SetAddressRevealedFor).
++  // "Always show full URLs" and certificate errors show it all, as before.
++  const int display = prefs->GetInteger("helium.helm.look.address_display");
++  if (display == 1 ||
++      (display == 2 && helm::IsAddressRevealedFor(GetActiveWebContents()))) {
++    return false;
++  }
++  return !prefs->GetBoolean(omnibox::kPreventUrlElisionsInOmnibox) &&
+          !net::IsCertStatusError(GetVisibleSecurityState()->cert_status);
+ }
+ 
+--- a/chrome/browser/ui/toolbar/BUILD.gn
++++ b/chrome/browser/ui/toolbar/BUILD.gn
+@@ -21,6 +21,7 @@
+     "//chrome/browser/search",
+     "//chrome/browser/search_engines",
+     "//chrome/browser/ssl",
++    "//chrome/browser/ui/helm:helm_commands",
+     "//chrome/browser/ui/login",
+     "//chrome/common",
+     "//chrome/common:constants",
+--- a/chrome/browser/ui/helm/helm_commands.h
++++ b/chrome/browser/ui/helm/helm_commands.h
+@@ -61,6 +61,14 @@
+ std::optional<gfx::Rect> GetNewTabPillScreenBounds(
+     BrowserWindowInterface* browser);
+ 
++// Make Helm yours > Address field > Full on hover: while the pointer is over
++// the address text, the omnibox marks the page (WebContents) it shows, and
++// the address field's model shows that page's full address instead of just
++// the site. Pass nullptr when the pointer leaves. The pointer is only
++// compared, never followed. Returns true if the mark changed.
++bool SetAddressRevealedFor(const void* contents);
++bool IsAddressRevealedFor(const void* contents);
++
+ }  // namespace helm
+ 
+ #endif  // CHROME_BROWSER_UI_HELM_HELM_COMMANDS_H_
+--- a/chrome/browser/ui/helm/helm_commands.cc
++++ b/chrome/browser/ui/helm/helm_commands.cc
+@@ -81,4 +81,21 @@
+                                           : std::nullopt;
+ }
+ 
++namespace {
++// One pointer, so one revealed address at a time.
++const void* g_address_revealed_for = nullptr;
++}  // namespace
++
++bool SetAddressRevealedFor(const void* contents) {
++  if (g_address_revealed_for == contents) {
++    return false;
++  }
++  g_address_revealed_for = contents;
++  return true;
++}
++
++bool IsAddressRevealedFor(const void* contents) {
++  return contents && contents == g_address_revealed_for;
++}
++
+ }  // namespace helm
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_tab_archiver.h
+@@ -0,0 +1,23 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_TAB_ARCHIVER_H_
++#define CHROME_BROWSER_UI_HELM_HELM_TAB_ARCHIVER_H_
++
++class Profile;
++
++namespace helm {
++
++// Make Helm yours > Archive unused tabs (helium.helm.tabs.auto_archive_hours).
++// Every quarter of an hour, closes the tabs in `profile`'s windows that
++// haven't been on screen for that many hours, so they land in History >
++// Recently closed. Pinned tabs, tabs in a group or split view, each window's
++// current tab, and tabs that are playing sound, being captured, in picture in
++// picture or holding unsaved changes all stay. Call it for every new window;
++// the profile keeps one.
++void EnsureTabArchiver(Profile* profile);
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_TAB_ARCHIVER_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_tab_archiver.cc
+@@ -0,0 +1,104 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_tab_archiver.h"
++
++#include <memory>
++
++#include "base/functional/bind.h"
++#include "base/memory/raw_ptr.h"
++#include "base/supports_user_data.h"
++#include "base/time/time.h"
++#include "base/timer/timer.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
++#include "chrome/browser/ui/tabs/tab_enums.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "components/prefs/pref_change_registrar.h"
++#include "components/prefs/pref_service.h"
++#include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/web_contents.h"
++
++namespace helm {
++
++namespace {
++
++constexpr char kHoursPref[] = "helium.helm.tabs.auto_archive_hours";
++constexpr base::TimeDelta kCheckEvery = base::Minutes(15);
++const char kArchiverKey = 0;
++
++class TabArchiver : public base::SupportsUserData::Data {
++ public:
++  explicit TabArchiver(Profile* profile) : profile_(profile) {
++    registrar_.Init(profile->GetPrefs());
++    registrar_.Add(kHoursPref,
++                   base::BindRepeating(&TabArchiver::OnHoursChanged,
++                                       base::Unretained(this)));
++    OnHoursChanged();
++  }
++
++ private:
++  void OnHoursChanged() {
++    if (profile_->GetPrefs()->GetInteger(kHoursPref) <= 0) {
++      timer_.Stop();
++    } else if (!timer_.IsRunning()) {
++      timer_.Start(FROM_HERE, kCheckEvery, this, &TabArchiver::Archive);
++    }
++  }
++
++  static bool ShouldStay(TabStripModel* model, int index) {
++    if (index == model->active_index()) {
++      return true;
++    }
++    tabs::TabInterface* tab = model->GetTabAtIndex(index);
++    content::WebContents* contents = tab->GetContents();
++    return tab->IsPinned() || tab->GetGroup() || tab->IsSplit() ||
++           contents->IsCurrentlyAudible() || contents->IsBeingCaptured() ||
++           contents->HasPictureInPictureVideo() ||
++           contents->HasPictureInPictureDocument() ||
++           contents->NeedToFireBeforeUnloadOrUnloadEvents();
++  }
++
++  void Archive() {
++    const int hours = profile_->GetPrefs()->GetInteger(kHoursPref);
++    if (hours <= 0) {
++      return;
++    }
++    // Wall-clock time, so hours the Mac spent asleep count too.
++    const base::Time cutoff = base::Time::Now() - base::Hours(hours);
++    ProfileBrowserCollection::GetForProfile(profile_)->ForEach(
++        [cutoff](BrowserWindowInterface* browser) {
++          if (browser->GetType() != BrowserWindowInterface::TYPE_NORMAL) {
++            return true;
++          }
++          TabStripModel* model = browser->GetTabStripModel();
++          for (int i = model->count() - 1; i >= 0; --i) {
++            if (!ShouldStay(model, i) &&
++                model->GetWebContentsAt(i)->GetLastActiveTime() < cutoff) {
++              model->CloseWebContentsAt(
++                  i, TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
++            }
++          }
++          return true;
++        });
++  }
++
++  raw_ptr<Profile> profile_;
++  PrefChangeRegistrar registrar_;
++  base::RepeatingTimer timer_;
++};
++
++}  // namespace
++
++void EnsureTabArchiver(Profile* profile) {
++  if (!profile || profile->IsOffTheRecord() ||
++      !profile->GetPrefs()->FindPreference(kHoursPref) ||
++      profile->GetUserData(&kArchiverKey)) {
++    return;
++  }
++  profile->SetUserData(&kArchiverKey, std::make_unique<TabArchiver>(profile));
++}
++
++}  // namespace helm
+--- a/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
+@@ -46,6 +46,7 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
++#include "chrome/browser/ui/helm/helm_commands.h"
+ #include "chrome/browser/ui/immersive/immersive_mode_controller.h"
+ #include "chrome/browser/ui/omnibox/clipboard_utils.h"
+ #include "chrome/browser/ui/omnibox/omnibox_controller.h"
+@@ -159,6 +160,33 @@
+ 
+ namespace {
+ 
++// Helm: Make Helm yours > Address field > Full on hover. Marks the page while
++// the pointer is over the address text, so ChromeLocationBarModelDelegate
++// stops trimming it to the site, and redraws the text. Typing, or a focused
++// field, is left alone; it shows the full address anyway.
++void HelmRevealAddress(OmniboxViewViews* view,
++                       OmniboxController* controller,
++                       LocationBarView* location_bar,
++                       bool hovering) {
++  const PrefService* prefs = controller->client()->GetPrefs();
++  if (!location_bar || !prefs ||
++      !prefs->FindPreference("helium.helm.look.address_display") ||
++      prefs->GetInteger("helium.helm.look.address_display") != 2) {
++    return;
++  }
++  const bool focused = view->HasFocus();
++  const void* contents =
++      hovering && !focused ? location_bar->GetWebContents() : nullptr;
++  if (helm::SetAddressRevealedFor(contents) && !focused &&
++      !controller->edit_model()->user_input_in_progress()) {
++    view->Update();
++  }
++}
++
++}  // namespace
++
++namespace {
++
+ using ::metrics::OmniboxEventProto;
+ using ::ui::mojom::DragOperation;
+ 
+@@ -1459,12 +1487,15 @@
+   if (location_bar_view_) {
+     location_bar_view_->OnOmniboxHovered(true);
+   }
++  HelmRevealAddress(this, controller(), location_bar_view_, /*hovering=*/true);
+ }
+ 
+ void OmniboxViewViews::OnMouseExited(const ui::MouseEvent& event) {
+   if (location_bar_view_) {
+     location_bar_view_->OnOmniboxHovered(false);
+   }
++  HelmRevealAddress(this, controller(), location_bar_view_,
++                    /*hovering=*/false);
+ }
+ 
+ bool OmniboxViewViews::SupportsDrag() const {
+--- a/chrome/browser/ui/views/omnibox/BUILD.gn
++++ b/chrome/browser/ui/views/omnibox/BUILD.gn
+@@ -135,6 +135,7 @@
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/search_engines",
+     "//chrome/browser/send_tab_to_self",
++    "//chrome/browser/ui/helm:helm_commands",
+     "//chrome/browser/ui:accelerator_table",
+     "//chrome/browser/ui:browser_actions",
+     "//chrome/browser/ui:layout_constants",
