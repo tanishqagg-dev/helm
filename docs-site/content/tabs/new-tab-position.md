@@ -1,29 +1,29 @@
 ---
-title: Open new tabs next to the current tab
-synonyms: new tab position, new tab opens at the end, new tab next to current, where new tabs open, cmd t position, new tab placement, open tab beside
-origin: helium
+title: Where new tabs open
+synonyms: new tab position, new tabs at the top, new tabs at the bottom, new tab next to current, where new tabs open, cmd t position, new tab placement, open tab beside, newest tabs on top, new tab at the end
+origin: helm
 status: shipped
 path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Behavior > Open new tabs next to the active tab
-default: Off. New tabs open at the end.
-pref: helium.browser.new_tab_next_to_active | boolean | false | true opens new tabs right after the tab you're on
-related: vertical-tabs, tab-groups
+menu: Settings > Appearance and behavior > Make Helm yours > New tabs open
+default: At the top
+pref: helium.helm.tabs.new_tab_position | integer | 1 | 0 = at the bottom, 1 = at the top (under the pinned tabs, newest first), 2 = next to this tab
+pref: helium.browser.new_tab_next_to_active | boolean | false | Helium's older switch for the same thing
+related: vertical-tabs, after-closing-a-tab, tab-groups
 order: 13
-source: chrome/browser/resources/settings/appearance_page/appearance_behavior_page.html:5
-source: chrome/browser/ui/browser_ui_prefs.cc:133
-source: chrome/browser/ui/tabs/tab_strip_model.cc:1848
-source: patches/helm/command/card-flies-in-and-arc-order.patch
+source: patches/helm/look/track3-prefs.patch
+source: patches/helm/tabs/tab-behaviour.patch
 ---
 
-Makes a new tab (<kbd>⌘T</kbd> or the new tab button) open right after the tab you're on, instead of at the end of your tabs.
+Chooses where a new tab goes when you press <kbd>⌘T</kbd>, use **File** > **New Tab**, or click the **New Tab** row: **At the top** of today's tabs (newest first, like Arc), **At the bottom**, or **Next to this tab**.
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Behavior**, turn on **Open new tabs next to the active tab**.
+1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
+2. Under **Make Helm yours**, next to **New tabs open**, pick **At the top**, **At the bottom** or **Next to this tab**.
 
 ## Good to know
 
-- With vertical tabs, a new tab (<kbd>⌘T</kbd>, **File** > **New Tab** or the **New Tab** pill) always goes to the top of today's tabs, like Arc. Tabs opened from links still follow Chromium's placement.
-- Links you open from a page already open next to it. This setting only changes where blank new tabs go.
+- With tabs across the top, **At the top** and **At the bottom** both put the new tab at the end.
+- A tab added to a group stays where the group puts it.
+- Links you open from a page still open next to it.
+- **Behavior** > **Open new tabs next to the active tab** is Helium's older switch for this. Use **New tabs open** instead.

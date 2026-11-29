@@ -11,6 +11,7 @@ related: menu-bar, helm-pages, what-helm-changes
 order: 1
 source: chrome/browser/ui/cocoa/main_menu_builder.mm
 source: chrome/browser/resources/settings/settings_menu/settings_menu.html
+source: patches/helm/look/settings-like-system-settings.patch
 ---
 
 Press ⌘, in any Helm window to open Settings. Most of what these docs describe lives there.
@@ -42,6 +43,7 @@ Press ⌘, in any Helm window to open Settings. Most of what these docs describe
 
 ## Good to know
 
+- Settings looks like the Mac's own System Settings: grouped lists, Mac switches and pop-up menus.
 - Each setting page in these docs gives a `helm://settings/...` address. Paste it into the address bar to go straight there.
 - Older versions of macOS may show the menu item as **Preferences…**. <kbd>⌘,</kbd> works either way.
 - The new tab page's background and shortcuts aren't in Settings. They're in the new tab page's **Customise** panel. See [[new-tab-page]].

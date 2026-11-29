@@ -1,0 +1,54 @@
+---
+title: Presets
+kind: setting
+synonyms: presets, themes for helm, look presets, save my look, export settings, import settings, share my setup, colourful, classic, focus, dense, apple native, light and dark presets, switch look with dark mode, helm-presets json
+origin: helm
+status: shipped
+path: helm://settings/appearance
+menu: Settings > Appearance and behavior > Make Helm yours > Presets
+default: Helm
+pref: helium.helm.look.presets | list | [] | Your saved presets
+pref: helium.helm.look.preset_applied | dictionary | {} | The preset you applied last and the values it set, so Helm can show what you've changed since
+pref: helium.helm.look.preset_light | dictionary | {} | The preset Helm applies when macOS switches to Light mode
+pref: helium.helm.look.preset_dark | dictionary | {} | The preset Helm applies when macOS switches to Dark mode
+related: customize-helm, apple-native-style, light-and-dark
+order: 0
+source: patches/helm/look/apple-native-presets-toolbar.patch
+---
+
+A preset changes many look settings at once. Pick a built-in one, or save your own look and share it as a file. At the top of **Make Helm yours**.
+
+## Apply a preset
+
+1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
+2. Under **Presets**, click a preset.
+3. Tick the groups it should change: **Colour**, **Layout**, **Motion** and **Keyboard shortcuts**. Then click **Apply**.
+4. Changed your mind? Click **Undo** within 10 seconds.
+
+## The built-in presets
+
+| Preset | What it's like |
+|---|---|
+| **Helm** | Helm's defaults: Graphite, the toolbar in the sidebar, full motion |
+| **Colourful** | Like Arc: Ocean blue, richer tint, roomier rows and bouncy motion |
+| **Classic** | Like Safari: grey, the toolbar above the page, quiet motion and the macOS focus ring |
+| **Focus** | More page: no favourites or New Tab row, and the hidden sidebar peeks in from the edge |
+| **Dense** | Compact rows, close buttons always shown, no animation |
+| **Apple native** | The same as the Apple native style. See [[apple-native-style]]. |
+
+## Save, rename and share your own
+
+- **Save current look** adds your current settings as a preset. Click its name to rename it, or **Delete** to remove it.
+- **Export…** saves your presets as a file, and **Import…** reads one back. The file is JSON in the `helm-presets` format, version 1.
+
+## When you change something after applying a preset
+
+Settings you've changed since get a dot ("Changed since" the preset). **Revert** puts the preset's values back, and **Update preset** saves your changes into it.
+
+## A preset for light and one for dark
+
+Under **In Light mode** and **In Dark mode**, pick a preset for each. Helm applies it whenever macOS switches between light and dark.
+
+## Good to know
+
+- **Reset appearance**, at the bottom of **Make Helm yours**, puts Helm's defaults back. See [[customize-helm]].

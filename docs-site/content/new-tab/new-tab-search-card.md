@@ -25,7 +25,7 @@ Press ⌘T and a search card opens over the page you're on. Type where you want 
 4. To go to a tab that's already open, pick it from the list.
 5. Press <kbd>esc</kbd> to close the card.
 
-The selected row fills with your accent colour and says what <kbd>⏎</kbd> will do: **Open**, **Switch to Tab** or **Run**.
+The selected row fills with your accent colour. Rows that go to a tab you have open say **Switch to tab**, and addresses say **Open**.
 
 ## Get an ordinary new tab
 

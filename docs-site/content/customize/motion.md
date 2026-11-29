@@ -8,7 +8,7 @@ path: helm://settings/appearance
 menu: Settings > Appearance and behavior > Make Helm yours > Motion
 default: System
 pref: helium.helm.look.motion | integer | 0 | 0 = System (full motion), 1 = Subtle (fades only, nothing slides), 2 = Off
-related: address-ring, accessibility, customize-helm
+related: motion-character, effects, address-ring, accessibility, customize-helm
 order: 11
 source: patches/helm/look/council-round4-prefs.patch
 ---

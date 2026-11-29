@@ -123,6 +123,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.look.address_display",
+   "type": "integer",
+   "default": "0",
+   "values": "0 = Site, 1 = Full address, 2 = Full on hover",
+   "scope": "profile",
+   "page": "pages/address-field-display.html",
+   "title": "Address field: site or full address",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "helium.helm.look.address_ring",
    "type": "integer",
    "default": "0",
@@ -171,6 +183,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.tabs.select_after_close",
+   "type": "integer",
+   "default": "0",
+   "values": "0 = last used, 1 = the one below, 2 = the one above",
+   "scope": "profile",
+   "page": "pages/after-closing-a-tab.html",
+   "title": "Which tab opens after you close one",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "https_first_balanced_mode_enabled",
    "type": "boolean",
    "default": "false",
@@ -205,6 +229,30 @@
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
    "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.look.style",
+   "type": "integer",
+   "default": "0",
+   "values": "0 = Helm, 1 = Apple native",
+   "scope": "profile",
+   "page": "pages/apple-native-style.html",
+   "title": "Apple native style",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
+   "name": "helium.helm.tabs.auto_archive_hours",
+   "type": "integer",
+   "default": "0",
+   "values": "0 = never; 12, 24 or 168 hours",
+   "scope": "profile",
+   "page": "pages/archive-unused-tabs.html",
+   "title": "Archive unused tabs",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
   },
   {
    "name": "download.prompt_for_download",
@@ -507,6 +555,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.look.accent",
+   "type": "integer",
+   "default": "0",
+   "values": "0 = your colour, 1 = the macOS accent colour",
+   "scope": "profile",
+   "page": "pages/controls-accent.html",
+   "title": "Controls and selection colour",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "helium.settings.a11y.copy_page_url_shortcut",
    "type": "boolean",
    "default": "true",
@@ -711,6 +771,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.look.effects",
+   "type": "integer",
+   "default": "127",
+   "values": "A bitmask, one bit per effect in the order listed (bit 0 = Selection slides between tabs ... bit 6 = Tabs open and close). 127 is all on.",
+   "scope": "profile",
+   "page": "pages/effects.html",
+   "title": "Effects",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "performance_tuning.battery_saver_mode.state",
    "type": "integer",
    "default": "1",
@@ -903,6 +975,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.look.fullscreen_sidebar",
+   "type": "integer",
+   "default": "0",
+   "values": "0 = as in the window, 1 = Hidden, 2 = Shown",
+   "scope": "profile",
+   "page": "pages/fullscreen-sidebar.html",
+   "title": "Sidebar in full screen",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "helium.global_privacy_control",
    "type": "boolean",
    "default": "false",
@@ -1023,78 +1107,6 @@
    "agents_can_set": true
   },
   {
-   "name": "helium.browser.show_back_button",
-   "type": "boolean",
-   "default": "true",
-   "values": "Back and forward",
-   "scope": "profile",
-   "page": "pages/hide-toolbar-buttons.html",
-   "title": "Hide toolbar buttons",
-   "settings_path": "helm://settings/appearance",
-   "status": "shipped",
-   "agents_can_set": true
-  },
-  {
-   "name": "helium.browser.show_reload_button",
-   "type": "boolean",
-   "default": "true",
-   "values": "Reload",
-   "scope": "profile",
-   "page": "pages/hide-toolbar-buttons.html",
-   "title": "Hide toolbar buttons",
-   "settings_path": "helm://settings/appearance",
-   "status": "shipped",
-   "agents_can_set": true
-  },
-  {
-   "name": "helium.browser.show_extensions_button",
-   "type": "boolean",
-   "default": "true",
-   "values": "Extensions",
-   "scope": "profile",
-   "page": "pages/hide-toolbar-buttons.html",
-   "title": "Hide toolbar buttons",
-   "settings_path": "helm://settings/appearance",
-   "status": "shipped",
-   "agents_can_set": true
-  },
-  {
-   "name": "helium.browser.show_media_button",
-   "type": "boolean",
-   "default": "true",
-   "values": "Media controls",
-   "scope": "profile",
-   "page": "pages/hide-toolbar-buttons.html",
-   "title": "Hide toolbar buttons",
-   "settings_path": "helm://settings/appearance",
-   "status": "shipped",
-   "agents_can_set": true
-  },
-  {
-   "name": "helium.browser.show_avatar_button",
-   "type": "boolean",
-   "default": "true",
-   "values": "Profile",
-   "scope": "profile",
-   "page": "pages/hide-toolbar-buttons.html",
-   "title": "Hide toolbar buttons",
-   "settings_path": "helm://settings/appearance",
-   "status": "shipped",
-   "agents_can_set": true
-  },
-  {
-   "name": "helium.browser.show_menu_button",
-   "type": "boolean",
-   "default": "true",
-   "values": "Menu",
-   "scope": "profile",
-   "page": "pages/hide-toolbar-buttons.html",
-   "title": "Hide toolbar buttons",
-   "settings_path": "helm://settings/appearance",
-   "status": "shipped",
-   "agents_can_set": true
-  },
-  {
    "name": "browser.show_home_button",
    "type": "boolean",
    "default": "false",
@@ -1126,6 +1138,30 @@
    "scope": "profile",
    "page": "pages/home-button.html",
    "title": "Home button",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.look.icons",
+   "type": "integer",
+   "default": "0",
+   "values": "0 = Helm's icons, 1 = SF Symbols",
+   "scope": "profile",
+   "page": "pages/icons.html",
+   "title": "Icons",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
+   "name": "helium.helm.look.contrast",
+   "type": "boolean",
+   "default": "false",
+   "values": "true draws stronger edges and text",
+   "scope": "profile",
+   "page": "pages/increase-contrast.html",
+   "title": "Increase contrast",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
    "agents_can_set": true
@@ -1203,6 +1239,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.look.mac_menus",
+   "type": "boolean",
+   "default": "false",
+   "values": "true uses Mac wording and drops the icon column",
+   "scope": "profile",
+   "page": "pages/mac-menu-wording.html",
+   "title": "Mac menu wording",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "performance_tuning.high_efficiency_mode.state",
    "type": "integer",
    "default": "2",
@@ -1239,13 +1287,37 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.look.motion_character",
+   "type": "integer",
+   "default": "1",
+   "values": "0 = Snappy, 1 = Balanced, 2 = Bouncy, 3 = System",
+   "scope": "profile",
+   "page": "pages/motion-character.html",
+   "title": "Motion character",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
+   "name": "helium.helm.tabs.new_tab_position",
+   "type": "integer",
+   "default": "1",
+   "values": "0 = at the bottom, 1 = at the top (under the pinned tabs, newest first), 2 = next to this tab",
+   "scope": "profile",
+   "page": "pages/new-tab-position.html",
+   "title": "Where new tabs open",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "helium.browser.new_tab_next_to_active",
    "type": "boolean",
    "default": "false",
-   "values": "true opens new tabs right after the tab you're on",
+   "values": "Helium's older switch for the same thing",
    "scope": "profile",
    "page": "pages/new-tab-position.html",
-   "title": "Open new tabs next to the current tab",
+   "title": "Where new tabs open",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
    "agents_can_set": true
@@ -1407,6 +1479,54 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.look.presets",
+   "type": "list",
+   "default": "[]",
+   "values": "Your saved presets",
+   "scope": "profile",
+   "page": "pages/presets.html",
+   "title": "Presets",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.look.preset_applied",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "The preset you applied last and the values it set, so Helm can show what you've changed since",
+   "scope": "profile",
+   "page": "pages/presets.html",
+   "title": "Presets",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
+   "name": "helium.helm.look.preset_light",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "The preset Helm applies when macOS switches to Light mode",
+   "scope": "profile",
+   "page": "pages/presets.html",
+   "title": "Presets",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
+   "name": "helium.helm.look.preset_dark",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "The preset Helm applies when macOS switches to Dark mode",
+   "scope": "profile",
+   "page": "pages/presets.html",
+   "title": "Presets",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "helium.browser.show_avatar_button",
    "type": "boolean",
    "default": "true",
@@ -1527,6 +1647,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.look.share_button",
+   "type": "boolean",
+   "default": "false",
+   "values": "true adds a Share button to the toolbar",
+   "scope": "profile",
+   "page": "pages/share-a-page.html",
+   "title": "Share a page",
+   "settings_path": null,
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "helium.browser.shift_right_click_context_menu",
    "type": "boolean",
    "default": "true",
@@ -1561,6 +1693,30 @@
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
    "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.look.collapse_style",
+   "type": "integer",
+   "default": "0",
+   "values": "0 = Slide, 1 = Fade, 2 = Instant",
+   "scope": "profile",
+   "page": "pages/sidebar-collapse-style.html",
+   "title": "Sidebar collapse animation",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
+   "name": "helium.helm.look.material",
+   "type": "integer",
+   "default": "0",
+   "values": "0 = Gradient, 1 = Solid, 2 = System material",
+   "scope": "profile",
+   "page": "pages/sidebar-material.html",
+   "title": "Sidebar material",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
   },
   {
    "name": "profile.content_settings.enable_quiet_permission_ui.geolocation",
@@ -1659,10 +1815,22 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.look.swipe_action",
+   "type": "integer",
+   "default": "0",
+   "values": "0 = close, 1 = archive, 2 = pin",
+   "scope": "profile",
+   "page": "pages/swipe-a-tab.html",
+   "title": "Swipe a tab",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "helium.helm.look.density",
    "type": "integer",
    "default": "1",
-   "values": "0 = Compact, 1 = Standard, 2 = Spacious",
+   "values": "0 = Compact, 1 = Standard, 2 = Spacious, 3 = System",
    "scope": "profile",
    "page": "pages/tab-density.html",
    "title": "Tab row height",
@@ -1717,6 +1885,18 @@
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
    "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.look.title_lines",
+   "type": "integer",
+   "default": "1",
+   "values": "1 or 2 lines",
+   "scope": "profile",
+   "page": "pages/tab-titles.html",
+   "title": "Tab titles",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
   },
   {
    "name": "webkit.webprefs.tabs_to_links",
@@ -1815,10 +1995,10 @@
    "agents_can_set": true
   },
   {
-   "name": "browser.show_home_button",
-   "type": "boolean",
-   "default": "false",
-   "values": "true shows the home button",
+   "name": "helium.helm.look.toolbar_order",
+   "type": "list",
+   "default": "[]",
+   "values": "The toolbar's buttons in order, by name (back, forward, reload, home, split, address, share, new_tab, extensions, pinned, media, avatar, menu). Empty means the default order.",
    "scope": "profile",
    "page": "pages/toolbar-buttons.html",
    "title": "Toolbar buttons",
@@ -1827,28 +2007,136 @@
    "agents_can_set": true
   },
   {
-   "name": "helium.browser.show_vertical_tabs_collapse_button",
+   "name": "helium.browser.show_back_button",
    "type": "boolean",
    "default": "true",
-   "values": "true shows the Collapse Tabs button in the Vertical layout",
+   "values": "Back",
    "scope": "profile",
    "page": "pages/toolbar-buttons.html",
    "title": "Toolbar buttons",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
    "agents_can_set": true
+  },
+  {
+   "name": "browser.show_forward_button",
+   "type": "boolean",
+   "default": "true",
+   "values": "Forward",
+   "scope": "profile",
+   "page": "pages/toolbar-buttons.html",
+   "title": "Toolbar buttons",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.browser.show_reload_button",
+   "type": "boolean",
+   "default": "true",
+   "values": "Reload",
+   "scope": "profile",
+   "page": "pages/toolbar-buttons.html",
+   "title": "Toolbar buttons",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "browser.show_home_button",
+   "type": "boolean",
+   "default": "false",
+   "values": "Home",
+   "scope": "profile",
+   "page": "pages/toolbar-buttons.html",
+   "title": "Toolbar buttons",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.look.share_button",
+   "type": "boolean",
+   "default": "false",
+   "values": "Share",
+   "scope": "profile",
+   "page": "pages/toolbar-buttons.html",
+   "title": "Toolbar buttons",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
   },
   {
    "name": "helium.browser.show_dynamic_new_tab_button",
    "type": "boolean",
    "default": "true",
-   "values": "true shows a new tab button in the Dynamic layout",
+   "values": "New tab",
    "scope": "profile",
    "page": "pages/toolbar-buttons.html",
    "title": "Toolbar buttons",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
    "agents_can_set": true
+  },
+  {
+   "name": "helium.browser.show_extensions_button",
+   "type": "boolean",
+   "default": "true",
+   "values": "Extensions",
+   "scope": "profile",
+   "page": "pages/toolbar-buttons.html",
+   "title": "Toolbar buttons",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.browser.show_media_button",
+   "type": "boolean",
+   "default": "true",
+   "values": "Media controls",
+   "scope": "profile",
+   "page": "pages/toolbar-buttons.html",
+   "title": "Toolbar buttons",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.browser.show_avatar_button",
+   "type": "boolean",
+   "default": "true",
+   "values": "Profile",
+   "scope": "profile",
+   "page": "pages/toolbar-buttons.html",
+   "title": "Toolbar buttons",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.browser.show_menu_button",
+   "type": "boolean",
+   "default": "true",
+   "values": "Menu",
+   "scope": "profile",
+   "page": "pages/toolbar-buttons.html",
+   "title": "Toolbar buttons",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.look.ui_size",
+   "type": "integer",
+   "default": "100",
+   "values": "100, 110 or 125 (per cent)",
+   "scope": "profile",
+   "page": "pages/ui-size.html",
+   "title": "Size",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": false
   },
   {
    "name": "helium.services.browser_updates",

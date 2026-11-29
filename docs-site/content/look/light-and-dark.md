@@ -18,6 +18,7 @@ source: chrome/browser/themes/theme_service.cc:322
 source: patches/helm/look/ink-chrome.patch
 source: chrome/browser/themes/theme_service.h:77
 source: patches/helm/look/make-helm-yours.patch
+source: patches/helm/look/council-track3-slop.patch
 ---
 
 Makes Helm's tabs, toolbar, menus and its own pages light or dark. By default Helm follows the setting in macOS System Settings.
@@ -28,13 +29,9 @@ Makes Helm's tabs, toolbar, menus and its own pages light or dark. By default He
 2. Click **Appearance and behavior**.
 3. Next to **Mode**, at the top of the page, click **Dark**, **Light** or **System**.
 
-## Or use the Customize Helm panel
-
-1. Click the **⋮** menu.
-2. Click **Customize Helm**.
-3. Under **Appearance**, click **Light**, **Dark** or **Device**.
+You can also click the **⋮** menu and choose **Appearance…**, which opens the same settings.
 
 ## Good to know
 
-- **System** in Settings and **Device** in the panel are the same choice. Helm switches when your Mac does.
+- **System** means Helm switches when your Mac does.
 - To change Helm's colour as well, see [[themes]].

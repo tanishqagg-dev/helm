@@ -29,4 +29,4 @@ The toolbar and address bar sit at the top of the window, with tabs in a row und
 ## Good to know
 
 - The tab row comes back as soon as you open a second tab.
-- The toolbar gets a new tab button in this layout, since the tab row isn't always there. Hide it with **Customize your toolbar**. See [[toolbar-buttons]].
+- The toolbar gets a new tab button in this layout, since the tab row isn't always there. Hide it in the toolbar editor. See [[toolbar-buttons]].

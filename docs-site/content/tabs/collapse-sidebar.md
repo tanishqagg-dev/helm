@@ -17,6 +17,7 @@ source: chrome/browser/ui/browser_command_controller.cc
 source: chrome/browser/global_keyboard_shortcuts_mac.mm
 source: chrome/browser/ui/views/toolbar/toolbar_view.cc
 source: chrome/browser/ui/tabs/vertical_tab_strip_state.h:18
+source: patches/helm/look/apple-native-presets-toolbar.patch
 ---
 
 Shrinks the tab sidebar to a narrow strip that shows only each tab's icon, so pages get more room. Expand it again the same way.
@@ -36,8 +37,9 @@ With the switch off, or in any layout other than Vertical, <kbd>⌘S</kbd> saves
 
 ## Good to know
 
+- **View** > **Show Sidebar** / **Hide Sidebar** does the same, and **View** > **Reset Sidebar Width** puts the width back to Helm's default.
 - The collapsed sidebar is 42 pixels wide. You can also drag the sidebar's edge to the left until it snaps shut.
 - To peek at the full sidebar without expanding it for good, turn on [[expand-tabs-on-hover|Auto expand tabs on hover]].
 - With the [[compact-sidebar]] on, collapsing the sidebar puts the address bar back in a normal toolbar row across the top.
 - In [[frameless-mode]], <kbd>⌘S</kbd> turns **Always show the sidebar** on and off instead.
-- To hide the **Collapse Tabs** button, use **Customize your toolbar**. See [[toolbar-buttons]].
+- To hide the **Collapse Tabs** button, use the toolbar editor. See [[toolbar-buttons]].

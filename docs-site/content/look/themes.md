@@ -29,7 +29,7 @@ Tints Helm's tabs and toolbar with a colour you pick, or applies a theme from th
 3. Under **Appearance**, click **Theme**. The **Customize Helm** panel opens at the side of the window.
 4. Under **Appearance**, click a colour. The first one is a grey. The last one, **Custom color**, lets you choose any hue.
 
-You can also open the panel from the **⋮** menu > **Customize Helm**.
+The **⋮** menu's **Appearance…** opens Make Helm yours, Helm's own colour settings, not this panel. See [[accent-colour]].
 
 ## Go back to the default look
 

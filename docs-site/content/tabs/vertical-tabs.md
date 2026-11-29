@@ -35,8 +35,8 @@ To put tabs back on top, pick **Classic** instead. See [[browser-layouts]] for t
 
 ## Good to know
 
-- The sidebar runs, top to bottom: the toolbar, the **New Tab** pill, your pinned tabs, then today's tabs, newest first. A new tab goes to the top of today's tabs; a tab opened from a link goes next to the page it came from.
-- To close a tab, swipe left on its row with two fingers. A short swipe springs back.
+- The sidebar runs, top to bottom: the toolbar, the **New Tab** pill, your pinned tabs, then today's tabs, newest first. A new tab goes to the top of today's tabs, unless you change **New tabs open**; a tab opened from a link goes next to the page it came from. See [[new-tab-position]].
+- Swipe left on a tab's row with two fingers to close it, or to archive or pin it. See [[swipe-a-tab]].
 - **Clear**, above today's tabs, closes them all and keeps your pins. See [[clear-todays-tabs]].
 - The **New Tab** row in the sidebar opens a new tab, like <kbd>⌘T</kbd>. When the sidebar is wide, the row shows the shortcut.
 - Drag the sidebar's edge to change its width. It goes from 160 to 400 pixels. Drag it narrower than about 100 pixels and it collapses to a strip of icons. See [[collapse-sidebar]].

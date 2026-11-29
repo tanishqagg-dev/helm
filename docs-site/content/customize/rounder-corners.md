@@ -29,7 +29,7 @@ Helm starts with its Round corner style: the address bar is a pill, and tabs, th
 
 ## Turn the rounded page frame on or off
 
-On the same page, turn **Show a rounded frame around web contents** on or off. This one changes at once.
+Under **Make Helm yours**, next to **Page frame**, pick **Inset card** (the rounded frame) or **Edge to edge**. It changes at once.
 
 ## Corner sizes
 

@@ -33,7 +33,7 @@ The page slides aside while the panel is open, so you can still see the search b
 | Section | Choices | Page |
 |---|---|---|
 | **Background** | Automatic (default), Plain, Aurora, Paper, Your photo | [[new-tab-background]] |
-| **Layout** | Centred (default), Leading, Search only; **Show the Helm logo** | [[new-tab-layout]] |
+| **Layout** | Centred (default), Left, Search only; **Show the Helm logo** | [[new-tab-layout]] |
 | **Shortcuts** | Most visited (default), My shortcuts, Hidden; 1 or 2 rows; **Show names** | [[new-tab-shortcuts]] |
 | **Sections** | **Recently closed** and **Reading list**, both off | [[new-tab-sections]] |
 | **Reset new tab page** | Puts this page back the way it started, with **Undo** | |

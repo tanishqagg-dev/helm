@@ -39,4 +39,4 @@ The same item is in the menu bar under **View** > **Always Show Full URLs**.
 
 ## Good to know
 
-- With the toolbar in the sidebar, the address bar shows only the site until you click it. **Always Show Full URLs** turns that off too. See [[compact-sidebar]].
+- **Make Helm yours** > **Address field** chooses between the site, the full address, or the full address on hover. See [[address-field-display]].
