@@ -46,4 +46,4 @@ The same switch is under **Layout** as **Compact sidebar**.
 - Collapse the sidebar and the toolbar goes back to a normal row across the top. Expand it and the toolbar moves back in. See [[collapse-sidebar]].
 - The bookmarks bar is hidden while the compact sidebar is showing. See [[bookmarks-bar]].
 - While [[frameless-mode|Frameless mode]] is on, the compact sidebar is off. It comes back when you turn Frameless mode off.
-- You can also switch it from the command bar (<kbd>⌘E</kbd>): type "compact sidebar", or "normal sidebar" to turn it off. The new tab page's **Customize** panel has the same switch.
+- You can also switch it from the command bar (<kbd>⌘E</kbd>): type "compact sidebar", or "normal sidebar" to turn it off.

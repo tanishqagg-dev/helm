@@ -30,7 +30,7 @@ source: chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
 | Row | Choices | Page |
 |---|---|---|
 | **Mode** | System, Light, Dark | [[light-and-dark]] |
-| **Accent colour** | Graphite (default), Violet, Signal, Rose, Ember, Sun, Mint, Ocean, Slate, Ink, or any colour | [[accent-colour]] |
+| **Accent colour** | Graphite (default), Violet, Signal, Rose, Ember, Sun, Mint, Ocean, Slate, Ink, or **Custom colour**. The current colour's name shows underneath. | [[accent-colour]] |
 | **Colour style** | Tonal, Neutral, Vibrant, Expressive | [[colour-style]] |
 | **Grayscale** | On or off | [[grayscale]] |
 | **Tint** | Soft, Standard, Rich | [[tint]] |

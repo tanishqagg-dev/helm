@@ -20,6 +20,7 @@ The box on the new tab page searches with the same engine as the address bar, op
 - Type an address such as `github.com` to go straight there.
 - Type a sum such as `12*7` and the first suggestion is the answer.
 - Click the empty box to see your last five searches. Each has a remove button.
+- Each suggestion says what it does: **Switch to tab** for a page that's already open (these come first), **Open** for a site, or **Search**. <kbd>⏎</kbd> still does what you typed.
 - Suggestions come from your history and, when [[search-suggestions]] is on, from the search engine.
 - Paste or drop a picture to search with it. See [[image-search-google-lens]].
 - Press <kbd>/</kbd> anywhere on the page to jump to the box.

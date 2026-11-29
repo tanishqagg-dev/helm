@@ -46,4 +46,5 @@ Helm comes with uBlock Origin built in and turned on. It blocks ads, trackers an
 
 - uBlock Origin is part of Helm and shows up at helm://extensions and in the extensions menu. Its filter lists update in the background; see [[helium-services]] for where updates come from.
 - Its extension ID is `blockjmkbacgjkknlgpkjjiijinjdanf`.
+- Helm ships its three extra annoyance lists inside the app, so they work from the first launch. uBlock updates them from AdGuard later.
 - For one box that uBlock misses, use [[hide-distractions]].

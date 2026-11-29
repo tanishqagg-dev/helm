@@ -44,4 +44,4 @@ Press ⌘, in any Helm window to open Settings. Most of what these docs describe
 
 - Each setting page in these docs gives a `helm://settings/...` address. Paste it into the address bar to go straight there.
 - Older versions of macOS may show the menu item as **Preferences…**. <kbd>⌘,</kbd> works either way.
-- The new tab page's background and shortcuts aren't in Settings. They're in the new tab page's **Customize** panel. See [[new-tab-page]].
+- The new tab page's background and shortcuts aren't in Settings. They're in the new tab page's **Customise** panel. See [[new-tab-page]].

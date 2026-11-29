@@ -14,6 +14,7 @@ source: patches/helm/look/make-helm-yours.patch
 source: chrome/browser/themes/theme_service.cc:325
 source: patches/helm/look/colour-by-default.patch
 source: patches/helm/look/graphite-default.patch
+source: patches/helm/ntp/ntp-council-track2.patch
 source: patches/helm/look/arc-gradient.patch
 ---
 
@@ -23,7 +24,9 @@ Pick a colour and Helm recolours its tabs, toolbar, menus and its own pages to m
 
 1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
 2. Under **Make Helm yours**, next to **Accent colour**, click a swatch: **Graphite (default)**, **Violet**, **Signal**, **Rose**, **Ember**, **Sun**, **Mint**, **Ocean**, **Slate** or **Ink**.
-3. For any other colour, click the last swatch and pick one.
+3. For any other colour, click **Custom colour** and pick one.
+
+The name of the colour you're using shows under **Accent colour**.
 
 ## Good to know
 

@@ -1,43 +1,45 @@
 ---
 title: New tab page
 kind: feature
-synonyms: new tab, ntp, customise, customize, start page, home page, speed dial, blank tab, cmd t page, google style start page, newtab
+synonyms: new tab, ntp, start page, home page, speed dial, blank tab, google style start page, newtab, customise, customize, customise new tab
 origin: helm
 status: shipped
 path: helm://newtab
 menu: New tab page > Customise (bottom right)
-default: Helm's search page, with your most visited sites
+default: Helm's search page, with your most visited sites, following the window's light or dark look
 helm: Helm draws its own new tab page, in the shape of google.com. There's no AI on it.
-related: new-tab-search-card, new-tab-shortcuts, new-tab-background, search-from-the-new-tab-page, image-search-google-lens, app-icon
+related: new-tab-search-card, new-tab-background, new-tab-shortcuts, new-tab-layout, new-tab-sections, search-from-the-new-tab-page
 order: 1
 source: webui/pages/newtab.html
 source: webui/pages/newtab.js
 source: patches/helm/ntp/native-new-tab-page.patch
+source: patches/helm/ntp/ntp-council-track2.patch
 source: patches/helm/ntp/ntp-owns-focus.patch
 ---
 
-Helm's new tab page is a search page: the Helm mark, one search box, and a row of shortcuts to sites. The **Customise** button in the bottom right changes how it looks.
+Helm's new tab page is a search page: the Helm mark, one search box, and a row of shortcuts to sites. It follows the window's light or dark look. The **Customise** button in the bottom right changes everything on it.
 
 ## Steps
 
 1. Press <kbd>⌘T</kbd>, then <kbd>⏎</kbd> with nothing typed. (<kbd>⌘T</kbd> opens a search card first; see [[new-tab-search-card]].)
 2. Click **Customise** in the bottom right corner.
-3. Pick a background, choose which shortcuts show, and, in Helm, the app icon.
-4. Close the panel with the ✕, <kbd>esc</kbd>, or a click outside it. Changes apply at once.
+3. Change any section. Changes apply at once.
+4. Close the panel with the ✕, <kbd>esc</kbd>, or a click outside it.
 
 ## What the Customise panel has
 
-| Option | Choices |
-|---|---|
-| **Background** | Aurora (the Helm glow), Plain, Paper, or your own photo. Until you pick one, it follows your Mac: Paper in light mode, Aurora in dark mode. |
-| **Shortcuts** | **My shortcuts** (you choose them) or **Most visited** (from your history), and **Show shortcuts** on or off. |
-| **App icon** | Glow, Midnight, Paper, Ember, Ocean, Mono. See [[app-icon]]. |
-| **Compact sidebar** | Only shows with vertical tabs. See [[compact-sidebar]]. |
-| **Reset to default** | Puts the background and shortcuts back. |
+| Section | Choices | Page |
+|---|---|---|
+| **Background** | Automatic (default), Plain, Aurora, Paper, Your photo | [[new-tab-background]] |
+| **Layout** | Centred (default), Leading, Search only; **Show the Helm logo** | [[new-tab-layout]] |
+| **Shortcuts** | Most visited (default), My shortcuts, Hidden; 1 or 2 rows; **Show names** | [[new-tab-shortcuts]] |
+| **Sections** | **Recently closed** and **Reading list**, both off | [[new-tab-sections]] |
+| **Reset new tab page** | Puts this page back the way it started, with **Undo** | |
 
 ## Good to know
 
 - When a new tab page opens, the cursor is in its search box, not the address bar. Press <kbd>⌘L</kbd> to jump to the address bar, or <kbd>/</kbd> to come back to the box.
 - The box has a steady ring in your accent colour.
-- The background and shortcut choices are saved on this page, not in Settings, so they don't sync and **Reset settings** doesn't touch them. The app icon and compact sidebar are real Helm settings.
-- More about each part: [[new-tab-shortcuts]], [[new-tab-background]], [[search-from-the-new-tab-page]].
+- Light or dark follows **Mode** in **Make Helm yours**, not a setting on this page. See [[light-and-dark]].
+- The app icon and the compact sidebar used to be in this panel. They're in **Settings** > **Appearance and behavior** > **Make Helm yours** now. See [[app-icon]] and [[compact-sidebar]].
+- Choices in the panel are saved with this page, not in Settings, so **Reset settings** doesn't touch them.

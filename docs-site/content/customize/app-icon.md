@@ -5,7 +5,6 @@ synonyms: change app icon, dock icon, change the icon, helm logo, alternate icon
 origin: helm
 status: shipped
 path: helm://settings/appearance
-path: helm://newtab
 menu: Settings > Appearance and behavior > Make Helm yours > App icon
 default: Glow
 pref: helium.helm.look.app_icon | string | "glow" | "glow", "midnight", "paper", "ember", "ocean" or "mono"
@@ -27,7 +26,7 @@ Pick one of six Helm icons for the Dock and the app switcher. The change shows a
 2. Click **Appearance and behavior**.
 3. Under **Make Helm yours**, next to **App icon**, click **Glow**, **Midnight**, **Paper**, **Ember**, **Ocean** or **Mono**.
 
-The new tab page has the same choice: press <kbd>⌘T</kbd>, click **Customise**, and pick under **App icon**. Or press <kbd>⌘E</kbd> and type `app icon`.
+Or press <kbd>⌘E</kbd> and type `app icon`.
 
 ## Good to know
 
