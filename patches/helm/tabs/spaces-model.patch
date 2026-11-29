@@ -1,0 +1,702 @@
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -39,6 +39,8 @@
+ #include "base/trace_event/common/trace_event_common.h"
+ #include "base/trace_event/trace_event.h"
+ #include "base/types/pass_key.h"
++#include "base/strings/strcat.h"
++#include "base/strings/string_number_conversions.h"
+ #include "build/build_config.h"
+ #include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+@@ -286,6 +288,19 @@
+                     "helium.helm.tabs.select_after_close")
+               : nullptr;
+   return pref && pref->GetValue()->is_int() ? pref->GetValue()->GetInt() : -1;
++}
++
++// Spaces (UI council track 6, G1): with helium.helm.spaces.enabled, a space
++// is a tab group in focus mode (kTabGroupsFocusing). New tabs join the space
++// you're in, and going to a tab in another space goes to that space.
++bool HelmSpacesOn(Profile* profile) {
++  // Not in incognito, which reads the same prefs.
++  const PrefService::Preference* pref =
++      profile && !profile->IsOffTheRecord()
++          ? profile->GetPrefs()->FindPreference("helium.helm.spaces.enabled")
++          : nullptr;
++  return pref && pref->GetValue()->GetIfBool().value_or(false) &&
++         base::FeatureList::IsEnabled(features::kTabGroupsFocusing);
+ }
+ 
+ }  // namespace
+@@ -1896,6 +1911,13 @@
+         index = count();
+       }
+     }
++  }
++
++  // Helm (Spaces): a new tab with no group of its own joins the space you're
++  // in: ⌘T, links opened from a page and tabs extensions create.
++  if (!group.has_value() && !(add_types & ADD_PINNED) && group_model_ &&
++      HelmSpacesOn(profile_)) {
++    group = GetFocusedGroup();
+   }
+ 
+   // Prevent the tab from being inserted at an index that would make the group
+@@ -1946,6 +1968,30 @@
+                   add_types | (inherit_opener ? ADD_INHERIT_OPENER : 0), group);
+   // Reset the index, just in case insert ended up moving it on us.
+   index = GetIndexOfTab(tab_ptr);
++
++  // Helm (Spaces): outside any space (a new window, or the last space just
++  // closed), the tab starts one, with every other tab outside a space.
++  if (group_model_ && !tab_ptr->IsPinned() && !tab_ptr->GetGroup() &&
++      !GetFocusedGroup() && delegate_->IsNormalWindow() &&
++      HelmSpacesOn(profile_)) {
++    std::vector<int> loose;
++    for (int i = IndexOfFirstNonPinnedTab(); i < count(); ++i) {
++      if (!GetTabGroupForTab(i).has_value()) {
++        loose.push_back(i);
++      }
++    }
++    const tab_groups::TabGroupId space = tab_groups::TabGroupId::GenerateNew();
++    AddToNewGroupImpl(loose, space);
++    ChangeTabGroupVisuals(
++        space,
++        tab_groups::TabGroupVisualData(
++            base::StrCat({u"Space ",
++                          base::NumberToString16(
++                              group_model_->ListTabGroups().size())}),
++            group_model_->GetTabGroup(space)->visual_data()->color()));
++    EnterFocusMode(space);
++    index = GetIndexOfTab(tab_ptr);
++  }
+ 
+   // In the "quick look-up" case detailed above, we want to reset the opener
+   // relationship on any active tab change, even to another tab in the same tree
+@@ -2392,6 +2438,19 @@
+         (new_selection_model.active_tab() &&
+          new_selection_model.active_tab()->GetGroup() != group)) {
+       tabs::TabInterface* first_in_group = tab_group->GetFirstTab();
++      // Helm (Spaces): back at the tab you used last in this space.
++      if (HelmSpacesOn(profile_)) {
++        base::TimeTicks latest;
++        const gfx::Range range = tab_group->ListTabs();
++        for (size_t i = range.start(); i < range.end(); ++i) {
++          tabs::TabInterface* tab = GetTabAtIndex(static_cast<int>(i));
++          const base::TimeTicks shown = HelmGetLastShown(tab->GetContents());
++          if (shown > latest) {
++            latest = shown;
++            first_in_group = tab;
++          }
++        }
++      }
+       if (first_in_group->IsSplit()) {
+         for (tabs::TabInterface* split_tab :
+              GetSplitData(first_in_group->GetSplit().value())->ListTabs()) {
+@@ -4564,6 +4623,35 @@
+     const tabs::TabStripModelSelectionState& new_model,
+     TabStripModelObserver::ChangeReason reason,
+     bool triggered_by_other_operation) {
++  // Helm (Spaces): going to a tab in another space (⌃Tab, the ⌘T card's
++  // Switch to tab, the command bar) goes to that space rather than leaving
++  // focus mode.
++  if (std::optional<tab_groups::TabGroupId> focused = GetFocusedGroup();
++      focused.has_value() && new_model.active_tab() &&
++      (!new_model.focused_group().has_value() ||
++       new_model.focused_group() == focused) &&
++      HelmSpacesOn(profile_)) {
++    const std::optional<tab_groups::TabGroupId> target =
++        new_model.active_tab()->GetGroup();
++    if (target.has_value() && target != focused &&
++        group_model_->ContainsTabGroup(*target)) {
++      tabs::TabStripModelSelectionState moved = new_model;
++      moved.set_focused_group(*target);
++      for (tabs::TabInterface* tab : new_model.selected_tabs()) {
++        if (tab->GetGroup() != target) {
++          moved.RemoveTabFromSelection(tab);
++        }
++      }
++      if (moved.anchor_tab() && moved.anchor_tab()->GetGroup() != target) {
++        moved.SetAnchorTab(moved.active_tab());
++      }
++      TabStripSelectionChange change =
++          SetSelection(moved, reason, triggered_by_other_operation);
++      NotifyTabGroupFocusChanged(focused);
++      return change;
++    }
++  }
++
+   bool exited_focus = false;
+   if (std::optional<tab_groups::TabGroupId> focused_group = GetFocusedGroup();
+       focused_group.has_value()) {
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -22,6 +22,7 @@
+ #include "base/notimplemented.h"
+ #include "base/strings/strcat.h"
+ #include "base/strings/string_util.h"
++#include "base/strings/string_number_conversions.h"
+ #include "base/time/time.h"
+ #include "base/values.h"
+ #include "build/branding_buildflags.h"
+@@ -95,6 +96,7 @@
+ #include "chrome/browser/ui/tabs/split_tab_metrics.h"
+ #include "chrome/browser/ui/tabs/tab_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_user_gesture_details.h"
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+ #include "chrome/browser/ui/toolbar/chrome_labs/chrome_labs_utils.h"
+@@ -137,6 +139,8 @@
+ #include "components/signin/public/identity_manager/identity_manager.h"
+ #include "components/skills/features.h"
+ #include "components/tab_groups/tab_group_id.h"
++#include "components/tabs/public/tab_group.h"
++#include "components/tab_groups/tab_group_visual_data.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "components/translate/core/browser/translate_manager.h"
+ #include "components/zoom/zoom_controller.h"
+@@ -256,6 +260,71 @@
+                                       : *id)
+                      .Set("values", values->Clone()));
+   return true;
++}
++
++// Spaces (UI council track 6, G1): a space is a tab group in focus mode.
++bool HelmSpacesOn(BrowserWindowInterface* browser) {
++  return browser->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL &&
++         !browser->GetProfile()->IsOffTheRecord() &&
++         base::FeatureList::IsEnabled(features::kTabGroupsFocusing) &&
++         browser->GetProfile()->GetPrefs()->GetBoolean(
++             "helium.helm.spaces.enabled") &&
++         browser->GetTabStripModel()->SupportsTabGroups();
++}
++
++// IDC_HELM_SPACE_1..9, NEXT, PREVIOUS and NEW_SPACE. Spaces are the groups in
++// the sidebar's order; going to one shows the tab you used last there.
++void HelmSpaceCommand(BrowserWindowInterface* browser, int id) {
++  if (!HelmSpacesOn(browser)) {
++    return;
++  }
++  TabStripModel* model = browser->GetTabStripModel();
++  TabGroupModel* groups = model->group_model();
++  if (id == IDC_HELM_NEW_SPACE) {
++    // A new tab joins the space you're in; then it moves to a space of its
++    // own, named after the count.
++    content::WebContents* contents =
++        &NewTab(browser, NewTabTypes::kNewTabCommand);
++    const int index = model->GetIndexOfWebContents(contents);
++    if (index == TabStripModel::kNoTab) {
++      return;
++    }
++    const tab_groups::TabGroupId space = model->AddToNewGroup({index});
++    model->ChangeTabGroupVisuals(
++        space, tab_groups::TabGroupVisualData(
++                   base::StrCat({u"Space ", base::NumberToString16(
++                                                groups->ListTabGroups().size())}),
++                   groups->GetTabGroup(space)->visual_data()->color()));
++    model->EnterFocusMode(space);
++    return;
++  }
++  std::vector<tab_groups::TabGroupId> spaces;
++  for (int i = 0; i < model->count(); ++i) {
++    const std::optional<tab_groups::TabGroupId> group =
++        model->GetTabGroupForTab(i);
++    if (group.has_value() && !groups->GetTabGroup(*group)->is_ephemeral() &&
++        (spaces.empty() || spaces.back() != *group)) {
++      spaces.push_back(*group);
++    }
++  }
++  if (spaces.empty()) {
++    return;
++  }
++  size_t target = 0;
++  if (id == IDC_HELM_SPACE_NEXT || id == IDC_HELM_SPACE_PREVIOUS) {
++    const auto current = std::ranges::find(spaces, model->GetFocusedGroup());
++    const size_t at = current == spaces.end()
++                          ? 0
++                          : static_cast<size_t>(current - spaces.begin());
++    target = id == IDC_HELM_SPACE_NEXT ? (at + 1) % spaces.size()
++                                       : (at + spaces.size() - 1) % spaces.size();
++  } else {
++    target = static_cast<size_t>(id - IDC_HELM_SPACE_1);
++    if (target >= spaces.size()) {
++      return;
++    }
++  }
++  model->EnterFocusMode(spaces[target]);
+ }
+ 
+ }  // namespace
+@@ -442,6 +511,17 @@
+       base::BindRepeating(
+           &BrowserCommandController::UpdateCommandsForIncognitoAvailability,
+           base::Unretained(this)));
++  profile_pref_registrar_.Add(
++      "helium.helm.spaces.enabled",
++      base::BindRepeating(
++          [](BrowserCommandController* controller) {
++            for (int command = IDC_HELM_SPACE_1; command <= IDC_HELM_NEW_SPACE;
++                 ++command) {
++              controller->command_updater_->UpdateCommandEnabled(
++                  command, HelmSpacesOn(controller->browser_));
++            }
++          },
++          base::Unretained(this)));
+   profile_pref_registrar_.AddMultiple(
+       {prefs::kHeliumLayout, prefs::kVerticalCollapseShortcut},
+       base::BindRepeating(&BrowserCommandController::UpdateSaveAsState,
+@@ -822,6 +902,20 @@
+         chrome::ShowSettingsSubPage(
+             browser_, std::string(chrome::kAppearanceSubPage) + "#presets");
+       }
++      break;
++    case IDC_HELM_SPACE_1:
++    case IDC_HELM_SPACE_2:
++    case IDC_HELM_SPACE_3:
++    case IDC_HELM_SPACE_4:
++    case IDC_HELM_SPACE_5:
++    case IDC_HELM_SPACE_6:
++    case IDC_HELM_SPACE_7:
++    case IDC_HELM_SPACE_8:
++    case IDC_HELM_SPACE_9:
++    case IDC_HELM_SPACE_NEXT:
++    case IDC_HELM_SPACE_PREVIOUS:
++    case IDC_HELM_NEW_SPACE:
++      HelmSpaceCommand(browser_, id);
+       break;
+     case IDC_HELM_CUSTOMIZE_TOOLBAR:
+       // The toolbar editor in Make Helm yours.
+@@ -2294,6 +2388,12 @@
+     command_updater_->UpdateCommandEnabled(command,
+                                            enable_tab_search_commands);
+   }
++  // Spaces' commands only while Spaces is on, so ⌃1 and the rest reach the
++  // page otherwise.
++  for (int command = IDC_HELM_SPACE_1; command <= IDC_HELM_NEW_SPACE;
++       ++command) {
++    command_updater_->UpdateCommandEnabled(command, HelmSpacesOn(browser_));
++  }
+   command_updater_->UpdateCommandEnabled(IDC_TAB_SEARCH_CLOSE,
+                                          enable_tab_search_commands);
+   command_updater_->UpdateCommandEnabled(IDC_TAB_SEARCH_TOGGLE_PIN,
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -313,6 +313,21 @@
+ #define IDC_HELM_APPLY_PRESET_6 40725
+ #define IDC_HELM_APPLY_PRESET_7 40726
+ #define IDC_HELM_APPLY_PRESET_8 40727
++// Spaces (UI council track 6, G1): a space is a tab group in focus mode.
++// Go to space 1 to 9 (in the sidebar's order), the next or previous one, or
++// a new one with a new tab.
++#define IDC_HELM_SPACE_1 40730
++#define IDC_HELM_SPACE_2 40731
++#define IDC_HELM_SPACE_3 40732
++#define IDC_HELM_SPACE_4 40733
++#define IDC_HELM_SPACE_5 40734
++#define IDC_HELM_SPACE_6 40735
++#define IDC_HELM_SPACE_7 40736
++#define IDC_HELM_SPACE_8 40737
++#define IDC_HELM_SPACE_9 40738
++#define IDC_HELM_SPACE_NEXT 40739
++#define IDC_HELM_SPACE_PREVIOUS 40740
++#define IDC_HELM_NEW_SPACE 40741
+ 
+ // Spell-check
+ #define IDC_SPELLCHECK_SUGGESTION_0     41000
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
+@@ -12,6 +12,7 @@
+ #include "base/check.h"
+ #include "base/values.h"
+ #include "base/strings/utf_string_conversions.h"
++#include "base/strings/strcat.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "build/build_config.h"
+ #include "chrome/app/chrome_command_ids.h"
+@@ -336,6 +337,24 @@
+       return HelmLabel(u"Clear today's tabs");
+     case IDC_HELM_UNDO_CLEAR:
+       return HelmLabel(u"Undo clear");
++    case IDC_HELM_SPACE_1:
++    case IDC_HELM_SPACE_2:
++    case IDC_HELM_SPACE_3:
++    case IDC_HELM_SPACE_4:
++    case IDC_HELM_SPACE_5:
++    case IDC_HELM_SPACE_6:
++    case IDC_HELM_SPACE_7:
++    case IDC_HELM_SPACE_8:
++    case IDC_HELM_SPACE_9:
++      return HelmLabel(base::StrCat(
++          {u"Go to space ",
++           base::NumberToString16(command_id - IDC_HELM_SPACE_1 + 1)}));
++    case IDC_HELM_SPACE_NEXT:
++      return HelmLabel(u"Next space");
++    case IDC_HELM_SPACE_PREVIOUS:
++      return HelmLabel(u"Previous space");
++    case IDC_HELM_NEW_SPACE:
++      return HelmLabel(u"New space");
+     case IDC_HELM_APPLY_PRESET_1:
+     case IDC_HELM_APPLY_PRESET_2:
+     case IDC_HELM_APPLY_PRESET_3:
+@@ -401,7 +420,11 @@
+         IDC_HELM_APPLY_PRESET_2, IDC_HELM_APPLY_PRESET_3,
+         IDC_HELM_APPLY_PRESET_4, IDC_HELM_APPLY_PRESET_5,
+         IDC_HELM_APPLY_PRESET_6, IDC_HELM_APPLY_PRESET_7,
+-        IDC_HELM_APPLY_PRESET_8}) {
++        IDC_HELM_APPLY_PRESET_8, IDC_HELM_SPACE_1, IDC_HELM_SPACE_2,
++        IDC_HELM_SPACE_3, IDC_HELM_SPACE_4, IDC_HELM_SPACE_5,
++        IDC_HELM_SPACE_6, IDC_HELM_SPACE_7, IDC_HELM_SPACE_8,
++        IDC_HELM_SPACE_9, IDC_HELM_SPACE_NEXT, IDC_HELM_SPACE_PREVIOUS,
++        IDC_HELM_NEW_SPACE}) {
+     commands.push_back(command_id);
+   }
+   return commands;
+--- a/chrome/browser/global_keyboard_shortcuts_mac.mm
++++ b/chrome/browser/global_keyboard_shortcuts_mac.mm
+@@ -116,6 +116,19 @@
+     // ---    -----  -----  ------ --------               -------
+       // Helm: the command bar.
+       {true,  false, false, false, kVK_ANSI_E,            IDC_HELM_COMMAND_BAR},
++      // Helm: Spaces, ⌃1 to ⌃9 and ⌃⌥← / ⌃⌥→ (only while Spaces is on;
++      // otherwise the keys go to the page).
++      {false, false, true,  false, kVK_ANSI_1,            IDC_HELM_SPACE_1},
++      {false, false, true,  false, kVK_ANSI_2,            IDC_HELM_SPACE_2},
++      {false, false, true,  false, kVK_ANSI_3,            IDC_HELM_SPACE_3},
++      {false, false, true,  false, kVK_ANSI_4,            IDC_HELM_SPACE_4},
++      {false, false, true,  false, kVK_ANSI_5,            IDC_HELM_SPACE_5},
++      {false, false, true,  false, kVK_ANSI_6,            IDC_HELM_SPACE_6},
++      {false, false, true,  false, kVK_ANSI_7,            IDC_HELM_SPACE_7},
++      {false, false, true,  false, kVK_ANSI_8,            IDC_HELM_SPACE_8},
++      {false, false, true,  false, kVK_ANSI_9,            IDC_HELM_SPACE_9},
++      {false, false, true,  true,  kVK_RightArrow,        IDC_HELM_SPACE_NEXT},
++      {false, false, true,  true,  kVK_LeftArrow,         IDC_HELM_SPACE_PREVIOUS},
+       {true,  true,  false, false, kVK_ANSI_RightBracket, IDC_SELECT_NEXT_TAB},
+       {true,  true,  false, false, kVK_ANSI_LeftBracket,  IDC_SELECT_PREVIOUS_TAB},
+       {false, false, true,  false, kVK_PageDown,          IDC_SELECT_NEXT_TAB},
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -283,6 +283,12 @@
+   // and so on), so presets and Settings can set them; the page keeps a copy
+   // in its own storage to paint the first frame.
+   registry->RegisterDictionaryPref("helium.helm.ntp.settings");
++  // Spaces (UI council track 6, G1): tab groups become spaces, one shown at
++  // a time (focus mode). The Arc preset turns it on.
++  registry->RegisterBooleanPref("helium.helm.spaces.enabled", false);
++  // Each space's own Pinned section: group token (hex) to a list of
++  // {"url", "title"}.
++  registry->RegisterDictionaryPref("helium.helm.spaces.pins");
+   // Settings reopens at the pane you last used (AST4).
+   registry->RegisterStringPref("helium.helm.settings.last_pane", "");
+   // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -306,7 +306,7 @@
+   }
+   for (const char* key :
+        {"helium.helm.look.accent_from_page", "helium.helm.look.tab_bar_bottom",
+-        "helium.helm.bookmarks.icons_only"}) {
++        "helium.helm.bookmarks.icons_only", "helium.helm.spaces.enabled"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kBoolean;
+   }
+   for (const char* key :
+--- a/chrome/browser/ui/helm/helm_commands.cc
++++ b/chrome/browser/ui/helm/helm_commands.cc
+@@ -151,6 +151,7 @@
+       "browser.split_view_drag_and_drop_enabled",
+       "tab_scroll_buttons.pinned_to_tabstrip",
+       "helium.helm.features.auto_pip",
++      "helium.helm.spaces.enabled",
+       // Address field and toolbar.
+       "helium.browser.centered_location_bar",
+       "helium.browser.minimal_location_bar",
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -1415,12 +1415,26 @@
+   }
+   TabStripModel* model = browser->GetTabStripModel();
+   const int index = model->GetIndexOfWebContents(contents);
+-  if (index == TabStripModel::kNoTab || model->GetTabGroupForTab(index)) {
++  if (index == TabStripModel::kNoTab) {
++    return;
++  }
++  // In a space (Spaces: a tab group in focus mode) the new tab's place is
++  // within it; other grouped tabs stay where Chromium put them.
++  const std::optional<tab_groups::TabGroupId> group =
++      model->GetTabGroupForTab(index);
++  if (group.has_value() && model->GetFocusedGroup() != group) {
+     return;
+   }
+   PrefService* prefs = browser->GetProfile()->GetPrefs();
+-  const int first = model->IndexOfFirstNonPinnedTab();
+-  int target = model->count() - 1;
++  int first = model->IndexOfFirstNonPinnedTab();
++  int last = model->count() - 1;
++  if (group.has_value()) {
++    const gfx::Range range =
++        model->group_model()->GetTabGroup(*group)->ListTabs();
++    first = static_cast<int>(range.start());
++    last = static_cast<int>(range.end()) - 1;
++  }
++  int target = last;
+   switch (prefs->GetInteger("helium.helm.tabs.new_tab_position")) {
+     case 1:
+       if (prefs->GetInteger("helium.browser.layout") == 2) {
+@@ -1442,8 +1456,14 @@
+       break;
+     }
+   }
++  target = std::clamp(target, first, last);
+   if (target != index) {
+-    model->MoveWebContentsAt(index, target, /*select_after_move=*/true);
++    if (group.has_value()) {
++      model->MoveWebContentsAt(index, target, /*select_after_move=*/true,
++                               group);
++    } else {
++      model->MoveWebContentsAt(index, target, /*select_after_move=*/true);
++    }
+   }
+ }
+ 
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -29,6 +29,7 @@
+ #include "chrome/browser/ui/side_panel/side_panel_entry_id.h"
+ #include "chrome/browser/ui/side_panel/side_panel_entry_key.h"
+ #include "chrome/browser/ui/side_panel/side_panel_ui.h"
++#include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/webui/helm_command/helm_command_ui.h"
+ #include "chrome/browser/ui/webui/helm_command/helm_screenshot.h"
+@@ -42,6 +43,7 @@
+ #include "components/search_engines/template_url.h"
+ #include "components/search_engines/template_url_starter_pack_data.h"
+ #include "components/search_engines/template_url_service.h"
++#include "components/tabs/public/tab_group.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_ui.h"
+ #include "extensions/browser/event_router.h"
+@@ -282,12 +284,26 @@
+   }
+   TabStripModel* model = browser->GetTabStripModel();
+   const int index = model->GetIndexOfWebContents(contents);
+-  if (index == TabStripModel::kNoTab || model->GetTabGroupForTab(index)) {
++  if (index == TabStripModel::kNoTab) {
+     return;
+   }
++  // In a space (Spaces: a tab group in focus mode) the new tab's place is
++  // within it; other grouped tabs stay where Chromium put them.
++  const std::optional<tab_groups::TabGroupId> group =
++      model->GetTabGroupForTab(index);
++  if (group.has_value() && model->GetFocusedGroup() != group) {
++    return;
++  }
+   PrefService* prefs = browser->GetProfile()->GetPrefs();
+-  const int first = model->IndexOfFirstNonPinnedTab();
+-  int target = model->count() - 1;
++  int first = model->IndexOfFirstNonPinnedTab();
++  int last = model->count() - 1;
++  if (group.has_value()) {
++    const gfx::Range range =
++        model->group_model()->GetTabGroup(*group)->ListTabs();
++    first = static_cast<int>(range.start());
++    last = static_cast<int>(range.end()) - 1;
++  }
++  int target = last;
+   switch (prefs->GetInteger("helium.helm.tabs.new_tab_position")) {
+     case 1:
+       if (prefs->GetInteger("helium.browser.layout") == 2) {
+@@ -309,8 +325,14 @@
+       break;
+     }
+   }
++  target = std::clamp(target, first, last);
+   if (target != index) {
+-    model->MoveWebContentsAt(index, target, /*select_after_move=*/true);
++    if (group.has_value()) {
++      model->MoveWebContentsAt(index, target, /*select_after_move=*/true,
++                               group);
++    } else {
++      model->MoveWebContentsAt(index, target, /*select_after_move=*/true);
++    }
+   }
+ }
+ 
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -127,6 +127,7 @@
+     'tab_scroll_buttons.pinned_to_tabstrip',
+     'browser.hovercard.image_previews_enabled',
+     'browser.hovercard.memory_usage_enabled', 'helium.helm.features.auto_pip',
++    'helium.helm.spaces.enabled',
+   ],
+   toolbar: [
+     'helium.helm.look.address_display', 'helium.browser.centered_location_bar',
+--- a/chrome/browser/ui/browser.cc
++++ b/chrome/browser/ui/browser.cc
+@@ -90,6 +90,7 @@
+ #include "chrome/browser/ui/global_error/global_error_service.h"
+ #include "chrome/browser/ui/global_error/global_error_service_factory.h"
+ #include "chrome/browser/ui/helm/helm_appearance_presets.h"
++#include "chrome/browser/ui/helm/helm_spaces.h"
+ #include "chrome/browser/ui/helm/helm_tab_archiver.h"
+ #include "chrome/browser/ui/location_bar/location_bar.h"
+ #include "chrome/browser/ui/page_action/page_action_icon_type.h"
+@@ -339,6 +340,7 @@
+   if (type_ == TYPE_NORMAL) {
+     helm::EnsureTabArchiver(profile_);
+     helm::EnsureAppearancePresets(profile_);
++    helm::EnsureSpaces(profile_);
+   }
+ 
+   if (profile_->IsGuestSession()) {
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1370,6 +1370,8 @@
+       "helm/helm_appearance_presets.h",
+       "helm/helm_profile_routes_throttle.cc",
+       "helm/helm_profile_routes_throttle.h",
++      "helm/helm_spaces.cc",
++      "helm/helm_spaces.h",
+       "helm/helm_tab_archiver.cc",
+       "helm/helm_tab_archiver.h",
+     ]
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_spaces.h
+@@ -0,0 +1,23 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_SPACES_H_
++#define CHROME_BROWSER_UI_HELM_HELM_SPACES_H_
++
++class Profile;
++
++namespace helm {
++
++// Spaces (UI council track 6, G1): a space is a tab group in focus mode
++// (kTabGroupsFocusing). When helium.helm.spaces.enabled turns on, every
++// window's tabs outside a group go into a new space and the window shows the
++// active tab's space; when it turns off, windows leave focus mode and the
++// groups stay as groups. TabStripModel does the rest (new tabs join the
++// space, crossing spaces switches). Call it for every new window; the
++// profile keeps one.
++void EnsureSpaces(Profile* profile);
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_SPACES_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_spaces.cc
+@@ -0,0 +1,109 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_spaces.h"
++
++#include <memory>
++#include <optional>
++#include <vector>
++
++#include "base/feature_list.h"
++#include "base/functional/bind.h"
++#include "base/memory/raw_ptr.h"
++#include "base/strings/strcat.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/supports_user_data.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
++#include "chrome/browser/ui/tabs/tab_group_model.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/ui_features.h"
++#include "components/prefs/pref_change_registrar.h"
++#include "components/prefs/pref_service.h"
++#include "components/tab_groups/tab_group_id.h"
++#include "components/tab_groups/tab_group_visual_data.h"
++#include "components/tabs/public/tab_group.h"
++#include "components/tabs/public/tab_interface.h"
++
++namespace helm {
++
++namespace {
++
++constexpr char kEnabledPref[] = "helium.helm.spaces.enabled";
++const char kSpacesKey = 0;
++
++// Tabs outside a group go into a new space; then the window shows the active
++// tab's space, or the first one.
++void GatherIntoSpaces(TabStripModel* model) {
++  TabGroupModel* groups = model->group_model();
++  if (!groups || !model->SupportsTabGroups() || model->empty()) {
++    return;
++  }
++  std::vector<int> loose;
++  for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
++    if (!model->GetTabGroupForTab(i).has_value()) {
++      loose.push_back(i);
++    }
++  }
++  if (!loose.empty()) {
++    const tab_groups::TabGroupId space = model->AddToNewGroup(loose);
++    model->ChangeTabGroupVisuals(
++        space, tab_groups::TabGroupVisualData(
++                   base::StrCat({u"Space ", base::NumberToString16(
++                                                groups->ListTabGroups().size())}),
++                   groups->GetTabGroup(space)->visual_data()->color()));
++  }
++  std::optional<tab_groups::TabGroupId> target =
++      model->GetActiveTab() ? model->GetActiveTab()->GetGroup() : std::nullopt;
++  for (int i = 0; !target.has_value() && i < model->count(); ++i) {
++    target = model->GetTabGroupForTab(i);
++  }
++  if (target.has_value()) {
++    model->EnterFocusMode(*target);
++  }
++}
++
++class Spaces : public base::SupportsUserData::Data {
++ public:
++  explicit Spaces(Profile* profile) : profile_(profile) {
++    registrar_.Init(profile->GetPrefs());
++    registrar_.Add(kEnabledPref, base::BindRepeating(&Spaces::OnChanged,
++                                                     base::Unretained(this)));
++  }
++
++ private:
++  void OnChanged() {
++    const bool on = profile_->GetPrefs()->GetBoolean(kEnabledPref);
++    ProfileBrowserCollection::GetForProfile(profile_)->ForEach(
++        [on](BrowserWindowInterface* browser) {
++          if (browser->GetType() == BrowserWindowInterface::TYPE_NORMAL) {
++            TabStripModel* model = browser->GetTabStripModel();
++            if (on) {
++              GatherIntoSpaces(model);
++            } else {
++              model->ExitFocusMode();
++            }
++          }
++          return true;
++        });
++  }
++
++  raw_ptr<Profile> profile_;
++  PrefChangeRegistrar registrar_;
++};
++
++}  // namespace
++
++void EnsureSpaces(Profile* profile) {
++  if (!profile || profile->IsOffTheRecord() ||
++      !base::FeatureList::IsEnabled(features::kTabGroupsFocusing) ||
++      !profile->GetPrefs()->FindPreference(kEnabledPref) ||
++      profile->GetUserData(&kSpacesKey)) {
++    return;
++  }
++  profile->SetUserData(&kSpacesKey, std::make_unique<Spaces>(profile));
++}
++
++}  // namespace helm
