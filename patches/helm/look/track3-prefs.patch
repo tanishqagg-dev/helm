@@ -1,0 +1,321 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -177,6 +177,37 @@
+   registry->RegisterIntegerPref("helium.helm.look.favourites", 0);
+   // The sidebar's New Tab row (⌘T works either way).
+   registry->RegisterBooleanPref("helium.helm.look.new_tab_row", true);
++  // UI council track 3 (helm/design/council.nosync/track3-p2-ballot.md).
++  // Motion character: 0 snappy, 1 balanced, 2 bouncy.
++  registry->RegisterIntegerPref("helium.helm.look.motion_character", 1);
++  // Effects that may animate, one bit each: 0 selection slide, 1 hover fade,
++  // 2 press flash, 3 address-ring settle, 4 new tab card flight, 5 sidebar
++  // collapse, 6 tab open/close. Agent status always animates.
++  registry->RegisterIntegerPref("helium.helm.look.effects", 0x7F);
++  // Sidebar collapse: 0 slide, 1 fade, 2 instant.
++  registry->RegisterIntegerPref("helium.helm.look.collapse_style", 0);
++  // Sidebar material: 0 gradient, 1 solid, 2 translucent (with
++  // helium.browser.native_frame_materials).
++  registry->RegisterIntegerPref("helium.helm.look.material", 0);
++  // Tab titles: 1 or 2 lines.
++  registry->RegisterIntegerPref("helium.helm.look.title_lines", 1);
++  // Increase Contrast for Helm's chrome.
++  registry->RegisterBooleanPref("helium.helm.look.contrast", false);
++  // Chrome size in percent: 100, 110 or 125 (pages keep their own zoom).
++  registry->RegisterIntegerPref("helium.helm.look.ui_size", 100);
++  // The address field at rest: 0 the site, 1 the full address, 2 the full
++  // address on hover.
++  registry->RegisterIntegerPref("helium.helm.look.address_display", 0);
++  // New tabs open at: 0 the bottom of Today, 1 the top, 2 next to the
++  // current tab.
++  registry->RegisterIntegerPref("helium.helm.tabs.new_tab_position", 0);
++  // After closing a tab, select: 0 the one you used before, 1 the one below,
++  // 2 the one above.
++  registry->RegisterIntegerPref("helium.helm.tabs.select_after_close", 0);
++  // Archive tabs you haven't used for this many hours (0 is off).
++  registry->RegisterIntegerPref("helium.helm.tabs.auto_archive_hours", 0);
++  // Swiping a tab in the sidebar: 0 closes it, 1 archives it, 2 pins it.
++  registry->RegisterIntegerPref("helium.helm.look.swipe_action", 0);
+   // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
+   registry->RegisterStringPref("helium.helm.look.app_icon", "glow");
+ 
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -275,6 +275,19 @@
+       settings_api::PrefType::kNumber;
+   (*s_allowlist)["helium.helm.look.new_tab_row"] =
+       settings_api::PrefType::kBoolean;
++  for (const char* key :
++       {"helium.helm.look.motion_character", "helium.helm.look.effects",
++        "helium.helm.look.collapse_style", "helium.helm.look.material",
++        "helium.helm.look.title_lines", "helium.helm.look.ui_size",
++        "helium.helm.look.address_display",
++        "helium.helm.tabs.new_tab_position",
++        "helium.helm.tabs.select_after_close",
++        "helium.helm.tabs.auto_archive_hours",
++        "helium.helm.look.swipe_action"}) {
++    (*s_allowlist)[key] = settings_api::PrefType::kNumber;
++  }
++  (*s_allowlist)["helium.helm.look.contrast"] =
++      settings_api::PrefType::kBoolean;
+   // Helium's sidebar side, for Make Helm yours > Sidebar.
+   (*s_allowlist)[::prefs::kHeliumVerticalRightAligned] =
+       settings_api::PrefType::kBoolean;
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -27,6 +27,7 @@
+ export const GRAYSCALE_PREF = 'browser.theme.is_grayscale2';
+ export const CORNER_STYLE_PREF = 'helm.ui.corner_style';
+ export const APP_ICON_PREF = 'helium.helm.look.app_icon';
++export const EFFECTS_PREF = 'helium.helm.look.effects';
+ 
+ // The UI council's settings (helm/design/council.nosync/round1-consensus.md):
+ // one segmented row each, read by views.
+@@ -110,6 +111,15 @@
+     'helium.helm.look.motion': 0,
+     'helium.helm.look.favourites': 0,
+     'helium.browser.vertical_right_aligned': false,
++    'helium.helm.look.motion_character': 1,
++    'helium.helm.look.effects': 0x7F,
++    'helium.helm.look.collapse_style': 0,
++    'helium.helm.look.material': 0,
++    'helium.browser.native_frame_materials': false,
++    'helium.browser.rounded_frame': true,
++    'helium.helm.look.title_lines': 1,
++    'helium.helm.look.contrast': false,
++    'helium.helm.look.ui_size': 100,
+   };
+ 
+   protected onResetAppearanceClick_() {
+@@ -209,6 +219,127 @@
+       ],
+     },
+     {
++      pref: 'helium.helm.look.motion_character',
++      label: 'Motion character',
++      sub: 'How movement feels when it happens',
++      fallback: 1,
++      choices: [
++        {value: 0, label: 'Snappy'},
++        {value: 1, label: 'Balanced'},
++        {value: 2, label: 'Bouncy'},
++      ],
++    },
++    {
++      pref: 'helium.helm.look.collapse_style',
++      label: 'Sidebar collapse',
++      sub: '',
++      fallback: 0,
++      choices: [
++        {value: 0, label: 'Slide'},
++        {value: 1, label: 'Fade'},
++        {value: 2, label: 'Instant'},
++      ],
++    },
++    {
++      pref: 'helium.helm.look.material',
++      label: 'Sidebar material',
++      sub: 'Translucent lets your desktop show through, like Finder',
++      fallback: 0,
++      choices: [
++        {value: 0, label: 'Gradient'},
++        {value: 1, label: 'Solid'},
++        {value: 2, label: 'Translucent'},
++      ],
++    },
++    {
++      pref: 'helium.browser.rounded_frame',
++      label: 'Page frame',
++      sub: '',
++      fallback: 1,
++      bool: true,
++      choices: [
++        {value: 1, label: 'Inset card'},
++        {value: 0, label: 'Edge to edge'},
++      ],
++    },
++    {
++      pref: 'helium.helm.look.title_lines',
++      label: 'Tab titles',
++      sub: '',
++      fallback: 1,
++      choices: [
++        {value: 1, label: '1 line'},
++        {value: 2, label: '2 lines'},
++      ],
++    },
++    {
++      pref: 'helium.helm.look.ui_size',
++      label: 'Size',
++      sub: 'Helm\'s sidebar, toolbar and menus. Pages keep their own zoom.',
++      fallback: 100,
++      choices: [
++        {value: 100, label: '100%'},
++        {value: 110, label: '110%'},
++        {value: 125, label: '125%'},
++      ],
++    },
++    {
++      pref: 'helium.helm.look.address_display',
++      label: 'Address field',
++      sub: 'What the address field shows when you\'re not typing',
++      fallback: 0,
++      choices: [
++        {value: 0, label: 'Site'},
++        {value: 1, label: 'Full address'},
++        {value: 2, label: 'Full on hover'},
++      ],
++    },
++    {
++      pref: 'helium.helm.tabs.new_tab_position',
++      label: 'New tabs open',
++      sub: '',
++      fallback: 0,
++      choices: [
++        {value: 0, label: 'At the bottom'},
++        {value: 1, label: 'At the top'},
++        {value: 2, label: 'Next to this tab'},
++      ],
++    },
++    {
++      pref: 'helium.helm.tabs.select_after_close',
++      label: 'After closing a tab, go to',
++      sub: '',
++      fallback: 0,
++      choices: [
++        {value: 0, label: 'Last used'},
++        {value: 1, label: 'The one below'},
++        {value: 2, label: 'The one above'},
++      ],
++    },
++    {
++      pref: 'helium.helm.look.swipe_action',
++      label: 'Swipe a tab to',
++      sub: '',
++      fallback: 0,
++      choices: [
++        {value: 0, label: 'Close it'},
++        {value: 1, label: 'Archive it'},
++        {value: 2, label: 'Pin it'},
++      ],
++    },
++    {
++      pref: 'helium.helm.tabs.auto_archive_hours',
++      label: 'Archive unused tabs',
++      sub: 'Archived tabs are in History > Recently closed. Pinned tabs and favourites stay.',
++      fallback: 0,
++      choices: [
++        {value: 0, label: 'Never'},
++        {value: 12, label: '12 hours'},
++        {value: 24, label: '1 day'},
++        {value: 168, label: '1 week'},
++      ],
++    },
++    {
+       pref: 'helium.browser.vertical_right_aligned',
+       label: 'Sidebar',
+       sub: '',
+@@ -233,8 +364,35 @@
+     const value = Number(target.dataset['value']);
+     const row = this.lookRows_.find(r => r.pref === pref);
+     this.set_(pref, row?.bool ? value === 1 : value);
++    // Translucent is drawn with macOS's own window materials.
++    if (pref === 'helium.helm.look.material') {
++      this.set_('helium.browser.native_frame_materials', value === 2);
++    }
+   }
+ 
++  // Which effects may animate (helium.helm.look.effects, one bit each).
++  protected effects_: Array<{bit: number, label: string}> = [
++    {bit: 0, label: 'Selection slides between tabs'},
++    {bit: 1, label: 'Hover fades'},
++    {bit: 2, label: 'Press flash'},
++    {bit: 3, label: 'Address ring settles on focus'},
++    {bit: 4, label: 'New tab card flies in'},
++    {bit: 5, label: 'Sidebar collapse'},
++    {bit: 6, label: 'Tabs open and close'},
++  ];
++
++  protected isEffectOn_(bit: number): boolean {
++    return ((this.lookValues_[EFFECTS_PREF] ?? 0x7F) & (1 << bit)) !== 0;
++  }
++
++  protected onEffectChange_(e: Event) {
++    const target = e.target as HTMLInputElement;
++    const bit = Number(target.dataset['bit']);
++    const current = this.lookValues_[EFFECTS_PREF] ?? 0x7F;
++    this.set_(EFFECTS_PREF,
++              target.checked ? current | (1 << bit) : current & ~(1 << bit));
++  }
++
+   protected accessor colorSchemePref_: PrefObject<number>|undefined =
+       undefined;
+   protected accessor userColorPref_: PrefObject<number>|undefined = undefined;
+@@ -299,12 +457,13 @@
+         const value = prefs.getPref<number|boolean>(row.pref).value;
+         values[row.pref] = typeof value === 'boolean' ? Number(value) : value;
+       }
++      values[EFFECTS_PREF] = prefs.getPref<number>(EFFECTS_PREF).value;
+       this.lookValues_ = values;
+     };
+     prefs.whenInitialized().then(() => {
+       readLook();
+-      for (const row of this.lookRows_) {
+-        this.lookObservers_.push(prefs.addObserver(row.pref, readLook));
++      for (const key of [...this.lookRows_.map(r => r.pref), EFFECTS_PREF]) {
++        this.lookObservers_.push(prefs.addObserver(key, readLook));
+       }
+     });
+     this.mirrorPrefs({
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -119,6 +119,22 @@
+           </button>`)}
+       </div>
+     </div>`)}
++  <div class="look-row column">
++    <div class="look-label">Effects<small>Turn off any you'd rather not see. Agent status always shows.</small></div>
++    <div class="effects">
++      ${this.effects_.map(fx => html`
++        <label class="effect">
++          <input type="checkbox" data-bit="${fx.bit}"
++              .checked="${this.isEffectOn_(fx.bit)}"
++              @change="${this.onEffectChange_}">
++          <span>${fx.label}</span>
++        </label>`)}
++    </div>
++  </div>
++  <settings-toggle-button class="hr" pref-key="helium.helm.look.contrast"
++      label="Increase contrast"
++      sub-label="Stronger edges and text in Helm's sidebar and toolbar">
++  </settings-toggle-button>
+   <settings-toggle-button class="hr" pref-key="helium.helm.look.new_tab_row"
+       label="New Tab row in the sidebar"
+       sub-label="⌘T opens a new tab either way">
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.css
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.css
+@@ -173,3 +173,25 @@
+   border-top: none;
+   color: var(--cr-secondary-text-color);
+ }
++
++/* Effects: one switch per animation (helium.helm.look.effects). */
++.effects {
++  display: grid;
++  grid-template-columns: repeat(2, minmax(0, 1fr));
++  gap: 4px 16px;
++  margin-top: 8px;
++}
++
++.effect {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  min-height: 28px;
++  font-size: 13px;
++  color: var(--cr-primary-text-color);
++}
++
++.effect input {
++  accent-color: var(--cr-checked-color);
++  margin: 0;
++}
