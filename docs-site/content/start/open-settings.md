@@ -1,7 +1,7 @@
 ---
 title: Open Settings
 kind: task
-synonyms: settings, preferences, options, where are settings, open preferences, cmd comma, ⌘,, settings page, configure helm, find a setting, search settings
+synonyms: settings window, settings opens in a window, settings, preferences, options, where are settings, open preferences, cmd comma, ⌘,, settings page, configure helm, find a setting, search settings
 origin: chromium
 status: shipped
 path: helm://settings
@@ -13,6 +13,7 @@ source: chrome/browser/ui/cocoa/main_menu_builder.mm
 source: chrome/browser/resources/settings/settings_menu/settings_menu.html
 source: patches/helm/look/settings-like-system-settings.patch
 source: patches/helm/look/settings-search-goes-to-control.patch
+source: patches/helm/settings/one-settings-window.patch
 ---
 
 Press ⌘, in any Helm window to open Settings. Most of what these docs describe lives there.
@@ -50,6 +51,9 @@ Press ⌘, in any Helm window to open Settings. Most of what these docs describe
 
 ## Good to know
 
+- Settings opens in its own window, centred over the window you're in, with no address bar or tabs. Each profile has one: <kbd>⌘,</kbd> brings it to the front, and links that open a part of Settings (such as **⋮** > **Appearance…**) move it there.
+- A new Settings window opens on the page you used last.
+- In Incognito and Guest windows, and when you type `helm://settings` in the address bar, Settings opens in a tab instead.
 - Settings looks like the Mac's own System Settings: grouped lists, Mac switches and pop-up menus.
 - Each setting page in these docs gives a `helm://settings/...` address. Paste it into the address bar to go straight there.
 - Older versions of macOS may show the menu item as **Preferences…**. <kbd>⌘,</kbd> works either way.

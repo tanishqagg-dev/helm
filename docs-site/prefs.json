@@ -327,6 +327,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.bookmarks.icons_only",
+   "type": "boolean",
+   "default": "false",
+   "values": "true shows bookmarks as icons without names",
+   "scope": "profile",
+   "page": "pages/bookmarks-bar.html",
+   "title": "Bookmarks bar",
+   "settings_path": "helm://settings/toolbarAndAddress",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "helium.browser.layout",
    "type": "integer",
    "default": "2",
@@ -342,7 +354,7 @@
    "name": "helium.helm.look.button_labels",
    "type": "integer",
    "default": "0",
-   "values": "0 = Icons only, 1 = Beside, 2 = Under",
+   "values": "0 = Icons only, 1 = Beside",
    "scope": "profile",
    "page": "pages/button-labels.html",
    "title": "Toolbar button labels",

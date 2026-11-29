@@ -1,6 +1,6 @@
 ---
 title: Bookmarks bar
-synonyms: show bookmarks bar, hide bookmarks bar, favorites bar, favourites bar, bookmark toolbar, always show bookmarks, bookmarks bar disappeared, bookmarks bar only on new tab, cmd shift b
+synonyms: bookmark icons only, hide bookmark names, show bookmarks bar, hide bookmarks bar, favorites bar, favourites bar, bookmark toolbar, always show bookmarks, bookmarks bar disappeared, bookmarks bar only on new tab, cmd shift b
 origin: chromium
 status: shipped
 path: helm://settings/toolbarAndAddress
@@ -17,6 +17,8 @@ source: components/search/ntp_features.cc:333
 source: chrome/browser/ui/cocoa/main_menu_builder.mm:298
 source: chrome/browser/ui/cocoa/accelerators_cocoa.mm:54
 source: patches/helm/ui/council-ntp-bookmark-bar.patch
+pref: helium.helm.bookmarks.icons_only | boolean | false | true shows bookmarks as icons without names
+source: patches/helm/settings/home-button-and-frameless-pins.patch
 ---
 
 The bookmarks bar is a row of your bookmarks under the toolbar. You choose whether it shows on every page, only on the new tab page, or never.
@@ -24,10 +26,11 @@ The bookmarks bar is a row of your bookmarks under the toolbar. You choose wheth
 ## Steps
 
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Toolbar & address** in the sidebar.
-2. Under **Bookmarks bar**, turn **Bookmarks bar** on to show it on every page. **Tab groups in the bookmarks bar** shows your groups there too.
+2. Under **Bookmarks bar**, turn **Bookmarks bar** on to show it on every page. **Tab groups in the bookmarks bar** shows your groups there too, and **Icons only** drops the bookmarks' names.
 
 ## Good to know
 
+- With **Icons only**, a bookmark's name still shows when you point at it, and folders keep their names.
 - With vertical tabs, the bar shows only if you turn it on. It doesn't appear on its own above the new tab page, because the sidebar already holds your favourites.
 - <kbd>⌘⇧B</kbd>, or **View** > **Always Show Bookmarks Bar** in the menu bar, turns "always show" on and off.
 - The bar is hidden while the [[compact-sidebar]] is showing.

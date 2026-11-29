@@ -15,7 +15,7 @@ source: patches/helm/settings/one-page-per-topic.patch
 source: patches/helm/look/track5-prefs.patch
 ---
 
-Putting the tab row along the bottom of the window, with tabs on top, is planned. Its switch doesn't move the tabs yet.
+Putting the tab row along the bottom of the window, with tabs on top, is planned. It isn't in Settings yet.
 
 ## Good to know
 

@@ -16,6 +16,7 @@ source: chrome/browser/ui/tabs/tab_strip_prefs.cc:43
 source: chrome/browser/ui/views/frame/browser_view.cc:1788
 source: chrome/browser/global_keyboard_shortcuts_mac.mm
 source: chrome/browser/ui/browser_command_controller.cc
+source: patches/helm/settings/home-button-and-frameless-pins.patch
 ---
 
 Hides the toolbar, address bar and tabs so the page fills the window. Move the pointer to the edge of the window and they slide back in.
@@ -27,10 +28,10 @@ Hides the toolbar, address bar and tabs so the page fills the window. Move the p
 
 ## Keep part of the browser showing
 
-Settings no longer has switches to keep part of the browser showing. Use the keys instead:
+Two more switches appear under **Hide the sidebar and toolbar until you need them** while it's on:
 
-- <kbd>⌘⇧L</kbd> keeps the toolbar and address bar in view, or lets them hide again.
-- <kbd>⌘S</kbd> keeps the tab sidebar in view, in the sidebar layout. See [[collapse-sidebar]].
+- **Always show the sidebar** keeps the tab sidebar in view. It shows with tabs in the sidebar. <kbd>⌘S</kbd> does the same, unless you've turned that shortcut off (see [[collapse-sidebar]]).
+- **Always show the top bar** keeps the toolbar and address bar in view. <kbd>⌘⇧L</kbd> does the same.
 
 ## Good to know
 
