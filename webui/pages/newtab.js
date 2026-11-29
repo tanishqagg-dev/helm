@@ -368,6 +368,23 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     tiles.hidden = settings.mode === 'hidden' || settings.layout === 'minimal';
   }
 
+  // The glow takes the window colour (see .aurora canvas in newtab.css): each
+  // pixel's luminance times the accent, scaled so the accent's brightest
+  // channel reaches 1. Exact hue everywhere; a grey accent gives grey.
+  function tintGlow() {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue('--color-sys-primary').trim();
+    const m = raw.match(/^#([0-9a-f]{6})/i);
+    const matrix = document.getElementById('glow-tint-m');
+    if (!m || !matrix) return;
+    let [r, g, b] = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16) / 255);
+    const top = Math.max(r, g, b) || 1;
+    [r, g, b] = [r, g, b].map(v => (v / top) * 1.12);
+    const row = k => `${(k * 0.2126).toFixed(4)} ${(k * 0.7152).toFixed(4)} ${(k * 0.0722).toFixed(4)} 0 0`;
+    matrix.setAttribute('values', `${row(r)} ${row(g)} ${row(b)} 0 0 0 1 0`);
+  }
+  tintGlow();
+  document.getElementById('theme')?.addEventListener('load', tintGlow);
+
   // Open tabs, for "Switch to tab" results.
   let openTabsList = [];
   const refreshTabs = () => host.openTabs().then(t => { openTabsList = t || []; }).catch(() => {});
@@ -550,7 +567,8 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
       foot = `<div class="foot"><span><kbd>${MOD} V</kbd>paste an image</span><span><kbd>Drop</kbd>files to search with them</span></div>`;
     } else {
       // Open tabs come first, like the address bar; each row says what it does.
-      for (const t of openTabsList.filter(t => (t.title || '').toLowerCase().includes(ql) || hostOf(t.url).includes(ql)).slice(0, 3))
+      const seenTabs = new Set();
+      for (const t of openTabsList.filter(t => ((t.title || '').toLowerCase().includes(ql) || hostOf(t.url).includes(ql)) && !seenTabs.has(t.url) && seenTabs.add(t.url)).slice(0, 3))
         opts.push({ kind: 'tab', id: t.id, lead: favicon(t.url, t.title), html: boldMatch(t.title || hostOf(t.url), q), sub: esc(hostOf(t.url)), tag: 'Switch to tab', value: t.url });
       const n = calc(q);
       if (n !== null) opts.push({ kind: 'calc', lead: ICON.calc, html: `<b>${n.toLocaleString()}</b>`, sub: `${esc(q)} =`, tag: 'Copy', value: String(n) });

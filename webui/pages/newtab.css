@@ -274,13 +274,11 @@ body.has-photo .pv.pv-photo svg { display: none; }
 .pv.pv-plain { background: color-mix(in oklch, var(--color-sys-primary, #8ea4ff) 7%, #141417); }
 .swatches { grid-template-columns: repeat(3, 1fr); }
 
-/* Aurora follows the window colour: the glow keeps its light and shape and
-   takes the accent's hue (Graphite gives a soft blue-grey, never a fixed
-   violet). Same mask as the canvas, so nothing outside the glow is tinted. */
-.aurora::after { content: ""; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color;
-  background: var(--color-sys-primary, #8ea4ff);
-  -webkit-mask-image: radial-gradient(70% 100% at 50% 100%, #000 30%, rgb(0 0 0 / .5) 62%, transparent 100%);
-          mask-image: radial-gradient(70% 100% at 50% 100%, #000 30%, rgb(0 0 0 / .5) 62%, transparent 100%); }
+/* Aurora follows the window colour: an SVG colour matrix (#glow-tint, filled
+   in by newtab.js) maps every pixel's luminance onto the accent, so the still
+   image and live WebGL match and no part of the glow keeps its own hue. A grey
+   accent (Ink) leaves it grey. */
+.aurora canvas { filter: blur(18px) url(#glow-tint); }
 body[data-scheme="light"][data-bg="aurora"] .aurora { opacity: .5; mix-blend-mode: multiply; height: calc(30vh + 70px); }
 
 /* Segmented choices in the panel. */

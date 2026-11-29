@@ -1,0 +1,57 @@
+--- a/third_party/ublock/assets/assets.json
++++ b/third_party/ublock/assets/assets.json
+@@ -379,6 +379,7 @@
+ 		"content": "filters",
+ 		"group": "annoyances",
+ 		"parent": "AdGuard – Annoyances",
++		"off": true,
+ 		"title": "AdGuard – Popup Overlays",
+ 		"tags": "annoyances",
+ 		"contentURL": [
+@@ -391,6 +392,7 @@
+ 		"content": "filters",
+ 		"group": "annoyances",
+ 		"parent": "AdGuard – Annoyances",
++		"off": true,
+ 		"title": "AdGuard – Mobile App Banners",
+ 		"tags": "annoyances mobile",
+ 		"contentURL": [
+@@ -403,6 +405,7 @@
+ 		"content": "filters",
+ 		"group": "annoyances",
+ 		"parent": "AdGuard – Annoyances",
++		"off": true,
+ 		"title": "AdGuard – Other Annoyances",
+ 		"tags": "annoyances",
+ 		"contentURL": [
+--- a/third_party/ublock/js/start.js
++++ b/third_party/ublock/js/start.js
+@@ -445,6 +445,28 @@
+         µb.supportStats.allReadyAfter += ' (selfie)';
+     }
+     ubolog(`All ready ${µb.supportStats.allReadyAfter} after launch`);
++
++    // Helm: three AdGuard annoyance lists (popup overlays, app banners, other
++    // annoyances) are turned on once, a minute after uBlock is first ready, so
++    // a new profile's first launch only compiles the default lists. They ship
++    // in the package (assets/thirdparties/filters.adtidy.org), so this needs
++    // no network. Once only: a list you turn off later stays off.
++    vAPI.storage.get('helmAnnoyancesOn').then(bin => {
++        if ( bin instanceof Object && bin.helmAnnoyancesOn ) { return; }
++        setTimeout(async ( ) => {
++            µb.applyFilterListSelection({
++                toSelect: [
++                    'adguard-popup-overlays',
++                    'adguard-mobile-app-banners',
++                    'adguard-other-annoyances',
++                ],
++                merge: true,
++            });
++            await µb.loadFilterLists();
++            vAPI.storage.set({ helmAnnoyancesOn: true });
++            ubolog(`Helm annoyance lists on ${Date.now()-vAPI.T0} ms after launch`);
++        }, 60000);
++    });
+ 
+     // https://github.com/chrisaljoudi/uBlock/issues/184
+     //   Check for updates not too far in the future.
