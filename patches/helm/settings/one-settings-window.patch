@@ -1,0 +1,137 @@
+--- a/chrome/browser/resources/settings/settings_ui/settings_ui.ts
++++ b/chrome/browser/resources/settings/settings_ui/settings_ui.ts
+@@ -195,6 +195,13 @@
+   }
+ 
+   override currentRouteChanged(route: Route) {
++    // AST4 (UI council track 5): ⌘, brings Settings back at the pane it was
++    // last on. A dialog's route (Clear browsing data and the like) counts as
++    // the page under it.
++    const pane = route.isNavigableDialog && route.parent ? route.parent : route;
++    void chrome.settingsPrivate.setPref(
++        'helium.helm.settings.last_pane', pane.path.substring(1));
++
+     this.$.scrollableShadow.classList.toggle(
+         'force-on', route === routes.PRIVACY_GUIDE || route.depth > 1);
+ 
+--- a/chrome/browser/ui/chrome_pages.cc
++++ b/chrome/browser/ui/chrome_pages.cc
+@@ -57,13 +57,16 @@
+ #include "components/commerce/core/commerce_constants.h"
+ #include "components/data_sharing/public/features.h"
+ #include "components/password_manager/core/common/password_manager_features.h"
++#include "components/prefs/pref_service.h"
+ #include "components/privacy_sandbox/privacy_sandbox_features.h"
+ #include "components/safe_browsing/core/common/safe_browsing_settings_metrics.h"
+ #include "components/safe_browsing/core/common/safebrowsing_referral_methods.h"
+ #include "components/search_engines/search_engines_switches.h"
+ #include "components/signin/public/base/consent_level.h"
+ #include "components/version_info/version_info.h"
++#include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/web_contents.h"
++#include "content/public/common/referrer.h"
+ #include "extensions/browser/extension_prefs.h"
+ #include "extensions/common/constants.h"
+ #include "extensions/common/extension_urls.h"
+@@ -483,9 +486,101 @@
+   ShowSettingsSubPageInTabbedBrowser(browser, sub_page);
+ }
+ 
++namespace {
++
++// AST4 (UI council track 5): Settings lives in one window per profile, as
++// System Settings does. ⌘, brings it forward; a fresh one opens at the pane
++// Settings was last on (helium.helm.settings.last_pane, which the page
++// writes).
++bool HelmIsSettingsWindow(BrowserWindowInterface* browser) {
++  if (browser->GetType() != BrowserWindowInterface::TYPE_POPUP ||
++      !WindowFeatureController::From(browser)->IsTrustedSource()) {
++    return false;
++  }
++  content::WebContents* contents =
++      browser->GetTabStripModel()->GetWebContentsAt(0);
++  if (!contents) {
++    return false;
++  }
++  const GURL& url = contents->GetVisibleURL();
++  return url.SchemeIs(content::kChromeUIScheme) &&
++         url.host() == chrome::kChromeUISettingsHost;
++}
++
++// Only a route's path: letters, digits and single slashes, so it can never
++// resolve to another host.
++std::string HelmLastSettingsPane(Profile* profile) {
++  std::string pane;
++  base::TrimString(
++      profile->GetPrefs()->GetString("helium.helm.settings.last_pane"), "/",
++      &pane);
++  if (pane.find("//") != std::string::npos) {
++    return std::string();
++  }
++  for (char c : pane) {
++    if (!base::IsAsciiAlphaNumeric(c) && c != '/' && c != '_' && c != '-') {
++      return std::string();
++    }
++  }
++  return pane;
++}
++
++bool HelmShowSettingsWindow(BrowserWindowInterface* browser,
++                            std::string_view sub_page) {
++  Profile* profile = browser->GetProfile();
++  if (profile->IsOffTheRecord() || profile->IsGuestSession()) {
++    return false;
++  }
++  BrowserWindowInterface* existing = nullptr;
++  ProfileBrowserCollection::GetForProfile(profile)->ForEach(
++      [&existing](BrowserWindowInterface* candidate) {
++        if (HelmIsSettingsWindow(candidate)) {
++          existing = candidate;
++          return false;
++        }
++        return true;
++      },
++      ProfileBrowserCollection::Order::kActivation);
++  if (existing) {
++    // Asked for a pane: go there. Otherwise it stays where it was.
++    if (!sub_page.empty()) {
++      existing->GetTabStripModel()
++          ->GetWebContentsAt(0)
++          ->GetController()
++          .LoadURL(GetSettingsUrl(sub_page), content::Referrer(),
++                   ui::PAGE_TRANSITION_AUTO_BOOKMARK, std::string());
++    }
++    existing->GetWindow()->Show();
++    return true;
++  }
++  const std::string pane =
++      sub_page.empty() ? HelmLastSettingsPane(profile) : std::string(sub_page);
++  NavigateParams nav(profile, GetSettingsUrl(pane),
++                     ui::PAGE_TRANSITION_AUTO_BOOKMARK);
++  nav.disposition = WindowOpenDisposition::kNewPopup;
++  nav.trusted_source = true;
++  nav.window_action = NavigateParams::WindowAction::kShowWindow;
++  // Centred over the window it came from, as big as Settings needs for its
++  // menu beside the page (or that window's size, if it's smaller).
++  if (browser->GetWindow()) {
++    gfx::Rect bounds = browser->GetWindow()->GetBounds();
++    bounds.ClampToCenteredSize(gfx::Size(1040, 760));
++    nav.window_features.bounds = bounds;
++    nav.window_features.has_x = nav.window_features.has_y = true;
++    nav.window_features.has_width = nav.window_features.has_height = true;
++  }
++  Navigate(&nav);
++  return true;
++}
++
++}  // namespace
++
+ void ShowSettingsSubPageInTabbedBrowser(BrowserWindowInterface* browser,
+                                         std::string_view sub_page) {
+   base::RecordAction(UserMetricsAction("ShowOptions"));
++  if (HelmShowSettingsWindow(browser, sub_page)) {
++    return;
++  }
+ 
+   // Since the user may be triggering navigation from another UI element such as
+   // a menu, ensure the web contents (and therefore the settings page that is
