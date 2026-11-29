@@ -219,3 +219,144 @@
    if (last_color_mode_ == color_mode && last_theme_color_ == theme_color) {
      return;
    }
+--- a/chrome/browser/ui/views/tabs/hovercard/fade_label_view.h
++++ b/chrome/browser/ui/views/tabs/hovercard/fade_label_view.h
+@@ -82,6 +82,10 @@
+   std::u16string_view GetText() const;
+ 
+   void SetEnabledColor(ui::ColorId color);
++
++  // Helm: over Liquid Glass the labels can't paint a solid backing for the
++  // crossfade or use subpixel text (UI council track 5, LG3).
++  void SetGlass(bool glass);
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_HOVERCARD_FADE_LABEL_VIEW_H_
+--- a/chrome/browser/ui/views/tabs/hovercard/fade_label_view.cc
++++ b/chrome/browser/ui/views/tabs/hovercard/fade_label_view.cc
+@@ -91,6 +91,12 @@
+   fade_out_view_->SetEnabledColor(color);
+ }
+ 
++void FadeLabelView::SetGlass(bool glass) {
++  primary_view_->SetSubpixelRenderingEnabled(!glass);
++  fade_out_view_->SetSubpixelRenderingEnabled(!glass);
++  fade_out_view_->SetPaintBackground(!glass);
++}
++
+ using FadeWrapper_Label_FadeLabelViewData =
+     FadeWrapper<views::Label, FadeLabelViewData>;
+ BEGIN_TEMPLATE_METADATA(FadeWrapper_Label_FadeLabelViewData, FadeWrapper)
+--- a/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.h
++++ b/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.h
+@@ -112,6 +112,13 @@
+   const InitParams& bubble_params() { return bubble_params_; }
+   int corner_radius() { return corner_radius_; }
+ 
++ public:
++  // Helm: real Liquid Glass behind the card while Look > Material is Liquid
++  // Glass (UI council track 5, LG3). Run as the card shows and moves.
++  void UpdateHelmGlass();
++
++ protected:
++
+  private:
+   class TabCardView;
+   class GroupCardView;
+@@ -122,7 +129,11 @@
+ 
+   // BubbleDialogDelegate:
+   void OnAnchorBoundsChanged() override;
++  void OnWidgetBoundsChanged(views::Widget* widget,
++                             const gfx::Rect& bounds) override;
+ 
++  bool helm_glass_ = false;
++
+   bool sliding_ = false;
+   raw_ptr<TabCardView> tab_card_view_ = nullptr;
+   raw_ptr<GroupCardView> group_card_view_ = nullptr;
+--- a/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.cc
++++ b/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.cc
+@@ -23,6 +23,7 @@
+ #include "chrome/browser/ui/tabs/tab_style.h"
+ #include "chrome/browser/ui/thumbnails/thumbnail_image.h"
+ #include "chrome/browser/ui/ui_features.h"
++#include "chrome/browser/ui/views/animations/helm_system.h"
+ #include "chrome/browser/ui/views/chrome_typography.h"
+ #include "chrome/browser/ui/views/tabs/hovercard/fade_label_view.h"
+ #include "chrome/browser/ui/views/tabs/hovercard/hover_card_anchor_target.h"
+@@ -36,6 +37,7 @@
+ #include "ui/gfx/animation/linear_animation.h"
+ #include "ui/gfx/animation/tween.h"
+ #include "ui/gfx/canvas.h"
++#include "ui/gfx/color_utils.h"
+ #include "ui/gfx/geometry/rounded_corners_f.h"
+ #include "ui/gfx/image/image_skia.h"
+ #include "ui/gfx/paint_vector_icon.h"
+@@ -795,8 +797,47 @@
+   return start_percent >= 0.0
+              ? std::make_optional(std::clamp(start_percent, 0.0, 1.0))
+              : std::nullopt;
++}
++
++namespace {
++void SetHelmGlassLabels(views::View* view, bool glass) {
++  if (auto* label = views::AsViewClass<FadeLabelView>(view)) {
++    label->SetGlass(glass);
++    return;
++  }
++  for (views::View* child : view->children()) {
++    SetHelmGlassLabels(child, glass);
++  }
+ }
++}  // namespace
+ 
++void TabHoverCardBubbleView::UpdateHelmGlass() {
++  views::Widget* const widget = GetWidget();
++  if (!widget || !widget->client_view() || !GetColorProvider()) {
++    return;
++  }
++  views::View* const client = widget->client_view();
++  const bool glass = helm_system::UpdateGlassBackground(
++      widget, client->ConvertRectToWidget(client->GetLocalBounds()),
++      corner_radius_,
++      color_utils::IsDark(
++          GetColorProvider()->GetColor(ui::kColorBubbleBackground)));
++  if (glass == helm_glass_) {
++    return;
++  }
++  helm_glass_ = glass;
++  SetBackgroundColor(glass ? ui::ColorVariant(SK_ColorTRANSPARENT)
++                           : ui::ColorVariant(ui::kColorBubbleBackground));
++  SetHelmGlassLabels(this, glass);
++}
++
++void TabHoverCardBubbleView::OnWidgetBoundsChanged(views::Widget* widget,
++                                                   const gfx::Rect& bounds) {
++  if (widget == GetWidget()) {
++    UpdateHelmGlass();
++  }
++}
++
+ void TabHoverCardBubbleView::AddedToWidget() {
+   set_adjust_if_offscreen(true);
+   GetBubbleFrameView()->SetPreferredArrowAdjustment(
+--- a/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.cc
++++ b/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.cc
+@@ -715,6 +715,8 @@
+     HideHoverCard();
+     return;
+   }
++  // Helm: Liquid Glass follows Look > Material each time the card shows.
++  hover_card_->UpdateHelmGlass();
+ 
+   slide_animator_->UpdateTargetBounds(intended_target->GetAnchor());
+   MaybeStartThumbnailObservation(target_tab_, is_initial);
+@@ -723,6 +725,7 @@
+   if (!is_initial || !UseAnimations()) {
+     OnCardFullyVisible();
+     GetCardWidget()->Show();
++    hover_card_->UpdateHelmGlass();
+     return;
+   }
+ 

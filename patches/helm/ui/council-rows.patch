@@ -58,7 +58,7 @@
    SetProperty(views::kElementIdentifierKey, kTabElementId);
    // Layout manager must be set after child views are created because the
    // vertical layout stores pointers to those children.
-@@ -588,11 +599,47 @@
+@@ -588,11 +599,49 @@
  }
  
  void TabView::Layout(PassKey) {
@@ -66,12 +66,14 @@
 +  // round 4, L).
 +  if (orientation_ == TabStripOrientation::kVertical) {
 +    // Look > UI size adds a point or two on top of Density.
++    // A point per 12.5% (100 → 0, 125 → +2, 80 → -2, 150 → +4).
 +    const int ui_size = views::GetHelmUiSize();
++    const int size_delta =
++        static_cast<int>(std::lround((ui_size - 100) / 12.5));
 +    // System density (Apple native) keeps 13 pt titles at every size (UI
 +    // council track 4, AN10).
 +    const int density = views::GetHelmSidebarDensity();
-+    const int delta = (density == 3 ? 0 : density - 1) +
-+                      (ui_size >= 125 ? 2 : ui_size >= 110 ? 1 : 0);
++    const int delta = (density == 3 ? 0 : density - 1) + size_delta;
 +    const gfx::FontList& base = views::Label::GetDefaultFontList();
 +    if (title_->font_list().GetFontSize() != base.GetFontSize() + delta) {
 +      title_->SetFontList(base.DeriveWithSizeDelta(delta));
@@ -106,7 +108,7 @@
    }
    alert_indicator_->UpdateAlertIndicatorAnimation();
    // Click-to-mute depends on the tab width and the close button, which can
-@@ -685,6 +732,10 @@
+@@ -685,6 +734,10 @@
    const ui::ListSelectionModel original_selection_model =
        controller->GetSelectionModel();
  
@@ -117,7 +119,7 @@
    if (event.IsOnlyLeftMouseButton() ||
        (event.IsOnlyRightMouseButton() && event.flags() & ui::EF_FROM_TOUCH)) {
      // Changing the selection may cause our bounds to change. If that happens
-@@ -848,7 +899,9 @@
+@@ -848,13 +901,25 @@
      helm_swipe_active_ = false;
      event->SetHandled();
      const float threshold = std::min(96.f, width() * 0.35f);
@@ -128,10 +130,10 @@
        if (close_button_) {
          close_button_->SetVisible(false);
        }
-@@ -856,6 +909,16 @@
+       collection_node_->GetController()->CloseTab(GetTabInterface(),
                                                    CloseTabSource::kFromTouch);
        return;
-     }
++    }
 +    if (helm_swipe_dx_ < -threshold) {
 +      tabs::TabInterface* const tab =
 +          const_cast<tabs::TabInterface*>(GetTabInterface());
@@ -141,11 +143,10 @@
 +      if (index != TabStripModel::kNoTab) {
 +        model->SetTabPinned(index, !model->IsTabPinned(index));
 +      }
-+    }
+     }
      // Not far enough: spring back.
      ui::ScopedLayerAnimationSettings settings(layer()->GetAnimator());
-     settings.SetTransitionDuration(base::Milliseconds(220));
-@@ -960,10 +1023,88 @@
+@@ -960,10 +1025,88 @@
    }
  
    tab_styling()->PaintTab(canvas);
@@ -234,7 +235,7 @@
  void TabView::AddedToWidget() {
    paint_as_active_subscription_ =
        GetWidget()->RegisterPaintAsActiveChangedCallback(base::BindRepeating(
-@@ -1355,7 +1496,17 @@
+@@ -1355,7 +1498,17 @@
      UpdateAccessibleName();
    }
  
@@ -253,7 +254,7 @@
    icon_->SetActiveState(tab->IsActivated());
    icon_->SetAttention(TabIcon::AttentionType::kBlockedWebContents,
                        !tab->IsActivated() && tab->IsBlocked());
-@@ -1380,8 +1531,15 @@
+@@ -1380,8 +1533,15 @@
      helm_wake_->SetCornerRadius(
          GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius));
    }
@@ -270,7 +271,7 @@
    }
    SetHoverCardDataFrom(tab_data_);
  }
-@@ -1593,6 +1751,9 @@
+@@ -1593,12 +1753,39 @@
      return;
    }
  
@@ -280,15 +281,16 @@
    if (TabHoverCardController* hover_card_controller =
            collection_node_->GetController()->GetHoverCardController()) {
      hover_card_controller->UpdateHoverCard(
-@@ -1601,6 +1762,30 @@
-   }
- }
- 
+         target, static_cast<TabSlotController::HoverCardUpdateType>(
+                     hover_card_update_type));
++  }
++}
++
 +void TabView::RefreshHelmHoverCardData() {
 +  SetHoverCardDataFrom(tab_data_);
 +  if (!pinned_ || !parent()) {
 +    return;
-+  }
+   }
 +  const auto address = [](const tabs::TabData& data) -> const GURL& {
 +    return data.last_committed_url.is_valid() ? data.last_committed_url
 +                                              : data.visible_url;
@@ -306,11 +308,9 @@
 +      return;
 +    }
 +  }
-+}
-+
+ }
+ 
  SkScalar TabView::GetCornerRadius() const {
-   return SkIntToScalar(
-       GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius) +
 --- a/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
 @@ -10,6 +10,8 @@

@@ -58,7 +58,7 @@
 +// Increase Contrast for Helm's own chrome.
 +VIEWS_EXPORT void SetHelmContrast(bool more);
 +VIEWS_EXPORT bool GetHelmContrast();
-+// Chrome size in percent: 100, 110 or 125.
++// Chrome size in percent: 80 to 150, in steps of 5.
 +VIEWS_EXPORT void SetHelmUiSize(int percent);
 +VIEWS_EXPORT int GetHelmUiSize();
 +// UI council track 4 (Apple native, 2026-11-29):
@@ -100,7 +100,7 @@
  #include "ui/views/controls/focus_ring.h"
  #include "ui/views/style/typography_provider.h"
  #include "ui/views/views_delegate.h"
-@@ -192,8 +193,175 @@
+@@ -192,8 +193,176 @@
  
  namespace {
  HelmCornerStyle g_helm_corner_style = HelmCornerStyle::kRound;
@@ -126,7 +126,7 @@
 +uint32_t g_helm_glass_tint_color = 0;
 +int g_helm_glass_legibility = 0;
  }  // namespace
-+
+ 
 +void SetHelmGlassStyle(int style) {
 +  g_helm_glass_style = std::clamp(style, 0, 1);
 +}
@@ -213,7 +213,8 @@
 +                       ui::NativeTheme::PreferredContrast::kMore);
 +}
 +void SetHelmUiSize(int percent) {
-+  g_helm_ui_size = percent >= 125 ? 125 : percent >= 110 ? 110 : 100;
++  // A slider from 80 to 150% in steps of 5 (UI council track 5, V6).
++  g_helm_ui_size = std::clamp((percent + 2) / 5 * 5, 80, 150);
 +}
 +int GetHelmUiSize() {
 +  return g_helm_ui_size;
@@ -224,7 +225,7 @@
 +int GetHelmSwipeAction() {
 +  return g_helm_swipe_action;
 +}
- 
++
 +void SetHelmMotion(int motion) {
 +  g_helm_motion = std::clamp(motion, 0, 2);
 +}

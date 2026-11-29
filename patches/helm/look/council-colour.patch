@@ -27,15 +27,42 @@
        const BrowserView* browser_view,
 --- a/chrome/browser/ui/views/frame/themed_background.cc
 +++ b/chrome/browser/ui/views/frame/themed_background.cc
-@@ -25,6 +25,7 @@
+@@ -9,22 +9,34 @@
+ #include <cmath>
+ #include <optional>
+ 
++#include "base/memory/raw_ptr.h"
+ #include "cc/paint/paint_flags.h"
+ #include "cc/paint/paint_shader.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/themes/theme_properties.h"
+ #include "chrome/browser/themes/theme_service.h"
+ #include "chrome/browser/themes/theme_service_factory.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/frame/top_container_view.h"
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
+ #include "chrome/browser/ui/views/tabs/tab_strip.h"
+ #include "chrome/grit/theme_resources.h"
++#include "components/prefs/pref_service.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "ui/base/class_property.h"
+ #include "ui/base/theme_provider.h"
+ #include "ui/color/color_id.h"
  #include "ui/color/color_provider.h"
++#include "ui/gfx/animation/animation_delegate.h"
++#include "ui/gfx/animation/linear_animation.h"
++#include "ui/gfx/animation/tween.h"
  #include "ui/gfx/canvas.h"
  #include "ui/gfx/color_utils.h"
 +#include "ui/views/layout/helm_corner_style.h"
  
  namespace {
  
-@@ -132,72 +133,149 @@
+@@ -132,72 +144,278 @@
    }
  }
  
@@ -45,6 +72,132 @@
 -                                         const BrowserView* browser_view,
 -                                         SkColor frame_color) {
 +namespace {
++
++// Helm: Look > Accent from the page (UI council track 5, V5). Follows the
++// active tab's theme colour and crossfades the window's seed colour to it
++// over 240 ms; pages without one fall back to the chosen colour.
++constexpr char kHelmAccentFromPagePref[] = "helium.helm.look.accent_from_page";
++
++class HelmPageAccent : public TabStripModelObserver,
++                       public content::WebContentsObserver,
++                       public gfx::AnimationDelegate {
++ public:
++  explicit HelmPageAccent(BrowserView* browser_view)
++      : browser_view_(browser_view), animation_(this) {
++    animation_.SetDuration(base::Milliseconds(240));
++    TabStripModel* const model = browser_view->browser()->GetTabStripModel();
++    model->AddObserver(this);
++    Follow(model->GetActiveWebContents(), /*animate=*/false);
++  }
++  HelmPageAccent(const HelmPageAccent&) = delete;
++  HelmPageAccent& operator=(const HelmPageAccent&) = delete;
++  ~HelmPageAccent() override = default;
++
++  // The page's colour (or the blend toward it); nullopt when there's none.
++  std::optional<SkColor> color() const { return current_; }
++
++ private:
++  // TabStripModelObserver:
++  void OnTabStripModelChanged(
++      TabStripModel* model,
++      const TabStripModelChange& change,
++      const TabStripSelectionChange& selection) override {
++    if (selection.active_tab_changed()) {
++      Follow(model->GetActiveWebContents(), /*animate=*/true);
++    }
++  }
++
++  // content::WebContentsObserver:
++  void DidChangeThemeColor() override { Retarget(/*animate=*/true); }
++
++  // gfx::AnimationDelegate:
++  void AnimationProgressed(const gfx::Animation* animation) override {
++    const double t = gfx::Tween::CalculateValue(gfx::Tween::EASE_IN_OUT,
++                                                animation->GetCurrentValue());
++    current_ = color_utils::AlphaBlend(to_, from_, static_cast<float>(t));
++    Repaint();
++  }
++  void AnimationEnded(const gfx::Animation* animation) override {
++    current_ = to_is_page_ ? std::optional<SkColor>(to_) : std::nullopt;
++    Repaint();
++  }
++
++  void Follow(content::WebContents* contents, bool animate) {
++    Observe(contents);
++    Retarget(animate);
++  }
++
++  void Retarget(bool animate) {
++    const std::optional<SkColor> page =
++        web_contents() ? web_contents()->GetThemeColor() : std::nullopt;
++    ThemeService* const theme_service =
++        ThemeServiceFactory::GetForProfile(browser_view_->GetProfile());
++    const SkColor fallback =
++        theme_service && theme_service->GetUserColor()
++            ? *theme_service->GetUserColor()
++            : SK_ColorGRAY;
++    const SkColor target =
++        page ? SkColorSetA(*page, SK_AlphaOPAQUE) : fallback;
++    if (to_is_page_ == page.has_value() && to_ == target) {
++      return;
++    }
++    from_ = current_.value_or(fallback);
++    to_ = target;
++    to_is_page_ = page.has_value();
++    if (!animate || gfx::Animation::PrefersReducedMotion()) {
++      animation_.Stop();
++      current_ = to_is_page_ ? std::optional<SkColor>(to_) : std::nullopt;
++      Repaint();
++      return;
++    }
++    current_ = from_;
++    animation_.Start();
++  }
++
++  // Every frame-themed view paints the gradient; repaint them all.
++  void Repaint() {
++    if (views::Widget* widget = browser_view_->GetWidget()) {
++      RepaintDeep(widget->GetRootView());
++    }
++  }
++  static void RepaintDeep(views::View* view) {
++    view->SchedulePaint();
++    for (views::View* child : view->children()) {
++      RepaintDeep(child);
++    }
++  }
++
++  const raw_ptr<BrowserView> browser_view_;
++  gfx::LinearAnimation animation_;
++  std::optional<SkColor> current_;
++  SkColor from_ = SK_ColorGRAY;
++  SkColor to_ = SK_ColorGRAY;
++  bool to_is_page_ = false;
++};
++
++}  // namespace
++
++DEFINE_UI_CLASS_PROPERTY_TYPE(HelmPageAccent*)
++namespace {
++DEFINE_OWNED_UI_CLASS_PROPERTY_KEY(HelmPageAccent, kHelmPageAccentKey)
++
++// The page accent for `browser_view` while the pref is on; created on first
++// use.
++std::optional<SkColor> HelmPageSeed(const BrowserView* browser_view) {
++  PrefService* const prefs = browser_view->GetProfile()->GetPrefs();
++  if (!prefs->FindPreference(kHelmAccentFromPagePref) ||
++      !prefs->GetBoolean(kHelmAccentFromPagePref) ||
++      !browser_view->browser()) {
++    return std::nullopt;
++  }
++  auto* const mutable_view = const_cast<BrowserView*>(browser_view);
++  HelmPageAccent* accent = mutable_view->GetProperty(kHelmPageAccentKey);
++  if (!accent) {
++    accent = mutable_view->SetProperty(
++        kHelmPageAccentKey, std::make_unique<HelmPageAccent>(mutable_view));
++  }
++  return accent->color();
++}
 +
 +// Helm's Arc-style backdrop for one window: a vertical three-stop gradient
 +// from the theme's seed colour, toned into the frame colour, plus a soft
@@ -70,8 +223,12 @@
    }
    ThemeService* const theme_service =
        ThemeServiceFactory::GetForProfile(browser_view->GetProfile());
-   const std::optional<SkColor> seed =
+-  const std::optional<SkColor> seed =
++  std::optional<SkColor> seed =
        theme_service ? theme_service->GetUserColor() : std::nullopt;
++  if (const std::optional<SkColor> page = HelmPageSeed(browser_view)) {
++    seed = page;
++  }
    if (!seed || theme_service->GetIsGrayscale() ||
 -      theme_service->UsingExtensionTheme()) {
 -    return;

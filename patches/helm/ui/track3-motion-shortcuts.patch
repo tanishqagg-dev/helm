@@ -384,7 +384,7 @@
 +}  // namespace helm_haptics
 --- /dev/null
 +++ b/chrome/browser/ui/views/animations/helm_system.h
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,82 @@
 +// Copyright 2026 The Helm Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -402,6 +402,10 @@
 +#include "ui/gfx/native_ui_types.h"
 +
 +class GURL;
++
++namespace views {
++class Widget;
++}  // namespace views
 +
 +// What Helm reads from macOS for the Apple native style (UI council track 4):
 +// the accent colour, the sidebar size, SF Symbols and the share picker.
@@ -427,6 +431,14 @@
 +void ShowSharePicker(gfx::NativeView view,
 +                     const gfx::Rect& anchor_in_screen,
 +                     const GURL& url);
++// Real Liquid Glass (Regular) behind a popup's content while Look > Material
++// is Liquid Glass (UI council track 5, LG3): `rect` is the content's bounds
++// in `widget` DIPs. Removed otherwise. True while glass shows, so the popup
++// paints its background transparent (and its labels without subpixel text).
++bool UpdateGlassBackground(views::Widget* widget,
++                           const gfx::Rect& rect,
++                           int corner_radius,
++                           bool dark);
 +#else
 +inline SkColor AccentColor() {
 +  return SkColorSetRGB(0x00, 0x7A, 0xFF);
@@ -444,6 +456,12 @@
 +  return gfx::ImageSkia();
 +}
 +inline void ShowSharePicker(gfx::NativeView, const gfx::Rect&, const GURL&) {}
++inline bool UpdateGlassBackground(views::Widget*,
++                                  const gfx::Rect&,
++                                  int,
++                                  bool) {
++  return false;
++}
 +#endif
 +
 +}  // namespace helm_system
@@ -451,7 +469,7 @@
 +#endif  // CHROME_BROWSER_UI_VIEWS_ANIMATIONS_HELM_SYSTEM_H_
 --- /dev/null
 +++ b/chrome/browser/ui/views/animations/helm_system_mac.mm
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,203 @@
 +// Copyright 2026 The Helm Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -468,7 +486,20 @@
 +#include "skia/ext/skia_utils_mac.h"
 +#include "ui/gfx/image/image_skia_util_mac.h"
 +#include "ui/gfx/mac/coordinate_conversion.h"
++#include "ui/views/layout/helm_corner_style.h"
++#include "ui/views/widget/widget.h"
 +#include "url/gurl.h"
++
++// A popup's glass; clicks pass through to the popup's views.
++API_AVAILABLE(macos(26.0))
++@interface HelmPopupGlassView : NSGlassEffectView
++@end
++
++@implementation HelmPopupGlassView
++- (NSView*)hitTest:(NSPoint)point {
++  return nil;
++}
++@end
 +
 +namespace helm_system {
 +
@@ -592,7 +623,56 @@
 +               preferredEdge:NSRectEdgeMaxY];
 +}
 +
++bool UpdateGlassBackground(views::Widget* widget,
++                           const gfx::Rect& rect,
++                           int corner_radius,
++                           bool dark) {
++  NSWindow* const window =
++      widget ? widget->GetNativeWindow().GetNativeNSWindow() : nil;
++  NSView* const content = window.contentView;
++  if (!content) {
++    return false;
++  }
++  if (@available(macOS 26, *)) {
++    HelmPopupGlassView* glass = nil;
++    for (NSView* view in content.subviews) {
++      if ([view isKindOfClass:[HelmPopupGlassView class]]) {
++        glass = static_cast<HelmPopupGlassView*>(view);
++      }
++    }
++    // Material 3 is Liquid Glass; Reduce transparency reports Solid.
++    if (views::GetHelmMaterial() != 3 || rect.IsEmpty()) {
++      [glass removeFromSuperview];
++      return false;
++    }
++    if (!glass) {
++      glass = [[HelmPopupGlassView alloc] initWithFrame:NSZeroRect];
++      glass.style = NSGlassEffectViewStyleRegular;
++      // The glass covers its content view's area, so it needs one.
++      NSView* glass_content = [[NSView alloc] initWithFrame:NSZeroRect];
++      glass_content.autoresizingMask =
++          NSViewWidthSizable | NSViewHeightSizable;
++      glass.contentView = glass_content;
++      // It follows the popup's size as the popup resizes.
++      glass.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
++      [content addSubview:glass positioned:NSWindowBelow relativeTo:nil];
++    }
++    const CGFloat y = content.isFlipped
++                          ? rect.y()
++                          : NSHeight(content.bounds) - rect.bottom();
++    glass.frame = NSMakeRect(rect.x(), y, rect.width(), rect.height());
++    glass.contentView.frame = glass.bounds;
++    glass.cornerRadius = corner_radius;
++    glass.appearance = [NSAppearance
++        appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
++    window.opaque = NO;
++    return true;
++  }
++  return false;
++}
++
 +}  // namespace helm_system
++
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
 @@ -1441,6 +1441,7 @@
