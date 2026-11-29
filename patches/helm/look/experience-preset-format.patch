@@ -1,0 +1,676 @@
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -51,10 +51,16 @@
+ // in Settings > Keyboard (IDC_HELM_APPLY_PRESET_n).
+ export const PRESET_COMMANDS_PREF = 'helium.helm.look.preset_commands';
+ 
+-// Presets (UI council track 3, P1 to P3 and O4 to O6; track 4, N2). A preset
+-// declares some of four groups, and applying it changes only those, after a
+-// checklist. Mode (system, light, dark) is never part of a preset.
+-export type PresetGroup = 'colour'|'layout'|'motion'|'keyboard';
++// Presets (UI council track 3, P1 to P3 and O4 to O6; track 4, N2; track 6,
++// experience presets: work like another browser). A preset declares some of
++// these groups, and applying it changes only those, after a checklist.
++// Light, dark or automatic is never part of a preset, and nor is anything the
++// profile holds: bookmarks, history, extensions, logins, site data, search
++// engines, the home page address or startup pages. MayPresetSet()
++// (chrome/browser/ui/helm/helm_commands.cc) allows the same prefs when the
++// browser applies a preset itself.
++export type PresetGroup =
++    'layout'|'newtab'|'tabs'|'toolbar'|'keyboard'|'look'|'motion';
+ export type PresetValues = Record<string, unknown>;
+ 
+ export interface Preset {
+@@ -64,156 +70,196 @@
+   groups: Partial<Record<PresetGroup, PresetValues>>;
+ }
+ 
++// In the checklist's order.
+ export const PRESET_GROUPS: Array<{id: PresetGroup, label: string}> = [
+-  {id: 'colour', label: 'Colour'},
+   {id: 'layout', label: 'Layout'},
++  {id: 'newtab', label: 'New tabs and startup'},
++  {id: 'tabs', label: 'Tabs'},
++  {id: 'toolbar', label: 'Address field and toolbar'},
++  {id: 'keyboard', label: 'Keyboard and menus'},
++  {id: 'look', label: 'Look'},
+   {id: 'motion', label: 'Motion'},
+-  {id: 'keyboard', label: 'Keyboard shortcuts'},
+ ];
+ 
+-// What each group covers, for saving your look and for imports.
++// The colours (Look), for "Save as a preset" in Custom colours, which adds
++// the custom colours themselves.
++const COLOUR_PREFS = [
++  'browser.theme.user_color2', 'browser.theme.color_variant2',
++  'browser.theme.is_grayscale2', 'helium.helm.look.tint',
++  'helium.helm.look.material', 'helium.browser.native_frame_materials',
++  'helium.helm.look.accent', 'helium.helm.look.contrast',
++  'helium.helm.look.glass_style', 'helium.helm.look.glass_tint',
++  'helium.helm.look.glass_tint_color', 'helium.helm.look.glass_legibility',
++  'helium.helm.look.accent_from_page',
++];
++
++// What each group covers: the only prefs a preset may set, for saving your
++// setup, for imports and for presets saved before these groups.
+ export const GROUP_PREFS: Record<PresetGroup, string[]> = {
+-  colour: [
+-    'browser.theme.user_color2', 'browser.theme.color_variant2',
+-    'browser.theme.is_grayscale2', 'helium.helm.look.tint',
+-    'helium.helm.look.material', 'helium.browser.native_frame_materials',
+-    'helium.helm.look.accent', 'helium.helm.look.contrast',
+-    'helium.helm.look.glass_style', 'helium.helm.look.glass_tint',
+-    'helium.helm.look.glass_tint_color', 'helium.helm.look.glass_legibility',
+-    'helium.helm.look.accent_from_page', 'helium.helm.look.custom_colors',
+-  ],
+   layout: [
+-    'helium.helm.look.style', 'helium.helm.look.compact',
+-    'helium.helm.look.density', 'helium.helm.look.favourites',
+-    'helium.helm.look.close_buttons', 'helium.helm.look.title_lines',
+-    'helium.helm.look.ui_size', 'helium.helm.look.icons',
+-    'helium.helm.look.new_tab_row', 'helium.helm.look.address_display',
+-    'vertical_tabs.expand_on_hover', 'helium.helm.look.mac_menus',
++    'helium.browser.layout', 'helium.helm.look.compact',
++    'helium.browser.vertical_right_aligned', 'vertical_tabs.expand_on_hover',
++    'helium.helm.look.fullscreen_sidebar', 'helium.browser.zen_mode',
++    'helium.browser.zen_mode_sidebar_pinned',
++    'helium.browser.zen_mode_top_chrome_pinned',
++    'helium.browser.rounded_frame', 'helium.helm.look.tab_bar_bottom',
++    'helium.helm.look.sidebar_width_compact',
++    'helium.helm.look.sidebar_width_full', 'side_panel.is_right_aligned',
++    'helium.browser.show_vertical_tabs_collapse_button',
++  ],
++  newtab: [
++    'helium.helm.look.new_tab_card', 'helium.helm.tabs.new_tab_position',
++    'helium.helm.look.new_tab_row', 'helium.helm.look.ntp_glow',
++    // The new tab page's Customise options, one dict.
++    'helium.helm.ntp.settings',
++    'homepage_is_newtabpage',
++    // Whether startup restores your windows, not which pages it opens.
++    'session.restore_on_startup',
++  ],
++  tabs: [
++    'helium.helm.tabs.select_after_close',
++    'helium.helm.tabs.auto_archive_hours', 'helium.helm.look.favourites',
++    'helium.helm.look.swipe_action', 'helium.helm.look.close_buttons',
++    'helium.helm.look.title_lines', 'helium.helm.look.tab_min_width',
++    'helium.helm.look.tab_max_width', 'helium.browser.mru_tab_cycling',
++    'browser.ctrl_tab_mru', 'helium.browser.persistent_pins',
++    'browser.split_view_drag_and_drop_enabled',
++    'tab_scroll_buttons.pinned_to_tabstrip',
++    'browser.hovercard.image_previews_enabled',
++    'browser.hovercard.memory_usage_enabled', 'helium.helm.features.auto_pip',
++  ],
++  toolbar: [
++    'helium.helm.look.address_display', 'helium.browser.centered_location_bar',
++    'helium.browser.minimal_location_bar', 'omnibox.prevent_url_elisions',
+     'helium.helm.look.toolbar_order', 'helium.helm.look.share_button',
+     'helium.browser.show_back_button', 'browser.show_forward_button',
+     'helium.browser.show_reload_button', 'browser.show_home_button',
+     'helium.browser.show_dynamic_new_tab_button',
+     'helium.browser.show_extensions_button',
+     'helium.browser.show_media_button', 'helium.browser.show_avatar_button',
+-    'helium.browser.show_menu_button', 'helium.helm.look.corner_radius',
+-    'helium.helm.look.button_labels', 'helium.helm.look.tab_bar_bottom',
++    'helium.browser.show_menu_button', 'helium.helm.look.button_labels',
++    'helium.browser.show_progress_bar', 'helium.browser.show_zoom_indicator',
++    'bookmark_bar.visibility_state', 'bookmark_bar.show_tab_groups',
++    'helium.helm.bookmarks.icons_only', 'helium.helm.features.command_bar',
+   ],
++  keyboard: [
++    'helium.browser.custom_accelerators', 'helium.helm.look.mac_menus',
++    'helium.helm.menus.tab_hidden', 'helium.helm.menus.page_hidden',
++    'helium.browser.shift_right_click_context_menu',
++  ],
++  look: [
++    ...COLOUR_PREFS, 'helium.helm.look.custom_colors',
++    'helium.helm.look.style', 'helium.helm.look.density',
++    'helium.helm.look.ui_size', 'helium.helm.look.icons',
++    'helium.helm.look.corner_radius', 'helium.helm.look.app_icon',
++  ],
+   motion: [
+     'helium.helm.look.motion', 'helium.helm.look.motion_character',
+     'helium.helm.look.effects', 'helium.helm.look.collapse_style',
+     'helium.helm.look.address_ring',
+   ],
+-  keyboard: ['helium.browser.custom_accelerators'],
+ };
+ 
++// Each pref's group.
++const GROUP_OF = new Map<string, PresetGroup>(
++    PRESET_GROUPS.flatMap(g => GROUP_PREFS[g.id].map(pref => [pref, g.id])));
++
++// Values sorted into their groups; prefs no group covers are dropped. Also
++// how presets saved before track 6 (groups "colour" and "layout") and
++// imported files land in today's groups.
++export function groupValues(values: PresetValues):
++    Partial<Record<PresetGroup, PresetValues>> {
++  const groups: Partial<Record<PresetGroup, PresetValues>> = {};
++  for (const [pref, value] of Object.entries(values)) {
++    const group = GROUP_OF.get(pref);
++    if (group) {
++      groups[group] = {...groups[group], [pref]: value};
++    }
++  }
++  return groups;
++}
++
++function regroup(groups: Record<string, unknown>):
++    Partial<Record<PresetGroup, PresetValues>> {
++  const values: PresetValues = {};
++  for (const groupValues of Object.values(groups)) {
++    if (groupValues && typeof groupValues === 'object') {
++      Object.assign(values, groupValues);
++    }
++  }
++  return groupValues(values);
++}
++
+ const GRAPHITE = (0xff000000 | 0x5b6270) | 0;
+ 
+ const OCEAN = (0xff000000 | 0x1c8ef2) | 0;
+ 
++function builtin(id: string, name: string, values: PresetValues): Preset {
++  return {id, name, builtin: true, groups: groupValues(values)};
++}
++
+ export const BUILTIN_PRESETS: Preset[] = [
+-  {
+-    id: 'helm', name: 'Helm', builtin: true,
+-    groups: {
+-      colour: {
+-        'browser.theme.user_color2': GRAPHITE,
+-        'browser.theme.color_variant2': 1,
+-        'browser.theme.is_grayscale2': false, 'helium.helm.look.tint': 1,
+-        'helium.helm.look.material': 0,
+-        'helium.browser.native_frame_materials': false,
+-        'helium.helm.look.accent': 0,
+-      },
+-      layout: {
+-        'helium.helm.look.style': 0, 'helium.helm.look.compact': true,
+-        'helium.helm.look.density': 1, 'helium.helm.look.favourites': 0,
+-        'helium.helm.look.close_buttons': 0, 'helium.helm.look.icons': 0,
+-        'helium.helm.look.mac_menus': false,
+-      },
+-      motion: {
+-        'helium.helm.look.motion': 0, 'helium.helm.look.motion_character': 1,
+-        'helium.helm.look.effects': 0x7F, 'helium.helm.look.address_ring': 0,
+-      },
+-    },
+-  },
+-  {
+-    // Arc-like. Only this preset uses Bouncy motion.
+-    id: 'colourful', name: 'Colourful', builtin: true,
+-    groups: {
+-      colour: {
+-        'browser.theme.user_color2': OCEAN,
+-        'browser.theme.color_variant2': 3,
+-        'browser.theme.is_grayscale2': false, 'helium.helm.look.tint': 2,
+-        'helium.helm.look.material': 0,
+-        'helium.browser.native_frame_materials': false,
+-        'helium.helm.look.accent': 0,
+-      },
+-      layout: {'helium.helm.look.density': 2, 'helium.helm.look.favourites': 0},
+-      motion: {
+-        'helium.helm.look.motion': 0, 'helium.helm.look.motion_character': 2,
+-        'helium.helm.look.effects': 0x7F, 'helium.helm.look.address_ring': 0,
+-      },
+-    },
+-  },
+-  {
+-    // Safari-like: the toolbar above the page, no colour, quiet motion.
+-    id: 'classic', name: 'Classic', builtin: true,
+-    groups: {
+-      colour: {
+-        'browser.theme.user_color2': 0, 'browser.theme.is_grayscale2': true,
+-        'helium.helm.look.tint': 0,
+-      },
+-      layout: {'helium.helm.look.compact': false, 'helium.helm.look.density': 1},
+-      motion: {
+-        'helium.helm.look.motion': 1, 'helium.helm.look.address_ring': 2,
+-      },
+-    },
+-  },
+-  {
+-    // More page: no favourites or New Tab row, and the sidebar peeks in
+-    // from the edge when hidden.
+-    id: 'focus', name: 'Focus', builtin: true,
+-    groups: {
+-      layout: {
+-        'helium.helm.look.favourites': 2, 'helium.helm.look.new_tab_row': false,
+-        'vertical_tabs.expand_on_hover': true, 'helium.helm.look.compact': true,
+-      },
+-      motion: {'helium.helm.look.motion': 1},
+-    },
+-  },
+-  {
+-    id: 'dense', name: 'Dense', builtin: true,
+-    groups: {
+-      layout: {
+-        'helium.helm.look.density': 0, 'helium.helm.look.close_buttons': 2,
+-        'helium.helm.look.title_lines': 1,
+-      },
+-      motion: {'helium.helm.look.motion': 2},
+-    },
+-  },
+-  {
+-    // Track 4, N2: the same values as the Apple native style.
+-    id: 'apple', name: 'Apple native', builtin: true,
+-    groups: {
+-      colour: {
+-        // LG7: Liquid Glass, Regular and untinted. Before macOS 26 the
+-        // window shows System material instead; the pref stays Liquid Glass.
+-        'helium.helm.look.material': 3,
+-        'helium.helm.look.glass_style': 0,
+-        'helium.helm.look.glass_tint': 0,
+-        'helium.browser.native_frame_materials': true,
+-        'helium.helm.look.accent': 1,
+-      },
+-      layout: {
+-        'helium.helm.look.style': 1, 'helium.helm.look.icons': 1,
+-        'helium.helm.look.density': 3, 'helium.helm.look.share_button': true,
+-        'helium.helm.look.mac_menus': true, 'helium.helm.look.ui_size': 100,
+-        'helium.helm.look.title_lines': 1,
+-      },
+-      motion: {
+-        'helium.helm.look.motion_character': 3,
+-        'helium.helm.look.address_ring': 2, 'helium.helm.look.effects': 0x73,
+-      },
+-    },
+-  },
++  builtin('helm', 'Helm', {
++    'browser.theme.user_color2': GRAPHITE,
++    'browser.theme.color_variant2': 1,
++    'browser.theme.is_grayscale2': false, 'helium.helm.look.tint': 1,
++    'helium.helm.look.material': 0,
++    'helium.browser.native_frame_materials': false,
++    'helium.helm.look.accent': 0,
++    'helium.helm.look.style': 0, 'helium.helm.look.compact': true,
++    'helium.helm.look.density': 1, 'helium.helm.look.favourites': 0,
++    'helium.helm.look.close_buttons': 0, 'helium.helm.look.icons': 0,
++    'helium.helm.look.mac_menus': false,
++    'helium.helm.look.motion': 0, 'helium.helm.look.motion_character': 1,
++    'helium.helm.look.effects': 0x7F, 'helium.helm.look.address_ring': 0,
++  }),
++  // Arc-like. Only this preset uses Bouncy motion.
++  builtin('colourful', 'Colourful', {
++    'browser.theme.user_color2': OCEAN,
++    'browser.theme.color_variant2': 3,
++    'browser.theme.is_grayscale2': false, 'helium.helm.look.tint': 2,
++    'helium.helm.look.material': 0,
++    'helium.browser.native_frame_materials': false,
++    'helium.helm.look.accent': 0,
++    'helium.helm.look.density': 2, 'helium.helm.look.favourites': 0,
++    'helium.helm.look.motion': 0, 'helium.helm.look.motion_character': 2,
++    'helium.helm.look.effects': 0x7F, 'helium.helm.look.address_ring': 0,
++  }),
++  // Safari-like: the toolbar above the page, no colour, quiet motion.
++  builtin('classic', 'Classic', {
++    'browser.theme.user_color2': 0, 'browser.theme.is_grayscale2': true,
++    'helium.helm.look.tint': 0,
++    'helium.helm.look.compact': false, 'helium.helm.look.density': 1,
++    'helium.helm.look.motion': 1, 'helium.helm.look.address_ring': 2,
++  }),
++  // More page: no favourites or New Tab row, and the sidebar peeks in from
++  // the edge when hidden.
++  builtin('focus', 'Focus', {
++    'helium.helm.look.favourites': 2, 'helium.helm.look.new_tab_row': false,
++    'vertical_tabs.expand_on_hover': true, 'helium.helm.look.compact': true,
++    'helium.helm.look.motion': 1,
++  }),
++  builtin('dense', 'Dense', {
++    'helium.helm.look.density': 0, 'helium.helm.look.close_buttons': 2,
++    'helium.helm.look.title_lines': 1,
++    'helium.helm.look.motion': 2,
++  }),
++  // Track 4, N2: the same values as the Apple native style. LG7: Liquid
++  // Glass, Regular and untinted; before macOS 26 the window shows System
++  // material instead, and the pref stays Liquid Glass.
++  builtin('apple', 'Apple native', {
++    'helium.helm.look.material': 3,
++    'helium.helm.look.glass_style': 0,
++    'helium.helm.look.glass_tint': 0,
++    'helium.browser.native_frame_materials': true,
++    'helium.helm.look.accent': 1,
++    'helium.helm.look.style': 1, 'helium.helm.look.icons': 1,
++    'helium.helm.look.density': 3, 'helium.helm.look.share_button': true,
++    'helium.helm.look.mac_menus': true, 'helium.helm.look.ui_size': 100,
++    'helium.helm.look.title_lines': 1,
++    'helium.helm.look.motion_character': 3,
++    'helium.helm.look.address_ring': 2, 'helium.helm.look.effects': 0x73,
++  }),
+ ];
+ 
+ // Every pref a preset can carry, for reading the current look.
+@@ -528,7 +574,7 @@
+     return (Array.isArray(saved) ? saved : [])
+         .filter(p => p && typeof p.id === 'string' && p.groups)
+         .map(p => ({id: p.id, name: String(p.name || 'My look'),
+-                    groups: p.groups}));
++                    groups: regroup(p.groups)}));
+   }
+ 
+   protected allPresets_(): Preset[] {
+@@ -658,9 +704,15 @@
+     this.revertTry_();
+     this.presetMessage_ = '';
+     this.pendingPreset_ = id;
+-    this.pendingGroups_ =
+-        PRESET_GROUPS.map(g => g.id).filter(g => preset.groups[g]);
+-    const values = presetValues(preset);
++    // Your own shortcuts aren't replaced unless you tick Keyboard.
++    const ownKeys = this.presetState_['helium.browser.custom_accelerators'];
++    const keepKeys = !!ownKeys && Object.keys(ownKeys).length > 0 &&
++        JSON.stringify(ownKeys) !==
++            JSON.stringify(
++                preset.groups.keyboard?.['helium.browser.custom_accelerators']);
++    this.pendingGroups_ = PRESET_GROUPS.map(g => g.id).filter(
++        g => preset.groups[g] && !(g === 'keyboard' && keepKeys));
++    const values = presetValues(preset, new Set(this.pendingGroups_));
+     this.tryBefore_ = this.snapshot_(Object.keys(values));
+     this.setMany_(values, /*undoable=*/ false);
+   }
+@@ -933,22 +985,7 @@
+     const imported: Preset[] = [];
+     data.presets.forEach((raw, i) => {
+       const source = raw as {name?: unknown, groups?: Record<string, unknown>};
+-      const groups: Partial<Record<PresetGroup, PresetValues>> = {};
+-      for (const group of PRESET_GROUPS.map(g => g.id)) {
+-        const values = source.groups?.[group] as PresetValues | undefined;
+-        if (!values || typeof values !== 'object') {
+-          continue;
+-        }
+-        const kept: PresetValues = {};
+-        for (const key of GROUP_PREFS[group]) {
+-          if (key in values) {
+-            kept[key] = values[key];
+-          }
+-        }
+-        if (Object.keys(kept).length) {
+-          groups[group] = kept;
+-        }
+-      }
++      const groups = regroup(source.groups || {});
+       if (Object.keys(groups).length) {
+         imported.push({
+           id: `user-${Date.now()}-${i}`,
+@@ -1168,6 +1205,21 @@
+       choices: [
+         {value: 0, label: 'Automatic'},
+         {value: 1, label: 'More legible'},
++      ],
++    },
++    {
++      // Chromium reads this, not bookmark_bar.show_on_all_tabs, since the
++      // new tab page simplification (kNtpSimplificationBookmarkBar).
++      pref: 'bookmark_bar.visibility_state',
++      group: 'toolbar.bookmarks',
++      label: 'Bookmarks bar',
++      sub: 'Where the bar shows',
++      hint: 'bookmarks bar show hide always',
++      fallback: 1,
++      choices: [
++        {value: 0, label: 'Always'},
++        {value: 1, label: 'New tab page'},
++        {value: 2, label: 'Never'},
+       ],
+     },
+     {
+@@ -1694,12 +1746,12 @@
+     {pref: 'omnibox.prevent_url_elisions', group: 'toolbar.address',
+      label: 'Always show full addresses',
+      sub: 'Overrides the address field\'s display'},
+-    {pref: 'bookmark_bar.show_on_all_tabs', group: 'toolbar.bookmarks',
+-     label: 'Bookmarks bar'},
+     {pref: 'helium.helm.bookmarks.icons_only', group: 'toolbar.bookmarks',
+-     label: 'Icons only', sub: 'Bookmarks show their icons without names'},
++     label: 'Icons only', sub: 'Bookmarks show their icons without names',
++     when: v => v['bookmark_bar.visibility_state'] !== 2},
+     {pref: 'bookmark_bar.show_tab_groups', group: 'toolbar.bookmarks',
+-     label: 'Tab groups in the bookmarks bar'},
++     label: 'Tab groups in the bookmarks bar',
++     when: v => v['bookmark_bar.visibility_state'] !== 2},
+     {pref: 'helium.helm.look.ntp_glow', group: 'newtab.newtab',
+      label: 'Moving glow',
+      sub: 'Off, Automatic uses Plain behind the search field'},
+@@ -1889,8 +1941,9 @@
+       id: `user-${Date.now()}`,
+       name: 'My colours',
+       groups: {
+-        colour: {
+-          ...this.currentValues_(['colour']).colour,
++        look: {
++          ...Object.fromEntries(
++              COLOUR_PREFS.map(key => [key, this.presetState_[key]])),
+           'helium.helm.look.custom_colors':
+               this.presetState_['helium.helm.look.custom_colors'] || {},
+         },
+--- a/chrome/browser/ui/helm/helm_commands.h
++++ b/chrome/browser/ui/helm/helm_commands.h
+@@ -6,6 +6,7 @@
+ #define CHROME_BROWSER_UI_HELM_HELM_COMMANDS_H_
+ 
+ #include <optional>
++#include <string_view>
+ 
+ #include "ui/gfx/geometry/rect.h"
+ 
+@@ -85,6 +86,15 @@
+ void SetClearTodayHandler(ClearTodayHandler handler);
+ bool ClearToday(BrowserWindowInterface* browser, bool undo);
+ 
++// Experience presets (UI council track 6): whether a preset may set the pref
++// `name`. Presets change how Helm works and looks (layout, new tabs and
++// startup, tabs, the address field and toolbar, keyboard and menus, look,
++// motion), never what the profile holds: bookmarks, history, extensions,
++// logins, site data and per-site rules, search engines, the home page
++// address or startup pages, and never the presets themselves. Settings'
++// GROUP_PREFS (helm_look_page.ts) lists the same prefs by group.
++bool MayPresetSet(std::string_view name);
++
+ }  // namespace helm
+ 
+ #endif  // CHROME_BROWSER_UI_HELM_HELM_COMMANDS_H_
+--- a/chrome/browser/ui/helm/helm_commands.cc
++++ b/chrome/browser/ui/helm/helm_commands.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "base/containers/flat_set.h"
+ #include "base/no_destructor.h"
++#include "base/strings/string_util.h"
+ 
+ namespace helm {
+ 
+@@ -122,4 +123,75 @@
+   return g_clear_today && browser && g_clear_today(browser, undo);
+ }
+ 
++bool MayPresetSet(std::string_view name) {
++  // Whole families: Helm's look, tab and new tab page prefs, its menus, the
++  // theme and the tab hover cards. Not the presets' own prefs.
++  static constexpr std::string_view kFamilies[] = {
++      "helium.helm.look.", "helium.helm.tabs.", "helium.helm.ntp.",
++      "helium.helm.menus.", "browser.theme.",   "browser.hovercard.",
++  };
++  static constexpr std::string_view kNames[] = {
++      // Layout.
++      "helium.browser.layout",
++      "helium.browser.vertical_right_aligned",
++      "helium.browser.rounded_frame",
++      "helium.browser.zen_mode",
++      "helium.browser.zen_mode_sidebar_pinned",
++      "helium.browser.zen_mode_top_chrome_pinned",
++      "helium.browser.show_vertical_tabs_collapse_button",
++      "vertical_tabs.expand_on_hover",
++      "side_panel.is_right_aligned",
++      // New tabs and startup (whether to restore, not which pages).
++      "homepage_is_newtabpage",
++      "session.restore_on_startup",
++      // Tabs.
++      "helium.browser.mru_tab_cycling",
++      "browser.ctrl_tab_mru",
++      "helium.browser.persistent_pins",
++      "browser.split_view_drag_and_drop_enabled",
++      "tab_scroll_buttons.pinned_to_tabstrip",
++      "helium.helm.features.auto_pip",
++      // Address field and toolbar.
++      "helium.browser.centered_location_bar",
++      "helium.browser.minimal_location_bar",
++      "omnibox.prevent_url_elisions",
++      "helium.browser.show_back_button",
++      "browser.show_forward_button",
++      "helium.browser.show_reload_button",
++      "browser.show_home_button",
++      "helium.browser.show_dynamic_new_tab_button",
++      "helium.browser.show_extensions_button",
++      "helium.browser.show_media_button",
++      "helium.browser.show_avatar_button",
++      "helium.browser.show_menu_button",
++      "helium.browser.show_progress_bar",
++      "helium.browser.show_zoom_indicator",
++      "bookmark_bar.visibility_state",
++      "bookmark_bar.show_tab_groups",
++      "helium.helm.bookmarks.icons_only",
++      "helium.helm.features.command_bar",
++      // Keyboard and menus.
++      "helium.browser.custom_accelerators",
++      "helium.browser.shift_right_click_context_menu",
++      // Look.
++      "helium.browser.native_frame_materials",
++  };
++  // Light, dark or automatic stays the user's (track 3).
++  if (base::StartsWith(name, "helium.helm.look.preset") ||
++      name == "browser.theme.color_scheme2") {
++    return false;
++  }
++  for (std::string_view family : kFamilies) {
++    if (base::StartsWith(name, family)) {
++      return true;
++    }
++  }
++  for (std::string_view known : kNames) {
++    if (name == known) {
++      return true;
++    }
++  }
++  return false;
++}
++
+ }  // namespace helm
+--- a/chrome/browser/ui/helm/helm_appearance_presets.cc
++++ b/chrome/browser/ui/helm/helm_appearance_presets.cc
+@@ -10,10 +10,10 @@
+ 
+ #include "base/memory/raw_ptr.h"
+ #include "base/scoped_observation.h"
+-#include "base/strings/string_util.h"
+ #include "base/supports_user_data.h"
+ #include "base/values.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/helm/helm_commands.h"
+ #include "components/prefs/pref_service.h"
+ #include "ui/native_theme/native_theme.h"
+ #include "ui/native_theme/native_theme_observer.h"
+@@ -26,17 +26,6 @@
+ constexpr char kDarkPref[] = "helium.helm.look.preset_dark";
+ const char kPresetsKey = 0;
+ 
+-// A preset may only touch the look: Helm's prefs, Helium's toolbar and layout
+-// prefs, the theme and two of Chromium's toolbar buttons.
+-bool MayApply(std::string_view name) {
+-  return base::StartsWith(name, "helium.helm.look.") ||
+-         base::StartsWith(name, "helium.browser.") ||
+-         base::StartsWith(name, "browser.theme.") ||
+-         name == "vertical_tabs.expand_on_hover" ||
+-         name == "browser.show_home_button" ||
+-         name == "browser.show_forward_button";
+-}
+-
+ bool IsDark() {
+   return ui::NativeTheme::GetInstanceForNativeUi()->preferred_color_scheme() ==
+          ui::NativeTheme::PreferredColorScheme::kDark;
+@@ -70,7 +59,7 @@
+     }
+     for (const auto [name, value] : *values) {
+       const PrefService::Preference* pref = prefs->FindPreference(name);
+-      if (MayApply(name) && pref && pref->IsUserModifiable() &&
++      if (MayPresetSet(name) && pref && pref->IsUserModifiable() &&
+           pref->GetType() == value.type()) {
+         prefs->Set(name, value);
+       }
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -226,8 +226,8 @@
+ namespace {
+ 
+ // Helm: applies the nth preset from helium.helm.look.preset_commands, the
+-// list Make Helm yours keeps, the way its Apply does (only look prefs, only
+-// when the value's type matches). False when there's no such preset yet.
++// list Settings keeps, the way its Apply does (only prefs a preset may set,
++// only when the value's type matches). False when there's no such preset yet.
+ bool HelmApplyPreset(PrefService* prefs, int index) {
+   const base::ListValue& presets =
+       prefs->GetList("helium.helm.look.preset_commands");
+@@ -242,14 +242,8 @@
+     return false;
+   }
+   for (const auto [name, value] : *values) {
+-    const bool look = base::StartsWith(name, "helium.helm.look.") ||
+-                      base::StartsWith(name, "helium.browser.") ||
+-                      base::StartsWith(name, "browser.theme.") ||
+-                      name == "vertical_tabs.expand_on_hover" ||
+-                      name == "browser.show_home_button" ||
+-                      name == "browser.show_forward_button";
+-    const PrefService::Preference* pref = prefs->FindPreference(name);
+-    if (look && pref && pref->IsUserModifiable() &&
++    const PrefService::Preference* pref = prefs->FindPreference(name);
++    if (helm::MayPresetSet(name) && pref && pref->IsUserModifiable() &&
+         pref->GetType() == value.type()) {
+       prefs->Set(name, value);
+     }
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1374,6 +1374,7 @@
+       "helm/helm_tab_archiver.h",
+     ]
+     deps = [
++      "//chrome/browser/ui/helm:helm_commands",
+       ":browser_command_controller",
+       ":browser_header",
+       ":browser_init_state",
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -279,6 +279,10 @@
+   // Tab and page context menus (SO4): command ids to hide, in order lists.
+   registry->RegisterListPref("helium.helm.menus.tab_hidden");
+   registry->RegisterListPref("helium.helm.menus.page_hidden");
++  // The new tab page's Customise options (background, shortcuts row, layout
++  // and so on), so presets and Settings can set them; the page keeps a copy
++  // in its own storage to paint the first frame.
++  registry->RegisterDictionaryPref("helium.helm.ntp.settings");
+   // Settings reopens at the pane you last used (AST4).
+   registry->RegisterStringPref("helium.helm.settings.last_pane", "");
+   // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -310,7 +310,8 @@
+     (*s_allowlist)[key] = settings_api::PrefType::kBoolean;
+   }
+   for (const char* key :
+-       {"helium.helm.look.custom_colors", "helium.helm.site_filters"}) {
++       {"helium.helm.look.custom_colors", "helium.helm.site_filters",
++        "helium.helm.ntp.settings"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kDictionary;
+   }
+   for (const char* key :
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
+@@ -75,6 +75,8 @@
+     {"browser.theme.is_grayscale2", base::Value::Type::BOOLEAN, false},
+     // Make Helm yours > Style: Apple native makes Automatic Plain.
+     {"helium.helm.look.style", base::Value::Type::INTEGER, false},
++    // Customise's options, shared with presets and Settings.
++    {"helium.helm.ntp.settings", base::Value::Type::DICT, true},
+ };
+ 
+ const HelmNtpPref* FindPref(std::string_view name) {

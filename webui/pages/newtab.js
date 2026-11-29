@@ -95,7 +95,17 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   let mostVisited = [];
   let hidden = store.get('hidden', []);
   let glow = null;
-  const save = () => { store.set('settings', settings); store.set('shortcuts', shortcuts); store.set('hidden', hidden); };
+  // Customise's options also live in a pref (helium.helm.ntp.settings), so
+  // presets and Settings can set them; the copy here paints the first frame.
+  // Only the options go there: shortcuts and hidden sites stay on this page.
+  const SETTINGS_PREF = 'helium.helm.ntp.settings';
+  const optionsOf = s => Object.fromEntries(Object.keys(DEFAULTS).map(k => [k, s[k]]));
+  let prefTimer = 0;
+  const savePref = () => {
+    clearTimeout(prefTimer);
+    prefTimer = setTimeout(() => host.setPref(SETTINGS_PREF, optionsOf(settings)).catch(() => {}), 300);
+  };
+  const save = () => { store.set('settings', settings); store.set('shortcuts', shortcuts); store.set('hidden', hidden); savePref(); };
   // ---- what a most-visited tile is: one per site, never a search page,
   // named the way people say it ("MDN", not "developer.moz…").
   const PER_ROW = 6, MOST = 12;
@@ -457,7 +467,20 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   const helm = { ready: false, icon: 'glow', vertical: false, compact: false };
   async function loadHelmPrefs() {
     try {
-      const prefs = await host.getPrefs([ICON_PREF, COMPACT_PREF, LAYOUT_PREF, GLOW_PREF, GRAY_PREF, STYLE_PREF]);
+      const prefs = await host.getPrefs([ICON_PREF, COMPACT_PREF, LAYOUT_PREF, GLOW_PREF, GRAY_PREF, STYLE_PREF, SETTINGS_PREF]);
+      // A preset or Settings changed the options: follow them. Before the
+      // pref has anything, it starts from this page's own copy.
+      const shared = prefs[SETTINGS_PREF];
+      if (shared && typeof shared === 'object' && Object.keys(shared).length) {
+        const next = { ...settings, ...optionsOf({ ...DEFAULTS, ...shared }) };
+        if (JSON.stringify(optionsOf(next)) !== JSON.stringify(optionsOf(settings))) {
+          settings = next;
+          store.set('settings', settings);
+          applyBg(); applyLook(); renderTiles(); loadSections();
+        }
+      } else if (Object.keys(store.get('settings', {})).length) {
+        savePref();
+      }
       document.body.classList.toggle('ink', prefs[GRAY_PREF] === true);
       if ((prefs[STYLE_PREF] === 1) !== nativeStyle) {
         nativeStyle = prefs[STYLE_PREF] === 1;
