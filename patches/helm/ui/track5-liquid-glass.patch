@@ -360,3 +360,113 @@
      return;
    }
  
+--- a/chrome/browser/ui/color/chrome_color_mixers.h
++++ b/chrome/browser/ui/color/chrome_color_mixers.h
+@@ -5,6 +5,9 @@
+ #ifndef CHROME_BROWSER_UI_COLOR_CHROME_COLOR_MIXERS_H_
+ #define CHROME_BROWSER_UI_COLOR_CHROME_COLOR_MIXERS_H_
+ 
++#include <optional>
++
++#include "third_party/skia/include/core/SkColor.h"
+ #include "ui/color/color_provider_key.h"
+ 
+ namespace ui {
+@@ -15,4 +18,17 @@
+ void AddChromeColorMixers(ui::ColorProvider* provider,
+                           const ui::ColorProviderKey& key);
+ 
++// Helm: Look > Colour > Custom (UI council track 5, V1), Vivaldi's four
++// colours. Any may be unset (Helm's own colour stays). Setting them resets
++// the colour cache and repaints every window when they change.
++struct HelmCustomColors {
++  std::optional<SkColor> background;
++  std::optional<SkColor> foreground;
++  std::optional<SkColor> highlight;
++  std::optional<SkColor> accent;
++  bool operator==(const HelmCustomColors&) const = default;
++};
++void SetHelmCustomColors(const HelmCustomColors& colors);
++const HelmCustomColors& GetHelmCustomColors();
++
+ #endif  // CHROME_BROWSER_UI_COLOR_CHROME_COLOR_MIXERS_H_
+--- a/chrome/browser/ui/color/chrome_color_mixers.cc
++++ b/chrome/browser/ui/color/chrome_color_mixers.cc
+@@ -24,6 +24,11 @@
+ #include "chrome/browser/ui/color/product_specifications_color_mixer.h"
+ #include "chrome/browser/ui/color/tab_strip_color_mixer.h"
+ #include "ui/color/color_provider_utils.h"
++#include "ui/color/color_recipe.h"
++#include "ui/color/color_id.h"
++#include "ui/color/color_provider_manager.h"
++#include "ui/color/color_provider.h"
++#include "ui/color/color_mixer.h"
+ 
+ namespace {
+ 
+@@ -67,6 +72,58 @@
+ 
+ }  // namespace
+ 
++namespace {
++
++HelmCustomColors& HelmCustomColorsStorage() {
++  static HelmCustomColors colors;
++  return colors;
++}
++
++// Last, so it wins over every other mixer.
++void AddHelmCustomColorMixer(ui::ColorProvider* provider) {
++  const HelmCustomColors& colors = HelmCustomColorsStorage();
++  if (colors == HelmCustomColors()) {
++    return;
++  }
++  ui::ColorMixer& mixer = provider->AddMixer();
++  if (colors.background) {
++    const SkColor background = SkColorSetA(*colors.background, 0xFF);
++    mixer[ui::kColorFrameActive] = {background};
++    mixer[ui::kColorFrameInactive] = {background};
++    mixer[kColorToolbar] = {background};
++  }
++  if (colors.foreground) {
++    const SkColor foreground = SkColorSetA(*colors.foreground, 0xFF);
++    for (ui::ColorId id :
++         {kColorTabForegroundActiveFrameActive,
++          kColorTabForegroundActiveFrameInactive,
++          kColorTabForegroundInactiveFrameActive,
++          kColorTabForegroundInactiveFrameInactive, kColorToolbarButtonIcon,
++          kColorToolbarText}) {
++      mixer[id] = {foreground};
++    }
++  }
++  if (colors.accent) {
++    const SkColor accent = SkColorSetA(*colors.accent, 0xFF);
++    mixer[ui::kColorAccent] = {accent};
++    mixer[ui::kColorFocusableBorderFocused] = {accent};
++  }
++}
++
++}  // namespace
++
++void SetHelmCustomColors(const HelmCustomColors& colors) {
++  if (HelmCustomColorsStorage() == colors) {
++    return;
++  }
++  HelmCustomColorsStorage() = colors;
++  ui::ColorProviderManager::Get().ResetColorProviderCache();
++}
++
++const HelmCustomColors& GetHelmCustomColors() {
++  return HelmCustomColorsStorage();
++}
++
+ void AddChromeColorMixers(ui::ColorProvider* provider,
+                           const ui::ColorProviderKey& key) {
+   static base::NoDestructor<ChromeColorProviderUtilsCallbacks>
+@@ -95,4 +152,6 @@
+   if (key.app_controller) {
+     key.app_controller->AddColorMixers(provider, key);
+   }
++
++  AddHelmCustomColorMixer(provider);
+ }

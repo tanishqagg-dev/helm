@@ -470,7 +470,15 @@
  
  #include <algorithm>
  #include <array>
-@@ -60,6 +64,7 @@
+@@ -40,6 +44,7 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
++#include "chrome/browser/ui/color/chrome_color_mixers.h"
+ #include "chrome/browser/ui/content_settings/content_setting_bubble_model.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/lens/lens_overlay_entry_point_controller.h"
+@@ -60,6 +65,7 @@
  #include "chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_utils.h"
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
  #include "chrome/browser/ui/ui_features.h"
@@ -478,7 +486,7 @@
  #include "chrome/browser/ui/views/bubble_anchor_util_views.h"
  #include "chrome/browser/ui/views/chrome_layout_provider.h"
  #include "chrome/browser/ui/views/chrome_typography.h"
-@@ -198,6 +203,89 @@
+@@ -198,6 +204,108 @@
      }
    }
    return nullptr;
@@ -545,6 +553,25 @@
 +  views::SetHelmIcons(int_pref("helium.helm.look.icons", 0));
 +  views::SetHelmSystemSidebarSize(helm_system::SidebarIconSize());
 +  // Track 5 (Liquid Glass).
++  views::SetHelmCornerRadius(int_pref("helium.helm.look.corner_radius", -1));
++  // Look > Colour > Custom (track 5, V1): Vivaldi's four colours, ARGB.
++  {
++    HelmCustomColors colors;
++    constexpr char kCustomColors[] = "helium.helm.look.custom_colors";
++    if (prefs->FindPreference(kCustomColors)) {
++      const base::DictValue& dict = prefs->GetDict(kCustomColors);
++      auto color = [&dict](const char* key) -> std::optional<SkColor> {
++        const std::optional<int> value = dict.FindInt(key);
++        return value ? std::optional<SkColor>(static_cast<SkColor>(*value))
++                     : std::nullopt;
++      };
++      colors.background = color("background");
++      colors.foreground = color("foreground");
++      colors.highlight = color("highlight");
++      colors.accent = color("accent");
++    }
++    SetHelmCustomColors(colors);
++  }
 +  views::SetHelmGlassStyle(int_pref("helium.helm.look.glass_style", 0));
 +  views::SetHelmGlassTint(
 +      int_pref("helium.helm.look.glass_tint", 0),
@@ -568,10 +595,11 @@
  }
  
  int IncrementalMinimumWidth(const views::View* view) {
-@@ -593,6 +681,31 @@
+@@ -592,6 +700,33 @@
+   // Helm: the fluid ring around the address pill (MOTION.md).
    if (!is_popup_mode_) {
      AddChildView(std::make_unique<HelmFluidRing>());
-   }
++  }
 +  if (browser_ && pref_registrar_) {
 +    PrefService* const prefs = browser_->GetProfile()->GetPrefs();
 +    for (const char* pref :
@@ -586,7 +614,9 @@
 +          "helium.helm.look.accent", "helium.helm.look.icons",
 +          "helium.helm.look.glass_style", "helium.helm.look.glass_tint",
 +          "helium.helm.look.glass_tint_color",
-+          "helium.helm.look.glass_legibility"}) {
++          "helium.helm.look.glass_legibility",
++          "helium.helm.look.corner_radius",
++          "helium.helm.look.custom_colors"}) {
 +      if (!prefs->FindPreference(pref)) {
 +        continue;
 +      }
@@ -596,11 +626,23 @@
 +                                    /*refresh=*/true));
 +    }
 +    ApplyHelmLook(this, prefs, /*refresh=*/false);
-+  }
+   }
  
    is_initialized_ = true;
- }
-@@ -1413,6 +1526,14 @@
+@@ -609,7 +744,11 @@
+ int LocationBarView::ComputeBorderRadius(gfx::Size size) {
+   // Helm: the address bar is a pill (or Chromium's 8 / sharp 4, per the
+   // corner style setting).
+-  if (views::GetHelmCornerStyle() != views::HelmCornerStyle::kRound) {
++  // Look > Corners slider: a pill from 10 pt up.
++  const int slider = views::GetHelmCornerRadius();
++  if (slider >= 0 ? slider < 10
++                  : views::GetHelmCornerStyle() !=
++                        views::HelmCornerStyle::kRound) {
+     return views::HelmCornerRadius(0, 8, 4);
+   }
+   return ChromeLayoutProvider::Get()->GetCornerRadiusMetric(
+@@ -1413,6 +1552,14 @@
      return true;
    }
  
@@ -615,7 +657,7 @@
    // Also hide them if the popup is open for any other reason, e.g. ZeroSuggest,
    // except under the full WebUI popup, which keeps the focused look. The page
    // action icons are not relevant to the displayed suggestions.
-@@ -1517,6 +1638,23 @@
+@@ -1517,6 +1664,23 @@
    SkColor normal = color_provider->GetColor(kColorLocationBarBackground);
    SkColor hovered =
        color_provider->GetColor(kColorLocationBarBackgroundHovered);
@@ -639,7 +681,7 @@
  
    background_color_ = gfx::Tween::ColorValueBetween(opacity, normal, hovered);
    if (is_caret_visible) {
-@@ -1545,6 +1683,10 @@
+@@ -1545,6 +1709,10 @@
      // but still contains in-progress user input, a unique border color will be
      // applied.
      border_color = color_provider->GetColor(kColorLocationBarBorderOnMismatch);
@@ -650,7 +692,7 @@
    }
  
    if (is_popup_mode_) {
-@@ -1561,7 +1703,11 @@
+@@ -1561,7 +1729,11 @@
  
    // The divider between indicators and request chips should have the same color
    // as the omnibox.
@@ -663,7 +705,7 @@
  
    SchedulePaint();
  }
-@@ -2232,12 +2378,6 @@
+@@ -2232,12 +2404,6 @@
    InvalidateLayout();
    SchedulePaint();
    UpdateChipVisibility();
@@ -676,7 +718,7 @@
    // The AI mode page action visibility depends on whether or not
    // user text has been entered into the omnibox, so refresh the icon on
    // changes.
-@@ -2270,6 +2410,12 @@
+@@ -2270,6 +2436,12 @@
    // The AI mode page action should only be visible when the omnibox
    // is focused, so if there is a change in focus, refresh the icon.
    RefreshAiModePageAction();
@@ -689,7 +731,7 @@
  }
  
  void LocationBarView::OpenOmniboxPopup(bool query_zps) {
-@@ -2297,6 +2443,12 @@
+@@ -2297,6 +2469,12 @@
    RefreshAiModePageAction();
  
    location_icon_view_->Update(false, false);
@@ -702,7 +744,7 @@
  }
  
  bool LocationBarView::IsFullWebUiOmniboxReady() const {
-@@ -2308,6 +2460,14 @@
+@@ -2308,6 +2486,14 @@
    if (HelmFluidRing* ring = HelmRingOf(this)) {
      ring->SetHovered(is_hovering);
    }

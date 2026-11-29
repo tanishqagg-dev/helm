@@ -27,7 +27,7 @@
        const BrowserView* browser_view,
 --- a/chrome/browser/ui/views/frame/themed_background.cc
 +++ b/chrome/browser/ui/views/frame/themed_background.cc
-@@ -9,22 +9,34 @@
+@@ -9,22 +9,35 @@
  #include <cmath>
  #include <optional>
  
@@ -39,6 +39,7 @@
  #include "chrome/browser/themes/theme_service.h"
  #include "chrome/browser/themes/theme_service_factory.h"
  #include "chrome/browser/ui/color/chrome_color_id.h"
++#include "chrome/browser/ui/color/chrome_color_mixers.h"
 +#include "chrome/browser/ui/tabs/tab_strip_model.h"
 +#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
  #include "chrome/browser/ui/views/frame/browser_view.h"
@@ -62,7 +63,7 @@
  
  namespace {
  
-@@ -132,72 +144,278 @@
+@@ -132,72 +145,280 @@
    }
  }
  
@@ -235,7 +236,9 @@
 +      theme_service->UsingExtensionTheme() ||
 +      // Look > Sidebar material: Solid is the flat frame colour; Translucent
 +      // is the system's material (native frame materials).
-+      views::GetHelmMaterial() != 0) {
++      views::GetHelmMaterial() != 0 ||
++      // A custom background colour is flat (UI council track 5, V1).
++      GetHelmCustomColors().background.has_value()) {
 +    return std::nullopt;
    }
    const views::View* const root = view->GetWidget()->GetRootView();
@@ -445,11 +448,12 @@
    base::OneShotTimer leave_timer_;
 --- a/chrome/browser/ui/views/tabs/common/helm_tab_pills.cc
 +++ b/chrome/browser/ui/views/tabs/common/helm_tab_pills.cc
-@@ -8,7 +8,11 @@
+@@ -8,7 +8,12 @@
  
  #include "base/functional/bind.h"
  #include "cc/paint/paint_flags.h"
 +#include "chrome/browser/ui/color/chrome_color_id.h"
++#include "chrome/browser/ui/color/chrome_color_mixers.h"
  #include "chrome/browser/ui/layout_constants.h"
 +#include "chrome/browser/ui/views/animations/helm_system.h"
 +#include "chrome/browser/ui/views/frame/browser_view.h"
@@ -457,7 +461,7 @@
  #include "third_party/skia/include/core/SkRRect.h"
  #include "ui/compositor/compositor.h"
  #include "ui/gfx/animation/animation.h"
-@@ -18,19 +22,22 @@
+@@ -18,19 +23,22 @@
  #include "ui/gfx/color_utils.h"
  #include "ui/gfx/geometry/rect_conversions.h"
  #include "ui/gfx/geometry/skia_conversions.h"
@@ -485,7 +489,7 @@
  // Rows have small gaps between them; leaving one row for the next within
  // this time is a move, not leaving the list.
  constexpr base::TimeDelta kLeaveDelay = base::Milliseconds(45);
-@@ -40,19 +47,91 @@
+@@ -40,19 +48,97 @@
  constexpr base::TimeDelta kSelectionHideDelay = base::Milliseconds(40);
  
  bool RichAnimations() {
@@ -536,6 +540,12 @@
 +  // 4, D): 18% / 85% / 10% selected against 7.5% / 40% / 4% hover.
 +  // Look > Increase Contrast: stronger fills (selected 30%, hover 12%).
 +  const bool more = views::GetHelmContrast();
++  // Look > Colour > Custom: the highlight colour, full for the selection and
++  // light for hover (UI council track 5, V1).
++  if (const std::optional<SkColor> highlight = GetHelmCustomColors().highlight) {
++    return SkColorSetA(*highlight, selected ? (more ? 0xFF : 0xCC)
++                                            : (more ? 0x66 : 0x40));
++  }
 +  // Look > Accent > System (Apple native): the selection takes the macOS
 +  // accent colour while the window is key, and goes neutral when it isn't,
 +  // like an AppKit sidebar (UI council track 4, AN1 and X2).
@@ -582,7 +592,7 @@
  HelmTabPills::Pill::Pill() = default;
  HelmTabPills::Pill::~Pill() = default;
  
-@@ -77,6 +156,13 @@
+@@ -77,6 +163,13 @@
  
  void HelmTabPills::Pill::SpringTo(const gfx::RectF& rect,
                                    base::TimeTicks now) {
@@ -596,7 +606,7 @@
    if (!placed || !RichAnimations()) {
      SnapTo(rect, now);
      return;
-@@ -114,6 +200,8 @@
+@@ -114,6 +207,8 @@
    StopTicking();
    SetItem(selection_, nullptr);
    SetItem(hover_, nullptr);
@@ -605,7 +615,7 @@
  }
  
  void HelmTabPills::OnHoverChanged(views::View* item, bool hovered) {
-@@ -127,29 +215,52 @@
+@@ -127,29 +222,52 @@
      return;
    }
    leave_timer_.Stop();
@@ -673,7 +683,7 @@
    EnsureTicking();
  }
  
-@@ -180,7 +291,11 @@
+@@ -180,7 +298,11 @@
    }
    const bool visible = selection_.placed && selection_.opacity_to > 0;
    SetItem(selection_, item);
@@ -686,7 +696,7 @@
    selection_.FadeTo(1, kSelectionFadeIn, now);
    Tick(now);
    EnsureTicking();
-@@ -191,7 +306,6 @@
+@@ -191,7 +313,6 @@
    if (hover_.item == item) {
      leave_timer_.Stop();
      hover_.FadeTo(0, kHoverFadeOut, now);
@@ -694,7 +704,7 @@
      SetItem(hover_, nullptr);
      EnsureTicking();
    }
-@@ -202,7 +316,7 @@
+@@ -202,7 +323,7 @@
  
  void HelmTabPills::OnLayoutChanged() {
    const base::TimeTicks now = base::TimeTicks::Now();
@@ -703,7 +713,7 @@
      if (!pill->item) {
        continue;
      }
-@@ -210,7 +324,7 @@
+@@ -210,7 +331,7 @@
      if (target.IsEmpty()) {
        continue;
      }
@@ -712,7 +722,7 @@
        // At rest the pill is part of its row: it follows the row's own
        // (already animated) movement exactly.
        pill->SnapTo(target, now);
-@@ -234,8 +348,10 @@
+@@ -234,8 +355,10 @@
        GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius);
    // Hover first: on the selected row, the selection covers it.
    for (const auto& [pill, color] :
@@ -725,7 +735,7 @@
      if (pill->painted_opacity <= 0.001 || pill->painted.IsEmpty()) {
        continue;
      }
-@@ -247,6 +363,23 @@
+@@ -247,6 +370,23 @@
          color, static_cast<U8CPU>(SkColorGetA(color) *
                                    std::clamp(pill->painted_opacity, 0.0, 1.0))));
      canvas->DrawRoundRect(pill->painted, radius, flags);
@@ -749,7 +759,7 @@
    }
  }
  
-@@ -268,6 +401,12 @@
+@@ -268,6 +408,12 @@
    if (hover_.item == observed_view) {
      hover_.item = nullptr;
    }
@@ -762,7 +772,7 @@
  }
  
  gfx::RectF HelmTabPills::TargetRect(const views::View* item) const {
-@@ -289,6 +428,7 @@
+@@ -289,6 +435,7 @@
    views::View* const old = pill.item;
    pill.item = item;
    if (old && old != selection_.item && old != hover_.item &&
@@ -770,7 +780,7 @@
        old->HasObserver(this)) {
      old->RemoveObserver(this);
    }
-@@ -311,7 +451,7 @@
+@@ -311,7 +458,7 @@
  }
  
  void HelmTabPills::Tick(base::TimeTicks now) {
@@ -779,7 +789,7 @@
      if (!pill->placed) {
        continue;
      }
-@@ -337,7 +477,7 @@
+@@ -337,7 +484,7 @@
  }
  
  bool HelmTabPills::IsAnimating(base::TimeTicks now) const {

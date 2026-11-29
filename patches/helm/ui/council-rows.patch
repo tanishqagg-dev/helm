@@ -974,7 +974,20 @@
  #if BUILDFLAG(IS_CHROMEOS)
  #include "chromeos/constants/chromeos_features.h"
  #endif
-@@ -52,8 +56,66 @@
+@@ -43,6 +47,12 @@
+ // `helm.ui.corner_style`: 0 sharp, 1 standard, 2 round), read once so the
+ // whole session uses the same shapes.
+ int HelmCornerRadius(int round, int standard, int sharp) {
++#if defined(TOOLKIT_VIEWS)
++  // Look > Corners slider (UI council track 5, V3), live.
++  if (views::GetHelmCornerRadius() >= 0) {
++    return views::HelmCornerRadius(round, standard, sharp);
++  }
++#endif
+   static const int style = [] {
+     PrefService* local_state =
+         g_browser_process ? g_browser_process->local_state() : nullptr;
+@@ -52,8 +62,66 @@
      return std::clamp(local_state->GetInteger("helm.ui.corner_style"), 0, 2);
    }();
    return style == 0 ? sharp : style == 1 ? standard : round;
@@ -1017,8 +1030,8 @@
 +    default:
 +      return 40;
 +  }
-+}
-+
+ }
+ 
 +// Look > UI size (100/110/125%) applied to a sidebar height.
 +int HelmScaled(int height) {
 +#if defined(TOOLKIT_VIEWS)
@@ -1026,8 +1039,8 @@
 +#else
 +  return height;
 +#endif
- }
- 
++}
++
 +// A sidebar row: density and UI size, plus a line for two-line titles.
 +int HelmRowHeight(int density_height) {
 +#if defined(TOOLKIT_VIEWS)
@@ -1041,7 +1054,7 @@
  }  // namespace
  
  int GetLayoutConstant(LayoutConstant constant) {
-@@ -215,14 +277,22 @@
+@@ -215,14 +283,22 @@
        return HelmCornerRadius(14, 8, 4);
      case LayoutConstant::kVerticalTabHeight:
        // Spacious density matches the height of horizontal tabs.

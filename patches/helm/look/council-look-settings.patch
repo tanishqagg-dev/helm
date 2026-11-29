@@ -9,10 +9,16 @@
  #include "ui/views/views_export.h"
  
  namespace views {
-@@ -25,6 +27,80 @@
+@@ -25,6 +27,86 @@
  // Picks the radius for the current style.
  VIEWS_EXPORT int HelmCornerRadius(int round, int standard, int sharp);
  
++// Look > Corners as a slider (UI council track 5, V3): 0 to 16 pt, -1 to
++// follow the style. Sharp, Standard and Round sit at 2, 8 and 12; values
++// between blend their radii.
++VIEWS_EXPORT void SetHelmCornerRadius(int radius);
++VIEWS_EXPORT int GetHelmCornerRadius();
++
 +// Helm's Look settings that layout and paint code reads (profile prefs under
 +// `helium.helm.look.*`, set by the location bar as they change; the last
 +// window to report wins).
@@ -92,7 +98,13 @@
  #endif  // UI_VIEWS_LAYOUT_HELM_CORNER_STYLE_H_
 --- a/ui/views/layout/layout_provider.cc
 +++ b/ui/views/layout/layout_provider.cc
-@@ -12,6 +12,7 @@
+@@ -7,11 +7,13 @@
+ #include "ui/views/layout/helm_corner_style.h"
+ 
+ #include <algorithm>
++#include <cmath>
+ 
+ #include "base/containers/fixed_flat_map.h"
  #include "base/logging.h"
  #include "ui/base/ui_base_features.h"
  #include "ui/gfx/font_list.h"
@@ -100,7 +112,7 @@
  #include "ui/views/controls/focus_ring.h"
  #include "ui/views/style/typography_provider.h"
  #include "ui/views/views_delegate.h"
-@@ -192,8 +193,176 @@
+@@ -192,8 +194,176 @@
  
  namespace {
  HelmCornerStyle g_helm_corner_style = HelmCornerStyle::kRound;
@@ -277,3 +289,40 @@
  void SetHelmCornerStyle(HelmCornerStyle style) {
    g_helm_corner_style = style;
  }
+@@ -202,7 +372,36 @@
+   return g_helm_corner_style;
+ }
+ 
++namespace {
++int g_helm_corner_radius = -1;
++}  // namespace
++
++void SetHelmCornerRadius(int radius) {
++  g_helm_corner_radius = radius < 0 ? -1 : std::min(radius, 16);
++}
++int GetHelmCornerRadius() {
++  return g_helm_corner_radius;
++}
++
+ int HelmCornerRadius(int round, int standard, int sharp) {
++  if (g_helm_corner_radius >= 0) {
++    // 0 is square; Sharp at 2, Standard at 8, Round at 12, rounder beyond.
++    // A `round` of 0 means "a pill" to the caller; below Round it blends
++    // toward Standard instead.
++    const float r = g_helm_corner_radius;
++    const float rounded = round > 0 ? round : standard;
++    float value;
++    if (r <= 2) {
++      value = sharp * r / 2.f;
++    } else if (r <= 8) {
++      value = sharp + (standard - sharp) * (r - 2) / 6.f;
++    } else if (r <= 12) {
++      value = standard + (rounded - standard) * (r - 8) / 4.f;
++    } else {
++      value = rounded * r / 12.f;
++    }
++    return static_cast<int>(std::lround(value));
++  }
+   switch (g_helm_corner_style) {
+     case HelmCornerStyle::kSharp:
+       return sharp;
