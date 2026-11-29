@@ -531,3 +531,35 @@
    button->GetViewAccessibility().SetName(std::u16string(node->GetTitle()));
    button->SetID(VIEW_ID_BOOKMARK_BAR_ELEMENT);
    // We don't always have a color provider (ui tests, for example).
+--- a/chrome/browser/ui/tabs/tab_style.cc
++++ b/chrome/browser/ui/tabs/tab_style.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "chrome/browser/ui/tabs/tab_style.h"
+ 
++#include <algorithm>
+ #include <array>
+ 
+ #include "chrome/browser/ui/layout_constants.h"
+@@ -13,6 +14,7 @@
+ #include "ui/color/color_provider.h"
+ #include "ui/gfx/color_utils.h"
+ #include "ui/gfx/favicon_size.h"
++#include "ui/views/layout/helm_corner_style.h"
+ #include "ui/views/layout/layout_provider.h"
+ 
+ namespace {
+@@ -61,6 +63,13 @@
+     // include half the tab overlap as the tabs fill the space between them.
+     return kSplitTabWidth / 2 + GetBottomExtensionWidth() + GetTabOverlap() / 2;
+   } else {
++#if defined(TOOLKIT_VIEWS)
++    // Helm: Sidebar & tabs > Tab width, the most a top tab grows to (UI
++    // council track 5, V9).
++    if (const int maximum = views::GetHelmTabMaxWidth(); maximum > 0) {
++      return std::max(maximum, GetMinimumActiveWidth(/*is_split=*/false));
++    }
++#endif
+     // The full width includes two extensions widths.
+     const int width = IsSpaciousUiDensity() ? kSpaciousTabWidth : kTabWidth;
+     return width + 2 * GetBottomExtensionWidth();

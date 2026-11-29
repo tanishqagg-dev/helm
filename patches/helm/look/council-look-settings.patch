@@ -9,7 +9,7 @@
  #include "ui/views/views_export.h"
  
  namespace views {
-@@ -25,6 +27,86 @@
+@@ -25,6 +27,92 @@
  // Picks the radius for the current style.
  VIEWS_EXPORT int HelmCornerRadius(int round, int standard, int sharp);
  
@@ -18,6 +18,12 @@
 +// between blend their radii.
 +VIEWS_EXPORT void SetHelmCornerRadius(int radius);
 +VIEWS_EXPORT int GetHelmCornerRadius();
++
++// Sidebar & tabs > Tab width for top tabs (UI council track 5, V9), in DIPs;
++// 0 keeps Chromium's.
++VIEWS_EXPORT void SetHelmTabWidths(int minimum, int maximum);
++VIEWS_EXPORT int GetHelmTabMinWidth();
++VIEWS_EXPORT int GetHelmTabMaxWidth();
 +
 +// Helm's Look settings that layout and paint code reads (profile prefs under
 +// `helium.helm.look.*`, set by the location bar as they change; the last
@@ -138,7 +144,7 @@
 +uint32_t g_helm_glass_tint_color = 0;
 +int g_helm_glass_legibility = 0;
  }  // namespace
- 
++
 +void SetHelmGlassStyle(int style) {
 +  g_helm_glass_style = std::clamp(style, 0, 1);
 +}
@@ -237,7 +243,7 @@
 +int GetHelmSwipeAction() {
 +  return g_helm_swipe_action;
 +}
-+
+ 
 +void SetHelmMotion(int motion) {
 +  g_helm_motion = std::clamp(motion, 0, 2);
 +}
@@ -289,13 +295,26 @@
  void SetHelmCornerStyle(HelmCornerStyle style) {
    g_helm_corner_style = style;
  }
-@@ -202,7 +372,36 @@
+@@ -202,7 +372,49 @@
    return g_helm_corner_style;
  }
  
 +namespace {
 +int g_helm_corner_radius = -1;
++int g_helm_tab_min_width = 0;
++int g_helm_tab_max_width = 0;
 +}  // namespace
++
++void SetHelmTabWidths(int minimum, int maximum) {
++  g_helm_tab_min_width = std::clamp(minimum, 0, 400);
++  g_helm_tab_max_width = std::clamp(maximum, 0, 600);
++}
++int GetHelmTabMinWidth() {
++  return g_helm_tab_min_width;
++}
++int GetHelmTabMaxWidth() {
++  return g_helm_tab_max_width;
++}
 +
 +void SetHelmCornerRadius(int radius) {
 +  g_helm_corner_radius = radius < 0 ? -1 : std::min(radius, 16);

@@ -119,7 +119,7 @@
    if (event.IsOnlyLeftMouseButton() ||
        (event.IsOnlyRightMouseButton() && event.flags() & ui::EF_FROM_TOUCH)) {
      // Changing the selection may cause our bounds to change. If that happens
-@@ -848,13 +901,25 @@
+@@ -848,7 +901,9 @@
      helm_swipe_active_ = false;
      event->SetHandled();
      const float threshold = std::min(96.f, width() * 0.35f);
@@ -130,10 +130,10 @@
        if (close_button_) {
          close_button_->SetVisible(false);
        }
-       collection_node_->GetController()->CloseTab(GetTabInterface(),
+@@ -856,6 +911,16 @@
                                                    CloseTabSource::kFromTouch);
        return;
-+    }
+     }
 +    if (helm_swipe_dx_ < -threshold) {
 +      tabs::TabInterface* const tab =
 +          const_cast<tabs::TabInterface*>(GetTabInterface());
@@ -143,9 +143,10 @@
 +      if (index != TabStripModel::kNoTab) {
 +        model->SetTabPinned(index, !model->IsTabPinned(index));
 +      }
-     }
++    }
      // Not far enough: spring back.
      ui::ScopedLayerAnimationSettings settings(layer()->GetAnimator());
+     settings.SetTransitionDuration(base::Milliseconds(220));
 @@ -960,10 +1025,88 @@
    }
  
@@ -153,8 +154,8 @@
 +  PaintHelmFaviconPlate(canvas);
  
    views::View::OnPaint(canvas);
- }
- 
++}
++
 +void TabView::PaintHelmFaviconPlate(gfx::Canvas* canvas) {
 +  // A favourite whose icon is hard to see on its tile (a dark glyph on a
 +  // dark tile, a white one on a light tile) sits on a small plate of the
@@ -191,8 +192,8 @@
 +      gfx::RectF(center.x() - kPlateSize / 2.f, center.y() - kPlateSize / 2.f,
 +                 kPlateSize, kPlateSize),
 +      kPlateRadius, flags);
-+}
-+
+ }
+ 
 +// static
 +std::optional<SkColor> TabView::HelmFaviconTone(const ui::ImageModel& favicon) {
 +  // The favicon's average colour, weighted by coverage. Vector icons are
@@ -235,7 +236,26 @@
  void TabView::AddedToWidget() {
    paint_as_active_subscription_ =
        GetWidget()->RegisterPaintAsActiveChangedCallback(base::BindRepeating(
-@@ -1355,7 +1498,17 @@
+@@ -1030,11 +1173,14 @@
+     }
+     // Stop shrinking unpinned tabs while their close button still fits, the
+     // tab strip scrolls instead.
++    // Helm: Sidebar & tabs > Tab width, the least an unpinned top tab
++    // shrinks to before the strip scrolls (UI council track 5, V9).
+     const int min_width = std::max(
+-        active_ ? tab_styling()->tab_style()->GetMinimumActiveWidth(split_)
+-                : tab_styling()->tab_style()->GetMinimumInactiveWidth(),
+-        TabViewHorizontalLayout::kMinimumContentsWidthForCloseButtons +
+-            tab_styling()->tab_style()->GetContentsInsets().width());
++        {active_ ? tab_styling()->tab_style()->GetMinimumActiveWidth(split_)
++                 : tab_styling()->tab_style()->GetMinimumInactiveWidth(),
++         TabViewHorizontalLayout::kMinimumContentsWidthForCloseButtons +
++             tab_styling()->tab_style()->GetContentsInsets().width(),
++         views::GetHelmTabMinWidth()});
+     return gfx::Size(min_width,
+                      tab_styling()->tab_style()->GetStandardHeight());
+   }
+@@ -1355,7 +1501,17 @@
      UpdateAccessibleName();
    }
  
@@ -254,7 +274,7 @@
    icon_->SetActiveState(tab->IsActivated());
    icon_->SetAttention(TabIcon::AttentionType::kBlockedWebContents,
                        !tab->IsActivated() && tab->IsBlocked());
-@@ -1380,8 +1533,15 @@
+@@ -1380,8 +1536,15 @@
      helm_wake_->SetCornerRadius(
          GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius));
    }
@@ -271,7 +291,7 @@
    }
    SetHoverCardDataFrom(tab_data_);
  }
-@@ -1593,12 +1753,39 @@
+@@ -1593,6 +1756,9 @@
      return;
    }
  
@@ -281,16 +301,15 @@
    if (TabHoverCardController* hover_card_controller =
            collection_node_->GetController()->GetHoverCardController()) {
      hover_card_controller->UpdateHoverCard(
-         target, static_cast<TabSlotController::HoverCardUpdateType>(
-                     hover_card_update_type));
-+  }
-+}
-+
+@@ -1601,6 +1767,30 @@
+   }
+ }
+ 
 +void TabView::RefreshHelmHoverCardData() {
 +  SetHoverCardDataFrom(tab_data_);
 +  if (!pinned_ || !parent()) {
 +    return;
-   }
++  }
 +  const auto address = [](const tabs::TabData& data) -> const GURL& {
 +    return data.last_committed_url.is_valid() ? data.last_committed_url
 +                                              : data.visible_url;
@@ -308,9 +327,11 @@
 +      return;
 +    }
 +  }
- }
- 
++}
++
  SkScalar TabView::GetCornerRadius() const {
+   return SkIntToScalar(
+       GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius) +
 --- a/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
 @@ -10,6 +10,8 @@
