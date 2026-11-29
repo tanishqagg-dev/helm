@@ -14,6 +14,8 @@ source: patches/helm/command/native-command-bar.patch
 source: webui/pages/command.js
 source: webui/pages/command.html
 source: patches/helm/core/free-cmd-e-cmd-j.patch
+source: patches/helm/keyboard/every-command-sets-import.patch
+source: patches/helm/search/site-search-aliases.patch
 ---
 
 Press ⌘E in any Helm window to open the command bar near the top of the window. One box opens addresses, searches the web, finds your tabs and runs Helm's actions.
@@ -44,9 +46,13 @@ Press ⌘E in any Helm window to open the command bar near the top of the window
 | **Make Helm yours** | Opens Helm's look settings. See [[customize-helm]]. |
 | **App icon:** name | Switches the app icon. See [[app-icon]]. |
 
-### Chromium's commands
+### Every other command
 
-New tab, New window, New incognito window, Reopen closed tab, Duplicate tab, Close tab, Bookmark this page, Find on page, Print, Full screen, Zoom in, Zoom out, Actual size, Developer tools, View page source, Settings, History, Downloads, Bookmarks, Extensions and Task manager. Rows that have a shortcut show it.
+The bar also lists every command from **Settings** > **System** > **Keyboard shortcuts**, such as New tab, Reopen closed tab, Bookmark this tab, Print, Zoom in, Developer tools and Task manager, plus each of your presets. Each row shows its shortcut as you've set it, and you can run any of them by name.
+
+### Search one site
+
+Type a site-search keyword, a space and your words, such as `bing.com cats`, and the first row names the site it will search. The keywords are the ones in **Settings** > **Search engine**. See [[site-search-shortcuts]].
 
 ## Good to know
 

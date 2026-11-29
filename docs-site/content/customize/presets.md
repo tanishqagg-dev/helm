@@ -11,9 +11,11 @@ pref: helium.helm.look.presets | list | [] | Your saved presets
 pref: helium.helm.look.preset_applied | dictionary | {} | The preset you applied last and the values it set, so Helm can show what you've changed since
 pref: helium.helm.look.preset_light | dictionary | {} | The preset Helm applies when macOS switches to Light mode
 pref: helium.helm.look.preset_dark | dictionary | {} | The preset Helm applies when macOS switches to Dark mode
+pref: helium.helm.look.preset_commands | list | [] | Your first eight presets, each with its id, name and values, for the Preset keyboard commands. Opening Make Helm yours once fills it in.
 related: customize-helm, apple-native-style, light-and-dark
 order: 0
 source: patches/helm/look/apple-native-presets-toolbar.patch
+source: patches/helm/keyboard/every-command-sets-import.patch
 ---
 
 A preset changes many look settings at once. Pick a built-in one, or save your own look and share it as a file. At the top of **Make Helm yours**.
@@ -51,4 +53,5 @@ Under **In Light mode** and **In Dark mode**, pick a preset for each. Helm appli
 
 ## Good to know
 
+- Give a preset a keyboard shortcut in **Settings** > **System** > **Keyboard shortcuts**: each of your first eight presets is listed as **Preset:** and its name. You can also run one by name from the command bar (<kbd>⌘E</kbd>). See [[change-keyboard-shortcuts]].
 - **Reset appearance**, at the bottom of **Make Helm yours**, puts Helm's defaults back. See [[customize-helm]].

@@ -34,6 +34,7 @@ You can also click the profile button in the toolbar and pick a profile under **
 
 ## Good to know
 
+- To make some sites always open in a particular profile, see [[open-sites-in-a-profile]].
 - The profile button's menu also has **Add Helm Profile**, **Open Guest Profile** and **Manage Helm Profiles**.
 - A Guest profile saves nothing after you close its windows.
 - **Manage Helm Profiles** opens the profile picker, which lists every profile.

@@ -8,7 +8,7 @@ menu: Settings > System > Keyboard shortcuts
 default: Helm's standard shortcuts, with nothing changed
 helm: Same as Helium. Chrome has no page for this.
 pref: helium.browser.custom_accelerators | dictionary | {} | Only what you changed: for each command, the keys you added and the keys you removed
-related: keyboard-shortcuts, extension-shortcuts, menu-bar
+related: shortcut-sets, keyboard-shortcuts, extension-shortcuts, menu-bar
 order: 2
 source: chrome/browser/resources/settings/route.ts:273
 source: chrome/browser/browser_features.cc:68
@@ -21,6 +21,7 @@ source: chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
 source: chrome/browser/ui/browser_shortcuts/browser_shortcut_prefs.h:12
 source: chrome/browser/ui/browser_shortcuts/browser_shortcut_service_factory.cc
 source: chrome/browser/ui/webui/settings/browser_shortcuts_handler.cc:89
+source: patches/helm/keyboard/every-command-sets-import.patch
 ---
 
 Give Helm's commands your own keys, take keys away, or put the defaults back. Most shortcuts in the menu bar can be changed, and you can add a shortcut to commands that have none.
@@ -49,6 +50,18 @@ You can change the shortcuts of most menu bar items, such as <kbd>⌘T</kbd>, <k
 
 You can also give a shortcut to commands that have none, for example duplicating, pinning or muting a tab, moving a tab to a new window, closing other tabs, collapsing vertical tabs, switching to the Classic, Compact or Vertical layout, **Force Paste**, and opening Extensions or Performance.
 
+## Helm's own commands
+
+Every Helm command is on the page:
+
+- **Command bar** (<kbd>⌘E</kbd>) shows, but is locked.
+- These have no keys until you give them some: **Reset sidebar width**, **Share**, **Customize toolbar**, **Toolbar in the sidebar, on or off**, **Clear today's tabs** and **Undo clear**.
+- **Preset:** followed by a name, for each of your first eight presets, so a key can switch your whole look. Slots you haven't filled read **Preset 7** and **Preset 8**. See [[presets]].
+
+## Shortcut sets, export and import
+
+At the top, **Shortcut set** switches to Chrome's, Safari's or Arc's keys, and **Export…** and **Import…** move your shortcuts between Macs. See [[shortcut-sets]].
+
 ## What you can't change
 
 Protected shortcuts have no ×. You can still add extra keys to their command, but you can't remove the protected keys or use them for something else. On the Mac these are protected:
@@ -58,7 +71,7 @@ Protected shortcuts have no ×. You can still add extra keys to their command, b
 - Every shortcut that works outside the menu bar: <kbd>⌘1</kbd> to <kbd>⌘9</kbd>, <kbd>⌘⌥→</kbd>, <kbd>⌘⌥←</kbd>, <kbd>⌘⇧]</kbd>, <kbd>⌘⇧[</kbd>, <kbd>⌃PgDn</kbd>, <kbd>⌃PgUp</kbd>, <kbd>⇧⌃PgDn</kbd>, <kbd>⇧⌃PgUp</kbd>, <kbd>⌘S</kbd>, <kbd>⌘⇧C</kbd>, <kbd>⌘⇧I</kbd>, <kbd>⌘⇧E</kbd>, <kbd>⌘⌥C</kbd>, <kbd>⌘⇧L</kbd>, <kbd>⌘⇧M</kbd>, <kbd>⌘⌥L</kbd>, <kbd>⌘⌥R</kbd>, <kbd>⌘⌥↑</kbd>, <kbd>⌘⌥↓</kbd>, <kbd>⌘⌥⇧A</kbd> and the tab group keys <kbd>⌘⌃C</kbd>, <kbd>⌘⌃P</kbd>, <kbd>⌘⌃W</kbd>, <kbd>⌘⌃X</kbd> and <kbd>⌘⌃Z</kbd>.
 - Any menu item whose keys you changed in macOS's App Shortcuts.
 
-The page doesn't list Cut, Copy, Paste, Undo, Redo, Select All, Quit, Hide or Minimize. Extension shortcuts, and Helm's <kbd>⌘E</kbd> and <kbd>⌘J</kbd>, aren't on this page either. For extensions, see [[extension-shortcuts]].
+The page doesn't list Cut, Copy, Paste, Undo, Redo, Select All, Quit, Hide or Minimize. Extension shortcuts, and the agent panel's <kbd>⌘J</kbd>, aren't on this page either. For extensions, see [[extension-shortcuts]].
 
 To change a protected menu bar shortcut, use the link at the top of the page: **System Settings > Keyboard > Keyboard Shortcuts > App Shortcuts**. It opens the Keyboard pane of macOS System Settings.
 
@@ -67,7 +80,7 @@ To change a protected menu bar shortcut, use the link at the top of the page: **
 | Message | What it means |
 |---|---|
 | **Include a key that is not a modifier.** | You pressed only <kbd>⌘</kbd>, <kbd>⌥</kbd>, <kbd>⇧</kbd> or <kbd>⌃</kbd>. Add a letter, number or other key. |
-| **Saving will remove this shortcut from** a command | Another command uses these keys. Saving moves them to the command you're editing. |
+| "<kbd>⌘D</kbd> is the shortcut for Bookmark this tab." | Another command uses these keys. The button reads **Use for** your command **instead**; click it to move the keys over. |
 | **This shortcut is managed by** a command **and cannot be changed.** | The keys are protected. Pick different keys. "managed by macOS" means a command that isn't on the page owns them. |
 | **This shortcut cannot be saved.** | Helm couldn't store these keys. Try another combination. |
 

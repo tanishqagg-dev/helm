@@ -1395,6 +1395,18 @@
    "agents_can_set": false
   },
   {
+   "name": "helm.profile_routes",
+   "type": "list",
+   "default": "[]",
+   "values": "Rules as {host, profile}, where profile is the profile's folder name, such as \"Profile 1\"",
+   "scope": "local",
+   "page": "pages/open-sites-in-a-profile.html",
+   "title": "Open sites in a profile",
+   "settings_path": "helm://settings/people",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
    "name": "helium.browser.show_zoom_indicator",
    "type": "boolean",
    "default": "true",
@@ -1525,6 +1537,18 @@
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
    "agents_can_set": false
+  },
+  {
+   "name": "helium.helm.look.preset_commands",
+   "type": "list",
+   "default": "[]",
+   "values": "Your first eight presets, each with its id, name and values, for the Preset keyboard commands. Opening Make Helm yours once fills it in.",
+   "scope": "profile",
+   "page": "pages/presets.html",
+   "title": "Presets",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.show_avatar_button",
@@ -1667,6 +1691,18 @@
    "page": "pages/shift-right-click.html",
    "title": "Right-click on sites that block it",
    "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.browser.custom_accelerators",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "The shortcuts you changed; a set is a ready-made version of this",
+   "scope": "profile",
+   "page": "pages/shortcut-sets.html",
+   "title": "Shortcut sets (Chrome, Safari, Arc)",
+   "settings_path": "helm://settings/system/shortcuts",
    "status": "shipped",
    "agents_can_set": true
   },

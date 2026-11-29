@@ -25,7 +25,7 @@ source: extension/helm-core/panel.js:321
 
 Every keyboard shortcut Helm has on the Mac, grouped by what it does, with the menu bar item that shows it.
 
-In the notes, **Helm only** means only Helm has the shortcut. **Helium only** means Helm got it from Helium, and Chrome doesn't have it. To change a shortcut, see [[change-keyboard-shortcuts]]. For every menu bar item, see [[menu-bar]].
+To switch to Chrome's, Safari's or Arc's keys in one step, see [[shortcut-sets]]. In the notes, **Helm only** means only Helm has the shortcut. **Helium only** means Helm got it from Helium, and Chrome doesn't have it. To change a shortcut, see [[change-keyboard-shortcuts]]. For every menu bar item, see [[menu-bar]].
 
 ### Helm
 

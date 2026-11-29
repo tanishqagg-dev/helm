@@ -18,6 +18,7 @@ source: chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
 source: patches/helm/ntp/ntp-council-round2.patch
 source: patches/helm/look/apple-native-presets-toolbar.patch
 source: patches/helm/look/track3-prefs.patch
+source: patches/helm/keyboard/every-command-sets-import.patch
 ---
 
 **Make Helm yours** is the first card in **Appearance and behavior**. The **⋮** menu's **Appearance…** opens it too. It holds Helm's look in one place: light or dark, the accent colour, corners, toolbar buttons and the app icon, plus switches for the command bar and the new tab search card.
@@ -78,7 +79,7 @@ Settings changed since you applied a preset show a dot. See [[presets]].
 At the bottom of **Make Helm yours**, **Reset appearance** puts Helm's look back to its defaults:
 
 - **Colour:** Graphite, Tonal, Grayscale off, System mode, Controls and selection, Tint, Sidebar material.
-- **Shape and size:** Corners, Page frame, Density, Tab titles, Size, Increase contrast, Icons.
+- **Shape and size:** Corners, Page frame, Density, Tab titles, Size, Increase contrast, Icons, Address field.
 - **Motion:** Motion, Motion character, Effects, Sidebar collapse, Address ring.
 - **Sidebar and menus:** Favourites, Sidebar side, Sidebar in full screen, Close buttons, Mac menu wording, the Share button, Style and the app icon.
 
@@ -86,7 +87,7 @@ It leaves these alone:
 
 - The tab rows (**New tabs open**, **After closing a tab, go to**, **Archive unused tabs**, **Swipe a tab to**). They're how Helm behaves, not how it looks.
 - Your toolbar order. The toolbar editor has its own **Restore default toolbar**. See [[toolbar-buttons]].
-- **Address field**, and the on/off switches such as **Command bar** and **Toolbar in the sidebar**.
+- The on/off switches, such as **Command bar** and **Toolbar in the sidebar**.
 
 1. Click **Reset** next to **Reset appearance**.
 2. Changed your mind? The button turns into **Undo** for 10 seconds.

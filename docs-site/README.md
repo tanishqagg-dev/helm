@@ -68,6 +68,11 @@ touch. Pages that follow work in progress:
 - `helm-core/command-bar.md` follows the native command bar
   (`patches/helm/command/native-command-bar.patch`, `webui/pages/command.js`).
   Update its actions table when actions change.
+- UI council track 5 will split Settings into sub-pages (Look; Sidebar & tabs;
+  Toolbar & address; Motion; New tab page; Keyboard & commands; Website
+  content; Accessibility). When it lands, every `path:` and `menu:` under
+  `customize/`, `look/`, `tabs/` and `shortcuts/` needs re-checking; `build.py
+  --check` will flag paths that stop being routes.
 - `customize/` follows **Make Helm yours** (`patches/helm/look/make-helm-yours.patch`).
   `tab-style` and `address-bar-style` are `coming-soon` placeholders; flip
   `status:` and fill in the path and pref when they ship.

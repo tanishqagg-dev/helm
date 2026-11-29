@@ -13,6 +13,7 @@ source: components/search_engines/template_url_starter_pack_data.cc:95
 source: components/search_engines/template_url_data_util.cc:525
 source: components/search_engines/template_url_data.cc:164
 source: chrome/browser/ui/search_engines/keyword_editor_controller.cc:129
+source: patches/helm/search/site-search-aliases.patch
 ---
 
 A shortcut searches one site, or your own tabs, history or bookmarks, straight from the address bar. Type the shortcut, press <kbd>Space</kbd> or <kbd>Tab</kbd>, then type what you're looking for.
@@ -43,6 +44,7 @@ A shortcut searches one site, or your own tabs, history or bookmarks, straight f
 
 ## Good to know
 
+- The same keywords work in the new tab page's search box and in the command bar (<kbd>⌘E</kbd>): type `bing.com cats` and the first row names the site. See [[command-bar]].
 - Every search engine in the list has a shortcut too, such as `duckduckgo.com` or `bing.com`. Type one and press <kbd>Tab</kbd> to search with that engine once.
 - Shortcuts are saved in lowercase.
 - To use only <kbd>Tab</kbd>, so a space after a word never switches engines, see [[search-shortcut-key]].

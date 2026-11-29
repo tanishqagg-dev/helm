@@ -12,6 +12,7 @@ order: 1
 source: chrome/browser/ui/cocoa/main_menu_builder.mm
 source: chrome/browser/resources/settings/settings_menu/settings_menu.html
 source: patches/helm/look/settings-like-system-settings.patch
+source: patches/helm/look/settings-search-goes-to-control.patch
 ---
 
 Press ⌘, in any Helm window to open Settings. Most of what these docs describe lives there.
@@ -20,7 +21,7 @@ Press ⌘, in any Helm window to open Settings. Most of what these docs describe
 
 1. Press <kbd>⌘,</kbd>. You can also choose **Helm** > **Settings…** in the menu bar, or type `helm://settings` in the address bar.
 2. Pick a section in the sidebar on the left.
-3. Or type in **Search settings** at the top to filter every section at once.
+3. Or type in **Search settings** at the top. Helm jumps to the first match, and <kbd>⏎</kbd> puts you on its control. Searches use everyday words too: "tab position" finds **New tabs open**, and "translucent" finds **Sidebar material**.
 
 ## The sections
 
