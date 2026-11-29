@@ -77,9 +77,17 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   let recent = store.get('recent', []);
   let engineName = (() => { try { return JSON.parse(localStorage.getItem('helm.engine') || 'null')?.name || 'Google'; } catch { return 'Google'; } })();
 
-  const systemBg = () => (matchMedia('(prefers-color-scheme: light)').matches ? 'paper' : 'aurora');
-  const DEFAULTS = { bg: null, mode: 'most', showTiles: true };
+  // The page follows the window's light or dark appearance. "Automatic" is
+  // Aurora in dark and Paper in light; Aurora and Plain take the window colour.
+  const scheme = () => (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  const DEFAULTS = { bg: 'auto', mode: 'most', rows: 1, labels: true, logo: true, closed: false, reading: false, layout: 'centred', dim: 25, blur: 0 };
   let settings = { ...DEFAULTS, ...store.get('settings', {}) };
+  // Older pages saved no background for "follow the system", and hid
+  // shortcuts with a separate switch.
+  if (!settings.bg) settings.bg = 'auto';
+  if (settings.showTiles === false) settings.mode = 'hidden';
+  delete settings.showTiles;
+  const resolveBg = () => (settings.bg === 'auto' ? (scheme() === 'light' ? 'paper' : 'aurora') : settings.bg);
   let shortcuts = store.get('shortcuts', DEFAULT_SHORTCUTS.map(s => ({ ...s })));
   // Most visited comes from the browser; sites you hide stay hidden.
   let mostVisited = [];
@@ -88,7 +96,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   const save = () => { store.set('settings', settings); store.set('shortcuts', shortcuts); store.set('hidden', hidden); };
   // ---- what a most-visited tile is: one per site, never a search page,
   // named the way people say it ("MDN", not "developer.moz…").
-  const TILES = 6;
+  const PER_ROW = 6, MOST = 12;
   const NAMES = {
     'github.com': 'GitHub', 'youtube.com': 'YouTube', 'developer.mozilla.org': 'MDN',
     'news.ycombinator.com': 'Hacker News', 'wikipedia.org': 'Wikipedia', 'reddit.com': 'Reddit',
@@ -132,7 +140,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   async function loadMostVisited() {
     let sites = await host.topSites().catch(() => []);
     // A young profile's most-visited list is short; recent sites fill it up.
-    if (sites.length < TILES * 2) {
+    if (sites.length < MOST * 2) {
       const recent = (await host.history('', 80).catch(() => []))
         .map(h => ({ url: h.url, title: h.title || '' }));
       sites = [...sites, ...recent];
@@ -143,7 +151,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
       .map(x => ({ name: nameFor(x.url, x.title), url: x.url, full: x.title || hostOf(x.url) }))
       // One per site, and never two tiles with the same name.
       .filter(x => { const k = siteOf(hostOf(x.url)), n = 'n:' + x.name.toLowerCase(); return !seen.has(k) && !seen.has(n) && seen.add(k) && seen.add(n); })
-      .slice(0, TILES);
+      .slice(0, MOST);
     if (settings.mode === 'most') renderTiles();
   }
 
@@ -168,20 +176,49 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
 
   // ---- shortcuts ----
   const tiles = $('.tiles');
-  const MAX = 10;
-  const list = () => (settings.mode === 'mine' ? shortcuts : mostVisited);
+  const list = () => (settings.mode === 'mine' ? shortcuts : settings.mode === 'most' ? mostVisited : []);
   function renderTiles() {
-    const items = list();
-    const canAdd = settings.mode === 'mine' && items.length < MAX;
-    tiles.hidden = !settings.showTiles;
-    tiles.classList.toggle('two', items.length + (canAdd ? 1 : 0) > 9);
+    const mine = settings.mode === 'mine', room = settings.rows * PER_ROW;
+    const items = list().slice(0, room);
+    const canAdd = mine && shortcuts.length < room;
+    tiles.hidden = settings.mode === 'hidden' || settings.layout === 'minimal';
     tiles.innerHTML = items.map((s, i) => `
-      <div class="tile" style="--i:${i}">
-        <a class="hit" href="${esc(s.url)}" data-i="${i}" title="${esc(s.full || s.name)}\n${esc(hostOf(s.url))}"><span class="ic">${favicon(s.url, s.name)}</span><span class="name">${esc(s.name)}</span></a>
+      <div class="tile" style="--i:${i}" data-i="${i}"${mine ? ' draggable="true"' : ''}>
+        <a class="hit" href="${esc(s.url)}" data-i="${i}"${mine ? ' draggable="false"' : ''} title="${esc(s.full || s.name)}\n${esc(hostOf(s.url))}"><span class="ic">${favicon(s.url, s.name)}</span><span class="name">${esc(s.name)}</span></a>
         <button type="button" class="more" data-i="${i}" aria-label="More actions for ${esc(s.name)}" aria-haspopup="menu" aria-expanded="false">${ICON.dots}</button>
       </div>`).join('') + (canAdd ? `
       <div class="tile add" style="--i:${items.length}"><button type="button" class="hit" data-add><span class="ic">${ICON.plus}</span><span class="name">Add shortcut</span></button></div>` : '');
   }
+  // Your own shortcuts reorder: drag one onto another, or ⌥ and an arrow key.
+  let dragFrom = -1;
+  function moveShortcut(from, to, keepFocus) {
+    if (from === to || to < 0 || to >= shortcuts.length) return;
+    const before = shortcuts.map(s => ({ ...s }));
+    const [moved] = shortcuts.splice(from, 1);
+    shortcuts.splice(to, 0, moved);
+    save(); renderTiles();
+    if (keepFocus) tiles.querySelector(`a.hit[data-i="${to}"]`)?.focus();
+    toast(`${moved.name} moved`, { actions: [{ label: 'Undo', fn: () => { shortcuts = before; save(); renderTiles(); } }] });
+  }
+  tiles.addEventListener('dragstart', e => {
+    const t = e.target.closest?.('.tile[draggable="true"]');
+    if (!t) return;
+    dragFrom = +t.dataset.i; e.dataTransfer.effectAllowed = 'move'; t.classList.add('dragging');
+  });
+  tiles.addEventListener('dragover', e => { if (dragFrom >= 0 && e.target.closest('.tile[draggable="true"]')) e.preventDefault(); });
+  tiles.addEventListener('drop', e => {
+    const t = e.target.closest('.tile[draggable="true"]');
+    if (dragFrom < 0 || !t) return;
+    e.preventDefault(); moveShortcut(dragFrom, +t.dataset.i);
+  });
+  tiles.addEventListener('dragend', () => { dragFrom = -1; tiles.querySelector('.dragging')?.classList.remove('dragging'); });
+  tiles.addEventListener('keydown', e => {
+    if (settings.mode !== 'mine' || !e.altKey || !/^Arrow/.test(e.key)) return;
+    const a = e.target.closest('a.hit'); if (!a) return;
+    e.preventDefault();
+    const i = +a.dataset.i;
+    moveShortcut(i, i + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1), true);
+  });
   tiles.addEventListener('click', e => {
     if (e.target.closest('a.hit')) return; // a normal link: the browser opens it
     if (e.target.closest('[data-add]')) return openDialog(-1);
@@ -267,44 +304,96 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
 
   // ---- Customize panel ----
   const panel = $('#panel'), customizeBtn = $('.customize');
-  function openPanel() { syncPanel(); panel.inert = false; panel.classList.add('on'); panel.querySelector('[aria-checked="true"]')?.focus(); }
+  // Customise and the search list never overlap: opening the panel closes the
+  // suggestions and moves focus in; closing it returns focus to its button.
+  function openPanel() { closeSuggest(); syncPanel(); panel.inert = false; panel.classList.add('on'); panel.querySelector('[aria-checked="true"]')?.focus(); }
   function closePanel() { if (!panel.classList.contains('on')) return; panel.classList.remove('on'); panel.inert = true; customizeBtn.focus(); }
   customizeBtn.addEventListener('click', () => panel.classList.contains('on') ? closePanel() : openPanel());
   panel.querySelector('[data-close]').addEventListener('click', closePanel);
   function syncPanel() {
-    panel.querySelectorAll('.swatch[data-bg]').forEach(s => s.setAttribute('aria-checked', String(s.dataset.bg === (settings.bg || systemBg()))));
+    panel.querySelectorAll('.swatch[data-bg]').forEach(s => s.setAttribute('aria-checked', String(s.dataset.bg === settings.bg)));
     panel.querySelector('.photo-acts').hidden = !(hasPhoto && settings.bg === 'photo');
-    panel.querySelectorAll('.swatch[data-icon]').forEach(s => s.setAttribute('aria-checked', String(s.dataset.icon === helm.icon)));
-    panel.querySelector('.helm-only').hidden = !helm.ready;
-    panel.querySelector('.sidebar-opt').hidden = !helm.vertical;
-    panel.querySelector('input[name="compact"]').checked = helm.compact;
-    panel.querySelectorAll('input[name="mode"]').forEach(r => { r.checked = r.value === settings.mode; });
-    panel.querySelector('input[name="showTiles"]').checked = settings.showTiles;
+    panel.querySelector('.photo-tune').hidden = settings.bg !== 'photo';
+    const dim = panel.querySelector('input[name="dim"]');
+    dim.value = settings.dim; dim.nextElementSibling.value = `${settings.dim}%`;
+    panel.querySelectorAll('.seg[data-key]').forEach(seg => seg.querySelectorAll('button').forEach(b =>
+      b.setAttribute('aria-checked', String(String(settings[seg.dataset.key]) === b.dataset.v))));
+    panel.querySelector('.tile-opts').hidden = settings.mode === 'hidden';
+    panel.querySelector('.mine-only').hidden = settings.mode !== 'mine';
+    for (const name of ['logo', 'labels', 'closed', 'reading']) panel.querySelector(`input[name="${name}"]`).checked = settings[name];
   }
   panel.addEventListener('click', e => {
     const sw = e.target.closest('.swatch');
     if (sw?.dataset.bg === 'photo' && !hasPhoto) { photoPicker.click(); return; }
     if (sw?.dataset.bg) { settings.bg = sw.dataset.bg; save(); applyBg(); syncPanel(); }
+    const seg = e.target.closest('.seg[data-key] button');
+    if (seg) {
+      const key = seg.parentElement.dataset.key, v = seg.dataset.v;
+      settings[key] = key === 'rows' || key === 'blur' ? Number(v) : v;
+      save(); applyLook(); renderTiles(); loadSections(); syncPanel();
+    }
     const photoAct = e.target.closest('[data-photo]')?.dataset.photo;
     if (photoAct === 'change') photoPicker.click();
     if (photoAct === 'remove') {
-      deletePhoto().then(() => { showPhoto(null); settings.bg = null; save(); applyBg(); syncPanel(); toast('Photo removed'); });
+      deletePhoto().then(() => { showPhoto(null); settings.bg = 'auto'; save(); applyBg(); syncPanel(); toast('Photo removed'); });
     }
-    if (sw?.dataset.icon) { helm.icon = sw.dataset.icon; syncPanel(); host.setPref(ICON_PREF, sw.dataset.icon).catch(() => {}); }
+    // Resets this page only (app-wide looks live in Make Helm yours), with Undo.
     if (e.target.closest('.reset')) {
-      settings = JSON.parse(JSON.stringify(DEFAULTS)); shortcuts = DEFAULT_SHORTCUTS.map(s => ({ ...s })); hidden = []; loadMostVisited();
-      save(); applyBg(); renderTiles(); syncPanel(); toast('Reset to default');
+      const snap = JSON.parse(JSON.stringify({ settings, shortcuts, hidden }));
+      const restoreAll = s => { settings = s.settings; shortcuts = s.shortcuts; hidden = s.hidden; save(); applyBg(); loadMostVisited(); renderTiles(); loadSections(); syncPanel(); };
+      restoreAll(JSON.parse(JSON.stringify({ settings: DEFAULTS, shortcuts: DEFAULT_SHORTCUTS, hidden: [] })));
+      toast('New tab page reset', { actions: [{ label: 'Undo', fn: () => restoreAll(snap) }] });
     }
+  });
+  panel.addEventListener('input', e => {
+    if (e.target.name !== 'dim') return;
+    settings.dim = Number(e.target.value); e.target.nextElementSibling.value = `${settings.dim}%`;
+    applyLook(); save();
   });
   panel.addEventListener('change', e => {
     const t = e.target;
-    if (t.name === 'mode') { settings.mode = t.value; renderTiles(); }
-    if (t.name === 'showTiles') { settings.showTiles = t.checked; renderTiles(); }
-    if (t.name === 'compact') { helm.compact = t.checked; host.setPref(COMPACT_PREF, t.checked).catch(() => {}); return; }
-    save();
+    if (['logo', 'labels', 'closed', 'reading'].includes(t.name)) {
+      settings[t.name] = t.checked;
+      save(); applyLook(); loadSections();
+    }
+  });
+  // Show or hide the logo and names, the layout, and the photo's dim and blur.
+  function applyLook() {
+    const b = document.body;
+    b.classList.toggle('no-logo', !settings.logo);
+    b.classList.toggle('no-labels', !settings.labels);
+    b.dataset.layout = settings.layout;
+    b.style.setProperty('--photo-dim', String(settings.dim / 100));
+    b.style.setProperty('--photo-blur', `${settings.blur}px`);
+    tiles.hidden = settings.mode === 'hidden' || settings.layout === 'minimal';
+  }
+
+  // Open tabs, for "Switch to tab" results.
+  let openTabsList = [];
+  const refreshTabs = () => host.openTabs().then(t => { openTabsList = t || []; }).catch(() => {});
+  addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refreshTabs(); loadSections(); } });
+
+  // ---- sections: Recently closed and Reading list (off by default) ----
+  const secClosed = $('#sec-closed'), secReading = $('#sec-reading');
+  async function loadSections() {
+    const show = settings.layout !== 'minimal';
+    const closed = show && settings.closed ? await host.closed().catch(() => []) : [];
+    secClosed.querySelector('ul').innerHTML = closed.slice(0, 5).map(c => `<li><button type="button" data-restore="${c.id}" title="${esc(c.url)}">
+      <span class="lead">${favicon(c.url, c.title)}</span><span class="t">${esc(c.title || hostOf(c.url))}</span>
+      <small>${c.tabs > 1 ? `${c.tabs} tabs` : esc(hostOf(c.url))}</small></button></li>`).join('');
+    secClosed.hidden = !closed.length;
+    const reading = show && settings.reading ? await host.readingList().catch(() => []) : [];
+    secReading.querySelector('ul').innerHTML = reading.slice(0, 5).map(r => `<li><a href="${esc(r.url)}" title="${esc(r.url)}">
+      <span class="lead">${favicon(r.url, r.title)}</span><span class="t">${esc(r.title || hostOf(r.url))}</span><small>${esc(hostOf(r.url))}</small></a></li>`).join('');
+    secReading.hidden = !reading.length;
+  }
+  secClosed.addEventListener('click', e => {
+    const b = e.target.closest('[data-restore]');
+    if (b) { host.restore(+b.dataset.restore); setTimeout(loadSections, 500); }
   });
   function applyBg() {
-    document.body.dataset.bg = settings.bg || systemBg();
+    document.body.dataset.bg = resolveBg();
+    document.body.dataset.scheme = scheme();
     // Plain and photo backgrounds hide the glow, so it shouldn't draw at all.
     glow?.set({ active: !['plain', 'photo'].includes(document.body.dataset.bg) });
     renderTiles();
@@ -333,7 +422,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
       settings.bg = 'photo'; save(); applyBg(); syncPanel();
     } catch { toast('Helm couldn\'t open that image'); }
   });
-  matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (!settings.bg) applyBg(); syncPanel(); });
+  matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { applyBg(); syncPanel(); });
 
   // Helm's own prefs in Customize: the app icon, and the compact sidebar when
   // tabs are vertical.
@@ -460,27 +549,32 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
       opts = recent.slice(0, 5).map(r => ({ kind: 'recent', lead: ICON.clock, html: esc(r), value: r, removable: true }));
       foot = `<div class="foot"><span><kbd>${MOD} V</kbd>paste an image</span><span><kbd>Drop</kbd>files to search with them</span></div>`;
     } else {
+      // Open tabs come first, like the address bar; each row says what it does.
+      for (const t of openTabsList.filter(t => (t.title || '').toLowerCase().includes(ql) || hostOf(t.url).includes(ql)).slice(0, 3))
+        opts.push({ kind: 'tab', id: t.id, lead: favicon(t.url, t.title), html: boldMatch(t.title || hostOf(t.url), q), sub: esc(hostOf(t.url)), tag: 'Switch to tab', value: t.url });
       const n = calc(q);
-      if (n !== null) opts.push({ kind: 'calc', lead: ICON.calc, html: `<b>${n.toLocaleString()}</b>`, sub: `${esc(q)} =`, value: String(n) });
-      if (looksLikeUrl(q)) opts.push({ kind: 'url', lead: favicon(q), html: esc(q.replace(/^https?:\/\//, '')), sub: 'Open site', value: q });
+      if (n !== null) opts.push({ kind: 'calc', lead: ICON.calc, html: `<b>${n.toLocaleString()}</b>`, sub: `${esc(q)} =`, tag: 'Copy', value: String(n) });
+      if (looksLikeUrl(q)) opts.push({ kind: 'url', lead: favicon(q), html: esc(q.replace(/^https?:\/\//, '')), tag: 'Open', value: q });
       const imgs = atts.filter(a => a.kind === 'image').length;
-      opts.push({ kind: 'search', lead: ICON.search, html: esc(q), sub: imgs ? 'Google Lens with your image' : `${esc(engineName)} Search`, value: q });
+      opts.push({ kind: 'search', lead: ICON.search, html: esc(q), sub: imgs ? 'Google Lens with your image' : `${esc(engineName)}`, tag: 'Search', value: q });
       for (const r of recent) if (r.toLowerCase().startsWith(ql) && r.toLowerCase() !== ql)
-        opts.push({ kind: 'recent', lead: ICON.clock, html: boldRest(r, q), value: r, removable: true });
+        opts.push({ kind: 'recent', lead: ICON.clock, html: boldRest(r, q), tag: 'Search', value: r, removable: true });
       if (remote.q === q) {
         const shown = new Set([ql, ...recent.map(r => r.toLowerCase())]);
         for (const w of remote.words.slice(0, 4)) if (!shown.has(w.toLowerCase()) && shown.add(w.toLowerCase()))
-          opts.push({ kind: 'recent', lead: ICON.search, html: boldRest(w, q), value: w });
+          opts.push({ kind: 'recent', lead: ICON.search, html: boldRest(w, q), tag: 'Search', value: w });
         for (const h of remote.history.slice(0, 3))
-          opts.push({ kind: 'history', lead: favicon(h.url, h.title), html: boldMatch(h.title || hostOf(h.url), q), sub: esc(hostOf(h.url)), value: h.url });
+          opts.push({ kind: 'history', lead: favicon(h.url, h.title), html: boldMatch(h.title || hostOf(h.url), q), sub: esc(hostOf(h.url)), tag: 'Open', value: h.url });
       }
       opts = opts.slice(0, 8);
     }
     if (!opts.length) return closeSuggest();
-    sel = q ? Math.max(0, opts.findIndex(o => o.value === keep)) : -1;
+    // Enter keeps doing what you typed: the first row that isn't an open tab.
+    const kept = opts.findIndex(o => o.value === keep);
+    sel = q ? (kept >= 0 ? kept : Math.max(0, opts.findIndex(o => o.kind !== 'tab'))) : -1;
     suggest.innerHTML = head + opts.map((o, i) => `<div class="opt" role="option" id="opt-${i}" data-i="${i}" aria-selected="${i === sel}">
-      <span class="lead">${o.lead}</span><span class="t">${o.html}</span>${o.sub ? `<span class="s">${o.sub}</span>` : ''}
-      ${o.removable ? `<button type="button" class="rm" tabindex="-1" data-rm="${i}" aria-label="Remove ${esc(o.value)} from history">${ICON.x}</button>` : ''}</div>`).join('') + foot;
+      <span class="lead">${o.lead}</span><span class="t">${o.html}</span>${o.sub ? `<span class="s">${o.sub}</span>` : '<span class="s"></span>'}
+      ${o.tag ? `<span class="tag">${o.tag}</span>` : ''}${o.removable ? `<button type="button" class="rm" tabindex="-1" data-rm="${i}" aria-label="Remove ${esc(o.value)} from history">${ICON.x}</button>` : ''}</div>`).join('') + foot;
     suggest.hidden = false; box.classList.add('open');
     input.setAttribute('aria-expanded', 'true');
     sel >= 0 ? input.setAttribute('aria-activedescendant', `opt-${sel}`) : input.removeAttribute('aria-activedescendant');
@@ -506,6 +600,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   const toUrl = q => /^[a-z][\w+.-]*:/i.test(q) ? q : 'https://' + q;
   function act(o) {
     if (o.kind === 'calc') { navigator.clipboard?.writeText(o.value).catch(() => {}); return toast(`Copied ${o.value}`); }
+    if (o.kind === 'tab') { closeSuggest(); return host.switchTab(o.id); }
     if (o.kind === 'url' || o.kind === 'history') return fly(() => location.assign(toUrl(o.value)));
     if (o.kind === 'recent') { input.value = o.value; }
     go();
@@ -621,7 +716,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   } else {
     applyBg(); update(); syncPanel();
   }
-  loadMostVisited(); loadHelmPrefs();
+  applyLook(); loadMostVisited(); loadHelmPrefs(); loadSections(); refreshTabs();
   // Coming back to an old new tab: refresh what may have changed.
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadMostVisited(); });
   setTimeout(() => document.body.classList.add('settled'), 1600);

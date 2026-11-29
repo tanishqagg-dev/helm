@@ -57,6 +57,17 @@ export const history = (text = '', max = 20) => call('helmNtpHistory', String(te
 // Opens a URL (including chrome:// pages) in a new foreground tab.
 export const openTab = url => chrome.send('helmNtpOpenTab', [String(url)])
 
+// Open tabs in this profile ({ id, url, title }), and switching to one.
+export const openTabs = () => call('helmNtpOpenTabs')
+export const switchTab = id => chrome.send('helmNtpSwitchTab', [Number(id)])
+
+// Recently closed tabs and windows ({ id, url, title, tabs }), and restoring.
+export const closed = () => call('helmNtpClosed')
+export const restore = id => chrome.send('helmNtpRestore', [Number(id)])
+
+// Unread reading list items ({ url, title }).
+export const readingList = () => call('helmNtpReadingList')
+
 // Favicons come from the browser's own favicon service.
 export const favicon = (pageUrl, size = 32) =>
   `chrome://favicon2/?size=${size}&scaleFactor=${Math.max(1, Math.ceil(devicePixelRatio || 1))}x` +

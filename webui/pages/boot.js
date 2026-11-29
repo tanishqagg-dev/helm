@@ -6,7 +6,14 @@
   let saved = {}
   try { saved = JSON.parse(localStorage.getItem('helm-ntp:settings') || '{}') || {} } catch {}
   const light = matchMedia('(prefers-color-scheme: light)').matches
+  // "auto" (or nothing saved) follows the window: Aurora in dark, Paper in light.
   let bg = ['aurora', 'plain', 'paper', 'photo'].includes(saved.bg) ? saved.bg : (light ? 'paper' : 'aurora')
+  document.body.dataset.scheme = light ? 'light' : 'dark'
+  document.body.dataset.layout = ['leading', 'minimal'].includes(saved.layout) ? saved.layout : 'centred'
+  if (saved.logo === false) document.body.classList.add('no-logo')
+  if (saved.labels === false) document.body.classList.add('no-labels')
+  if (typeof saved.dim === 'number') document.body.style.setProperty('--photo-dim', String(saved.dim / 100))
+  if (typeof saved.blur === 'number') document.body.style.setProperty('--photo-blur', `${saved.blur}px`)
   if (bg === 'photo') {
     const preview = localStorage.getItem('helm-ntp:photo-preview')
     if (preview) document.body.style.setProperty('--photo', `url("${preview}")`)

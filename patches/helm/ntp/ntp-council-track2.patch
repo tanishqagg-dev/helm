@@ -1,0 +1,284 @@
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h
+@@ -56,6 +56,14 @@
+   void HandleSetPref(const base::ListValue& args);
+   void HandleOpenTab(const base::ListValue& args);
+   void HandleHistory(const base::ListValue& args);
++  // Open tabs (for "Switch to tab" results) and switching to one.
++  void HandleOpenTabs(const base::ListValue& args);
++  void HandleSwitchTab(const base::ListValue& args);
++  // The Recently closed section: list and restore.
++  void HandleClosed(const base::ListValue& args);
++  void HandleRestore(const base::ListValue& args);
++  // The Reading list section: unread items.
++  void HandleReadingList(const base::ListValue& args);
+ 
+   void OnHistory(std::string callback_id, history::QueryResults results);
+ 
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
+@@ -16,7 +16,19 @@
+ #include "chrome/browser/history/history_service_factory.h"
+ #include "chrome/browser/history/top_sites_factory.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/reading_list/reading_list_model_factory.h"
+ #include "chrome/browser/search_engines/template_url_service_factory.h"
++#include "chrome/browser/sessions/tab_restore_service_factory.h"
++#include "chrome/browser/ui/browser_live_tab_context.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "components/reading_list/core/reading_list_entry.h"
++#include "components/reading_list/core/reading_list_model.h"
++#include "components/sessions/core/tab_restore_service.h"
++#include "components/sessions/core/tab_restore_types.h"
++#include "components/tabs/public/tab_interface.h"
++#include "ui/base/base_window.h"
+ #include "chrome/common/pref_names.h"
+ #include "components/history/core/browser/history_service.h"
+ #include "components/history/core/browser/top_sites.h"
+@@ -129,6 +141,23 @@
+   web_ui()->RegisterMessageCallback(
+       "helmNtpHistory", base::BindRepeating(&HelmNewTabHandler::HandleHistory,
+                                             base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpOpenTabs", base::BindRepeating(&HelmNewTabHandler::HandleOpenTabs,
++                                             base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpSwitchTab",
++      base::BindRepeating(&HelmNewTabHandler::HandleSwitchTab,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpClosed", base::BindRepeating(&HelmNewTabHandler::HandleClosed,
++                                           base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpRestore", base::BindRepeating(&HelmNewTabHandler::HandleRestore,
++                                            base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpReadingList",
++      base::BindRepeating(&HelmNewTabHandler::HandleReadingList,
++                          base::Unretained(this)));
+ 
+ }
+ 
+@@ -396,4 +425,141 @@
+   }
+   ResolveJavascriptCallback(base::Value(callback_id),
+                             base::Value(std::move(list)));
++}
++
++// ---- Open tabs: "Switch to tab" results, like the address bar's.
++
++void HelmNewTabHandler::HandleOpenTabs(const base::ListValue& args) {
++  AllowJavascript();
++  base::ListValue list;
++  content::WebContents* self = web_ui()->GetWebContents();
++  ProfileBrowserCollection::GetForProfile(profile_)->ForEach(
++      [&](BrowserWindowInterface* browser) {
++        TabStripModel* model = browser->GetTabStripModel();
++        for (int i = 0; i < model->count() && list.size() < 200; ++i) {
++          content::WebContents* contents = model->GetWebContentsAt(i);
++          const GURL& url = contents->GetLastCommittedURL();
++          if (contents == self || !url.SchemeIsHTTPOrHTTPS()) {
++            continue;
++          }
++          list.Append(base::DictValue()
++                          .Set("id", model->GetTabAtIndex(i)
++                                         ->GetHandle()
++                                         .raw_value())
++                          .Set("url", url.spec())
++                          .Set("title", contents->GetTitle()));
++        }
++        return true;
++      });
++  ResolveJavascriptCallback(args[0], base::Value(std::move(list)));
++}
++
++void HelmNewTabHandler::HandleSwitchTab(const base::ListValue& args) {
++  if (args.empty() || !args[0].is_int()) {
++    return;
++  }
++  tabs::TabInterface* tab =
++      tabs::TabHandle(args[0].GetInt()).Get();
++  BrowserWindowInterface* browser =
++      tab ? tab->GetBrowserWindowInterface() : nullptr;
++  if (!browser || browser->GetProfile() != profile_) {
++    return;
++  }
++  TabStripModel* model = browser->GetTabStripModel();
++  const int index = model->GetIndexOfTab(tab);
++  if (index == TabStripModel::kNoTab) {
++    return;
++  }
++  model->ActivateTabAt(index);
++  if (ui::BaseWindow* window = browser->GetWindow()) {
++    window->Activate();
++  }
++  // This new tab page was only a way to get there: close it if it's empty.
++  content::WebContents* self = web_ui()->GetWebContents();
++  if (self->GetController().GetEntryCount() <= 1) {
++    self->ClosePage();
++  }
++}
++
++// ---- Recently closed: the newest tabs and windows, restored in one click.
++
++void HelmNewTabHandler::HandleClosed(const base::ListValue& args) {
++  AllowJavascript();
++  base::ListValue list;
++  if (sessions::TabRestoreService* service =
++          TabRestoreServiceFactory::GetForProfile(profile_)) {
++    for (const auto& entry : service->entries()) {
++      if (list.size() >= 5) {
++        break;
++      }
++      const sessions::tab_restore::Tab* tab = nullptr;
++      int count = 1;
++      if (entry->type == sessions::tab_restore::TAB) {
++        tab = static_cast<const sessions::tab_restore::Tab*>(entry.get());
++      } else if (entry->type == sessions::tab_restore::WINDOW) {
++        const auto* window =
++            static_cast<const sessions::tab_restore::Window*>(entry.get());
++        if (window->tabs.empty()) {
++          continue;
++        }
++        count = static_cast<int>(window->tabs.size());
++        tab = window->tabs[std::clamp(window->selected_tab_index, 0,
++                                      count - 1)]
++                  .get();
++      } else {
++        continue;
++      }
++      if (tab->navigations.empty()) {
++        continue;
++      }
++      const auto& nav = tab->navigations[tab->normalized_navigation_index()];
++      list.Append(base::DictValue()
++                      .Set("id", entry->id.id())
++                      .Set("url", nav.virtual_url().spec())
++                      .Set("title", nav.title())
++                      .Set("tabs", count));
++    }
++  }
++  ResolveJavascriptCallback(args[0], base::Value(std::move(list)));
+ }
++
++void HelmNewTabHandler::HandleRestore(const base::ListValue& args) {
++  if (args.empty() || !args[0].is_int()) {
++    return;
++  }
++  sessions::TabRestoreService* service =
++      TabRestoreServiceFactory::GetForProfile(profile_);
++  sessions::LiveTabContext* context =
++      BrowserLiveTabContext::FindContextForWebContents(
++          web_ui()->GetWebContents());
++  if (!service || !context) {
++    return;
++  }
++  service->RestoreEntryById(context,
++                            SessionID::FromSerializedValue(args[0].GetInt()),
++                            WindowOpenDisposition::kNewForegroundTab);
++}
++
++// ---- Reading list: what you saved and haven't read.
++
++void HelmNewTabHandler::HandleReadingList(const base::ListValue& args) {
++  AllowJavascript();
++  base::ListValue list;
++  ReadingListModel* model =
++      ReadingListModelFactory::GetForBrowserContext(profile_);
++  if (model && model->loaded()) {
++    for (const GURL& url : model->GetKeys()) {
++      scoped_refptr<const ReadingListEntry> entry = model->GetEntryByURL(url);
++      if (!entry || entry->IsRead()) {
++        continue;
++      }
++      list.Append(base::DictValue()
++                      .Set("url", entry->URL().spec())
++                      .Set("title", entry->Title()));
++      if (list.size() >= 5) {
++        break;
++      }
++    }
++  }
++  ResolveJavascriptCallback(args[0], base::Value(std::move(list)));
++}
+--- a/chrome/browser/ui/webui/BUILD.gn
++++ b/chrome/browser/ui/webui/BUILD.gn
+@@ -768,6 +768,11 @@
+     "//content/public/browser",
+   ]
+   deps = [
++    "//chrome/browser/ui/browser_window",
++    "//chrome/browser/ui/tabs:tab_strip",
++    "//components/reading_list/core",
++    "//components/sessions",
++    "//components/tabs:public",
+     ":theme_source",
+     "//base",
+     "//chrome/browser/history",
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -165,7 +165,7 @@
+     {
+       pref: 'helium.browser.vertical_right_aligned',
+       label: 'Sidebar',
+-      sub: 'Which side of the window the sidebar sits on',
++      sub: '',
+       fallback: 0,
+       bool: true,
+       choices: [
+@@ -301,6 +301,12 @@
+ 
+   protected currentAccent_(): string {
+     return prefToHex(this.userColorPref_?.value ?? 0);
++  }
++
++  // The current colour's name, shown under "Accent colour".
++  protected accentName_(): string {
++    const hex = this.currentAccent_();
++    return this.accents_.find(a => a.hex === hex)?.name ?? `Custom (${hex})`;
+   }
+ 
+   protected isAccent_(hex: string): boolean {
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -11,7 +11,7 @@
+   return html`<!--_html_template_start_-->
+ <settings-section page-title="Make Helm yours">
+   <div class="look-row first">
+-    <div class="look-label">Mode<small>Light, dark, or follow your Mac</small></div>
++    <div class="look-label">Mode</div>
+     <div class="segmented" role="radiogroup" aria-label="Mode">
+       ${this.schemes_.map(s => html`
+         <button role="radio" aria-checked="${this.isScheme_(s.value)}"
+@@ -22,7 +22,7 @@
+   </div>
+ 
+   <div class="look-row column">
+-    <div class="look-label">Accent colour<small>Recolours tabs, the toolbar, menus and pages like this one</small></div>
++    <div class="look-label">Accent colour<small>${this.accentName_()}</small></div>
+     <div class="accents" role="radiogroup" aria-label="Accent colour">
+       ${this.accents_.map(a => html`
+         <button class="accent ${a.hex ? '' : 'default'}" role="radio"
+@@ -31,9 +31,9 @@
+             style="--swatch: ${a.hex || 'transparent'}"
+             @click="${this.onAccentClick_}"></button>`)}
+       <label class="accent custom ${this.isCustomAccent_() ? 'on' : ''}"
+-          title="Any colour"
++          title="Custom colour"
+           style="--swatch: ${this.isCustomAccent_() ? this.currentAccent_() : 'transparent'}">
+-        <input type="color" aria-label="Pick any colour"
++        <input type="color" aria-label="Custom colour"
+             .value="${this.currentAccent_() || '#3d5afe'}"
+             @change="${this.onCustomAccentChange_}">
+       </label>
+@@ -109,7 +109,7 @@
+   </div>
+   ${this.lookRows_.map(row => html`
+     <div class="look-row">
+-      <div class="look-label">${row.label}<small>${row.sub}</small></div>
++      <div class="look-label">${row.label}${row.sub ? html`<small>${row.sub}</small>` : ''}</div>
+       <div class="segmented" role="radiogroup" aria-label="${row.label}">
+         ${row.choices.map(c => html`
+           <button role="radio" aria-checked="${this.isLook_(row, c.value)}"

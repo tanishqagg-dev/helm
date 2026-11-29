@@ -13,8 +13,9 @@
   --accent: #8ea4ff; --shadow: rgb(0 0 0 / .55);
   color-scheme: dark;
 }
-body[data-bg="plain"] { --bg: #18181b; --surface: #222227; --tile-ic: #26262c; --card: #202025; --panel: #222227; }
-body[data-bg="paper"] {
+body[data-bg="plain"] { --bg: color-mix(in oklch, var(--color-sys-primary, #8ea4ff) 7%, #141417); --surface: #222227; --tile-ic: #26262c; --card: #202025; --panel: #222227; }
+body[data-scheme="light"][data-bg="plain"] { --bg: color-mix(in oklch, var(--color-sys-primary, #8ea4ff) 9%, #f6f5f2); }
+body[data-bg="paper"], body[data-scheme="light"]:is([data-bg="aurora"], [data-bg="plain"]) {
   --bg: #f7f5f0; --text: #17171a; --text-2: rgb(23 23 26 / .78); --dim: rgb(23 23 26 / .56); --faint: rgb(23 23 26 / .38);
   --hair: rgb(0 0 0 / .1); --hair-2: rgb(0 0 0 / .18);
   --surface: #fff; --row: rgb(0 0 0 / .05); --panel: #fff;
@@ -95,7 +96,7 @@ body.dragging .aurora { height: calc(60vh + 70px); }
 .tool:hover { background: var(--btn); color: var(--text); }
 .tool .ico { width: 19px; height: 19px; }
 .send { width: 0; height: 34px; margin-left: 0; border-radius: 50%; display: grid; place-items: center; flex: none; overflow: hidden;
-  background: var(--text); color: var(--bg); opacity: 0; transform: scale(.5); pointer-events: none;
+  background: color-mix(in srgb, var(--color-sys-primary, var(--accent)) 22%, transparent); color: var(--text); opacity: 0; transform: scale(.5); pointer-events: none;
   transition: width .3s var(--ease), margin .3s var(--ease), opacity .2s, transform .35s var(--spring); }
 .send .ico { width: 17px; height: 17px; stroke-width: 2.3; }
 .send.ready { width: 34px; margin-left: 4px; opacity: 1; transform: none; pointer-events: auto; }
@@ -253,7 +254,9 @@ img.fav { width: 24px; height: 24px; border-radius: 4px; }
 
 /* ---- Helm: your own photo as the background ---- */
 .photo { position: fixed; inset: 0; z-index: 0; background: center / cover no-repeat var(--photo, none); opacity: 0; transition: opacity .4s var(--ease); }
-.photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgb(0 0 0 / .38), rgb(0 0 0 / .22) 45%, rgb(0 0 0 / .45)); }
+/* Blur scales the photo a touch so its edges stay covered; Dim is 0-60%. */
+.photo.blurred, body[data-bg="photo"] .photo { filter: blur(var(--photo-blur, 0px)); transform: scale(calc(1 + var(--photo-blur, 0px) / 400px)); }
+.photo::after { content: ""; position: absolute; inset: 0; background: rgb(0 0 0 / var(--photo-dim, .25)); }
 body[data-bg="photo"] .photo { opacity: 1; }
 body[data-bg="photo"] .aurora { opacity: 0; }
 body[data-bg="photo"] { --bg: #0b0b0d; }
@@ -262,3 +265,71 @@ body[data-bg="photo"] .logo, body[data-bg="photo"] .tile .name { text-shadow: 0 
 .pv.pv-photo { display: grid; place-items: center; color: var(--dim); background: var(--photo, var(--btn)) center / cover no-repeat; }
 body.has-photo .pv.pv-photo svg { display: none; }
 .photo-acts { display: flex; gap: 8px; margin-top: 10px; }
+
+/* ---- Customise, UI council track 2 ---- */
+/* Automatic: half of each look. */
+.pv.pv-auto { background: linear-gradient(135deg, #0b0b0d 0 50%, #f7f5f0 50%); }
+/* Aurora and Plain previews take the window colour. */
+.pv.pv-aurora { background: radial-gradient(130% 75% at 50% 125%, var(--color-sys-primary, #8ea4ff) 0%, color-mix(in oklch, var(--color-sys-primary, #8ea4ff) 55%, transparent) 40%, transparent 78%), #0b0b0d; }
+.pv.pv-plain { background: color-mix(in oklch, var(--color-sys-primary, #8ea4ff) 7%, #141417); }
+.swatches { grid-template-columns: repeat(3, 1fr); }
+
+/* Aurora follows the window colour: the glow keeps its light and shape and
+   takes the accent's hue (Graphite gives a soft blue-grey, never a fixed
+   violet). Same mask as the canvas, so nothing outside the glow is tinted. */
+.aurora::after { content: ""; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color;
+  background: var(--color-sys-primary, #8ea4ff);
+  -webkit-mask-image: radial-gradient(70% 100% at 50% 100%, #000 30%, rgb(0 0 0 / .5) 62%, transparent 100%);
+          mask-image: radial-gradient(70% 100% at 50% 100%, #000 30%, rgb(0 0 0 / .5) 62%, transparent 100%); }
+body[data-scheme="light"][data-bg="aurora"] .aurora { opacity: .5; mix-blend-mode: multiply; height: calc(30vh + 70px); }
+
+/* Segmented choices in the panel. */
+.seg { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--btn); }
+.seg button { flex: 1; height: 32px; border-radius: 9px; font-size: 13px; color: var(--text-2); }
+.seg button:hover { color: var(--text); }
+.seg button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px var(--shadow), inset 0 0 0 1px var(--hair); }
+.panel .seg + .opts, .panel .opts + .seg, .tile-opts > * + * { margin-top: 8px; }
+.tile-opts { margin-top: 8px; }
+.tile-opts[hidden], .photo-tune[hidden], .hint[hidden] { display: none; }
+.photo-tune { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.range { display: flex; align-items: center; gap: 12px; padding: 0 10px; font-size: 14px; }
+.range input { flex: 1; accent-color: var(--color-sys-primary, var(--accent)); }
+.range output { width: 36px; text-align: right; font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.panel .hint { margin: 6px 10px 0; font-size: 12px; line-height: 1.4; color: var(--dim); }
+
+/* Photos: the search field keeps its contrast on any picture. */
+body[data-bg="photo"] .box { background: color-mix(in srgb, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.3); backdrop-filter: blur(20px) saturate(1.3); }
+
+/* Show the Helm logo: off closes the gap. Show names: off makes tiles icons only. */
+body.no-logo .logo { display: none; }
+body.no-labels .tile .name { display: none; }
+body.no-labels .tile { height: 68px; }
+
+/* Layout: Centred (default), Leading, Search only. */
+body[data-layout="leading"] .page { align-items: flex-start; padding-left: max(40px, 9vw); }
+body[data-layout="leading"] .tiles { justify-content: flex-start; }
+body[data-layout="leading"] .sections { align-self: flex-start; }
+body[data-layout="minimal"] .logo, body[data-layout="minimal"] .tiles, body[data-layout="minimal"] .sections { display: none; }
+
+/* Reordering your own shortcuts. */
+.tile[draggable="true"] { cursor: grab; }
+.tile.dragging { opacity: .4; }
+
+/* Sections: Recently closed and Reading list. */
+.sections { display: flex; flex-direction: column; gap: 18px; width: min(552px, 92vw); margin-top: 28px; }
+.sections:not(:has(.sec:not([hidden]))) { display: none; }
+.sec h2 { margin: 0 0 6px 10px; font-size: 12px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--dim); }
+.sec ul { list-style: none; margin: 0; padding: 0; }
+.sec li > :is(a, button) { width: 100%; height: 38px; display: flex; align-items: center; gap: 12px; padding: 0 10px; border-radius: 10px;
+  font-size: 14px; color: var(--text); text-align: left; text-decoration: none; }
+.sec li > :is(a, button):hover, .sec li > :is(a, button):focus-visible { background: var(--row); }
+.sec .lead { width: 16px; height: 16px; display: grid; place-items: center; flex: none; }
+.sec .lead .fav { width: 16px; height: 16px; }
+.sec .t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sec small { margin-left: auto; flex: none; font-size: 12.5px; color: var(--dim); }
+
+/* Results say what they do: Switch to tab, Open, Search. */
+.opt .s:empty { display: none; }
+.opt .tag { margin-left: auto; flex: none; padding-left: 12px; font-size: 12px; color: var(--faint); }
+.opt[aria-selected="true"] .tag { color: var(--dim); }
