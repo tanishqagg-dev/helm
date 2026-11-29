@@ -147,5 +147,19 @@
    }
   },
   "note": "Energy Saver forced on: every frame sink capped at 30 fps, V8 battery-saver mode"
+ },
+ "helium+cadl": {
+  "browser": "helium",
+  "switches": [
+   "--enable-features=CADisplayLinkInGpu"
+  ],
+  "note": "bisect: only CADisplayLinkInGpu"
+ },
+ "helium+gpu-cadl": {
+  "browser": "helium",
+  "switches": [
+   "--enable-features=IncreasedCmdBufferParseSlice,DrawQuadSplitLimit:num_of_splits/8,InvalidateResourcesOnSizeChange,ResourcePoolPreferExactSizeReuse,SkiaGraphiteDrawListLayer,SkiaGraphiteSmallPathAtlas:min_path_size_for_msaa/32,SkipPostTaskForCallbacks,OnlyUseWindowResizeHelperOnResize,GpuPersistentCacheMetadata:preload_count/50"
+  ],
+  "note": "bisect: GPU bundle without CADisplayLinkInGpu"
  }
 }

@@ -205,11 +205,26 @@ def load_avg():
     return os.getloadavg()
 
 
+_cg = C.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+_cg.CGMainDisplayID.restype = C.c_uint32
+_cg.CGDisplayIsAsleep.argtypes = [C.c_uint32]
+_cg.CGDisplayIsAsleep.restype = C.c_bool
+
+
+def screen_state():
+    """macOS stops compositing app windows while the screen is locked or the display is
+    asleep: pages stop painting, rAF stops, and paint-based benchmarks hang or lie."""
+    locked = "<true/>" in subprocess.run(
+        ["/usr/sbin/ioreg", "-n", "Root", "-d1", "-a"], capture_output=True, text=True
+    ).stdout.split("IOConsoleLocked", 1)[-1][:40]
+    return {"locked": locked, "display_asleep": bool(_cg.CGDisplayIsAsleep(_cg.CGMainDisplayID()))}
+
+
 def host_snapshot():
     pressure = subprocess.run(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"],
                               capture_output=True, text=True).stdout.strip()
     return {"load": [round(x, 2) for x in os.getloadavg()], "pressure": int(pressure or 0),
-            "t": time.time()}
+            "t": time.time(), **screen_state()}
 
 
 def wait_quiet(max_load=None, timeout=900, log=print):

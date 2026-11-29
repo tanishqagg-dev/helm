@@ -1,0 +1,329 @@
+{
+ "round": 0,
+ "tabs": 4,
+ "pages": [
+  {
+   "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+   "title": "History of the internet - Wikipedia",
+   "readyState": "complete",
+   "visibility": "visible",
+   "timeOrigin": 1795893462395.7,
+   "clockOffset": -21847937,
+   "fcp": 348,
+   "lcp": 348,
+   "responseStart": 83.30000001192093,
+   "dcl": 461,
+   "load": 493.40000000596046,
+   "status": 200,
+   "resources": 44,
+   "transfer": 872190,
+   "textLength": 156371,
+   "requested": "https://en.wikipedia.org/wiki/History_of_the_Internet"
+  },
+  {
+   "url": "https://github.com/torvalds/linux",
+   "title": "GitHub - torvalds/linux: Linux kernel source tree \u00b7 GitHub",
+   "readyState": "complete",
+   "visibility": "hidden",
+   "timeOrigin": 1795893462956.8,
+   "clockOffset": -21856782.900146484,
+   "fcp": null,
+   "lcp": null,
+   "responseStart": 49.900000005960464,
+   "dcl": 498.5,
+   "load": 669.5,
+   "status": 200,
+   "resources": 123,
+   "transfer": 1955376,
+   "textLength": 10133,
+   "requested": "https://github.com/torvalds/linux"
+  },
+  {
+   "error": "Runtime.evaluate timed out",
+   "requested": "https://www.theguardian.com/international"
+  },
+  {
+   "url": "https://edition.cnn.com/",
+   "title": "Breaking News, Latest News and Videos | CNN",
+   "readyState": "complete",
+   "visibility": "hidden",
+   "timeOrigin": 1795893463008.2,
+   "clockOffset": -21876815.800048828,
+   "fcp": null,
+   "lcp": null,
+   "responseStart": 58.5,
+   "dcl": 907.5,
+   "load": 49992.90000000596,
+   "status": 200,
+   "resources": 98,
+   "transfer": 1758099,
+   "textLength": 11593,
+   "requested": "https://edition.cnn.com/"
+  }
+ ],
+ "windows": {
+  "early": {
+   "seconds": 10,
+   "total": {
+    "cpu_ms": 990.0959166666646,
+    "interrupt_wakeups": 1600,
+    "idle_wakeups": 0,
+    "energy_j": 0.31580107200000007
+   },
+   "rate": {
+    "cpu_pct": 9.900959166666647,
+    "wakeups_per_s": 160.0,
+    "power_mw": 31.580107200000004
+   },
+   "by_kind": {
+    "browser": {
+     "cpu_ms": 32.09279166666603,
+     "interrupt_wakeups": 21,
+     "idle_wakeups": 0,
+     "energy_j": 0.010617735
+    },
+    "gpu": {
+     "cpu_ms": 659.9932499999991,
+     "interrupt_wakeups": 1146,
+     "idle_wakeups": 0,
+     "energy_j": 0.210128063
+    },
+    "utility:NetworkService": {
+     "cpu_ms": 8.118958333333254,
+     "interrupt_wakeups": 13,
+     "idle_wakeups": 0,
+     "energy_j": 0.002596598
+    },
+    "utility:StorageService": {
+     "cpu_ms": 0.8023333333333432,
+     "interrupt_wakeups": 5,
+     "idle_wakeups": 0,
+     "energy_j": 0.000275086
+    },
+    "renderer": {
+     "cpu_ms": 281.2210833333331,
+     "interrupt_wakeups": 310,
+     "idle_wakeups": 0,
+     "energy_j": 0.089204748
+    },
+    "extension": {
+     "cpu_ms": 3.3636666666665076,
+     "interrupt_wakeups": 8,
+     "idle_wakeups": 0,
+     "energy_j": 0.001146475
+    },
+    "utility:AudioService": {
+     "cpu_ms": 4.503833333333343,
+     "interrupt_wakeups": 97,
+     "idle_wakeups": 0,
+     "energy_j": 0.001832367
+    }
+   },
+   "memory": {
+    "bytes": 1068813656,
+    "by_kind": {
+     "browser": 117868272,
+     "gpu": 316097952,
+     "utility:NetworkService": 13796480,
+     "utility:StorageService": 9454672,
+     "renderer": 528051504,
+     "extension": 75449976,
+     "utility:AudioService": 8094800
+    },
+    "counts": {
+     "browser": 1,
+     "gpu": 1,
+     "utility:NetworkService": 1,
+     "utility:StorageService": 1,
+     "renderer": 7,
+     "extension": 1,
+     "utility:AudioService": 1
+    },
+    "pressure": 2,
+    "samples": [
+     1020611928,
+     1068813656,
+     1072909656
+    ]
+   }
+  },
+  "late": {
+   "seconds": 10,
+   "total": {
+    "cpu_ms": 1459.1467500000012,
+    "interrupt_wakeups": 1925,
+    "idle_wakeups": 0,
+    "energy_j": 0.47462916300000013
+   },
+   "rate": {
+    "cpu_pct": 14.591467500000013,
+    "wakeups_per_s": 192.5,
+    "power_mw": 47.46291630000001
+   },
+   "by_kind": {
+    "browser": {
+     "cpu_ms": 103.35470833333397,
+     "interrupt_wakeups": 57,
+     "idle_wakeups": 0,
+     "energy_j": 0.041161478
+    },
+    "gpu": {
+     "cpu_ms": 625.6039583333339,
+     "interrupt_wakeups": 1258,
+     "idle_wakeups": 0,
+     "energy_j": 0.212595356
+    },
+    "utility:NetworkService": {
+     "cpu_ms": 22.150791666666745,
+     "interrupt_wakeups": 11,
+     "idle_wakeups": 0,
+     "energy_j": 0.009192572
+    },
+    "utility:StorageService": {
+     "cpu_ms": 0.9542916666666716,
+     "interrupt_wakeups": 3,
+     "idle_wakeups": 0,
+     "energy_j": 0.000345068
+    },
+    "renderer": {
+     "cpu_ms": 687.0313749999998,
+     "interrupt_wakeups": 490,
+     "idle_wakeups": 0,
+     "energy_j": 0.20303605300000002
+    },
+    "extension": {
+     "cpu_ms": 15.228666666666745,
+     "interrupt_wakeups": 8,
+     "idle_wakeups": 0,
+     "energy_j": 0.006465781
+    },
+    "utility:AudioService": {
+     "cpu_ms": 4.822958333333343,
+     "interrupt_wakeups": 98,
+     "idle_wakeups": 0,
+     "energy_j": 0.001832855
+    }
+   },
+   "memory": {
+    "bytes": 1022299480,
+    "by_kind": {
+     "browser": 110184176,
+     "gpu": 314213792,
+     "utility:NetworkService": 13649024,
+     "utility:StorageService": 9421904,
+     "renderer": 491089200,
+     "extension": 75646584,
+     "utility:AudioService": 8094800
+    },
+    "counts": {
+     "browser": 1,
+     "gpu": 1,
+     "utility:NetworkService": 1,
+     "utility:StorageService": 1,
+     "renderer": 7,
+     "extension": 1,
+     "utility:AudioService": 1
+    },
+    "pressure": 2,
+    "samples": [
+     1022283096,
+     1022299480,
+     1022938456
+    ]
+   }
+  }
+ },
+ "switches": [],
+ "switch_histograms": {
+  "Browser.Tabs.TabShowReason.BothTabSwitchingAndBfcache": {
+   "count": 4,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3": {
+   "count": 4,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.FrozenState.Loaded_Unfrozen": {
+   "count": 3,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.FrozenState.NotLoaded": {
+   "count": 1,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.NoSavedFrames_Loaded": {
+   "count": 2,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.NoSavedFrames_NotLoaded": {
+   "count": 1,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.WithSavedFrames": {
+   "count": 1,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TotalSwitchDuration3": {
+   "count": 4,
+   "mean": 201.25
+  },
+  "Browser.Tabs.TotalSwitchDuration3.FrozenState.Loaded_Unfrozen": {
+   "count": 3,
+   "mean": 247.0
+  },
+  "Browser.Tabs.TotalSwitchDuration3.FrozenState.NotLoaded": {
+   "count": 1,
+   "mean": 64.0
+  },
+  "Browser.Tabs.TotalSwitchDuration3.NoSavedFrames_Loaded": {
+   "count": 2,
+   "mean": 341.5
+  },
+  "Browser.Tabs.TotalSwitchDuration3.NoSavedFrames_NotLoaded": {
+   "count": 1,
+   "mean": 64.0
+  },
+  "Browser.Tabs.TotalSwitchDuration3.WithSavedFrames": {
+   "count": 1,
+   "mean": 58.0
+  }
+ },
+ "lifecycle": [],
+ "host_before": {
+  "load": [
+   157.24,
+   91.73,
+   49.03
+  ],
+  "pressure": 2,
+  "t": 1795893445.7520268
+ },
+ "host_after": {
+  "load": [
+   137.57,
+   117.73,
+   66.41
+  ],
+  "pressure": 2,
+  "t": 1795893581.6833549,
+  "build": "41780 00:49:23 browser chat out/Default"
+ },
+ "variant": "helium",
+ "browser": "helium",
+ "prefs": null,
+ "app_version": "0.22.4.1",
+ "product": "Chrome/158.0.8127.88",
+ "metrics": {
+  "early_cpu_pct": 9.900959166666647,
+  "early_wakeups_per_s": 160.0,
+  "early_power_mw": 31.580107200000004,
+  "early_memory_mb": 1019.3001327514648,
+  "late_cpu_pct": 14.591467500000013,
+  "late_wakeups_per_s": 192.5,
+  "late_power_mw": 47.46291630000001,
+  "late_memory_mb": 974.9407577514648,
+  "frozen_tabs": 0,
+  "tab_switch_ms": 201.25
+ },
+ "tag": "adhoc"
+}

@@ -1,0 +1,65 @@
+{
+ "round": 1,
+ "result": null,
+ "elapsed_s": 180.1209288749999,
+ "cpu_ms": {
+  "browser": 345.4535,
+  "gpu": 290.079375,
+  "utility": 80.07941666666667,
+  "renderer": 310.13183333333336,
+  "extension": 90.184625
+ },
+ "load_during": [
+  14.95556640625,
+  14.63525390625,
+  14.001953125,
+  13.46630859375,
+  13.40673828125,
+  13.33740234375,
+  13.13134765625,
+  13.51123046875,
+  13.125,
+  12.89697265625,
+  12.99853515625,
+  13.01123046875,
+  12.5478515625,
+  12.001953125,
+  12.08740234375,
+  11.84619140625,
+  11.96875,
+  11.51220703125
+ ],
+ "host_before": {
+  "load": [
+   13.93,
+   14.05,
+   13.72
+  ],
+  "pressure": 2,
+  "t": 1795916252.2769349
+ },
+ "host_after": {
+  "load": [
+   11.51,
+   13.13,
+   13.42
+  ],
+  "pressure": 2,
+  "t": 1795916441.872469,
+  "build": null,
+  "own_build": "52484 04:54:17 Helm speed out/Release"
+ },
+ "variant": "helium+gpu-cadl",
+ "browser": "helium",
+ "switches": [
+  "--enable-features=IncreasedCmdBufferParseSlice,DrawQuadSplitLimit:num_of_splits/8,InvalidateResourcesOnSizeChange,ResourcePoolPreferExactSizeReuse,SkiaGraphiteDrawListLayer,SkiaGraphiteSmallPathAtlas:min_path_size_for_msaa/32,SkipPostTaskForCallbacks,OnlyUseWindowResizeHelperOnResize,GpuPersistentCacheMetadata:preload_count/50"
+ ],
+ "prefs": null,
+ "app_version": "0.22.4.1",
+ "product": "Chrome/158.0.8127.88",
+ "metrics": {
+  "score": null,
+  "load_mean": 13.024549696180555
+ },
+ "tag": "gpubisect"
+}

@@ -152,6 +152,26 @@ it's **not shipped as a default**. The shippable form is a Helm policy that caps
 is using the browser (no input for a few seconds, no media playing) and lifts the cap on the next
 input. That needs the user's decision on the trade-off and a Helm patch; the 42% above is its ceiling.
 
+## Candidate 4: the Finch GPU sub-bundle alone (campaign `gpubundle`, 2026-11-29)
+
+I tested it because the full Finch bundle had hinted at −42% idle power, and the power sub-bundle
+alone showed nothing. The bundle has 10 features, including `CADisplayLinkInGpu`, Graphite draw-list
+layers and command-buffer slicing. Clean runs: Helium 7.0%, 8.3% and 9.6% idle CPU at 6 to 8 min
+(43 to 52 mW); GPU bundle 7.0% and 7.2% (43 mW). No clear effect. **Not shipped.** It's also the
+likely source of the full bundle's Speedometer hangs. I couldn't isolate that, because the bisect
+ran into a locked screen (next section).
+
+## Lesson: a locked screen invalidates paint-based numbers
+
+At about 05:24 on 2026-11-29 the Mac locked its screen (display sleep after 120 minutes with
+nobody at it). macOS stops compositing app windows then: pages stop painting, `requestAnimationFrame`
+stops, and every Speedometer run hung, plain Helium included. Idle GPU work dropped for reasons that
+have nothing to do with the browser. Those runs are in `results/speed-invalid/screen-locked-2026-11-29/`
+and aren't used anywhere. Every run now waits for an unlocked, awake screen
+(`hb.screen_state()`: `IOConsoleLocked`, `CGDisplayIsAsleep`) and records the screen state. All the
+campaigns above ran before 05:24 with the display on (`pmset -g log` shows no display events
+between 18:00 and 05:24).
+
 # Part 2. Helium memory flags: what actually saves RAM (2026-11-27/28)
 
 Measured 2026-11-27/28 for Helm's built-in defaults. Raw JSON for every run is in `results/`; `analyze.py` regenerates every table below from it (`results/summary-main.json`).

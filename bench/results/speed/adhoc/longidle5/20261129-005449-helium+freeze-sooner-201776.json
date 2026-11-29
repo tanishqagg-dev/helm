@@ -1,0 +1,353 @@
+{
+ "round": 0,
+ "tabs": 5,
+ "pages": [
+  {
+   "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+   "title": "History of the internet - Wikipedia",
+   "readyState": "complete",
+   "visibility": "visible",
+   "timeOrigin": 1795893717667.1,
+   "clockOffset": -22071497.900146484,
+   "fcp": 476,
+   "lcp": 476,
+   "responseStart": 101.39999997615814,
+   "dcl": 527.0999999940395,
+   "load": 603.6999999880791,
+   "status": 200,
+   "resources": 44,
+   "transfer": 872190,
+   "textLength": 156371,
+   "requested": "https://en.wikipedia.org/wiki/History_of_the_Internet"
+  },
+  {
+   "url": "https://github.com/torvalds/linux",
+   "title": "GitHub - torvalds/linux: Linux kernel source tree \u00b7 GitHub",
+   "readyState": "complete",
+   "visibility": "hidden",
+   "timeOrigin": 1795893718362.4,
+   "clockOffset": -22079782,
+   "fcp": null,
+   "lcp": null,
+   "responseStart": 50.69999998807907,
+   "dcl": 983.6999999880791,
+   "load": 4091.5999999940395,
+   "status": 200,
+   "resources": 122,
+   "transfer": 1955376,
+   "textLength": 10133,
+   "requested": "https://github.com/torvalds/linux"
+  },
+  {
+   "error": "Runtime.evaluate timed out",
+   "requested": "https://www.theguardian.com/international"
+  },
+  {
+   "error": "Runtime.evaluate timed out",
+   "requested": "https://edition.cnn.com/"
+  },
+  {
+   "error": "Runtime.evaluate timed out",
+   "requested": "https://www.reddit.com/r/programming/"
+  }
+ ],
+ "windows": {
+  "early": {
+   "seconds": 10,
+   "total": {
+    "cpu_ms": 1477.2756250000002,
+    "interrupt_wakeups": 1711,
+    "idle_wakeups": 0,
+    "energy_j": 0.4098412819999999
+   },
+   "rate": {
+    "cpu_pct": 14.772756250000002,
+    "wakeups_per_s": 171.1,
+    "power_mw": 40.984128199999994
+   },
+   "by_kind": {
+    "browser": {
+     "cpu_ms": 72.54729166666603,
+     "interrupt_wakeups": 33,
+     "idle_wakeups": 0,
+     "energy_j": 0.024064933
+    },
+    "gpu": {
+     "cpu_ms": 713.105708333334,
+     "interrupt_wakeups": 1133,
+     "idle_wakeups": 0,
+     "energy_j": 0.214691251
+    },
+    "utility:NetworkService": {
+     "cpu_ms": 9.4765,
+     "interrupt_wakeups": 21,
+     "idle_wakeups": 0,
+     "energy_j": 0.002744552
+    },
+    "utility:StorageService": {
+     "cpu_ms": 1.4687916666666567,
+     "interrupt_wakeups": 6,
+     "idle_wakeups": 0,
+     "energy_j": 0.000361179
+    },
+    "renderer": {
+     "cpu_ms": 665.120291666667,
+     "interrupt_wakeups": 405,
+     "idle_wakeups": 0,
+     "energy_j": 0.1635839
+    },
+    "extension": {
+     "cpu_ms": 10.465458333333492,
+     "interrupt_wakeups": 10,
+     "idle_wakeups": 0,
+     "energy_j": 0.002377069
+    },
+    "utility:AudioService": {
+     "cpu_ms": 5.091583333333343,
+     "interrupt_wakeups": 103,
+     "idle_wakeups": 0,
+     "energy_j": 0.002018398
+    }
+   },
+   "memory": {
+    "bytes": 1285904536,
+    "by_kind": {
+     "browser": 116606752,
+     "gpu": 355698056,
+     "utility:NetworkService": 14845056,
+     "utility:StorageService": 9667640,
+     "renderer": 703903928,
+     "extension": 77055560,
+     "utility:AudioService": 8127544
+    },
+    "counts": {
+     "browser": 1,
+     "gpu": 1,
+     "utility:NetworkService": 1,
+     "utility:StorageService": 1,
+     "renderer": 9,
+     "extension": 1,
+     "utility:AudioService": 1
+    },
+    "pressure": 2,
+    "samples": [
+     1272404120,
+     1285904536,
+     1286051992
+    ]
+   }
+  },
+  "late": {
+   "seconds": 10,
+   "total": {
+    "cpu_ms": 1153.1687916666679,
+    "interrupt_wakeups": 1545,
+    "idle_wakeups": 0,
+    "energy_j": 0.320691335
+   },
+   "rate": {
+    "cpu_pct": 11.531687916666678,
+    "wakeups_per_s": 154.5,
+    "power_mw": 32.0691335
+   },
+   "by_kind": {
+    "browser": {
+     "cpu_ms": 17.975666666666985,
+     "interrupt_wakeups": 15,
+     "idle_wakeups": 0,
+     "energy_j": 0.004894324
+    },
+    "gpu": {
+     "cpu_ms": 723.858708333334,
+     "interrupt_wakeups": 1111,
+     "idle_wakeups": 0,
+     "energy_j": 0.206858867
+    },
+    "utility:NetworkService": {
+     "cpu_ms": 2.9395,
+     "interrupt_wakeups": 5,
+     "idle_wakeups": 0,
+     "energy_j": 0.000917298
+    },
+    "utility:StorageService": {
+     "cpu_ms": 1.6959583333333432,
+     "interrupt_wakeups": 4,
+     "idle_wakeups": 0,
+     "energy_j": 0.000563386
+    },
+    "renderer": {
+     "cpu_ms": 401.4959166666669,
+     "interrupt_wakeups": 305,
+     "idle_wakeups": 0,
+     "energy_j": 0.10539244900000001
+    },
+    "extension": {
+     "cpu_ms": 0.09591666666674614,
+     "interrupt_wakeups": 1,
+     "idle_wakeups": 0,
+     "energy_j": 4.4178e-05
+    },
+    "utility:AudioService": {
+     "cpu_ms": 5.107125,
+     "interrupt_wakeups": 104,
+     "idle_wakeups": 0,
+     "energy_j": 0.002020833
+    }
+   },
+   "memory": {
+    "bytes": 1256413312,
+    "by_kind": {
+     "browser": 118048544,
+     "gpu": 354223496,
+     "utility:NetworkService": 14566528,
+     "utility:StorageService": 9651256,
+     "renderer": 674805920,
+     "extension": 77071944,
+     "utility:AudioService": 8045624
+    },
+    "counts": {
+     "browser": 1,
+     "gpu": 1,
+     "utility:NetworkService": 1,
+     "utility:StorageService": 1,
+     "renderer": 9,
+     "extension": 1,
+     "utility:AudioService": 1
+    },
+    "pressure": 2,
+    "samples": [
+     1256396928,
+     1256413312,
+     1256446080
+    ]
+   }
+  }
+ },
+ "switches": [
+  "--enable-features=InfiniteTabsFreezing:num_protected_tabs/2,CPUMeasurementInFreezingPolicy:freezing_visible_protection_time/60s"
+ ],
+ "switch_histograms": {
+  "Browser.Tabs.TabShowReason.BothTabSwitchingAndBfcache": {
+   "count": 5,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3": {
+   "count": 5,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.FrozenState.Loaded_Frozen": {
+   "count": 5,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.NoSavedFrames_Loaded": {
+   "count": 4,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.WithSavedFrames": {
+   "count": 1,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TotalSwitchDuration3": {
+   "count": 5,
+   "mean": 157.4
+  },
+  "Browser.Tabs.TotalSwitchDuration3.FrozenState.Loaded_Frozen": {
+   "count": 5,
+   "mean": 157.4
+  },
+  "Browser.Tabs.TotalSwitchDuration3.NoSavedFrames_Loaded": {
+   "count": 4,
+   "mean": 177.75
+  },
+  "Browser.Tabs.TotalSwitchDuration3.WithSavedFrames": {
+   "count": 1,
+   "mean": 76.0
+  }
+ },
+ "lifecycle": [
+  {
+   "url": "https://github.com/torvalds/linux",
+   "state": 3,
+   "visibility": 0,
+   "canFreeze": 0,
+   "cannotFreezeReasons": [],
+   "discardCount": 0,
+   "lastActiveSeconds": 94
+  },
+  {
+   "url": "https://www.theguardian.com/international",
+   "state": 3,
+   "visibility": 0,
+   "canFreeze": 0,
+   "cannotFreezeReasons": [],
+   "discardCount": 0,
+   "lastActiveSeconds": 93
+  },
+  {
+   "url": "https://edition.cnn.com/",
+   "state": 3,
+   "visibility": 0,
+   "canFreeze": 0,
+   "cannotFreezeReasons": [],
+   "discardCount": 0,
+   "lastActiveSeconds": 92
+  },
+  {
+   "url": "https://www.reddit.com/r/programming/?solution=d6ab0db6e25d4e03d6ab0db6e25d4e03&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c3317d657522809e6486619f42a197d0c147&jsc_orig_r=",
+   "state": 3,
+   "visibility": 0,
+   "canFreeze": 0,
+   "cannotFreezeReasons": [],
+   "discardCount": 0,
+   "lastActiveSeconds": 91
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+   "state": 0,
+   "visibility": 2,
+   "canFreeze": 2,
+   "cannotFreezeReasons": [
+    "visible"
+   ],
+   "discardCount": 0,
+   "lastActiveSeconds": 54
+  }
+ ],
+ "host_before": {
+  "load": [
+   64.64,
+   96.38,
+   64.87
+  ],
+  "pressure": 2,
+  "t": 1795893706.643402
+ },
+ "host_after": {
+  "load": [
+   49.0,
+   79.46,
+   64.05
+  ],
+  "pressure": 2,
+  "t": 1795893887.472539,
+  "build": "41780 00:49:23 browser chat out/Default"
+ },
+ "variant": "helium+freeze-sooner",
+ "browser": "helium",
+ "prefs": null,
+ "app_version": "0.22.4.1",
+ "product": "Chrome/158.0.8127.88",
+ "metrics": {
+  "early_cpu_pct": 14.772756250000002,
+  "early_wakeups_per_s": 171.1,
+  "early_power_mw": 40.984128199999994,
+  "early_memory_mb": 1226.334129333496,
+  "late_cpu_pct": 11.531687916666678,
+  "late_wakeups_per_s": 154.5,
+  "late_power_mw": 32.0691335,
+  "late_memory_mb": 1198.2091064453125,
+  "frozen_tabs": 4,
+  "tab_switch_ms": 157.4
+ },
+ "tag": "adhoc"
+}

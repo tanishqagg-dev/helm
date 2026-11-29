@@ -49,20 +49,39 @@ def log(*a):
 
 
 def build_running():
+    """Another chat's build. Our own yielding out/Release build doesn't count: it runs
+    for hours, and every variant in a campaign sees the same load from it."""
     try:
-        return (BUILD_LOCK / "owner").read_text().strip()
+        owner = (BUILD_LOCK / "owner").read_text().strip()
     except OSError:
         return None
+    return None if "Helm speed" in owner else owner
 
 
 def host():
     snap = hb.host_snapshot()
     snap["build"] = build_running()
+    try:
+        owner = (BUILD_LOCK / "owner").read_text().strip()
+        snap["own_build"] = owner if "Helm speed" in owner else None
+    except OSError:
+        snap["own_build"] = None
     return snap
 
 
 def gate(args):
-    """Optionally wait for other chats' builds and host load to calm down."""
+    """Wait for an unlocked, awake screen; then optionally for other chats' builds and load."""
+    t0, said = time.monotonic(), False
+    while True:
+        st = hb.screen_state()
+        if not st["locked"] and not st["display_asleep"]:
+            break
+        if not said:
+            log(f"  screen {'locked' if st['locked'] else 'asleep'}: waiting (paint-based numbers would be invalid)")
+            said = True
+        if time.monotonic() - t0 > args.wait_screen:
+            raise SystemExit("screen stayed locked/asleep; stopping rather than recording invalid runs")
+        time.sleep(30)
     if args.wait_build:
         t0 = time.monotonic()
         while build_running() and time.monotonic() - t0 < args.wait_build:
@@ -802,12 +821,12 @@ def run_browserbench(args, name, url, done, result, timeout):
 
 def cmd_speedometer(args):
     run_browserbench(args, "speedometer", f"http://localhost:{SERVE_PORT}/speedometer-3.1/index.html?startAutomatically",
-                     SPEEDOMETER_DONE, SPEEDOMETER_RESULT, 1500)
+                     SPEEDOMETER_DONE, SPEEDOMETER_RESULT, args.timeout or 1500)
 
 
 def cmd_jetstream(args):
     run_browserbench(args, "jetstream", f"http://localhost:{SERVE_PORT}/jetstream-2.2/index.html?report=true",
-                     JETSTREAM_DONE, JETSTREAM_RESULT, 2400)
+                     JETSTREAM_DONE, JETSTREAM_RESULT, args.timeout or 2400)
 
 
 # --- idle with only the new tab page ------------------------------------------------------------
@@ -880,6 +899,8 @@ def main():
         sp.add_argument("--max-load", type=float, default=None)
         sp.add_argument("--max-wait", type=int, default=900)
         sp.add_argument("--tag", default="adhoc", help="campaign name: results/speed/<tag>/")
+        sp.add_argument("--wait-screen", type=int, default=12 * 3600,
+                        help="seconds to wait for the screen to be unlocked and awake")
         sp.add_argument("--wait-build", type=int, default=0,
                         help="seconds to wait for another chat's build to finish before each run")
         return sp
@@ -916,8 +937,8 @@ def main():
     lm.add_argument("--every", type=float, default=5)
     pl = common(sub.add_parser("pageload"), runs=4)
     pl.add_argument("--sites", type=int, default=10)
-    common(sub.add_parser("speedometer"), runs=3)
-    common(sub.add_parser("jetstream"), runs=3)
+    common(sub.add_parser("speedometer"), runs=3).add_argument("--timeout", type=int)
+    common(sub.add_parser("jetstream"), runs=3).add_argument("--timeout", type=int)
     i = common(sub.add_parser("idle"), runs=4)
     i.add_argument("--settle", type=int, default=30)
     i.add_argument("--idle", type=int, default=120)
