@@ -29,4 +29,5 @@ Chooses what the sidebar is made of: Helm's **Gradient**, a **Solid** colour, or
 
 ## Good to know
 
+- With **Reduce transparency** on in macOS (System Settings > Accessibility > Display), the sidebar is **Solid** whatever you pick.
 - **Tint** sets how strong the gradient is. See [[tint]].

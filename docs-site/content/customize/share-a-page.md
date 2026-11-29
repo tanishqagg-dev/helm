@@ -21,5 +21,5 @@ Send the page you're on with the macOS share menu: AirDrop, Messages, Mail, Note
 
 ## Good to know
 
-- For a Share button in the toolbar, turn on **Share** in the toolbar editor. See [[toolbar-buttons]].
+- For a Share button in the toolbar, turn on **Share** in the toolbar editor. It sits after the address field, and you can move it. See [[toolbar-buttons]].
 - To copy the page's address instead, press <kbd>⌘⇧C</kbd>. See [[copy-link-shortcut]].

@@ -22,4 +22,4 @@ Draws stronger edges and text in Helm's sidebar and toolbar.
 
 ## Good to know
 
-- macOS has its own **Increase contrast** in System Settings > Accessibility > Display.
+- Turning on **Increase contrast** in macOS (System Settings > Accessibility > Display) turns this on too.

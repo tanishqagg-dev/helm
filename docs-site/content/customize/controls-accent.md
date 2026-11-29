@@ -22,4 +22,5 @@ Chooses the colour of selected rows, focus rings and controls: **Your colour** (
 
 ## Good to know
 
+- With **macOS accent**, the selected tab takes the accent colour while the window is in front, and turns neutral when it isn't.
 - The window and sidebar keep your accent either way. See [[accent-colour]].

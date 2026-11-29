@@ -30,5 +30,5 @@ Sets how much Helm animates: **System**, **Subtle** or **Off**. It covers the si
 
 ## Good to know
 
-- **Reduce motion** in macOS System Settings > Accessibility > Display always wins, whatever you pick here.
+- With **Reduce motion** on in macOS (System Settings > Accessibility > Display), Helm keeps gentle fades but stops anything that moves, whatever you pick here.
 - Web pages have their own animations. This setting doesn't change them.
