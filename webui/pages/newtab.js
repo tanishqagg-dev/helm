@@ -557,6 +557,15 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // History and the engine's suggestions come from the browser. The list is
   // drawn at once from what's known and again when the answer arrives.
   let remote = { q: '', history: [], words: [] }, remoteTimer = 0;
+  // Site-search aliases (SO3): "yt cats" searches the site whose keyword is
+  // "yt". The first row names the site before you press Enter.
+  let aliases = new Map();
+  host.aliases?.().then(list => { aliases = new Map((list || []).map(a => [a.keyword.toLowerCase(), a])); }).catch(() => {});
+  function aliasOf(q) {
+    const m = /^(\S+)\s+(.+)$/.exec(q);
+    const site = m && aliases.get(m[1].toLowerCase());
+    return site ? { site, terms: m[2] } : null;
+  }
   function fetchRemote(q) {
     clearTimeout(remoteTimer);
     remoteTimer = setTimeout(async () => {
@@ -584,6 +593,12 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
       const urlRow = { kind: 'url', lead: favicon(q), html: esc(q.replace(/^https?:\/\//, '')), tag: 'Open', value: q };
       const imgs = atts.filter(a => a.kind === 'image').length;
       const searchRow = { kind: 'search', lead: ICON.search, html: esc(q), sub: imgs ? 'Google Lens with your image' : `${esc(engineName)}`, value: q };
+      const alias = !imgs && aliasOf(q);
+      if (alias) {
+        let siteHost = '';
+        try { siteHost = new URL(alias.site.url.replace(/\{[^}]*\}/g, 'x')).hostname; } catch {}
+        opts.push({ kind: 'alias', lead: favicon(siteHost ? `https://${siteHost}` : ''), html: esc(alias.terms), sub: esc(alias.site.name), value: alias.terms, keyword: alias.site.keyword });
+      }
       opts.push(looksLikeUrl(q) && !imgs ? urlRow : searchRow);
       const seenTabs = new Set();
       for (const t of openTabsList.filter(t => ((t.title || '').toLowerCase().includes(ql) || hostOf(t.url).includes(ql)) && !seenTabs.has(t.url) && seenTabs.add(t.url)).slice(0, 3))
@@ -665,6 +680,11 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     if (o.kind === 'calc') { navigator.clipboard?.writeText(o.value).catch(() => {}); return toast(`Copied ${o.value}`); }
     if (o.kind === 'tab') { closeSuggest(); return host.switchTab(o.id); }
     if (o.kind === 'url' || o.kind === 'history') return fly(() => location.assign(toUrl(o.value)));
+    if (o.kind === 'alias') {
+      const typed = input.value.trim();
+      recent = [typed, ...recent.filter(r => r !== typed)].slice(0, 8); store.set('recent', recent);
+      return fly(() => host.search(o.value, o.keyword));
+    }
     if (o.kind === 'recent') { input.value = o.value; }
     go();
   }

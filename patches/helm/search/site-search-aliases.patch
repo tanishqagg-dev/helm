@@ -1,0 +1,133 @@
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
+@@ -36,6 +36,7 @@
+ #include "components/keyed_service/core/service_access_type.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/search_engines/template_url.h"
++#include "components/search_engines/template_url_starter_pack_data.h"
+ #include "components/search_engines/util.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/page_navigator.h"
+@@ -133,6 +134,9 @@
+       "helmNtpSearch", base::BindRepeating(&HelmNewTabHandler::HandleSearch,
+                                            base::Unretained(this)));
+   web_ui()->RegisterMessageCallback(
++      "helmNtpAliases", base::BindRepeating(&HelmNewTabHandler::HandleAliases,
++                                            base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
+       "helmNtpSuggest", base::BindRepeating(&HelmNewTabHandler::HandleSuggest,
+                                             base::Unretained(this)));
+   web_ui()->RegisterMessageCallback(
+@@ -267,7 +271,22 @@
+   if (text.empty()) {
+     return;
+   }
+-  GURL url = GetDefaultSearchURLForSearchTerms(template_url_service_, text);
++  GURL url;
++  // UI council track 3, SO3: "yt cats" searches the site whose keyword is
++  // "yt", with the profile's own site searches.
++  const TemplateURL* site =
++      args.size() > 1 && args[1].is_string()
++          ? template_url_service_->GetTemplateURLForKeyword(
++                base::UTF8ToUTF16(args[1].GetString()))
++          : nullptr;
++  if (site && site->url_ref().SupportsReplacement(
++                  template_url_service_->search_terms_data())) {
++    url = GURL(site->url_ref().ReplaceSearchTerms(
++        TemplateURLRef::SearchTermsArgs(text),
++        template_url_service_->search_terms_data()));
++  } else {
++    url = GetDefaultSearchURLForSearchTerms(template_url_service_, text);
++  }
+   if (!url.is_valid()) {
+     return;
+   }
+@@ -275,6 +294,27 @@
+       url, content::Referrer(), ui::PAGE_TRANSITION_GENERATED, std::string());
+ }
+ 
++void HelmNewTabHandler::HandleAliases(const base::ListValue& args) {
++  AllowJavascript();
++  base::ListValue list;
++  if (template_url_service_) {
++    for (const TemplateURL* site : template_url_service_->GetTemplateURLs()) {
++      if (site->keyword().empty() || site->type() != TemplateURL::NORMAL ||
++          site->starter_pack_id() !=
++              template_url_starter_pack_data::StarterPackId::kNone ||
++          !site->url_ref().SupportsReplacement(
++              template_url_service_->search_terms_data())) {
++        continue;
++      }
++      list.Append(base::DictValue()
++                      .Set("keyword", site->keyword())
++                      .Set("name", site->short_name())
++                      .Set("url", site->url()));
++    }
++  }
++  ResolveJavascriptCallback(args[0], base::Value(std::move(list)));
++}
++
+ void HelmNewTabHandler::HandleSuggest(const base::ListValue& args) {
+   AllowJavascript();
+   std::string callback_id = args[0].GetString();
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h
+@@ -51,6 +51,8 @@
+   void HandleTopSites(const base::ListValue& args);
+   void HandleEngine(const base::ListValue& args);
+   void HandleSearch(const base::ListValue& args);
++  // Site-search aliases ("yt cats"): the profile's site searches by keyword.
++  void HandleAliases(const base::ListValue& args);
+   void HandleSuggest(const base::ListValue& args);
+   void HandleGetPrefs(const base::ListValue& args);
+   void HandleSetPref(const base::ListValue& args);
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -39,6 +39,7 @@
+ #include "components/omnibox/browser/autocomplete_match.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/search_engines/template_url.h"
++#include "components/search_engines/template_url_starter_pack_data.h"
+ #include "components/search_engines/template_url_service.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_ui.h"
+@@ -185,6 +186,21 @@
+     if (const TemplateURL* engine = service->GetDefaultSearchProvider()) {
+       state.Set("engine", engine->short_name());
+     }
++    // SO3: the profile's site searches, so the bar can name the site before
++    // Enter ("yt cats" searches YouTube).
++    base::ListValue aliases;
++    for (const TemplateURL* site : service->GetTemplateURLs()) {
++      if (site->keyword().empty() || site->type() != TemplateURL::NORMAL ||
++          site->starter_pack_id() !=
++              template_url_starter_pack_data::StarterPackId::kNone ||
++          !site->url_ref().SupportsReplacement(service->search_terms_data())) {
++        continue;
++      }
++      aliases.Append(base::DictValue()
++                         .Set("keyword", site->keyword())
++                         .Set("name", site->short_name()));
++    }
++    state.Set("aliases", std::move(aliases));
+   }
+   PrefService* prefs = profile->GetPrefs();
+   state.Set("vertical", prefs->GetInteger(kLayoutPref) == 2);
+@@ -292,11 +308,14 @@
+     return;
+   }
+   const bool new_tab = args.size() > 1 && args[1].is_bool() && args[1].GetBool();
+-  // The address bar's own reading of the text: an address, or a search.
++  // The address bar's own reading of the text: an address, or a search, and
++  // "yt cats" searches the site whose keyword is "yt" (UI council track 3,
++  // SO3).
+   AutocompleteMatch match;
+   AutocompleteClassifierFactory::GetForProfile(GetProfile())
+-      ->Classify(text, false, false, metrics::OmniboxEventProto::OTHER, &match,
+-                 nullptr);
++      ->Classify(text, /*prefer_keyword=*/false,
++                 /*allow_exact_keyword_match=*/true,
++                 metrics::OmniboxEventProto::OTHER, &match, nullptr);
+   if (!match.destination_url.is_valid()) {
+     return;
+   }

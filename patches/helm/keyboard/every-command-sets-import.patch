@@ -1,0 +1,996 @@
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -299,6 +299,20 @@
+ #define IDC_HELM_SHARE 40712
+ // View > Customize Toolbar…: the toolbar's buttons and order.
+ #define IDC_HELM_CUSTOMIZE_TOOLBAR 40713
++// The toolbar in the sidebar, on or off.
++#define IDC_HELM_TOGGLE_COMPACT 40714
++// The sidebar's Clear: close today's tabs, and bring them back.
++#define IDC_HELM_CLEAR_TODAY 40715
++#define IDC_HELM_UNDO_CLEAR 40716
++// Make Helm yours > Presets, by position: built-ins, then your own.
++#define IDC_HELM_APPLY_PRESET_1 40720
++#define IDC_HELM_APPLY_PRESET_2 40721
++#define IDC_HELM_APPLY_PRESET_3 40722
++#define IDC_HELM_APPLY_PRESET_4 40723
++#define IDC_HELM_APPLY_PRESET_5 40724
++#define IDC_HELM_APPLY_PRESET_6 40725
++#define IDC_HELM_APPLY_PRESET_7 40726
++#define IDC_HELM_APPLY_PRESET_8 40727
+ 
+ // Spell-check
+ #define IDC_SPELLCHECK_SUGGESTION_0     41000
+@@ -336,6 +350,8 @@
+ #define IDC_CONTENT_CONTEXT_OPENLINKSPLITVIEW 50111
+ #define IDC_CONTENT_CONTEXT_ADD_LINK_TO_READING_LIST 50112
+ #define IDC_CONTENT_CONTEXT_OPENLINK_ISOLATED 50113
++// Helm (UI council track 3, SO5): preview a link over the page.
++#define IDC_CONTENT_CONTEXT_HELM_PREVIEWLINK 50119
+ // Image items.
+ #define IDC_CONTENT_CONTEXT_SAVEIMAGEAS 50120
+ #define IDC_CONTENT_CONTEXT_COPYIMAGELOCATION 50121
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
+@@ -10,6 +10,9 @@
+ #include <vector>
+ 
+ #include "base/check.h"
++#include "base/values.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/strings/string_number_conversions.h"
+ #include "build/build_config.h"
+ #include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/ui/helium/helium_layout_state_controller.h"
+@@ -34,8 +37,6 @@
+ 
+ bool ShouldHideBrowserShortcutCommand(int command_id) {
+   switch (command_id) {
+-    // Helm: the command bar (⌘E) isn't listed or rebindable yet.
+-    case IDC_HELM_COMMAND_BAR:
+     case IDC_COPY:
+     case IDC_CUT:
+     case IDC_DEBUG_TOGGLE_TABLET_MODE:
+@@ -70,6 +71,29 @@
+   return {message_id, std::move(replacement)};
+ }
+ 
++// Helm's own commands are named in English in code, like the rest of Helm's
++// UI: a label with no message id is used as it is.
++BrowserShortcutCommandLabel HelmLabel(std::u16string name) {
++  return {0, std::move(name)};
++}
++
++// IDC_HELM_APPLY_PRESET_n: "Preset: Focus", from the list Make Helm yours
++// keeps (helium.helm.look.preset_commands), or "Preset n" before it has.
++std::u16string HelmPresetName(const PrefService* prefs, int index) {
++  if (prefs) {
++    const base::ListValue& presets =
++        prefs->GetList("helium.helm.look.preset_commands");
++    if (static_cast<size_t>(index) < presets.size() &&
++        presets[index].is_dict()) {
++      if (const std::string* name =
++              presets[index].GetDict().FindString("name")) {
++        return u"Preset: " + base::UTF8ToUTF16(*name);
++      }
++    }
++  }
++  return u"Preset " + base::NumberToString16(index + 1);
++}
++
+ }  // namespace
+ 
+ std::optional<BrowserShortcutCommandLabel> GetBrowserShortcutCommandLabel(
+@@ -297,6 +321,31 @@
+                                                     : IDS_DEV_TOOLS_ELEMENTS);
+     case IDC_VIEW_SOURCE:
+       return Label(IDS_VIEW_SOURCE);
++    // Helm (UI council track 3, S1): every Helm command can have a shortcut.
++    case IDC_HELM_COMMAND_BAR:
++      return HelmLabel(u"Command bar");
++    case IDC_HELM_RESET_SIDEBAR_WIDTH:
++      return HelmLabel(u"Reset sidebar width");
++    case IDC_HELM_SHARE:
++      return HelmLabel(u"Share");
++    case IDC_HELM_CUSTOMIZE_TOOLBAR:
++      return HelmLabel(u"Customize toolbar");
++    case IDC_HELM_TOGGLE_COMPACT:
++      return HelmLabel(u"Toolbar in the sidebar, on or off");
++    case IDC_HELM_CLEAR_TODAY:
++      return HelmLabel(u"Clear today's tabs");
++    case IDC_HELM_UNDO_CLEAR:
++      return HelmLabel(u"Undo clear");
++    case IDC_HELM_APPLY_PRESET_1:
++    case IDC_HELM_APPLY_PRESET_2:
++    case IDC_HELM_APPLY_PRESET_3:
++    case IDC_HELM_APPLY_PRESET_4:
++    case IDC_HELM_APPLY_PRESET_5:
++    case IDC_HELM_APPLY_PRESET_6:
++    case IDC_HELM_APPLY_PRESET_7:
++    case IDC_HELM_APPLY_PRESET_8:
++      return HelmLabel(
++          HelmPresetName(prefs, command_id - IDC_HELM_APPLY_PRESET_1));
+   }
+ 
+   DCHECK(false) << "Missing browser shortcut label for command id "
+@@ -345,6 +394,16 @@
+   commands.push_back(IDC_BROWSER_LAYOUT_COMPACT);
+   commands.push_back(IDC_BROWSER_LAYOUT_VERTICAL);
+   commands.push_back(IDC_OPTIONS);
++  for (int command_id :
++       {IDC_HELM_RESET_SIDEBAR_WIDTH, IDC_HELM_SHARE,
++        IDC_HELM_CUSTOMIZE_TOOLBAR, IDC_HELM_TOGGLE_COMPACT,
++        IDC_HELM_CLEAR_TODAY, IDC_HELM_UNDO_CLEAR, IDC_HELM_APPLY_PRESET_1,
++        IDC_HELM_APPLY_PRESET_2, IDC_HELM_APPLY_PRESET_3,
++        IDC_HELM_APPLY_PRESET_4, IDC_HELM_APPLY_PRESET_5,
++        IDC_HELM_APPLY_PRESET_6, IDC_HELM_APPLY_PRESET_7,
++        IDC_HELM_APPLY_PRESET_8}) {
++    commands.push_back(command_id);
++  }
+   return commands;
+ }
+ 
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.cc
+@@ -9,6 +9,7 @@
+ #include <string_view>
+ #include <utility>
+ 
++#include "base/auto_reset.h"
+ #include "base/check.h"
+ #include "base/containers/flat_set.h"
+ #include "base/functional/bind.h"
+@@ -92,8 +93,11 @@
+ }
+ 
+ std::u16string GetCommandDisplayName(const BrowserShortcutCommandLabel& label) {
++  // Helm: a label with no message id is a name already (Helm's commands).
+   std::u16string display_name = gfx::RemoveAccelerator(
+-      label.replacement.has_value()
++      !label.message_id && label.replacement.has_value()
++          ? *label.replacement
++      : label.replacement.has_value()
+           ? l10n_util::GetStringFUTF16(label.message_id, *label.replacement)
+           : l10n_util::GetStringUTF16(label.message_id));
+   base::TrimWhitespace(display_name, base::TRIM_TRAILING, &display_name);
+@@ -117,6 +121,14 @@
+   pref_change_registrar_.Add(::prefs::kHeliumLayout, on_label_pref_changed);
+   pref_change_registrar_.Add(::prefs::kVerticalCollapseShortcut,
+                              on_label_pref_changed);
++  // Helm: preset names label IDC_HELM_APPLY_PRESET_n, and Settings >
++  // Keyboard writes whole shortcut sets and imports to the pref directly.
++  pref_change_registrar_.Add("helium.helm.look.preset_commands",
++                             on_label_pref_changed);
++  pref_change_registrar_.Add(
++      prefs::kCustomAccelerators,
++      base::BindRepeating(&BrowserShortcutService::OnAcceleratorsPrefChanged,
++                          base::Unretained(this)));
+ 
+   LoadFromPrefs();
+   RebuildCommandCache();
+@@ -395,10 +407,12 @@
+   }
+ 
+   if (pref.empty()) {
++    base::AutoReset<bool> persisting(&persisting_, true);
+     prefs_->ClearPref(prefs::kCustomAccelerators);
+     return;
+   }
+ 
++  base::AutoReset<bool> persisting(&persisting_, true);
+   prefs_->SetDict(prefs::kCustomAccelerators, std::move(pref));
+ }
+ 
+@@ -433,6 +447,13 @@
+   }
+ }
+ 
++void BrowserShortcutService::OnAcceleratorsPrefChanged() {
++  // Our own writes come back here too; only outside changes need a reload.
++  if (!persisting_) {
++    OnCommandLabelsChanged();
++  }
++}
++
+ void BrowserShortcutService::OnCommandLabelsChanged() {
+   LoadFromPrefs();
+   RebuildCommandCache();
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.h
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.h
+@@ -98,6 +98,8 @@
+   void RebuildCommandCache();
+   void NotifyChanged();
+   void OnCommandLabelsChanged();
++  // Helm: helium.browser.custom_accelerators changed outside this service.
++  void OnAcceleratorsPrefChanged();
+ 
+   CommandAccelerators BuildCurrentDefaults() const;
+   CommandAcceleratorDeltas ReadAcceleratorDeltasPref(
+@@ -121,6 +123,8 @@
+ 
+   raw_ptr<PrefService> prefs_;
+   PrefChangeRegistrar pref_change_registrar_;
++  // True while this service writes its own pref.
++  bool persisting_ = false;
+   CommandAccelerators defaults_;
+   CommandAccelerators current_;
+   std::vector<CommandInfo> command_cache_;
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_platform_mac.mm
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_platform_mac.mm
+@@ -125,6 +125,56 @@
+   return IsBrowserShortcutDefaultUserModifiable(command_id);
+ }
+ 
++// Helm (UI council track 3, AS1): the App Shortcuts set in System Settings
++// > Keyboard > Keyboard Shortcuts, for Helm or for All Applications
++// (NSUserKeyEquivalents, keyed by menu title or by an ESC-separated menu
++// path). macOS owns those keys, so Settings shows them as taken.
++std::optional<ui::Accelerator> UserKeyEquivalentForTitle(NSString* title) {
++  NSDictionary* equivalents = [NSUserDefaults.standardUserDefaults
++      dictionaryForKey:@"NSUserKeyEquivalents"];
++  if (!equivalents.count || !title.length) {
++    return std::nullopt;
++  }
++  NSString* value = nil;
++  for (NSString* key in equivalents) {
++    if (![equivalents[key] isKindOfClass:NSString.class]) {
++      continue;
++    }
++    if ([key isEqualToString:title] ||
++        [[key componentsSeparatedByString:@"\033"].lastObject
++            isEqualToString:title]) {
++      value = equivalents[key];
++      break;
++    }
++  }
++  // "@" Command, "~" Option, "$" Shift, "^" Control, then the key.
++  NSEventModifierFlags mask = 0;
++  NSUInteger i = 0;
++  for (; i < value.length; ++i) {
++    const unichar c = [value characterAtIndex:i];
++    if (c == '@') {
++      mask |= NSEventModifierFlagCommand;
++    } else if (c == '~') {
++      mask |= NSEventModifierFlagOption;
++    } else if (c == '$') {
++      mask |= NSEventModifierFlagShift;
++    } else if (c == '^') {
++      mask |= NSEventModifierFlagControl;
++    } else {
++      break;
++    }
++  }
++  if (i >= value.length) {
++    return std::nullopt;
++  }
++  NSMenuItem* probe = [[NSMenuItem alloc]
++      initWithTitle:@""
++             action:nil
++      keyEquivalent:[value substringFromIndex:i].lowercaseString];
++  probe.keyEquivalentModifierMask = mask;
++  return AcceleratorFromMenuItem(probe);
++}
++
+ void AppendMenuItems(
+     NSMenu* menu,
+     std::vector<BrowserShortcutPlatformDefaultAccelerator>* defaults,
+@@ -140,6 +190,11 @@
+     }
+     std::optional<ui::Accelerator> accelerator = AcceleratorFromMenuItem(item);
+     if (command_id != NO_COMMAND) {
++      if (std::optional<ui::Accelerator> user_accelerator =
++              UserKeyEquivalentForTitle(item.title)) {
++        defaults->push_back(
++            {command_id, *user_accelerator, /*user_modifiable=*/false});
++      }
+       const bool user_modifiable =
+           IsMenuCommandHeliumModifiable(command_id, accelerator);
+       const ui::Accelerator* default_accelerator =
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -21,7 +21,9 @@
+ #include "base/metrics/user_metrics.h"
+ #include "base/notimplemented.h"
+ #include "base/strings/strcat.h"
++#include "base/strings/string_util.h"
+ #include "base/time/time.h"
++#include "base/values.h"
+ #include "build/branding_buildflags.h"
+ #include "build/build_config.h"
+ #include "chrome/app/chrome_command_ids.h"
+@@ -219,7 +221,51 @@
+ DEFINE_USER_DATA(chrome::BrowserCommandController);
+ 
+ namespace chrome {
++
++
++namespace {
++
++// Helm: applies the nth preset from helium.helm.look.preset_commands, the
++// list Make Helm yours keeps, the way its Apply does (only look prefs, only
++// when the value's type matches). False when there's no such preset yet.
++bool HelmApplyPreset(PrefService* prefs, int index) {
++  const base::ListValue& presets =
++      prefs->GetList("helium.helm.look.preset_commands");
++  if (index < 0 || static_cast<size_t>(index) >= presets.size() ||
++      !presets[index].is_dict()) {
++    return false;
++  }
++  const base::DictValue& preset = presets[index].GetDict();
++  const base::DictValue* values = preset.FindDict("values");
++  const std::string* id = preset.FindString("id");
++  if (!values || !id) {
++    return false;
++  }
++  for (const auto [name, value] : *values) {
++    const bool look = base::StartsWith(name, "helium.helm.look.") ||
++                      base::StartsWith(name, "helium.browser.") ||
++                      base::StartsWith(name, "browser.theme.") ||
++                      name == "vertical_tabs.expand_on_hover" ||
++                      name == "browser.show_home_button" ||
++                      name == "browser.show_forward_button";
++    const PrefService::Preference* pref = prefs->FindPreference(name);
++    if (look && pref && pref->IsUserModifiable() &&
++        pref->GetType() == value.type()) {
++      prefs->Set(name, value);
++    }
++  }
++  prefs->SetDict("helium.helm.look.preset_applied",
++                 base::DictValue()
++                     .Set("id", *id)
++                     .Set("name", preset.FindString("name")
++                                      ? *preset.FindString("name")
++                                      : *id)
++                     .Set("values", values->Clone()));
++  return true;
++}
+ 
++}  // namespace
++
+ namespace {
+ 
+ // Ensures that - if we have not popped up an infobar to prompt the user to e.g.
+@@ -759,6 +805,30 @@
+         SharingHub(browser_);
+       }
+       break;
++    case IDC_HELM_TOGGLE_COMPACT: {
++      PrefService* prefs = profile()->GetPrefs();
++      prefs->SetBoolean("helium.helm.look.compact",
++                        !prefs->GetBoolean("helium.helm.look.compact"));
++      break;
++    }
++    case IDC_HELM_CLEAR_TODAY:
++    case IDC_HELM_UNDO_CLEAR:
++      helm::ClearToday(browser_, id == IDC_HELM_UNDO_CLEAR);
++      break;
++    case IDC_HELM_APPLY_PRESET_1:
++    case IDC_HELM_APPLY_PRESET_2:
++    case IDC_HELM_APPLY_PRESET_3:
++    case IDC_HELM_APPLY_PRESET_4:
++    case IDC_HELM_APPLY_PRESET_5:
++    case IDC_HELM_APPLY_PRESET_6:
++    case IDC_HELM_APPLY_PRESET_7:
++    case IDC_HELM_APPLY_PRESET_8:
++      if (!HelmApplyPreset(profile()->GetPrefs(),
++                           id - IDC_HELM_APPLY_PRESET_1)) {
++        chrome::ShowSettingsSubPage(
++            browser_, std::string(chrome::kAppearanceSubPage) + "#presets");
++      }
++      break;
+     case IDC_HELM_CUSTOMIZE_TOOLBAR:
+       // The toolbar editor in Make Helm yours.
+       chrome::ShowSettingsSubPage(
+@@ -2220,8 +2290,14 @@
+                                          enable_tab_search_commands);
+   command_updater_->UpdateCommandEnabled(IDC_HELM_COMMAND_BAR,
+                                          enable_tab_search_commands);
+-  for (int command : {IDC_HELM_RESET_SIDEBAR_WIDTH, IDC_HELM_SHARE,
+-                      IDC_HELM_CUSTOMIZE_TOOLBAR}) {
++  for (int command :
++       {IDC_HELM_RESET_SIDEBAR_WIDTH, IDC_HELM_SHARE,
++        IDC_HELM_CUSTOMIZE_TOOLBAR, IDC_HELM_TOGGLE_COMPACT,
++        IDC_HELM_CLEAR_TODAY, IDC_HELM_UNDO_CLEAR, IDC_HELM_APPLY_PRESET_1,
++        IDC_HELM_APPLY_PRESET_2, IDC_HELM_APPLY_PRESET_3,
++        IDC_HELM_APPLY_PRESET_4, IDC_HELM_APPLY_PRESET_5,
++        IDC_HELM_APPLY_PRESET_6, IDC_HELM_APPLY_PRESET_7,
++        IDC_HELM_APPLY_PRESET_8}) {
+     command_updater_->UpdateCommandEnabled(command,
+                                            enable_tab_search_commands);
+   }
+--- a/chrome/browser/ui/helm/helm_commands.h
++++ b/chrome/browser/ui/helm/helm_commands.h
+@@ -77,6 +77,14 @@
+ void SetSharePickerHandler(SharePickerHandler handler);
+ bool ShowSharePicker(BrowserWindowInterface* browser);
+ 
++// The sidebar's Clear and its undo as commands (IDC_HELM_CLEAR_TODAY,
++// IDC_HELM_UNDO_CLEAR), so they can have shortcuts. Views own the Clear row
++// and register the handler; it returns false when there was nothing to do.
++using ClearTodayHandler = bool (*)(BrowserWindowInterface* browser,
++                                   bool undo);
++void SetClearTodayHandler(ClearTodayHandler handler);
++bool ClearToday(BrowserWindowInterface* browser, bool undo);
++
+ }  // namespace helm
+ 
+ #endif  // CHROME_BROWSER_UI_HELM_HELM_COMMANDS_H_
+--- a/chrome/browser/ui/helm/helm_commands.cc
++++ b/chrome/browser/ui/helm/helm_commands.cc
+@@ -110,4 +110,16 @@
+   return g_share_picker && browser && g_share_picker(browser);
+ }
+ 
++namespace {
++ClearTodayHandler g_clear_today = nullptr;
++}  // namespace
++
++void SetClearTodayHandler(ClearTodayHandler handler) {
++  g_clear_today = handler;
++}
++
++bool ClearToday(BrowserWindowInterface* browser, bool undo) {
++  return g_clear_today && browser && g_clear_today(browser, undo);
++}
++
+ }  // namespace helm
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -242,6 +242,10 @@
+   registry->RegisterDictionaryPref("helium.helm.look.preset_applied");
+   registry->RegisterDictionaryPref("helium.helm.look.preset_light");
+   registry->RegisterDictionaryPref("helium.helm.look.preset_dark");
++  // Every preset in Make Helm yours order, as {id, name, values}, kept by the
++  // settings page so IDC_HELM_APPLY_PRESET_n and Settings > Keyboard can
++  // name and apply them.
++  registry->RegisterListPref("helium.helm.look.preset_commands");
+   // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
+   registry->RegisterStringPref("helium.helm.look.app_icon", "glow");
+ 
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -295,6 +295,8 @@
+     (*s_allowlist)[key] = settings_api::PrefType::kBoolean;
+   }
+   (*s_allowlist)["helium.helm.look.presets"] = settings_api::PrefType::kList;
++  (*s_allowlist)["helium.helm.look.preset_commands"] =
++      settings_api::PrefType::kList;
+   for (const char* key :
+        {"helium.helm.look.preset_applied", "helium.helm.look.preset_light",
+         "helium.helm.look.preset_dark"}) {
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -35,6 +35,9 @@
+ export const PRESET_APPLIED_PREF = 'helium.helm.look.preset_applied';
+ export const PRESET_LIGHT_PREF = 'helium.helm.look.preset_light';
+ export const PRESET_DARK_PREF = 'helium.helm.look.preset_dark';
++// Every preset in this page's order, for the preset commands and their names
++// in Settings > Keyboard (IDC_HELM_APPLY_PRESET_n).
++export const PRESET_COMMANDS_PREF = 'helium.helm.look.preset_commands';
+ 
+ // Presets (UI council track 3, P1 to P3 and O4 to O6; track 4, N2). A preset
+ // declares some of four groups, and applying it changes only those, after a
+@@ -1277,6 +1280,7 @@
+     const styleKeys = [STYLE_PREF, ...Object.keys(STYLES[1].values)];
+     const presetKeys = [
+       PRESETS_PREF, PRESET_APPLIED_PREF, PRESET_LIGHT_PREF, PRESET_DARK_PREF,
++      PRESET_COMMANDS_PREF,
+       ...PRESET_PREFS,
+     ];
+     const toolbarKeys = [
+@@ -1306,6 +1310,13 @@
+         presets[key] = prefs.getPref(key).value;
+       }
+       this.presetState_ = presets;
++      // Keep the commands' list in step with the presets shown here.
++      const list = this.allPresets_().slice(0, 8).map(
++          p => ({id: p.id, name: p.name, values: presetValues(p)}));
++      if (JSON.stringify(prefs.getPref(PRESET_COMMANDS_PREF).value) !==
++          JSON.stringify(list)) {
++        void prefs.setPrefValue(PRESET_COMMANDS_PREF, list);
++      }
+     };
+     prefs.whenInitialized().then(() => {
+       readLook();
+--- a/chrome/browser/resources/settings/system_page/browser_shortcuts_page.ts
++++ b/chrome/browser/resources/settings/system_page/browser_shortcuts_page.ts
+@@ -7,6 +7,7 @@
+ import 'chrome://resources/cr_elements/cr_icon_button/cr_icon_button.js';
+ import 'chrome://resources/js/action_link.js';
+ import '../settings_page/settings_subpage.js';
++import '/shared/settings/md_select.css.js';
+ import '../settings_shared.css.js';
+ import '../site_settings/action_link.css.js';
+ 
+@@ -25,6 +26,68 @@
+   command: Command;
+ }
+ 
++// Helm (UI council track 3, S3 and S8): shortcut sets are whole
++// helium.browser.custom_accelerators dicts, the changes from Helm's own
++// shortcuts by command id. The shortcut service reloads when the pref changes.
++const ACCELERATORS_PREF = 'helium.browser.custom_accelerators';
++const SHORTCUTS_FILE_FORMAT = 'helm-shortcuts';
++
++interface ShortcutSet {
++  id: string;
++  name: string;
++  changes: string[];
++  accelerators: Record<string, {added?: string[], removed?: string[]}>;
++}
++
++const SHORTCUT_SETS: ShortcutSet[] = [
++  {
++    id: 'helm',
++    name: 'Helm',
++    changes: ['Helm\'s own shortcuts, with ⌘E for the command bar.'],
++    accelerators: {},
++  },
++  {
++    id: 'chrome',
++    name: 'Chrome',
++    changes: ['⌘E no longer opens the command bar, as in Chrome.'],
++    accelerators: {'40710': {removed: ['Meta+KeyE']}},
++  },
++  {
++    id: 'safari',
++    name: 'Safari',
++    changes: [
++      '⇧⌘\\ shows all your tabs (Tab search).',
++      '⇧⌘R opens Reading mode instead of a hard reload.',
++    ],
++    accelerators: {
++      '52500': {added: ['Shift+Meta+Backslash']},
++      '40303': {added: ['Shift+Meta+KeyR']},
++      '33007': {removed: ['Shift+Meta+KeyR']},
++    },
++  },
++  {
++    id: 'arc',
++    name: 'Arc',
++    changes: ['⌘D pins or unpins the tab instead of bookmarking it.'],
++    accelerators: {
++      '35013': {added: ['Meta+KeyD']},
++      '35000': {removed: ['Meta+KeyD']},
++    },
++  },
++];
++
++// The same dict whatever order its keys and lists were written in.
++function canonical(value: unknown): string {
++  if (Array.isArray(value)) {
++    return JSON.stringify(value.map(canonical).sort());
++  }
++  if (value && typeof value === 'object') {
++    return JSON.stringify(Object.keys(value).sort().map(
++        key => [key, canonical((value as Record<string, unknown>)[key])]));
++  }
++  return JSON.stringify(value);
++}
++
+ function isModifierKey(e: KeyboardEvent): boolean {
+   return e.key === 'Alt' || e.key === 'AltGraph' || e.key === 'Control' ||
+       e.key === 'Meta' || e.key === 'Shift';
+@@ -82,6 +145,30 @@
+         type: Boolean,
+         value: false,
+       },
++      saveLabel_: {
++        type: String,
++        value: '',
++      },
++      shortcutSets_: {
++        type: Array,
++        value: () => SHORTCUT_SETS,
++      },
++      currentSet_: {
++        type: String,
++        value: 'helm',
++      },
++      pendingSet_: {
++        type: Object,
++        value: null,
++      },
++      shortcutsUndo_: {
++        type: Object,
++        value: null,
++      },
++      setMessage_: {
++        type: String,
++        value: '',
++      },
+     };
+   }
+ 
+@@ -98,6 +185,13 @@
+   declare private capturedDisplayText_: string;
+   declare private captureMessage_: string;
+   declare private canSaveCaptured_: boolean;
++  declare private saveLabel_: string;
++  declare private shortcutSets_: ShortcutSet[];
++  declare private currentSet_: string;
++  declare private pendingSet_: ShortcutSet|null;
++  declare private shortcutsUndo_: object|null;
++  declare private setMessage_: string;
++  private undoTimer_ = 0;
+ 
+   private handler_: BrowserShortcutsHandlerRemote =
+       new BrowserShortcutsHandlerRemote();
+@@ -106,9 +200,16 @@
+   private systemBrowserProxy_ = SystemPageBrowserProxyImpl.getInstance();
+   private dialogState_: DialogState|null = null;
+   private keyDisplayRequestId_ = 0;
++  private onPrefsChanged_ = (prefs: chrome.settingsPrivate.PrefObject[]) => {
++    if (prefs.some(pref => pref.key === ACCELERATORS_PREF)) {
++      void this.readSet_();
++    }
++  };
+ 
+   override connectedCallback() {
+     super.connectedCallback();
++    void this.readSet_();
++    chrome.settingsPrivate.onPrefsChanged.addListener(this.onPrefsChanged_);
+ 
+     BrowserShortcutsHandlerFactory.getRemote().createBrowserShortcutsHandler(
+         this.callbackRouter_.$.bindNewPipeAndPassRemote(),
+@@ -129,6 +230,11 @@
+     });
+   }
+ 
++  override disconnectedCallback() {
++    super.disconnectedCallback();
++    chrome.settingsPrivate.onPrefsChanged.removeListener(this.onPrefsChanged_);
++  }
++
+   private upsertCommand_(command: Command) {
+     const index = this.commands_.findIndex(
+         existing => existing.commandId === command.commandId);
+@@ -275,13 +381,153 @@
+       this.captureMessage_ =
+           loadTimeData.getStringF('shortcutsSystemConflict', conflict.name);
+     } else if (conflict) {
+-      this.captureMessage_ =
+-          loadTimeData.getStringF('shortcutsWillOverride', conflict.name);
++      // Helm (UI council track 3, AS2): say whose shortcut it is and make
++      // taking it an explicit choice.
++      this.captureMessage_ = `${this.capturedDisplayText_} is the shortcut ` +
++          `for ${conflict.name}.`;
++      this.saveLabel_ = `Use for ${this.dialogState_!.command.name} instead`;
++      return;
+     } else {
+       this.captureMessage_ = '';
++    }
++    this.saveLabel_ = '';
++  }
++
++  // ---- Shortcut sets, export and import (S3, S8) ----
++
++  private async readSet_() {
++    const pref = await chrome.settingsPrivate.getPref(ACCELERATORS_PREF);
++    const current = canonical(pref.value || {});
++    this.currentSet_ =
++        SHORTCUT_SETS.find(set => canonical(set.accelerators) === current)
++            ?.id ||
++        'custom';
++  }
++
++  private isCurrentSet_(id: string, current: string): boolean {
++    return id === current;
++  }
++
++  private isCustomSet_(current: string): boolean {
++    return current === 'custom';
++  }
++
++  private onShortcutSetChange_(e: Event) {
++    const select = e.target as HTMLSelectElement;
++    const set = SHORTCUT_SETS.find(s => s.id === select.value) || null;
++    select.value = this.currentSet_;
++    if (set && set.id !== this.currentSet_) {
++      this.setMessage_ = '';
++      this.pendingSet_ = set;
+     }
+   }
+ 
++  private async applyAccelerators_(
++      accelerators: object, message: string) {
++    const before = await chrome.settingsPrivate.getPref(ACCELERATORS_PREF);
++    await chrome.settingsPrivate.setPref(ACCELERATORS_PREF, accelerators, '');
++    this.shortcutsUndo_ = (before.value || {}) as object;
++    this.setMessage_ = message;
++    clearTimeout(this.undoTimer_);
++    this.undoTimer_ = setTimeout(() => {
++      this.shortcutsUndo_ = null;
++      this.setMessage_ = '';
++    }, 10000);
++    await this.readSet_();
++  }
++
++  private onApplySetClick_() {
++    const set = this.pendingSet_;
++    this.pendingSet_ = null;
++    if (set) {
++      void this.applyAccelerators_(set.accelerators,
++                                   `Using the ${set.name} shortcuts.`);
++    }
++  }
++
++  private onCancelSetClick_() {
++    this.pendingSet_ = null;
++  }
++
++  private async onUndoShortcutsClick_() {
++    if (this.shortcutsUndo_) {
++      await chrome.settingsPrivate.setPref(
++          ACCELERATORS_PREF, this.shortcutsUndo_, '');
++    }
++    this.shortcutsUndo_ = null;
++    this.setMessage_ = '';
++    await this.readSet_();
++  }
++
++  private async onExportShortcutsClick_() {
++    const pref = await chrome.settingsPrivate.getPref(ACCELERATORS_PREF);
++    const file = new Blob(
++        [JSON.stringify({
++          format: SHORTCUTS_FILE_FORMAT,
++          version: 1,
++          set: SHORTCUT_SETS.find(s => s.id === this.currentSet_)?.name ||
++              'Custom',
++          accelerators: pref.value || {},
++        }, null, 2)],
++        {type: 'application/json'});
++    const link = document.createElement('a');
++    link.href = URL.createObjectURL(file);
++    link.download = 'Helm shortcuts.json';
++    link.click();
++    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
++  }
++
++  private onImportShortcutsClick_() {
++    this.shadowRoot!.querySelector<HTMLInputElement>('#importShortcuts')
++        ?.click();
++  }
++
++  // Only well-formed changes come in: command ids as keys, lists of
++  // shortcuts as text. Commands this Helm doesn't have are left out by the
++  // shortcut service, and Undo is offered.
++  private async onImportFileChange_(e: Event) {
++    const input = e.target as HTMLInputElement;
++    const file = input.files?.[0];
++    input.value = '';
++    if (!file) {
++      return;
++    }
++    let data: {format?: string, accelerators?: Record<string, unknown>} = {};
++    try {
++      data = JSON.parse(await file.text());
++    } catch {
++      // Handled below.
++    }
++    if (data.format !== SHORTCUTS_FILE_FORMAT || !data.accelerators ||
++        typeof data.accelerators !== 'object') {
++      this.setMessage_ = 'That file isn\'t a Helm shortcuts file.';
++      return;
++    }
++    const accelerators: Record<string, {added?: string[], removed?: string[]}> =
++        {};
++    const strings = (list: unknown): string[] => Array.isArray(list) ?
++        list.filter((item): item is string => typeof item === 'string') :
++        [];
++    for (const [key, value] of Object.entries(data.accelerators)) {
++      if (!/^\d+$/.test(key) || !value || typeof value !== 'object') {
++        continue;
++      }
++      const delta = value as {added?: unknown, removed?: unknown};
++      const added = strings(delta.added);
++      const removed = strings(delta.removed);
++      if (added.length || removed.length) {
++        accelerators[key] = {
++          ...(added.length ? {added} : {}),
++          ...(removed.length ? {removed} : {}),
++        };
++      }
++    }
++    await this.applyAccelerators_(
++        accelerators,
++        `Imported shortcuts for ${Object.keys(accelerators).length} ` +
++            'commands.');
++  }
++
+   private findConflict_(serializedAccelerator: string):
+       {locked: boolean, name: string}|null {
+     if (!this.dialogState_) {
+--- a/chrome/browser/resources/settings/system_page/browser_shortcuts_page.html
++++ b/chrome/browser/resources/settings/system_page/browser_shortcuts_page.html
+@@ -1,4 +1,4 @@
+-<style include="cr-shared-style settings-shared action-link">
++<style include="cr-shared-style settings-shared action-link md-select">
+   .command-row {
+     align-items: center;
+     gap: 16px;
+@@ -137,6 +137,24 @@
+     margin-top: 12px;
+   }
+ 
++  /* Helm: shortcut sets, export and import (S3, S8). */
++  #setRow {
++    gap: 12px;
++  }
++
++  #setRow .md-select {
++    width: 160px;
++  }
++
++  #setRow .spacer {
++    flex: 1;
++  }
++
++  .set-changes {
++    margin: 8px 0 0;
++    padding-inline-start: 20px;
++  }
++
+   @media (max-width: 700px) {
+     .command-row {
+       align-items: stretch;
+@@ -176,6 +194,29 @@
+     </div>
+   </if>
+ 
++  <div id="setRow" class="cr-row first">
++    <span>Shortcut set</span>
++    <select class="md-select" aria-label="Shortcut set"
++        on-change="onShortcutSetChange_">
++      <template is="dom-repeat" items="[[shortcutSets_]]" as="set">
++        <option value="[[set.id]]"
++            selected="[[isCurrentSet_(set.id, currentSet_)]]">[[set.name]]</option>
++      </template>
++      <template is="dom-if" if="[[isCustomSet_(currentSet_)]]">
++        <option value="custom" selected>Custom</option>
++      </template>
++    </select>
++    <span class="secondary">[[setMessage_]]</span>
++    <template is="dom-if" if="[[shortcutsUndo_]]">
++      <cr-button on-click="onUndoShortcutsClick_">Undo</cr-button>
++    </template>
++    <span class="spacer"></span>
++    <cr-button on-click="onExportShortcutsClick_">Export…</cr-button>
++    <cr-button on-click="onImportShortcutsClick_">Import…</cr-button>
++    <input type="file" id="importShortcuts" accept="application/json,.json"
++        hidden on-change="onImportFileChange_">
++  </div>
++
+   <template is="dom-if" if="[[!commandsLoaded_]]">
+     <template is="dom-repeat" items="[[loadingRows_]]">
+       <div class="cr-row command-row">
+@@ -258,11 +299,33 @@
+         </cr-button>
+         <cr-button class="action-button" disabled="[[!canSaveCaptured_]]"
+             on-click="onSaveShortcutClick_">
+-          $i18n{save}
++          <template is="dom-if" if="[[!saveLabel_]]">$i18n{save}</template>
++          [[saveLabel_]]
+         </cr-button>
+       </div>
+     </cr-dialog>
+   </template>
++  <template is="dom-if" if="[[pendingSet_]]" restamp>
++    <cr-dialog id="setDialog" show-on-attach>
++      <div slot="title">Use the [[pendingSet_.name]] shortcuts?</div>
++      <div slot="body">
++        <ul class="set-changes">
++          <template is="dom-repeat" items="[[pendingSet_.changes]]">
++            <li>[[item]]</li>
++          </template>
++        </ul>
++        <p class="secondary">Shortcuts you changed yourself go back to the set's. You can undo this for 10 seconds.</p>
++      </div>
++      <div slot="button-container">
++        <cr-button class="cancel-button" on-click="onCancelSetClick_">
++          $i18n{cancel}
++        </cr-button>
++        <cr-button class="action-button" on-click="onApplySetClick_">
++          Use [[pendingSet_.name]]
++        </cr-button>
++      </div>
++    </cr-dialog>
++  </template>
+   <template is="dom-if" if="[[showResetDialog_]]" restamp>
+     <cr-dialog id="resetDialog" show-on-attach>
+       <div slot="title">$i18n{shortcutsResetDialogTitle}</div>
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -4,10 +4,13 @@
+ 
+ #include "chrome/browser/ui/webui/helm_command/helm_command_handler.h"
+ 
++#include <algorithm>
++#include <iterator>
+ #include <string_view>
+ #include <utility>
+ 
+ #include "base/functional/bind.h"
++#include "base/strings/string_number_conversions.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "chrome/app/chrome_command_ids.h"
+@@ -16,6 +19,8 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/search_engines/template_url_service_factory.h"
+ #include "chrome/browser/ui/browser_commands.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_service.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_service_factory.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/helm/helm_commands.h"
+ #include "chrome/browser/ui/tabs/tab_enums.h"
+@@ -189,6 +194,38 @@
+             extensions::ExtensionRegistry::Get(profile)
+                 ->enabled_extensions()
+                 .Contains(helium::kUBlockOriginComponentId));
++
++  // UI council track 3, S7: every command Settings > Keyboard lists, with its
++  // shortcuts as they are now. "bound" gives the bar's own actions the same
++  // live shortcuts; "commands" lists the rest, run as "cmd:<id>".
++  base::DictValue bound;
++  base::ListValue commands;
++  if (auto* shortcuts =
++          browser_shortcuts::BrowserShortcutServiceFactory::GetForProfile(
++              profile)) {
++    for (const auto& command : shortcuts->GetCommands()) {
++      base::ListValue keys;
++      for (const auto& accelerator : command.accelerators) {
++        keys.Append(accelerator.display_text);
++      }
++      const auto action = std::ranges::find(kCommandActions, command.command_id,
++                                            &CommandAction::command);
++      if (action != std::end(kCommandActions)) {
++        bound.Set(action->id, std::move(keys));
++        continue;
++      }
++      if (GetBrowser() &&
++          !chrome::IsCommandEnabled(GetBrowser(), command.command_id)) {
++        continue;
++      }
++      commands.Append(base::DictValue()
++                          .Set("id", command.command_id)
++                          .Set("name", command.name)
++                          .Set("keys", std::move(keys)));
++    }
++  }
++  state.Set("bound", std::move(bound));
++  state.Set("commands", std::move(commands));
+   ResolveJavascriptCallback(args[0], state);
+ }
+ 
+@@ -315,6 +352,20 @@
+     }
+   }
+ 
++  // S7: any command from Settings > Keyboard, by id.
++  if (int command_id = 0;
++      action.starts_with("cmd:") &&
++      base::StringToInt(std::string_view(action).substr(4), &command_id)) {
++    if (!chrome::IsCommandEnabled(browser, command_id)) {
++      reply(false, "That isn't available here.", false);
++      return;
++    }
++    Close();
++    chrome::ExecuteCommand(browser, command_id);
++    reply(true, "", true);
++    return;
++  }
++
+   if (action == "screenshot") {
+     content::WebContents* page =
+         browser->GetTabStripModel()->GetActiveWebContents();
+--- a/chrome/browser/ui/webui/BUILD.gn
++++ b/chrome/browser/ui/webui/BUILD.gn
+@@ -731,6 +731,7 @@
+     "//chrome/browser/autocomplete",
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/search_engines",
++    "//chrome/browser/ui/browser_shortcuts",
+     "//chrome/browser/ui/browser_window",
+     "//chrome/browser/ui/helm:helm_commands",
+     ":theme_source",

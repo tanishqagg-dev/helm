@@ -40,8 +40,12 @@ export const topSites = () => call('helmNtpTopSites')
 // Helm's search engine: { name, keyword, hasSuggest, prepopulateId }.
 export const engine = () => call('helmNtpEngine')
 
-// Searches with Helm's engine in this tab.
-export const search = text => chrome.send('helmNtpSearch', [String(text)])
+// Searches with Helm's engine in this tab, or with the site search whose
+// keyword is `keyword` ("yt cats").
+export const search = (text, keyword) => chrome.send('helmNtpSearch', keyword ? [String(text), String(keyword)] : [String(text)])
+
+// The profile's site searches: [{ keyword, name, url }].
+export const aliases = () => call('helmNtpAliases')
 
 // The engine's suggestions for `text`, fetched by the browser without cookies:
 // { words: [...], titles: [...], types: [...] } or null.

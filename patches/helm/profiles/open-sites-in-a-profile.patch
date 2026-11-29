@@ -1,0 +1,542 @@
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -1738,6 +1738,9 @@
+   // Helm: AI agents the user picked "Always allow" for when they connected
+   // (chrome/browser/devtools/devtools_connection_dialog.cc).
+   registry->RegisterListPref("helm.agents.trusted");
++  // Helm: sites that always open in a given profile, as {host, profile}
++  // (chrome/browser/ui/helm/helm_profile_routes_throttle.cc).
++  registry->RegisterListPref("helm.profile_routes");
+   ChromeContentBrowserClient::RegisterLocalStatePrefs(registry);
+ #if BUILDFLAG(CHROME_FOR_TESTING)
+   chrome_for_testing::RegisterPrefs(registry);
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -329,6 +329,11 @@
+   // Helm: the AI agents that may connect without asking (Settings > System
+   // lists them and removes them; the token hashes are never shown).
+   (*s_allowlist)["helm.agents.trusted"] = settings_api::PrefType::kList;
++  // Helm: Settings > Profiles > Open sites in a profile edits the rules and
++  // reads the profiles' names.
++  (*s_allowlist)["helm.profile_routes"] = settings_api::PrefType::kList;
++  (*s_allowlist)[::prefs::kProfileAttributes] =
++      settings_api::PrefType::kDictionary;
+ 
+   // Miscellaneous
+   (*s_allowlist)[::embedder_support::kAlternateErrorPagesEnabled] =
+--- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
++++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
+@@ -104,6 +104,7 @@
+ #include "chrome/browser/themes/theme_service_factory.h"
+ #include "chrome/browser/ui/lens/lens_overlay_side_panel_navigation_throttle.h"
+ #include "chrome/browser/ui/read_anything/read_anything_side_panel_navigation_throttle.h"
++#include "chrome/browser/ui/helm/helm_profile_routes_throttle.h"
+ #include "chrome/browser/ui/tabs/helium_pins_navigation_throttle.h"
+ #include "chrome/browser/ui/web_applications/tabbed_web_app_navigation_throttle.h"
+ #include "chrome/browser/ui/web_applications/webui_web_app_navigation_throttle.h"
+@@ -496,6 +497,8 @@
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+   helium_pins::HeliumPinsNavigationThrottle::MaybeCreateAndAdd(registry);
++  // Helm: sites that always open in a given profile.
++  helm::ProfileRoutesThrottle::MaybeCreateAndAdd(registry);
+   web_app::TabbedWebAppNavigationThrottle::MaybeCreateAndAdd(registry);
+ 
+   web_app::WebUIWebAppNavigationThrottle::MaybeCreateAndAdd(registry);
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1368,6 +1368,8 @@
+       "browser.cc",
+       "helm/helm_appearance_presets.cc",
+       "helm/helm_appearance_presets.h",
++      "helm/helm_profile_routes_throttle.cc",
++      "helm/helm_profile_routes_throttle.h",
+       "helm/helm_tab_archiver.cc",
+       "helm/helm_tab_archiver.h",
+     ]
+--- a/chrome/browser/resources/settings/BUILD.gn
++++ b/chrome/browser/resources/settings/BUILD.gn
+@@ -358,6 +358,8 @@
+     "people_page/google_services_page.ts",
+     "people_page/people_page.html.ts",
+     "people_page/people_page.ts",
++    "people_page/helm_profile_routes.html.ts",
++    "people_page/helm_profile_routes.ts",
+     "people_page/people_page_index.html.ts",
+     "people_page/people_page_index.ts",
+     "people_page/signout_dialog.html.ts",
+@@ -664,6 +666,7 @@
+     "people_page/import_data_dialog.css",
+     "people_page/manage_profile.css",
+     "people_page/people_page.css",
++    "people_page/helm_profile_routes.css",
+     "people_page/people_page_index.css",
+     "people_page/signout_dialog.css",
+     "people_page/sync_account_control.css",
+--- a/chrome/browser/resources/settings/people_page/people_page.ts
++++ b/chrome/browser/resources/settings/people_page/people_page.ts
+@@ -19,6 +19,7 @@
+ // </if>
+ import '../icons.html.js';
+ import '../settings_page/settings_section.js';
++import './helm_profile_routes.js';
+ 
+ import type {ProfileInfo} from '/shared/settings/people_page/profile_info_browser_proxy.js';
+ import {ProfileInfoBrowserProxyImpl} from '/shared/settings/people_page/profile_info_browser_proxy.js';
+--- a/chrome/browser/resources/settings/people_page/people_page.html.ts
++++ b/chrome/browser/resources/settings/people_page/people_page.html.ts
+@@ -74,6 +74,10 @@
+     </settings-section>
+ 
+ <if expr="not is_chromeos">
++    <settings-helm-profile-routes></settings-helm-profile-routes>
++</if>
++
++<if expr="not is_chromeos">
+     ${this.showSignoutDialog_ ? html`
+       <settings-signout-dialog .syncStatus="${this.syncStatus}"
+           @close="${this.onDisconnectDialogClose_}">
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_profile_routes_throttle.h
+@@ -0,0 +1,39 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_PROFILE_ROUTES_THROTTLE_H_
++#define CHROME_BROWSER_UI_HELM_HELM_PROFILE_ROUTES_THROTTLE_H_
++
++#include "content/public/browser/navigation_throttle.h"
++
++namespace content {
++class NavigationThrottleRegistry;
++}  // namespace content
++
++namespace helm {
++
++// Settings > Profiles > Open sites in a profile (UI council track 3, SO6).
++// Local state "helm.profile_routes" holds rules {"host", "profile"}, where
++// profile is a profile folder's name ("Profile 1"). Arriving at a rule's site
++// (or a subdomain) from somewhere else, in another profile, cancels the
++// navigation and opens the page in the rule's profile instead; a blank tab
++// opened just for it closes. Private windows, reloads, back and forward, form
++// posts and moves within the site are left alone.
++class ProfileRoutesThrottle : public content::NavigationThrottle {
++ public:
++  static void MaybeCreateAndAdd(content::NavigationThrottleRegistry& registry);
++
++  explicit ProfileRoutesThrottle(content::NavigationThrottleRegistry& registry);
++  ProfileRoutesThrottle(const ProfileRoutesThrottle&) = delete;
++  ProfileRoutesThrottle& operator=(const ProfileRoutesThrottle&) = delete;
++  ~ProfileRoutesThrottle() override;
++
++  // content::NavigationThrottle:
++  ThrottleCheckResult WillStartRequest() override;
++  const char* GetNameForLogging() override;
++};
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_PROFILE_ROUTES_THROTTLE_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_profile_routes_throttle.cc
+@@ -0,0 +1,139 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_profile_routes_throttle.h"
++
++#include <memory>
++#include <optional>
++#include <string>
++
++#include "base/files/file_path.h"
++#include "base/functional/bind.h"
++#include "base/strings/string_util.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/values.h"
++#include "chrome/browser/browser_process.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/profiles/profile_attributes_storage.h"
++#include "chrome/browser/profiles/profile_manager.h"
++#include "chrome/browser/ui/navigator/browser_navigator.h"
++#include "chrome/browser/ui/navigator/browser_navigator_params.h"
++#include "components/prefs/pref_service.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_handle.h"
++#include "content/public/browser/navigation_throttle_registry.h"
++#include "content/public/browser/web_contents.h"
++#include "ui/base/page_transition_types.h"
++#include "ui/base/window_open_disposition.h"
++#include "url/gurl.h"
++
++namespace helm {
++
++namespace {
++
++constexpr char kRoutesPref[] = "helm.profile_routes";
++
++bool HostMatches(const std::string& host, const std::string& rule) {
++  return host == rule || base::EndsWith(host, "." + rule);
++}
++
++// The profile folder `url` belongs in, if a rule names one.
++std::optional<std::string> RouteFor(const GURL& url) {
++  PrefService* local_state = g_browser_process->local_state();
++  if (!local_state || !local_state->FindPreference(kRoutesPref)) {
++    return std::nullopt;
++  }
++  const std::string host = base::ToLowerASCII(url.host());
++  for (const base::Value& rule : local_state->GetList(kRoutesPref)) {
++    const base::DictValue* dict = rule.GetIfDict();
++    const std::string* rule_host = dict ? dict->FindString("host") : nullptr;
++    const std::string* profile = dict ? dict->FindString("profile") : nullptr;
++    if (rule_host && profile && !rule_host->empty() &&
++        HostMatches(host, base::ToLowerASCII(*rule_host))) {
++      return *profile;
++    }
++  }
++  return std::nullopt;
++}
++
++void OpenInProfile(const GURL& url, Profile* profile) {
++  if (!profile) {
++    return;
++  }
++  NavigateParams params(profile, url, ui::PAGE_TRANSITION_LINK);
++  params.disposition = WindowOpenDisposition::kNewForegroundTab;
++  params.window_action = NavigateParams::WindowAction::kShowWindow;
++  Navigate(&params);
++}
++
++}  // namespace
++
++// static
++void ProfileRoutesThrottle::MaybeCreateAndAdd(
++    content::NavigationThrottleRegistry& registry) {
++  content::NavigationHandle& handle = registry.GetNavigationHandle();
++  if (handle.IsInPrimaryMainFrame()) {
++    registry.AddThrottle(std::make_unique<ProfileRoutesThrottle>(registry));
++  }
++}
++
++ProfileRoutesThrottle::ProfileRoutesThrottle(
++    content::NavigationThrottleRegistry& registry)
++    : content::NavigationThrottle(registry) {}
++
++ProfileRoutesThrottle::~ProfileRoutesThrottle() = default;
++
++content::NavigationThrottle::ThrottleCheckResult
++ProfileRoutesThrottle::WillStartRequest() {
++  content::NavigationHandle* handle = navigation_handle();
++  const GURL& url = handle->GetURL();
++  if (!url.SchemeIsHTTPOrHTTPS() || handle->IsSameDocument() ||
++      handle->IsPost() ||
++      handle->GetReloadType() != content::ReloadType::NONE ||
++      (handle->GetPageTransition() & ui::PAGE_TRANSITION_FORWARD_BACK)) {
++    return PROCEED;
++  }
++  content::WebContents* contents = handle->GetWebContents();
++  Profile* profile =
++      Profile::FromBrowserContext(contents->GetBrowserContext());
++  if (!profile || profile->IsOffTheRecord()) {
++    return PROCEED;
++  }
++  const std::optional<std::string> target = RouteFor(url);
++  if (!target || *target == profile->GetBaseName().AsUTF8Unsafe()) {
++    return PROCEED;
++  }
++  // Moving around inside the site stays where it is.
++  const GURL& from = contents->GetLastCommittedURL();
++  if (from.SchemeIsHTTPOrHTTPS() && RouteFor(from) == target) {
++    return PROCEED;
++  }
++  ProfileManager* manager = g_browser_process->profile_manager();
++  const base::FilePath path =
++      manager->user_data_dir().AppendASCII(*target);
++  if (!manager->GetProfileAttributesStorage().GetProfileAttributesWithPath(
++          path)) {
++    return PROCEED;  // The profile was deleted.
++  }
++  manager->LoadProfileByPath(path, /*incognito=*/false,
++                             base::BindOnce(&OpenInProfile, url));
++  // A tab that was opened just for this link has nothing left to show.
++  if (contents->GetController().IsInitialNavigation()) {
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE, base::BindOnce(
++                       [](base::WeakPtr<content::WebContents> tab) {
++                         if (tab) {
++                           tab->ClosePage();
++                         }
++                       },
++                       contents->GetWeakPtr()));
++  }
++  return CANCEL_AND_IGNORE;
++}
++
++const char* ProfileRoutesThrottle::GetNameForLogging() {
++  return "HelmProfileRoutesThrottle";
++}
++
++}  // namespace helm
+--- /dev/null
++++ b/chrome/browser/resources/settings/people_page/helm_profile_routes.ts
+@@ -0,0 +1,161 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++// Settings > Profiles > Open sites in a profile (UI council track 3, SO6):
++// "always open github.com in Work". The browser applies the rules before a
++// page loads (chrome/browser/ui/helm/helm_profile_routes_throttle.cc).
++
++import 'chrome://resources/cr_elements/cr_button/cr_button.js';
++import 'chrome://resources/cr_elements/cr_icon_button/cr_icon_button.js';
++import '../settings_page/settings_section.js';
++
++import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
++
++import {getCss} from './helm_profile_routes.css.js';
++import {getHtml} from './helm_profile_routes.html.js';
++
++export const ROUTES_PREF = 'helm.profile_routes';
++export const PROFILES_PREF = 'profile.info_cache';
++
++export interface ProfileRoute {
++  host: string;
++  profile: string;
++}
++
++export interface ProfileChoice {
++  folder: string;
++  name: string;
++}
++
++// "https://www.GitHub.com/x" and "github.com" are both github.com.
++export function hostOf(text: string): string {
++  const trimmed = text.trim().toLowerCase();
++  if (!trimmed) {
++    return '';
++  }
++  try {
++    const url = new URL(trimmed.includes('://') ? trimmed : `https://${trimmed}`);
++    return url.hostname.replace(/^www\./, '');
++  } catch {
++    return '';
++  }
++}
++
++export class SettingsHelmProfileRoutesElement extends CrLitElement {
++  static get is() {
++    return 'settings-helm-profile-routes';
++  }
++
++  static override get styles() {
++    return getCss();
++  }
++
++  override render() {
++    return getHtml.bind(this)();
++  }
++
++  static override get properties() {
++    return {
++      routes_: {type: Array},
++      profiles_: {type: Array},
++      newHost_: {type: String},
++      newProfile_: {type: String},
++      message_: {type: String},
++    };
++  }
++
++  protected accessor routes_: ProfileRoute[] = [];
++  protected accessor profiles_: ProfileChoice[] = [];
++  protected accessor newHost_: string = '';
++  protected accessor newProfile_: string = '';
++  protected accessor message_: string = '';
++
++  override connectedCallback() {
++    super.connectedCallback();
++    void this.load_();
++    chrome.settingsPrivate.onPrefsChanged.addListener(this.onPrefsChanged_);
++  }
++
++  override disconnectedCallback() {
++    super.disconnectedCallback();
++    chrome.settingsPrivate.onPrefsChanged.removeListener(this.onPrefsChanged_);
++  }
++
++  private onPrefsChanged_ = (prefs: chrome.settingsPrivate.PrefObject[]) => {
++    if (prefs.some(p => p.key === ROUTES_PREF || p.key === PROFILES_PREF)) {
++      void this.load_();
++    }
++  };
++
++  private async load_() {
++    const [routes, profiles] = await Promise.all([
++      chrome.settingsPrivate.getPref(ROUTES_PREF),
++      chrome.settingsPrivate.getPref(PROFILES_PREF),
++    ]);
++    this.routes_ = (Array.isArray(routes.value) ? routes.value : [])
++                       .filter(r => r && r.host && r.profile);
++    const info = (profiles.value || {}) as Record<string, {name?: string}>;
++    this.profiles_ =
++        Object.entries(info)
++            .map(([folder, entry]) => ({folder, name: entry?.name || folder}))
++            .sort((a, b) => a.name.localeCompare(b.name));
++    if (!this.profiles_.some(p => p.folder === this.newProfile_)) {
++      this.newProfile_ = this.profiles_[0]?.folder || '';
++    }
++  }
++
++  protected profileName_(folder: string): string {
++    return this.profiles_.find(p => p.folder === folder)?.name ||
++        `${folder} (deleted)`;
++  }
++
++  protected hasSeveralProfiles_(): boolean {
++    return this.profiles_.length > 1;
++  }
++
++  protected onHostInput_(e: Event) {
++    this.newHost_ = (e.target as HTMLInputElement).value;
++    this.message_ = '';
++  }
++
++  protected onProfileChange_(e: Event) {
++    this.newProfile_ = (e.target as HTMLSelectElement).value;
++  }
++
++  protected onHostKeydown_(e: KeyboardEvent) {
++    if (e.key === 'Enter') {
++      this.onAddRouteClick_();
++    }
++  }
++
++  protected onAddRouteClick_() {
++    const host = hostOf(this.newHost_);
++    if (!host || !this.newProfile_) {
++      this.message_ = 'Type a site, like github.com.';
++      return;
++    }
++    const routes = [
++      ...this.routes_.filter(r => r.host !== host),
++      {host, profile: this.newProfile_},
++    ];
++    void chrome.settingsPrivate.setPref(ROUTES_PREF, routes, '');
++    this.newHost_ = '';
++    this.message_ = `${host} now opens in ${this.profileName_(this.newProfile_)}.`;
++  }
++
++  protected onRemoveRouteClick_(e: Event) {
++    const host = (e.currentTarget as HTMLElement).dataset['host'];
++    void chrome.settingsPrivate.setPref(
++        ROUTES_PREF, this.routes_.filter(r => r.host !== host), '');
++  }
++}
++
++declare global {
++  interface HTMLElementTagNameMap {
++    'settings-helm-profile-routes': SettingsHelmProfileRoutesElement;
++  }
++}
++
++customElements.define(
++    SettingsHelmProfileRoutesElement.is, SettingsHelmProfileRoutesElement);
+--- /dev/null
++++ b/chrome/browser/resources/settings/people_page/helm_profile_routes.html.ts
+@@ -0,0 +1,42 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++import {html} from '//resources/lit/v3_0/lit.rollup.js';
++
++import type {SettingsHelmProfileRoutesElement} from './helm_profile_routes.js';
++
++export function getHtml(this: SettingsHelmProfileRoutesElement) {
++  // clang-format off
++  return html`<!--_html_template_start_-->
++<settings-section page-title="Open sites in a profile">
++  <div class="cr-row first column">
++    <div class="secondary">Links to these sites open in the profile you pick, from any other profile. Private windows aren't affected.</div>
++    ${this.hasSeveralProfiles_() ? html`
++      <div class="add">
++        <input class="host" placeholder="github.com" aria-label="Site"
++            .value="${this.newHost_}" @input="${this.onHostInput_}"
++            @keydown="${this.onHostKeydown_}">
++        <span>opens in</span>
++        <select class="md-select" aria-label="Profile"
++            @change="${this.onProfileChange_}">
++          ${this.profiles_.map(p => html`
++            <option value="${p.folder}" ?selected="${p.folder === this.newProfile_}">${p.name}</option>`)}
++        </select>
++        <cr-button @click="${this.onAddRouteClick_}">Add</cr-button>
++      </div>` : html`
++      <div class="secondary">Add a second profile to use this.</div>`}
++    ${this.message_ ? html`<div class="secondary">${this.message_}</div>` : ''}
++  </div>
++  ${this.routes_.map(r => html`
++    <div class="cr-row route">
++      <span class="route-host">${r.host}</span>
++      <span class="secondary">${this.profileName_(r.profile)}</span>
++      <cr-icon-button class="icon-clear" data-host="${r.host}"
++          aria-label="Stop opening ${r.host} in ${this.profileName_(r.profile)}"
++          @click="${this.onRemoveRouteClick_}"></cr-icon-button>
++    </div>`)}
++</settings-section>
++<!--_html_template_end_-->`;
++  // clang-format on
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/people_page/helm_profile_routes.css
+@@ -0,0 +1,48 @@
++/* Copyright 2026 Overboard
++ * You can use, redistribute, and/or modify this source code under
++ * the terms of the GPL-3.0 license that can be found in the LICENSE file. */
++
++/* #css_wrapper_metadata_start
++ * #type=style-lit
++ * #import=chrome://resources/cr_elements/cr_shared_style_lit.css.js
++ * #import=chrome://resources/cr_elements/md_select_lit.css.js
++ * #import=../settings_shared_lit.css.js
++ * #include=cr-shared-style-lit md-select-lit settings-shared-lit
++ * #css_wrapper_metadata_end */
++
++.column {
++  align-items: stretch;
++  flex-direction: column;
++  gap: 10px;
++  padding-block: 12px;
++}
++
++.add {
++  align-items: center;
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++}
++
++.host {
++  background: var(--helm-control-fill, rgba(127, 127, 127, .12));
++  border: none;
++  border-radius: 5px;
++  color: inherit;
++  font: inherit;
++  height: 24px;
++  padding: 0 8px;
++  width: 200px;
++}
++
++.add .md-select {
++  width: 160px;
++}
++
++.route {
++  gap: 12px;
++}
++
++.route-host {
++  flex: 1;
++}

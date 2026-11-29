@@ -1,0 +1,67 @@
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -295,8 +295,10 @@
+ #include "ui/color/color_provider.h"
+ #include "ui/display/types/display_constants.h"
+ #include "ui/gfx/favicon_size.h"
++#include "ui/base/base_window.h"
+ #include "ui/gfx/geometry/point.h"
+ #include "ui/gfx/geometry/point_conversions.h"
++#include "ui/gfx/geometry/rect.h"
+ #include "ui/gfx/image/image.h"
+ #include "ui/gfx/image/image_skia.h"
+ #include "ui/gfx/image/image_skia_operations.h"
+@@ -2019,6 +2021,15 @@
+                                   : kOpenInNewOldIcon);
+     }
+ 
++    // Helm (UI council track 3, SO5): look at a link without leaving the
++    // page. It opens in a window over this one; Show as Tab in that window's
++    // menu keeps it, in this profile.
++    if (show_open_in_new_window && IsNormalBrowser() &&
++        params_.link_url.SchemeIsHTTPOrHTTPS()) {
++      menu_model_.AddItem(IDC_CONTENT_CONTEXT_HELM_PREVIEWLINK,
++                          u"Preview Link");
++    }
++
+ #if !BUILDFLAG(IS_ANDROID)
+     if (show_open_in_new_tab) {
+       // Opening a link in split view should also go through the same
+@@ -3544,6 +3555,7 @@
+     case IDC_CONTENT_CONTEXT_OPENLINKINPROFILE:
+     case IDC_CONTENT_CONTEXT_OPENLINKNEWTAB:
+     case IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW:
++    case IDC_CONTENT_CONTEXT_HELM_PREVIEWLINK:
+       return navigation_allowed && params_.link_url.is_valid() &&
+              IsOpenLinkAllowedByDlp(params_.link_url);
+ 
+@@ -3917,7 +3929,29 @@
+           /*started_from_context_menu=*/true,
+           page_load_metrics::NavigationInitiatorHolder::AttacherCallback(
+               chrome_navigation_initiator::kContextMenuOpenLink));
++      break;
++
++    case IDC_CONTENT_CONTEXT_HELM_PREVIEWLINK: {
++      // A popup at 80% of this window's size, centred over it.
++      NavigateParams nav(GetProfile(), params_.link_url,
++                         ui::PAGE_TRANSITION_LINK);
++      nav.disposition = WindowOpenDisposition::kNewPopup;
++      nav.initiator_origin = params_.frame_origin;
++      nav.source_contents = source_web_contents_;
++      tabs::TabInterface* tab =
++          tabs::TabInterface::MaybeGetFromContents(GetWebContents());
++      if (BrowserWindowInterface* browser =
++              tab ? tab->GetBrowserWindowInterface() : nullptr) {
++        gfx::Rect bounds = browser->GetWindow()->GetBounds();
++        bounds.ClampToCenteredSize(gfx::Size(bounds.width() * 4 / 5,
++                                             bounds.height() * 4 / 5));
++        nav.window_features.bounds = bounds;
++        nav.window_features.has_x = nav.window_features.has_y = true;
++        nav.window_features.has_width = nav.window_features.has_height = true;
++      }
++      Navigate(&nav);
+       break;
++    }
+ 
+     case IDC_CONTENT_CONTEXT_OPENLINK_ISOLATED:
+     case IDC_CONTENT_CONTEXT_OPENLINKOFFTHERECORD:

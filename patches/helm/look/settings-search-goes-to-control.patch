@@ -1,0 +1,275 @@
+--- a/chrome/browser/resources/settings/settings_main/settings_main.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.ts
+@@ -258,8 +258,73 @@
+     }
+ 
+     this.fire('search-finished', {query, matchCount: result.matchCount});
++    if (this.inSearchMode_ && result.matchCount > 0) {
++      this.revealFirstMatch_();
++    }
++  }
++
++  // Helm (UI council track 3, AS5): a search shows its first match, and
++  // Enter in the search field moves to that setting's control.
++  private firstMatch_(): HTMLElement|null {
++    const visit = (root: Node): HTMLElement|null => {
++      for (let node = root.firstChild; node; node = node.nextSibling) {
++        if (node instanceof HTMLElement) {
++          if (node.classList.contains('search-highlight-wrapper')) {
++            return node;
++          }
++          const inside = visit(node) || (node.shadowRoot && visit(node.shadowRoot));
++          if (inside) {
++            return inside;
++          }
++        }
++      }
++      return null;
++    };
++    return visit(this.$.switcher);
+   }
+ 
++  private revealFirstMatch_() {
++    this.firstMatch_()?.scrollIntoView({block: 'center'});
++  }
++
++  // The first control at or after the first match: the row's switch, its
++  // chosen option, a pop-up button, a button or a link row.
++  focusFirstMatch() {
++    const match = this.firstMatch_();
++    if (!match) {
++      return;
++    }
++    // In this order, so a row's chosen option wins over its other buttons.
++    const controls = [
++      '[role=radio][aria-checked=true]', 'cr-toggle', 'settings-toggle-button',
++      'select', 'cr-link-row', 'cr-button', 'input', 'button',
++    ];
++    const find = (root: HTMLElement|ShadowRoot) => {
++      for (const selector of controls) {
++        const control = root.querySelector<HTMLElement>(selector);
++        if (control) {
++          return control;
++        }
++      }
++      return null;
++    };
++    for (let node: Node|null = match; node;) {
++      if (node instanceof HTMLElement) {
++        const element: HTMLElement = node;
++        const control = controls.some(selector => element.matches(selector)) ?
++            element :
++            find(element) || (element.shadowRoot && find(element.shadowRoot));
++        if (control && control !== match) {
++          control.focus();
++          control.scrollIntoView({block: 'center'});
++          return;
++        }
++      }
++      node = node.parentNode instanceof ShadowRoot ? node.parentNode.host :
++                                                    node.parentNode;
++    }
++  }
++
+   /**
+    * Notifies about the user interacting with one of the search results, but
+    * only while search results are being displayed, so that no listener is
+--- a/chrome/browser/resources/settings/settings_ui/settings_ui.ts
++++ b/chrome/browser/resources/settings/settings_ui/settings_ui.ts
+@@ -139,6 +139,14 @@
+   }
+ 
+   override firstUpdated() {
++    // Helm (AS5): Enter in the search field goes to the first match's control.
++    this.$.toolbar.addEventListener('keydown', (e: KeyboardEvent) => {
++      if (e.key === 'Enter' && this.searchInputHasFocus()) {
++        e.preventDefault();
++        this.$.main.focusFirstMatch();
++      }
++    });
++
+     // Lazy-create the drawer the first time it is opened or swiped into view.
+     listenOnce(this.$.drawer, 'cr-drawer-opening', () => {
+       this.$.drawerMenu.get();
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -311,6 +311,8 @@
+   choices: Array<Choice<number>>;
+   // A boolean pref shown as two choices: 0 is false, 1 is true.
+   bool?: boolean;
++  // Other words Settings search should find the row by (AS5).
++  hint?: string;
+ }
+ 
+ export interface Choice<T> {
+@@ -405,6 +407,7 @@
+     'helium.helm.look.mac_menus': false,
+     'helium.helm.look.share_button': false,
+     'helium.helm.look.fullscreen_sidebar': 0,
++    'helium.helm.look.address_display': 0,
+   };
+ 
+   protected onResetAppearanceClick_() {
+@@ -945,6 +948,7 @@
+   protected lookRows_: LookRow[] = [
+     {
+       pref: 'helium.helm.look.accent',
++      hint: 'accent highlight colour color system',
+       label: 'Controls and selection',
+       sub: 'The colour of selected rows, focus rings and controls',
+       fallback: 0,
+@@ -955,6 +959,7 @@
+     },
+     {
+       pref: 'helium.helm.look.icons',
++      hint: 'sf symbols icon',
+       label: 'Icons',
+       sub: 'In the toolbar and sidebar',
+       fallback: 0,
+@@ -965,6 +970,7 @@
+     },
+     {
+       pref: 'helium.helm.look.tint',
++      hint: 'colour color strength',
+       label: 'Tint',
+       sub: 'How strongly your colour fills the sidebar and window',
+       fallback: 1,
+@@ -976,6 +982,7 @@
+     },
+     {
+       pref: 'helium.helm.look.density',
++      hint: 'row height compact spacious size',
+       label: 'Density',
+       sub: 'How tall tab rows are in the sidebar. System follows the ' +
+           'sidebar icon size in System Settings.',
+@@ -989,6 +996,7 @@
+     },
+     {
+       pref: 'helium.helm.look.address_ring',
++      hint: 'focus ring outline',
+       label: 'Address ring',
+       sub: 'The ring round the address field while you type. ' +
+           'With Reduce motion on, it never moves.',
+@@ -1001,6 +1009,7 @@
+     },
+     {
+       pref: 'helium.helm.look.close_buttons',
++      hint: 'close x button',
+       label: 'Close buttons',
+       sub: 'When tabs show their close button',
+       fallback: 0,
+@@ -1012,6 +1021,7 @@
+     },
+     {
+       pref: 'helium.helm.look.motion',
++      hint: 'reduce motion animation',
+       label: 'Motion',
+       sub: 'How much Helm animates. Reduce motion in macOS always wins.',
+       fallback: 0,
+@@ -1023,6 +1033,7 @@
+     },
+     {
+       pref: 'helium.helm.look.favourites',
++      hint: 'pinned favorites grid',
+       label: 'Favourites',
+       sub: 'How pinned sites show at the top of the sidebar',
+       fallback: 0,
+@@ -1034,6 +1045,7 @@
+     },
+     {
+       pref: 'helium.helm.look.motion_character',
++      hint: 'animation spring bounce speed',
+       label: 'Motion character',
+       sub: 'How movement feels when it happens. System never overshoots.',
+       fallback: 1,
+@@ -1046,6 +1058,7 @@
+     },
+     {
+       pref: 'helium.helm.look.collapse_style',
++      hint: 'hide sidebar animation',
+       label: 'Sidebar collapse',
+       sub: '',
+       fallback: 0,
+@@ -1057,6 +1070,7 @@
+     },
+     {
+       pref: 'helium.helm.look.material',
++      hint: 'translucent transparency vibrancy blur glass',
+       label: 'Sidebar material',
+       sub: 'Translucent lets your desktop show through, like Finder',
+       fallback: 0,
+@@ -1079,6 +1093,7 @@
+     },
+     {
+       pref: 'helium.helm.look.title_lines',
++      hint: 'wrap long titles',
+       label: 'Tab titles',
+       sub: '',
+       fallback: 1,
+@@ -1089,6 +1104,7 @@
+     },
+     {
+       pref: 'helium.helm.look.ui_size',
++      hint: 'zoom scale bigger larger text',
+       label: 'Size',
+       sub: 'Helm\'s sidebar, toolbar and menus. Pages keep their own zoom.',
+       fallback: 100,
+@@ -1100,6 +1116,7 @@
+     },
+     {
+       pref: 'helium.helm.look.address_display',
++      hint: 'url full address domain host omnibox',
+       label: 'Address field',
+       sub: 'What the address field shows when you\'re not typing',
+       fallback: 0,
+@@ -1111,6 +1128,7 @@
+     },
+     {
+       pref: 'helium.helm.tabs.new_tab_position',
++      hint: 'tab position placement order newest',
+       label: 'New tabs open',
+       sub: 'With tabs across the top, top and bottom both mean the end',
+       fallback: 1,
+@@ -1122,6 +1140,7 @@
+     },
+     {
+       pref: 'helium.helm.tabs.select_after_close',
++      hint: 'close tab focus next previous selection',
+       label: 'After closing a tab, go to',
+       sub: '',
+       fallback: 0,
+@@ -1133,6 +1152,7 @@
+     },
+     {
+       pref: 'helium.helm.look.fullscreen_sidebar',
++      hint: 'full screen sidebar hide',
+       label: 'Sidebar in full screen',
+       sub: 'View > Show Sidebar reveals it either way',
+       fallback: 0,
+@@ -1144,6 +1164,7 @@
+     },
+     {
+       pref: 'helium.helm.look.swipe_action',
++      hint: 'gesture swipe trackpad',
+       label: 'Swipe a tab to',
+       sub: '',
+       fallback: 0,
+@@ -1155,6 +1176,7 @@
+     },
+     {
+       pref: 'helium.helm.tabs.auto_archive_hours',
++      hint: 'archive idle old stale tabs clean up',
+       label: 'Archive unused tabs',
+       sub: 'Archived tabs are in History > Recently closed. Pinned tabs and favourites stay.',
+       fallback: 0,
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -191,7 +191,7 @@
+   ${this.lookRows_.map(row => html`
+     <div class="look-row">
+       <div class="look-label">
+-        <span>${this.isRowModified_(row.pref) ? html`<span class="mod-dot" title="Changed since ${this.activePresetName_()}"></span>` : ''}${row.label}</span>
++        <span search-hint="${row.hint || ''}">${this.isRowModified_(row.pref) ? html`<span class="mod-dot" title="Changed since ${this.activePresetName_()}"></span>` : ''}${row.label}</span>
+         ${row.sub ? html`<small>${row.sub}</small>` : ''}
+       </div>
+       <div class="segmented" role="radiogroup" aria-label="${row.label}">

@@ -10,7 +10,7 @@ const list = $('list')
 const status = $('status')
 const send = (message, ...args) => chrome.send(message, args)
 
-let state = { mode: 'command', tabs: [], engine: 'Google', vertical: false, compact: false, icon: 'glow', ublock: false }
+let state = { mode: 'command', tabs: [], engine: 'Google', vertical: false, compact: false, icon: 'glow', ublock: false, bound: {}, commands: [] }
 // ⌘T and New Tab open this same page as the new tab card (mode "newtab"):
 // going somewhere opens a new tab, and nothing typed opens a new tab page.
 const card = () => state.mode === 'newtab'
@@ -118,12 +118,21 @@ function score(query, title, words = '') {
 const hostOf = url => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } }
 const looksLikeUrl = q => /^(https?:\/\/|chrome:\/\/|helm:\/\/)\S+$/i.test(q) || /^(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?(\/\S*)?$/i.test(q)
 const titleOf = action => typeof action.title === 'function' ? action.title(state) : action.title
+// The shortcut a row shows: what Settings > Keyboard has now, or none.
+const keysOf = action => action.live ? action.keys
+  : action.id in (state.bound || {}) ? state.bound[action.id].slice(0, 1) : action.keys
 
 function groups() {
   const q = input.value.trim()
   const out = []
   if (q) {
-    out.push(['Go', [looksLikeUrl(q)
+    // "yt cats" searches the site whose keyword is "yt" (SO3); the row says
+    // which site before you press Enter.
+    const m = /^(\S+)\s+(.+)$/.exec(q)
+    const site = m && (state.aliases || []).find(a => a.keyword.toLowerCase() === m[1].toLowerCase())
+    out.push(['Go', [site
+      ? { kind: 'go', text: q, title: m[2], sub: `${site.name} Search`, lead: ICON.search }
+      : looksLikeUrl(q)
       ? { kind: 'go', text: q, title: q.replace(/^https?:\/\//, ''), sub: 'Open', lead: ICON.globe }
       : { kind: 'go', text: q, title: q, sub: `${state.engine} Search`, lead: ICON.search }]])
   }
@@ -135,8 +144,15 @@ function groups() {
     .slice(0, q ? 5 : 4)
   // The new tab card starts with just your open tabs; actions show once you type.
   if (card() && !q) return tabs.length ? [['Tabs', tabs]] : []
-  const actions = ACTIONS.filter(action => !action.when || action.when(state))
-    .map(action => ({ kind: 'action', action, title: titleOf(action), sub: action.sub || '', keys: action.keys, lead: ICON[action.icon] || ICON.gear,
+  // Every command Settings > Keyboard lists (S7), with the shortcuts it has
+  // now; the bar's own actions show their live shortcuts too.
+  const own = ACTIONS.filter(action => !action.when || action.when(state))
+  const titles = new Set(own.map(action => titleOf(action).toLowerCase()))
+  const listed = (state.commands || [])
+    .filter(command => !titles.has(command.name.toLowerCase()))
+    .map(command => ({ id: `cmd:${command.id}`, title: command.name, words: 'command', icon: 'gear', keys: command.keys, live: true }))
+  const actions = [...own, ...listed]
+    .map(action => ({ kind: 'action', action, title: titleOf(action), sub: action.sub || '', keys: keysOf(action), lead: ICON[action.icon] || ICON.gear,
       points: score(q, titleOf(action), action.words) }))
     .filter(item => item.points > 0)
     .sort((a, b) => b.points - a.points)
