@@ -1,0 +1,196 @@
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -377,9 +377,13 @@
+   'helium.helm.look.corner_radius', 'helium.helm.look.glass_tint_color',
+   'helium.helm.look.sidebar_width_compact',
+   'helium.helm.look.sidebar_width_full', 'helium.helm.look.tab_min_width',
+-  'helium.helm.look.tab_max_width',
++  'helium.helm.look.tab_max_width', 'helium.browser.zen_mode',
++  'browser.show_home_button',
+ ];
+ 
++// The Home button's address, shown when it doesn't open the new tab page.
++const HOME_PAGE_PREF = 'homepage';
++
+ // Rows that read better in this order within their group; others follow.
+ const ROW_ORDER = [
+   'helium.browser.layout', 'helium.browser.vertical_right_aligned',
+@@ -420,6 +424,7 @@
+     return {
+       section: {type: String, reflect: true},
+       siteFilters_: {type: Object},
++      homeUrl_: {type: String},
+       currentRoute_: {type: Object},
+       toolbarSheetOpen_: {type: Boolean},
+       coloursSheetOpen_: {type: Boolean},
+@@ -1166,16 +1171,28 @@
+       ],
+     },
+     {
++      pref: 'homepage_is_newtabpage',
++      group: 'toolbar.home',
++      bool: true,
++      label: 'Opens',
++      sub: 'Where the Home button takes you',
++      hint: 'home button homepage start page',
++      fallback: 1,
++      choices: [
++        {value: 1, label: 'New tab page'},
++        {value: 0, label: 'A page'},
++      ],
++    },
++    {
+       pref: 'helium.helm.look.button_labels',
+       group: 'toolbar.toolbar',
+       label: 'Button labels',
+-      sub: 'Names next to or under the toolbar\'s icons',
++      sub: 'Names next to the toolbar\'s icons',
+       hint: 'text icons names',
+       fallback: 0,
+       choices: [
+         {value: 0, label: 'Icons only'},
+         {value: 1, label: 'Beside'},
+-        {value: 2, label: 'Under'},
+       ],
+     },
+     {
+@@ -1477,6 +1494,7 @@
+   accessor section: LookSection = 'look';
+ 
+   // V16: {host: {grayscale, invert, contrast}}.
++  protected accessor homeUrl_: string = '';
+   protected accessor siteFilters_: Record<string, Record<string, boolean>> =
+       {};
+   protected siteFilterKinds_ = SITE_FILTER_KINDS;
+@@ -1538,6 +1556,10 @@
+       case 'toolbar':
+         return [
+           {title: 'Toolbar', group: 'toolbar.toolbar', before: 'toolbarSheet'},
++          ...(this.lookValues_['browser.show_home_button'] === 1 ?
++                  [{title: 'Home button', group: 'toolbar.home',
++                    after: 'homeUrl'}] :
++                  []),
+           {title: 'Address field', group: 'toolbar.address'},
+           {title: 'Command bar and new tabs', group: 'toolbar.commands'},
+           {title: 'Bookmarks bar', group: 'toolbar.bookmarks'},
+@@ -1620,9 +1642,6 @@
+      sub: 'The address field and buttons sit at the top of the sidebar, ' +
+          'so pages get the full height',
+      when: v => v['helium.browser.layout'] === 2},
+-    {pref: 'helium.helm.look.tab_bar_bottom', group: 'sidebar.layout',
+-     label: 'Tabs along the bottom',
+-     when: v => v['helium.browser.layout'] !== 2},
+     {pref: 'tab_scroll_buttons.pinned_to_tabstrip', group: 'sidebar.layout',
+      label: 'Scroll buttons when tabs overflow',
+      when: v => v['helium.browser.layout'] !== 2},
+@@ -1646,6 +1665,13 @@
+      when: v => v['helium.browser.layout'] === 2},
+     {pref: 'helium.browser.zen_mode', group: 'sidebar.showing',
+      label: 'Hide the sidebar and toolbar until you need them'},
++    {pref: 'helium.browser.zen_mode_sidebar_pinned', group: 'sidebar.showing',
++     label: 'Always show the sidebar',
++     when: v => v['helium.browser.zen_mode'] === 1 &&
++         v['helium.browser.layout'] === 2},
++    {pref: 'helium.browser.zen_mode_top_chrome_pinned',
++     group: 'sidebar.showing', label: 'Always show the top bar',
++     when: v => v['helium.browser.zen_mode'] === 1},
+     {pref: 'browser.hovercard.image_previews_enabled',
+      group: 'sidebar.showing', label: 'Page previews on tab hover'},
+     {pref: 'browser.hovercard.memory_usage_enabled', group: 'sidebar.showing',
+@@ -1663,12 +1689,15 @@
+      label: 'Centre the address field',
+      when: v => v['helium.browser.layout'] !== 2},
+     {pref: 'helium.browser.minimal_location_bar', group: 'toolbar.address',
+-     label: 'Minimal address field', sub: 'Fewer icons inside the field'},
++     label: 'Minimal address field',
++     sub: 'Just the site\'s name, centred, until you click in the field'},
+     {pref: 'omnibox.prevent_url_elisions', group: 'toolbar.address',
+      label: 'Always show full addresses',
+      sub: 'Overrides the address field\'s display'},
+     {pref: 'bookmark_bar.show_on_all_tabs', group: 'toolbar.bookmarks',
+      label: 'Bookmarks bar'},
++    {pref: 'helium.helm.bookmarks.icons_only', group: 'toolbar.bookmarks',
++     label: 'Icons only', sub: 'Bookmarks show their icons without names'},
+     {pref: 'bookmark_bar.show_tab_groups', group: 'toolbar.bookmarks',
+      label: 'Tab groups in the bookmarks bar'},
+     {pref: 'helium.helm.look.ntp_glow', group: 'newtab.newtab',
+@@ -1740,6 +1769,22 @@
+   protected widthOf_(pref: string): string {
+     const value = this.lookValues_[pref] || 0;
+     return value ? String(value) : '';
++  }
++
++  // The Home button's own list, while the toolbar shows it.
++  protected showsHomeUrl_(): boolean {
++    return this.lookValues_['homepage_is_newtabpage'] === 0;
++  }
++
++  protected onHomeUrlChange_(e: Event) {
++    const input = e.target as HTMLInputElement;
++    // A bare name gets https:// (Settings' own fix-up would add http://);
++    // Settings then tidies the rest: "example.com" is kept as
++    // https://example.com/. An address with a scheme (about:blank) stays,
++    // but "localhost:8080" is a name.
++    const text = input.value.trim();
++    const hasScheme = /^[a-z][\w+.-]*:(\/\/|(?!\d))/i.test(text);
++    this.set_(HOME_PAGE_PREF, !text || hasScheme ? text : 'https://' + text);
+   }
+ 
+   // LG2: the glass tint's own colour, when the tint is Custom.
+@@ -2007,6 +2052,7 @@
+         presets[key] = prefs.getPref(key).value;
+       }
+       this.presetState_ = presets;
++      this.homeUrl_ = prefs.getPref<string>(HOME_PAGE_PREF).value || '';
+       this.siteFilters_ =
+           (prefs.getPref(SITE_FILTERS_PREF).value || {}) as
+           Record<string, Record<string, boolean>>;
+@@ -2029,6 +2075,7 @@
+         ...toolbarKeys,
+         ...presetKeys,
+         SITE_FILTERS_PREF,
++        HOME_PAGE_PREF,
+       ]);
+       for (const key of keys) {
+         this.lookObservers_.push(prefs.addObserver(key, readLook));
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -271,6 +271,14 @@
+               @change="${this.onWidthChange_}">
+         </span>
+       </div>`}` : ''}
++
++  ${g.after === 'homeUrl' && this.showsHomeUrl_() ? html`
++    <div class="look-row">
++      <div class="look-label"><span search-hint="home page address homepage url">Address</span><small>The page the Home button opens</small></div>
++      <input class="text" type="url" placeholder="example.com"
++          aria-label="Home page address" .value="${this.homeUrl_}"
++          @change="${this.onHomeUrlChange_}">
++    </div>` : ''}
+ 
+   ${g.after === 'effects' ? html`
+     <div class="look-row column">
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.css
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.css
+@@ -491,7 +491,8 @@
+   justify-content: space-between;
+ }
+ 
+-input.number {
++input.number,
++input.text {
+   background: var(--helm-control-bg, rgba(127, 127, 127, .12));
+   border: none;
+   border-radius: 5px;
+@@ -502,6 +503,11 @@
+   padding: 0 6px;
+   text-align: end;
+   width: 64px;
++}
++
++input.text {
++  text-align: start;
++  width: 220px;
+ }
+ 
+ .widths {
