@@ -312,6 +312,8 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // Customise and the search list never overlap: opening the panel closes the
   // suggestions and moves focus in; closing it returns focus to its button.
   function openPanel() { closeSuggest(); syncPanel(); panel.inert = false; panel.classList.add('on'); document.body.classList.add('panel-on'); panel.querySelector('[aria-checked="true"]')?.focus(); }
+  // Settings › New tab page links here with #customise.
+  if (location.hash === '#customise') { history.replaceState(null, '', location.pathname); setTimeout(openPanel, 0); }
   function closePanel() { if (!panel.classList.contains('on')) return; panel.classList.remove('on'); document.body.classList.remove('panel-on'); panel.inert = true; customizeBtn.focus(); }
   customizeBtn.addEventListener('click', () => panel.classList.contains('on') ? closePanel() : openPanel());
   panel.querySelector('[data-close]').addEventListener('click', closePanel);

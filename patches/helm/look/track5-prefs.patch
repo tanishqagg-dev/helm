@@ -1,0 +1,79 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -246,6 +246,41 @@
+   // settings page so IDC_HELM_APPLY_PRESET_n and Settings > Keyboard can
+   // name and apply them.
+   registry->RegisterListPref("helium.helm.look.preset_commands");
++  // UI council track 5 (helm/design/council.nosync/track5-consensus.md).
++  // Sidebar material gains 3 = Liquid Glass (macOS 26+, with
++  // native_frame_materials, like 2). Glass: 0 Regular, 1 Clear; tint 0 none,
++  // 1 accent, 2 window colour, 3 glass_tint_color (ARGB); legibility 0
++  // automatic, 1 more legible.
++  registry->RegisterIntegerPref("helium.helm.look.glass_style", 0);
++  registry->RegisterIntegerPref("helium.helm.look.glass_tint", 0);
++  registry->RegisterIntegerPref("helium.helm.look.glass_tint_color", 0);
++  registry->RegisterIntegerPref("helium.helm.look.glass_legibility", 0);
++  // Corner radius in points, 0 to 16; -1 follows helm.ui.corner_style.
++  registry->RegisterIntegerPref("helium.helm.look.corner_radius", -1);
++  // Take the accent from the page you're on (V5).
++  registry->RegisterBooleanPref("helium.helm.look.accent_from_page", false);
++  // V1: your own colours, ARGB ints keyed "background", "foreground",
++  // "highlight" and "accent"; empty is off.
++  registry->RegisterDictionaryPref("helium.helm.look.custom_colors");
++  // Tabs along the bottom of the window, with tabs on top (V7).
++  registry->RegisterBooleanPref("helium.helm.look.tab_bar_bottom", false);
++  // Top tabs' width limits in DIPs (V9); 0 is the stock width.
++  registry->RegisterIntegerPref("helium.helm.look.tab_min_width", 0);
++  registry->RegisterIntegerPref("helium.helm.look.tab_max_width", 0);
++  // Toolbar button labels (V14): 0 none, 1 beside, 2 under.
++  registry->RegisterIntegerPref("helium.helm.look.button_labels", 0);
++  // The bookmarks bar's folder (SO2): a bookmark node's UUID, empty for the
++  // Bookmarks bar folder itself; and links as icons only.
++  registry->RegisterStringPref("helium.helm.bookmarks.bar_folder", "");
++  registry->RegisterBooleanPref("helium.helm.bookmarks.icons_only", false);
++  // Per-site page filters (V16): host to {"grayscale", "invert",
++  // "contrast"} (booleans).
++  registry->RegisterDictionaryPref("helium.helm.site_filters");
++  // Tab and page context menus (SO4): command ids to hide, in order lists.
++  registry->RegisterListPref("helium.helm.menus.tab_hidden");
++  registry->RegisterListPref("helium.helm.menus.page_hidden");
++  // Settings reopens at the pane you last used (AST4).
++  registry->RegisterStringPref("helium.helm.settings.last_pane", "");
+   // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
+   registry->RegisterStringPref("helium.helm.look.app_icon", "glow");
+ 
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -295,6 +295,32 @@
+     (*s_allowlist)[key] = settings_api::PrefType::kBoolean;
+   }
+   (*s_allowlist)["helium.helm.look.presets"] = settings_api::PrefType::kList;
++  // UI council track 5.
++  for (const char* key :
++       {"helium.helm.look.glass_style", "helium.helm.look.glass_tint",
++        "helium.helm.look.glass_tint_color",
++        "helium.helm.look.glass_legibility", "helium.helm.look.corner_radius",
++        "helium.helm.look.tab_min_width", "helium.helm.look.tab_max_width",
++        "helium.helm.look.button_labels"}) {
++    (*s_allowlist)[key] = settings_api::PrefType::kNumber;
++  }
++  for (const char* key :
++       {"helium.helm.look.accent_from_page", "helium.helm.look.tab_bar_bottom",
++        "helium.helm.bookmarks.icons_only"}) {
++    (*s_allowlist)[key] = settings_api::PrefType::kBoolean;
++  }
++  for (const char* key :
++       {"helium.helm.look.custom_colors", "helium.helm.site_filters"}) {
++    (*s_allowlist)[key] = settings_api::PrefType::kDictionary;
++  }
++  for (const char* key :
++       {"helium.helm.menus.tab_hidden", "helium.helm.menus.page_hidden"}) {
++    (*s_allowlist)[key] = settings_api::PrefType::kList;
++  }
++  for (const char* key : {"helium.helm.bookmarks.bar_folder",
++                          "helium.helm.settings.last_pane"}) {
++    (*s_allowlist)[key] = settings_api::PrefType::kString;
++  }
+   (*s_allowlist)["helium.helm.look.preset_commands"] =
+       settings_api::PrefType::kList;
+   for (const char* key :
