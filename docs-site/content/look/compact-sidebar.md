@@ -41,6 +41,7 @@ The same switch is under **Layout** as **Compact sidebar**.
 
 ## Good to know
 
+- It only applies with the sidebar on the left. With the sidebar on the right, the toolbar stays across the top. See [[vertical-tabs-on-right]].
 - At rest, the address bar shows only the site, such as `en.wikipedia.org`, because the sidebar is narrow. Click it to see the full address. With **Always Show Full URLs** on, or on a page with a certificate error, it shows the full address.
 - Collapse the sidebar and the toolbar goes back to a normal row across the top. Expand it and the toolbar moves back in. See [[collapse-sidebar]].
 - The bookmarks bar is hidden while the compact sidebar is showing. See [[bookmarks-bar]].

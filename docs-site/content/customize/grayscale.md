@@ -6,7 +6,7 @@ origin: helium
 status: shipped
 path: helm://settings/appearance
 menu: Settings > Appearance and behavior > Make Helm yours > Grayscale
-default: Off. New profiles start with Violet.
+default: Off. New profiles start with Graphite.
 pref: browser.theme.is_grayscale2 | boolean | false | true draws Helm in greys
 related: accent-colour, colour-style, light-and-dark, customize-helm
 order: 3
@@ -24,4 +24,4 @@ Draws Helm's tabs, toolbar and menus in greys, with no colour. Helm starts in co
 ## Good to know
 
 - Picking an accent colour turns Grayscale off, and picking **Ink** turns it on. See [[accent-colour]].
-- Helium starts new profiles in grayscale. Helm starts them in Violet instead.
+- Helium starts new profiles in grayscale. Helm starts them in Graphite, a cool grey-blue, instead.

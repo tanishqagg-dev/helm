@@ -18,6 +18,7 @@ related: toolbar-buttons, home-button, customize-helm, compact-sidebar
 order: 5
 source: patches/helm/look/make-helm-yours.patch
 source: chrome/browser/ui/browser_ui_prefs.cc:185
+source: patches/helm/look/council-colour.patch
 ---
 
 Hide the toolbar buttons you don't use. The address bar always stays.
@@ -30,6 +31,7 @@ Hide the toolbar buttons you don't use. The address bar always stays.
 ## Good to know
 
 - **Media controls** only appears while something is playing.
+- **Profile** stays hidden while you have only one profile, until you change its switch. After that, it follows the switch.
 - With **Menu** hidden, everything in it is still in the menu bar and on right-click.
 - With **Back and forward** hidden, use <kbd>⌘[</kbd> and <kbd>⌘]</kbd>.
 - The home button and pinned extensions are set elsewhere. See [[toolbar-buttons]].

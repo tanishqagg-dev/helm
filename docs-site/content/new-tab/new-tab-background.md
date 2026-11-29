@@ -25,7 +25,7 @@ The new tab page has four backgrounds: Aurora, the moving Helm glow; Plain; Pape
 
 ## Good to know
 
-- The Aurora glow stops moving 5 seconds after your last mouse move, key press or click, to save battery. It moves again as soon as you do.
+- The Aurora glow starts as a still picture. It only starts moving once you move the pointer or press a key on the page, and stops again 5 seconds after you stop, to save battery.
 - If you turned the glow off during setup, the new tab starts with **Plain**.
 - Until you pick one, the background follows your Mac's light or dark appearance.
 - **Reset to default** in the same panel goes back to following your Mac.

@@ -6,7 +6,7 @@ origin: helm
 status: shipped
 path: helm://settings/appearance
 menu: Settings > Appearance and behavior > Layout
-default: Already on: vertical tabs, the toolbar in the sidebar, Violet colour
+default: Already on: vertical tabs, the toolbar in the sidebar, the Graphite colour
 related: vertical-tabs, compact-sidebar, frameless-mode, more-room-for-pages
 order: 2
 source: patches/helm/look/compact-sidebar.patch

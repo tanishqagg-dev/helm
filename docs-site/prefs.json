@@ -6,7 +6,7 @@
    "name": "browser.theme.user_color2",
    "type": "integer",
    "default": "0",
-   "values": "The colour as a signed 32-bit ARGB number, for example -8700929 for Violet (#7B3BFF). New profiles start with Violet. 0 means no accent (Ink).",
+   "values": "The colour as a signed 32-bit ARGB number, for example -10788240 for Graphite (#5B6270). New profiles start with Graphite. 0 means no accent (Ink).",
    "scope": "profile",
    "page": "pages/accent-colour.html",
    "title": "Accent colour",
@@ -747,6 +747,18 @@
    "agents_can_set": false
   },
   {
+   "name": "helium.helm.look.favourites",
+   "type": "integer",
+   "default": "0",
+   "values": "0 = Grid, 1 = Strip, 2 = Hidden",
+   "scope": "profile",
+   "page": "pages/favourites-layout.html",
+   "title": "Favourites in the sidebar",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
    "name": "helium.noise.enabled",
    "type": "boolean",
    "default": "true",
@@ -1215,6 +1227,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.look.motion",
+   "type": "integer",
+   "default": "0",
+   "values": "0 = System (full motion), 1 = Subtle (fades only, nothing slides), 2 = Off",
+   "scope": "profile",
+   "page": "pages/motion.html",
+   "title": "Motion",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
    "name": "helium.browser.new_tab_next_to_active",
    "type": "boolean",
    "default": "false",
@@ -1222,6 +1246,18 @@
    "scope": "profile",
    "page": "pages/new-tab-position.html",
    "title": "Open new tabs next to the current tab",
+   "settings_path": "helm://settings/appearance",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.look.new_tab_row",
+   "type": "boolean",
+   "default": "true",
+   "values": "true shows the New Tab row at the top of the sidebar",
+   "scope": "profile",
+   "page": "pages/new-tab-row.html",
+   "title": "New Tab row in the sidebar",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
    "agents_can_set": true

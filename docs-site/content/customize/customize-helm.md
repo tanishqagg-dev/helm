@@ -6,12 +6,14 @@ origin: helm
 status: shipped
 path: helm://settings/appearance
 menu: Settings > Appearance and behavior > Make Helm yours
-default: System mode, Violet accent (Tonal), Grayscale off, Round corners, every toolbar button shown, Glow icon, command bar and new tab card on
+default: System mode, Graphite accent (Tonal), Grayscale off, Round corners, every toolbar button shown, Glow icon, command bar and new tab card on
 related: light-and-dark, accent-colour, colour-style, grayscale, corner-style, hide-toolbar-buttons, app-icon
 order: 0
 source: patches/helm/look/make-helm-yours.patch
 source: patches/helm/look/colour-by-default.patch
 source: patches/helm/command/new-tab-card.patch
+source: patches/helm/look/council-round4-prefs.patch
+source: patches/helm/look/graphite-default.patch
 source: chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
 ---
 
@@ -28,7 +30,7 @@ source: chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
 | Row | Choices | Page |
 |---|---|---|
 | **Mode** | System, Light, Dark | [[light-and-dark]] |
-| **Accent colour** | Violet, Signal, Rose, Ember, Sun, Mint, Ocean, Slate, Ink, or any colour | [[accent-colour]] |
+| **Accent colour** | Graphite (default), Violet, Signal, Rose, Ember, Sun, Mint, Ocean, Slate, Ink, or any colour | [[accent-colour]] |
 | **Colour style** | Tonal, Neutral, Vibrant, Expressive | [[colour-style]] |
 | **Grayscale** | On or off | [[grayscale]] |
 | **Tint** | Soft, Standard, Rich | [[tint]] |
@@ -36,10 +38,14 @@ source: chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
 | **Corners** | Sharp, Standard, Round | [[corner-style]] |
 | **Address ring** | Fluid, Accent, System | [[address-ring]] |
 | **Close buttons** | Hover, Selected, Always | [[close-buttons]] |
+| **Motion** | System, Subtle, Off | [[motion]] |
+| **Favourites** | Grid, Strip, Hidden | [[favourites-layout]] |
+| **Sidebar** | Left, Right | [[vertical-tabs-on-right]] |
 | **Toolbar buttons** | Back and forward, Reload, Extensions, Media controls, Profile, Menu | [[hide-toolbar-buttons]] |
 | **App icon** | Glow, Midnight, Paper, Ember, Ocean, Mono | [[app-icon]] |
 | **Toolbar in the sidebar** | On or off (vertical tabs) | [[compact-sidebar]] |
 | **Peek at the sidebar from the edge** | On or off | [[edge-peek]] |
+| **New Tab row in the sidebar** | On or off | [[new-tab-row]] |
 | **Command bar** | On or off (<kbd>⌘E</kbd>) | [[command-bar]] |
 | **New tabs open as a search card** | On or off (<kbd>⌘T</kbd>) | [[new-tab-search-card]] |
 

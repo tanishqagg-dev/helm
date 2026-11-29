@@ -29,7 +29,7 @@ Two switches decide whether the address bar suggests pages from your browsing hi
 
 ## Good to know
 
-- In the suggestion list, a page's title is on the left and its address sits in its own column on the right. Long titles are cut short first, so you can always read the site.
+- In the suggestion list, a page's title is on the left and its site (like `github.com`) sits in its own column on the right. For a page that's already open in a tab, the column says **Switch to tab**. Long titles are cut short first.
 - With **Show browsing history** off, the address bar also stops finishing addresses you've visited before as you type them.
 - Turning a switch off hides suggestions only. Your history and bookmarks stay where they are.
 - The `@history` and `@bookmarks` shortcuts read the same sources, so they find nothing while the matching switch is off. See [[site-search-shortcuts]].
