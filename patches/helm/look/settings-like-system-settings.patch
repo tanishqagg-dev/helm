@@ -1,0 +1,223 @@
+--- a/chrome/browser/resources/settings/settings.html
++++ b/chrome/browser/resources/settings/settings.html
+@@ -1,5 +1,5 @@
+ <!doctype html>
+-<html dir="$i18n{textdirection}" lang="$i18n{language}" class="loading"
++<html dir="$i18n{textdirection}" lang="$i18n{language}" class="loading" helm-settings
+     $i18n{webuiRefresh2026} $i18n{settingsRefresh2026} $i18n{roundedIconsAttribute} $i18n{webuiRoundedIconsAttribute}>
+ <head>
+   <meta charset="utf-8">
+@@ -26,6 +26,14 @@
+       margin: 0;
+     }
+ 
++    /* Helm (UI council track 4, AN9): Settings looks like System Settings
++       in every style: the system font, grouped inset lists, Mac switches,
++       pop-up buttons and push buttons. The rules sit under [helm-settings]
++       in each element's stylesheet. */
++    html[helm-settings] body {
++      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
++    }
++
+     html[webui-refresh-2026] {
+       background: var(--color-webui-page-background);
+     }
+--- a/chrome/browser/resources/settings/settings_vars.css
++++ b/chrome/browser/resources/settings/settings_vars.css
+@@ -51,3 +51,36 @@
+     --color-settings-radio-card-selected: Highlight;
+   }
+ }
++
++/* Helm (AN9): System Settings metrics. Rows are 40 px with 12 px insets,
++   groups have 10 px corners and a hairline edge instead of a shadow, and
++   secondary text is 11 px. */
++html[helm-settings] {
++  --cr-section-min-height: 40px;
++  --cr-section-two-line-min-height: 52px;
++  --cr-section-padding: 12px;
++  --cr-section-vertical-padding: 8px;
++  --cr-card-border-radius: 10px;
++  --cr-card-shadow: 0 0 0 1px rgb(0 0 0 / 0.06);
++  --cr-card-background-color: rgb(255 255 255 / 0.78);
++  --cr-separator-line: 1px solid rgb(0 0 0 / 0.07);
++  --cr-secondary-text-font-size: 11px;
++  --helm-control-fill: rgb(0 0 0 / 0.05);
++  --helm-control-edge: 0 0 0 0.5px rgb(0 0 0 / 0.18),
++      0 0.5px 1.5px rgb(0 0 0 / 0.12);
++  --helm-control-bg: white;
++  --helm-switch-off: rgb(120 120 128 / 0.2);
++}
++
++@media (prefers-color-scheme: dark) {
++  html[helm-settings] {
++    --cr-card-shadow: 0 0 0 1px rgb(255 255 255 / 0.07);
++    --cr-card-background-color: rgb(255 255 255 / 0.045);
++    --cr-separator-line: 1px solid rgb(255 255 255 / 0.07);
++    --helm-control-fill: rgb(255 255 255 / 0.08);
++    --helm-control-edge: 0 0 0 0.5px rgb(255 255 255 / 0.12),
++        0 0.5px 1.5px rgb(0 0 0 / 0.3);
++    --helm-control-bg: rgb(255 255 255 / 0.14);
++    --helm-switch-off: rgb(120 120 128 / 0.36);
++  }
++}
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.css
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.css
+@@ -103,3 +103,39 @@
+   transition-delay: 0ms;
+   opacity: 0;
+ }
++
++/* Helm (AN9): the System Settings sidebar. 28 px rows with 6 px corners,
++   16 px icons, and the selected pane filled with the accent. */
++:host-context([helm-settings]) .cr-nav-menu-item {
++  --cr-nav-menu-item-content-height: 20px;
++  border-radius: 6px;
++  font-size: 13px;
++  font-weight: 400;
++  line-height: 20px;
++  margin-inline: 10px;
++  min-height: 28px;
++  padding-block: 4px;
++  padding-inline: 8px;
++  --cr-nav-menu-item-background-color-selected:
++      var(--color-sys-primary, var(--cr-checked-color));
++  --cr-nav-menu-item-color-selected:
++      var(--color-sys-on-primary, white);
++  --cr-nav-menu-item-icon-color-selected:
++      var(--color-sys-on-primary, white);
++}
++
++:host-context([helm-settings]) .cr-nav-menu-item[selected] {
++  font-weight: 500;
++}
++
++:host-context([helm-settings]) .cr-nav-menu-item cr-icon,
++:host-context([helm-settings]) .cr-nav-menu-item .cr-icon {
++  height: 16px;
++  margin-inline-end: 8px;
++  width: 16px;
++}
++
++:host-context([helm-settings]) .menu-separator {
++  margin-inline: 18px;
++  margin-block: 6px;
++}
+--- a/chrome/browser/resources/settings/settings_page/settings_section.css
++++ b/chrome/browser/resources/settings/settings_page/settings_section.css
+@@ -74,3 +74,15 @@
+     border: var(--cr-border-hcm);
+   }
+ }
++
++/* Helm (AN9): a bold heading above each inset group, as in System
++   Settings. */
++:host-context([helm-settings]) #header .title,
++:host-context([helm-settings]) #title {
++  font-size: 13px;
++  font-weight: 650;
++  letter-spacing: 0;
++  margin-bottom: 6px;
++  margin-top: 22px;
++  padding: 0 0 0 12px;
++}
+--- a/chrome/browser/resources/settings/settings_ui/settings_ui.css
++++ b/chrome/browser/resources/settings/settings_ui/settings_ui.css
+@@ -111,3 +111,27 @@
+     padding: 0 3px;
+   }
+ }
++
++/* Helm (AN9): a System Settings window. A 220 px sidebar, a 52 px
++   toolbar, and a compact rounded search field. */
++:host-context([helm-settings]) {
++  --settings-menu-width: 220px;
++}
++
++:host-context([helm-settings]) cr-toolbar {
++  min-height: 52px;
++}
++
++:host-context([helm-settings]) cr-toolbar::part(search-field) {
++  background: var(--helm-control-fill);
++  border: none;
++  border-radius: 7px;
++  height: 28px;
++  max-width: 320px;
++  padding: 0 8px;
++}
++
++:host-context([helm-settings]) cr-toolbar::part(search-input) {
++  font-size: 13px;
++  font-weight: 400;
++}
+--- a/chrome/browser/resources/settings/settings_shared_lit.css
++++ b/chrome/browser/resources/settings/settings_shared_lit.css
+@@ -404,3 +404,24 @@
+ .flex {
+   flex: 1;
+ }
++
++/* Helm (UI council track 4, AN9): Mac push buttons. 22 px, 5 px corners and
++   a raised face; the default action fills with the accent. Rules from this
++   side of the shadow boundary win over cr-button's own. */
++:host-context([helm-settings]) cr-button {
++  --cr-button-background-color: var(--helm-control-bg);
++  --cr-button-height: 22px;
++  --cr-button-text-color: var(--cr-primary-text-color);
++  border: none;
++  border-radius: 5px;
++  box-shadow: var(--helm-control-edge);
++  font-size: 13px;
++  font-weight: 400;
++  padding: 0 10px;
++}
++
++:host-context([helm-settings]) cr-button.action-button {
++  --cr-button-background-color: var(--cr-checked-color);
++  --cr-button-text-color: var(--color-sys-on-primary, white);
++  box-shadow: 0 0.5px 1.5px rgb(0 0 0 / 20%);
++}
+--- a/chrome/browser/resources/settings/controls/settings_toggle_button.css
++++ b/chrome/browser/resources/settings/controls/settings_toggle_button.css
+@@ -65,3 +65,15 @@
+ a {
+   color: var(--cr-link-color);
+ }
++
++/* Helm (UI council track 4, AN9): the Mac switch. The track fills with the
++   accent, and the white knob keeps its size and has no ripple. */
++:host-context([helm-settings]) cr-toggle {
++  --cr-toggle-bar-border: none;
++  --cr-toggle-bar-width: 30px;
++  --cr-toggle-checked-button-color: white;
++  --cr-toggle-knob-diameter: 12px;
++  --cr-toggle-ripple-diameter: 0px;
++  --cr-toggle-unchecked-bar-color: var(--helm-switch-off);
++  --cr-toggle-unchecked-button-color: white;
++}
+--- a/chrome/browser/resources/settings/controls/settings_dropdown_menu.css
++++ b/chrome/browser/resources/settings/controls/settings_dropdown_menu.css
+@@ -28,3 +28,22 @@
+ option:disabled {
+   display: none;
+ }
++
++/* Helm (UI council track 4, AN9): a Mac pop-up button. 22 px tall, 5 px
++   corners, a raised face and up and down chevrons. */
++:host-context([helm-settings]) .md-select {
++  --md-arrow-width: 9px;
++  --md-select-bg-color: var(--helm-control-bg);
++  --md-select-side-padding: 8px;
++  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="9" height="13" viewBox="0 0 9 13" fill="none" stroke="%238e8e93" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4.5 4.5 1.5l3 3M1.5 8.5l3 3 3-3"/></svg>');
++  background-size: 9px 13px;
++  border: none;
++  border-radius: 5px;
++  box-shadow: var(--helm-control-edge);
++  font-size: 13px;
++  height: 22px;
++}
++
++:host-context([helm-settings]) .md-select:hover {
++  background-color: var(--helm-control-bg);
++}

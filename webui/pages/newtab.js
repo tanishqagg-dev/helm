@@ -86,7 +86,10 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   if (!settings.bg) settings.bg = 'auto';
   if (settings.showTiles === false) settings.mode = 'hidden';
   delete settings.showTiles;
-  const resolveBg = () => (settings.bg === 'auto' ? (scheme() === 'light' ? 'paper' : 'aurora') : settings.bg);
+  // The Apple native style (Make Helm yours > Style) makes Automatic Plain: no
+  // Aurora. Remembered here so the next new tab paints it first (boot.js).
+  let nativeStyle = localStorage.getItem('helm-ntp:native') === '1';
+  const resolveBg = () => (settings.bg === 'auto' ? (nativeStyle ? 'plain' : scheme() === 'light' ? 'paper' : 'aurora') : settings.bg);
   let shortcuts = store.get('shortcuts', DEFAULT_SHORTCUTS.map(s => ({ ...s })));
   // Most visited comes from the browser; sites you hide stay hidden.
   let mostVisited = [];
@@ -448,12 +451,17 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // Helm's own prefs in Customize: the app icon, and the compact sidebar when
   // tabs are vertical.
   const ICON_PREF = 'helium.helm.look.app_icon', COMPACT_PREF = 'helium.helm.look.compact', LAYOUT_PREF = 'helium.browser.layout';
-  const GLOW_PREF = 'helium.helm.look.ntp_glow', GRAY_PREF = 'browser.theme.is_grayscale2';
+  const GLOW_PREF = 'helium.helm.look.ntp_glow', GRAY_PREF = 'browser.theme.is_grayscale2', STYLE_PREF = 'helium.helm.look.style';
   const helm = { ready: false, icon: 'glow', vertical: false, compact: false };
   async function loadHelmPrefs() {
     try {
-      const prefs = await host.getPrefs([ICON_PREF, COMPACT_PREF, LAYOUT_PREF, GLOW_PREF, GRAY_PREF]);
+      const prefs = await host.getPrefs([ICON_PREF, COMPACT_PREF, LAYOUT_PREF, GLOW_PREF, GRAY_PREF, STYLE_PREF]);
       document.body.classList.toggle('ink', prefs[GRAY_PREF] === true);
+      if ((prefs[STYLE_PREF] === 1) !== nativeStyle) {
+        nativeStyle = prefs[STYLE_PREF] === 1;
+        try { localStorage.setItem('helm-ntp:native', nativeStyle ? '1' : '0'); } catch {}
+        applyBg();
+      }
       tintGlow();
       Object.assign(helm, { ready: true, icon: prefs[ICON_PREF] || 'glow', vertical: prefs[LAYOUT_PREF] === 2, compact: prefs[COMPACT_PREF] === true });
       // Glow turned off in setup (or by an agent) and no background picked

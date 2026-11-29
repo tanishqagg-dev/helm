@@ -1,0 +1,1950 @@
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -292,6 +292,13 @@
+ #define IDC_HELIUM_APPROVE_UPDATE 40701
+ // Helm
+ #define IDC_HELM_COMMAND_BAR 40710
++// View > Reset Sidebar Width: the current layout's saved sidebar width goes
++// back to the stock width.
++#define IDC_HELM_RESET_SIDEBAR_WIDTH 40711
++// Share…: the macOS share picker for the current page.
++#define IDC_HELM_SHARE 40712
++// View > Customize Toolbar…: the toolbar's buttons and order.
++#define IDC_HELM_CUSTOMIZE_TOOLBAR 40713
+ 
+ // Spell-check
+ #define IDC_SPELLCHECK_SUGGESTION_0     41000
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -161,7 +161,8 @@
+   // ⌘T and New Tab open a search card over the page, Arc-style.
+   registry->RegisterBooleanPref("helium.helm.look.new_tab_card", true);
+   // The UI council's customisation (helm/design/council.nosync), read by views:
+-  // row height 0 compact (28 pt), 1 standard (32), 2 spacious (36).
++  // row height 0 compact (28 pt), 1 standard (32), 2 spacious (36), 3 the
++  // system's (System Settings > Appearance > Sidebar icon size: 24, 28, 32).
+   registry->RegisterIntegerPref("helium.helm.look.density", 1);
+   // How strongly the window colour tints the sidebar: 0 soft, 1 standard, 2 rich.
+   registry->RegisterIntegerPref("helium.helm.look.tint", 1);
+@@ -178,7 +179,8 @@
+   // The sidebar's New Tab row (⌘T works either way).
+   registry->RegisterBooleanPref("helium.helm.look.new_tab_row", true);
+   // UI council track 3 (helm/design/council.nosync/track3-p2-ballot.md).
+-  // Motion character: 0 snappy, 1 balanced, 2 bouncy.
++  // Motion character: 0 snappy, 1 balanced, 2 bouncy, 3 system (no
++  // overshoot).
+   registry->RegisterIntegerPref("helium.helm.look.motion_character", 1);
+   // Effects that may animate, one bit each: 0 selection slide, 1 hover fade,
+   // 2 press flash, 3 address-ring settle, 4 new tab card flight, 5 sidebar
+@@ -213,6 +215,33 @@
+   // stock order; unknown ids are ignored and missing ones follow in stock
+   // order. Hiding stays on Helium's show_* prefs.
+   registry->RegisterListPref("helium.helm.look.toolbar_order");
++  // UI council track 4 (helm/design/council.nosync/track4-consensus.md).
++  // Style: 0 Helm, 1 Apple native. Make Helm yours sets the prefs a style
++  // covers in one step; each stays editable, and the page says "(modified)"
++  // once one differs.
++  registry->RegisterIntegerPref("helium.helm.look.style", 0);
++  // Controls and selection: 0 your colour, 1 the System Settings accent.
++  registry->RegisterIntegerPref("helium.helm.look.accent", 0);
++  // Toolbar and sidebar icons: 0 Helm's, 1 SF Symbols.
++  registry->RegisterIntegerPref("helium.helm.look.icons", 0);
++  // Mac wording in the app menu and menu bar: New Private Window, Share…,
++  // and no icon column.
++  registry->RegisterBooleanPref("helium.helm.look.mac_menus", false);
++  // The toolbar's Share button (the app menu always has Share…).
++  registry->RegisterBooleanPref("helium.helm.look.share_button", false);
++  // The sidebar's width for each layout, in DIPs; 0 is the stock width.
++  registry->RegisterIntegerPref("helium.helm.look.sidebar_width_compact", 0);
++  registry->RegisterIntegerPref("helium.helm.look.sidebar_width_full", 0);
++  // The sidebar in full screen: 0 as in the window, 1 hidden, 2 shown.
++  registry->RegisterIntegerPref("helium.helm.look.fullscreen_sidebar", 0);
++  // Presets (UI council track 3, P2, O5, O6): your saved presets, the preset
++  // last applied with the values it set (for "modified" marks, Revert and
++  // Update), and the presets paired with Light and Dark
++  // (helm_appearance_presets.cc applies those).
++  registry->RegisterListPref("helium.helm.look.presets");
++  registry->RegisterDictionaryPref("helium.helm.look.preset_applied");
++  registry->RegisterDictionaryPref("helium.helm.look.preset_light");
++  registry->RegisterDictionaryPref("helium.helm.look.preset_dark");
+   // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
+   registry->RegisterStringPref("helium.helm.look.app_icon", "glow");
+ 
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -283,9 +283,23 @@
+         "helium.helm.tabs.new_tab_position",
+         "helium.helm.tabs.select_after_close",
+         "helium.helm.tabs.auto_archive_hours",
+-        "helium.helm.look.swipe_action"}) {
++        "helium.helm.look.swipe_action", "helium.helm.look.style",
++        "helium.helm.look.accent", "helium.helm.look.icons",
++        "helium.helm.look.sidebar_width_compact",
++        "helium.helm.look.sidebar_width_full",
++        "helium.helm.look.fullscreen_sidebar"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kNumber;
++  }
++  for (const char* key :
++       {"helium.helm.look.mac_menus", "helium.helm.look.share_button"}) {
++    (*s_allowlist)[key] = settings_api::PrefType::kBoolean;
+   }
++  (*s_allowlist)["helium.helm.look.presets"] = settings_api::PrefType::kList;
++  for (const char* key :
++       {"helium.helm.look.preset_applied", "helium.helm.look.preset_light",
++        "helium.helm.look.preset_dark"}) {
++    (*s_allowlist)[key] = settings_api::PrefType::kDictionary;
++  }
+   (*s_allowlist)["helium.helm.look.contrast"] =
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)["helium.helm.look.toolbar_order"] =
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -7,6 +7,7 @@
+ // recolours every window as they change); corners and the app icon are Helm's.
+ 
+ import 'chrome://resources/cr_elements/cr_button/cr_button.js';
++import 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
+ import '../controls/settings_toggle_button.js';
+ import '../settings_page/settings_section.js';
+ 
+@@ -28,7 +29,275 @@
+ export const CORNER_STYLE_PREF = 'helm.ui.corner_style';
+ export const APP_ICON_PREF = 'helium.helm.look.app_icon';
+ export const EFFECTS_PREF = 'helium.helm.look.effects';
++export const STYLE_PREF = 'helium.helm.look.style';
++export const TOOLBAR_ORDER_PREF = 'helium.helm.look.toolbar_order';
++export const PRESETS_PREF = 'helium.helm.look.presets';
++export const PRESET_APPLIED_PREF = 'helium.helm.look.preset_applied';
++export const PRESET_LIGHT_PREF = 'helium.helm.look.preset_light';
++export const PRESET_DARK_PREF = 'helium.helm.look.preset_dark';
+ 
++// Presets (UI council track 3, P1 to P3 and O4 to O6; track 4, N2). A preset
++// declares some of four groups, and applying it changes only those, after a
++// checklist. Mode (system, light, dark) is never part of a preset.
++export type PresetGroup = 'colour'|'layout'|'motion'|'keyboard';
++export type PresetValues = Record<string, unknown>;
++
++export interface Preset {
++  id: string;
++  name: string;
++  builtin?: boolean;
++  groups: Partial<Record<PresetGroup, PresetValues>>;
++}
++
++export const PRESET_GROUPS: Array<{id: PresetGroup, label: string}> = [
++  {id: 'colour', label: 'Colour'},
++  {id: 'layout', label: 'Layout'},
++  {id: 'motion', label: 'Motion'},
++  {id: 'keyboard', label: 'Keyboard shortcuts'},
++];
++
++// What each group covers, for saving your look and for imports.
++export const GROUP_PREFS: Record<PresetGroup, string[]> = {
++  colour: [
++    'browser.theme.user_color2', 'browser.theme.color_variant2',
++    'browser.theme.is_grayscale2', 'helium.helm.look.tint',
++    'helium.helm.look.material', 'helium.browser.native_frame_materials',
++    'helium.helm.look.accent', 'helium.helm.look.contrast',
++  ],
++  layout: [
++    'helium.helm.look.style', 'helium.helm.look.compact',
++    'helium.helm.look.density', 'helium.helm.look.favourites',
++    'helium.helm.look.close_buttons', 'helium.helm.look.title_lines',
++    'helium.helm.look.ui_size', 'helium.helm.look.icons',
++    'helium.helm.look.new_tab_row', 'helium.helm.look.address_display',
++    'vertical_tabs.expand_on_hover', 'helium.helm.look.mac_menus',
++    'helium.helm.look.toolbar_order', 'helium.helm.look.share_button',
++    'helium.browser.show_back_button', 'browser.show_forward_button',
++    'helium.browser.show_reload_button', 'browser.show_home_button',
++    'helium.browser.show_dynamic_new_tab_button',
++    'helium.browser.show_extensions_button',
++    'helium.browser.show_media_button', 'helium.browser.show_avatar_button',
++    'helium.browser.show_menu_button',
++  ],
++  motion: [
++    'helium.helm.look.motion', 'helium.helm.look.motion_character',
++    'helium.helm.look.effects', 'helium.helm.look.collapse_style',
++    'helium.helm.look.address_ring',
++  ],
++  keyboard: ['helium.browser.custom_accelerators'],
++};
++
++const GRAPHITE = (0xff000000 | 0x5b6270) | 0;
++const OCEAN = (0xff000000 | 0x1c8ef2) | 0;
++
++export const BUILTIN_PRESETS: Preset[] = [
++  {
++    id: 'helm', name: 'Helm', builtin: true,
++    groups: {
++      colour: {
++        'browser.theme.user_color2': GRAPHITE,
++        'browser.theme.color_variant2': 1,
++        'browser.theme.is_grayscale2': false, 'helium.helm.look.tint': 1,
++        'helium.helm.look.material': 0,
++        'helium.browser.native_frame_materials': false,
++        'helium.helm.look.accent': 0,
++      },
++      layout: {
++        'helium.helm.look.style': 0, 'helium.helm.look.compact': true,
++        'helium.helm.look.density': 1, 'helium.helm.look.favourites': 0,
++        'helium.helm.look.close_buttons': 0, 'helium.helm.look.icons': 0,
++        'helium.helm.look.mac_menus': false,
++      },
++      motion: {
++        'helium.helm.look.motion': 0, 'helium.helm.look.motion_character': 1,
++        'helium.helm.look.effects': 0x7F, 'helium.helm.look.address_ring': 0,
++      },
++    },
++  },
++  {
++    // Arc-like. Only this preset uses Bouncy motion.
++    id: 'colourful', name: 'Colourful', builtin: true,
++    groups: {
++      colour: {
++        'browser.theme.user_color2': OCEAN,
++        'browser.theme.color_variant2': 3,
++        'browser.theme.is_grayscale2': false, 'helium.helm.look.tint': 2,
++        'helium.helm.look.material': 0,
++        'helium.browser.native_frame_materials': false,
++        'helium.helm.look.accent': 0,
++      },
++      layout: {'helium.helm.look.density': 2, 'helium.helm.look.favourites': 0},
++      motion: {
++        'helium.helm.look.motion': 0, 'helium.helm.look.motion_character': 2,
++        'helium.helm.look.effects': 0x7F, 'helium.helm.look.address_ring': 0,
++      },
++    },
++  },
++  {
++    // Safari-like: the toolbar above the page, no colour, quiet motion.
++    id: 'classic', name: 'Classic', builtin: true,
++    groups: {
++      colour: {
++        'browser.theme.user_color2': 0, 'browser.theme.is_grayscale2': true,
++        'helium.helm.look.tint': 0,
++      },
++      layout: {'helium.helm.look.compact': false, 'helium.helm.look.density': 1},
++      motion: {
++        'helium.helm.look.motion': 1, 'helium.helm.look.address_ring': 2,
++      },
++    },
++  },
++  {
++    // More page: no favourites or New Tab row, and the sidebar peeks in
++    // from the edge when hidden.
++    id: 'focus', name: 'Focus', builtin: true,
++    groups: {
++      layout: {
++        'helium.helm.look.favourites': 2, 'helium.helm.look.new_tab_row': false,
++        'vertical_tabs.expand_on_hover': true, 'helium.helm.look.compact': true,
++      },
++      motion: {'helium.helm.look.motion': 1},
++    },
++  },
++  {
++    id: 'dense', name: 'Dense', builtin: true,
++    groups: {
++      layout: {
++        'helium.helm.look.density': 0, 'helium.helm.look.close_buttons': 2,
++        'helium.helm.look.title_lines': 1,
++      },
++      motion: {'helium.helm.look.motion': 2},
++    },
++  },
++  {
++    // Track 4, N2: the same values as the Apple native style.
++    id: 'apple', name: 'Apple native', builtin: true,
++    groups: {
++      colour: {
++        'helium.helm.look.material': 2,
++        'helium.browser.native_frame_materials': true,
++        'helium.helm.look.accent': 1,
++      },
++      layout: {
++        'helium.helm.look.style': 1, 'helium.helm.look.icons': 1,
++        'helium.helm.look.density': 3, 'helium.helm.look.share_button': true,
++        'helium.helm.look.mac_menus': true, 'helium.helm.look.ui_size': 100,
++        'helium.helm.look.title_lines': 1,
++      },
++      motion: {
++        'helium.helm.look.motion_character': 3,
++        'helium.helm.look.address_ring': 2, 'helium.helm.look.effects': 0x73,
++      },
++    },
++  },
++];
++
++// Every pref a preset can carry, for reading the current look.
++export const PRESET_PREFS = [...new Set(Object.values(GROUP_PREFS).flat())];
++
++// All of a preset's values in one record.
++export function presetValues(
++    preset: Preset, only?: Set<PresetGroup>): PresetValues {
++  const values: PresetValues = {};
++  for (const [group, groupValues] of Object.entries(preset.groups)) {
++    if (!only || only.has(group as PresetGroup)) {
++      Object.assign(values, groupValues);
++    }
++  }
++  return values;
++}
++
++// The export file: one versioned format, also for shortcuts later.
++export const PRESET_FILE_FORMAT = 'helm-presets';
++
++// The toolbar editor (UI council track 3, L1; AS3 and AS4). Items in the
++// stock order ToolbarView uses, each with the pref that shows it and its
++// default. Order goes to TOOLBAR_ORDER_PREF as ids; ToolbarView ignores
++// unknown ids and puts missing ones after, in this order.
++export interface ToolbarItem {
++  id: string;
++  label: string;
++  pref: string;
++  fallback: boolean;
++  note?: string;
++}
++
++export const TOOLBAR_ITEMS: ToolbarItem[] = [
++  {id: 'back', label: 'Back', pref: 'helium.browser.show_back_button',
++   fallback: true},
++  {id: 'forward', label: 'Forward', pref: 'browser.show_forward_button',
++   fallback: true},
++  {id: 'reload', label: 'Reload', pref: 'helium.browser.show_reload_button',
++   fallback: true},
++  {id: 'home', label: 'Home', pref: 'browser.show_home_button',
++   fallback: false},
++  {id: 'split', label: 'Split view', pref: '', fallback: true,
++   note: 'Shows while you use split view'},
++  {id: 'address', label: 'Address field', pref: '', fallback: true,
++   note: 'Always shown'},
++  {id: 'share', label: 'Share', pref: 'helium.helm.look.share_button',
++   fallback: false},
++  {id: 'new_tab', label: 'New tab',
++   pref: 'helium.browser.show_dynamic_new_tab_button', fallback: true},
++  {id: 'extensions', label: 'Extensions',
++   pref: 'helium.browser.show_extensions_button', fallback: true},
++  {id: 'pinned', label: 'Pinned extensions', pref: '', fallback: true,
++   note: 'Pin them from the Extensions menu'},
++  {id: 'media', label: 'Media controls',
++   pref: 'helium.browser.show_media_button', fallback: true,
++   note: 'While something is playing'},
++  {id: 'avatar', label: 'Profile', pref: 'helium.browser.show_avatar_button',
++   fallback: true},
++  {id: 'menu', label: 'Menu', pref: 'helium.browser.show_menu_button',
++   fallback: true,
++   note: 'Helm\'s menu stays in the menu bar and on right-click'},
++];
++
++// UI council track 4 (helm/design/council.nosync/track4-consensus.md): a
++// style sets these prefs in one step. Each stays editable; once one differs,
++// the Style row says "(modified)". Apple native also turns the new tab page's
++// Automatic background into Plain (newtab.js reads the style).
++export const STYLES: Array<{name: string, about: string,
++                            values: Record<string, number|boolean>}> = [
++  {
++    name: 'Helm',
++    about: 'Helm\'s own colour, motion and icons',
++    values: {
++      'helium.helm.look.material': 0,
++      'helium.browser.native_frame_materials': false,
++      'helium.helm.look.accent': 0,
++      'helium.helm.look.icons': 0,
++      'helium.helm.look.density': 1,
++      'helium.helm.look.motion_character': 1,
++      'helium.helm.look.share_button': false,
++      'helium.helm.look.mac_menus': false,
++      'helium.helm.look.ui_size': 100,
++      'helium.helm.look.title_lines': 1,
++      'helium.helm.look.address_ring': 0,
++      'helium.helm.look.effects': 0x7F,
++    },
++  },
++  {
++    name: 'Apple native',
++    about: 'The system material, accent, symbols, sizes and menu wording',
++    values: {
++      'helium.helm.look.material': 2,
++      'helium.browser.native_frame_materials': true,
++      'helium.helm.look.accent': 1,
++      'helium.helm.look.icons': 1,
++      'helium.helm.look.density': 3,
++      'helium.helm.look.motion_character': 3,
++      'helium.helm.look.share_button': true,
++      'helium.helm.look.mac_menus': true,
++      'helium.helm.look.ui_size': 100,
++      'helium.helm.look.title_lines': 1,
++      // The system focus colour with no settle, and no press flash.
++      'helium.helm.look.address_ring': 2,
++      'helium.helm.look.effects': 0x73,
++    },
++  },
++];
++
+ // The UI council's settings (helm/design/council.nosync/round1-consensus.md):
+ // one segmented row each, read by views.
+ export interface LookRow {
+@@ -89,6 +358,13 @@
+       appIconPref_: {type: Object},
+       cornerStyleAtStart_: {type: Number},
+       lookValues_: {type: Object},
++      styleValues_: {type: Object},
++      toolbarValues_: {type: Object},
++      draggedToolbarId_: {type: String},
++      presetState_: {type: Object},
++      pendingPreset_: {type: String},
++      pendingGroups_: {type: Array},
++      presetMessage_: {type: String},
+       appearanceUndo_: {type: Object},
+     };
+   }
+@@ -120,6 +396,12 @@
+     'helium.helm.look.title_lines': 1,
+     'helium.helm.look.contrast': false,
+     'helium.helm.look.ui_size': 100,
++    [STYLE_PREF]: 0,
++    'helium.helm.look.accent': 0,
++    'helium.helm.look.icons': 0,
++    'helium.helm.look.mac_menus': false,
++    'helium.helm.look.share_button': false,
++    'helium.helm.look.fullscreen_sidebar': 0,
+   };
+ 
+   protected onResetAppearanceClick_() {
+@@ -149,9 +431,536 @@
+ 
+   // Current values of lookRows_ prefs, by pref name.
+   protected accessor lookValues_: Record<string, number> = {};
++
++  // The style pref and every pref a style sets, by pref name.
++  protected accessor styleValues_: Record<string, unknown> = {};
++
++  // ---- Presets ----
++
++  // Every preset pref and every pref a preset can set, by pref name.
++  protected accessor presetState_: Record<string, unknown> = {};
++  // The preset waiting on its checklist, and the groups ticked there.
++  protected accessor pendingPreset_: string = '';
++  protected accessor pendingGroups_: PresetGroup[] = [];
++  protected accessor presetMessage_: string = '';
++  protected presetGroups_ = PRESET_GROUPS;
++
++  protected userPresets_(): Preset[] {
++    const saved = this.presetState_[PRESETS_PREF];
++    return (Array.isArray(saved) ? saved : [])
++        .filter(p => p && typeof p.id === 'string' && p.groups)
++        .map(p => ({id: p.id, name: String(p.name || 'My look'),
++                    groups: p.groups}));
++  }
++
++  protected allPresets_(): Preset[] {
++    return [...BUILTIN_PRESETS, ...this.userPresets_()];
++  }
++
++  private findPreset_(id: string): Preset|undefined {
++    return this.allPresets_().find(p => p.id === id);
++  }
++
++  private applied_(): {id: string, name: string, values: PresetValues}|null {
++    const applied = this.presetState_[PRESET_APPLIED_PREF] as
++        {id?: string, name?: string, values?: PresetValues} |
++        undefined;
++    return applied && applied.id && applied.values ?
++        {id: applied.id, name: applied.name || '', values: applied.values} :
++        null;
++  }
++
++  private differs_(key: string, value: unknown): boolean {
++    return JSON.stringify(this.presetState_[key]) !== JSON.stringify(value);
++  }
++
++  // Prefs changed since the applied preset set them (O5).
++  private changedKeys_(): string[] {
++    const applied = this.applied_();
++    return applied ? Object.entries(applied.values)
++                         .filter(([key, value]) => this.differs_(key, value))
++                         .map(([key]) => key) :
++                     [];
++  }
++
++  protected isRowModified_(pref: string): boolean {
++    return this.changedKeys_().includes(pref);
++  }
++
++  protected isPresetActive_(preset: Preset): boolean {
++    return this.applied_()?.id === preset.id;
++  }
++
++  protected presetNote_(): string {
++    if (this.presetMessage_) {
++      return this.presetMessage_;
++    }
++    const applied = this.applied_();
++    if (!applied) {
++      return 'A whole look in one click. Each changes only what it covers.';
++    }
++    const changes = this.changedKeys_().length;
++    return changes ?
++        `${applied.name}, with ${changes} change${changes === 1 ? '' : 's'}` +
++            ' since (marked with a dot)' :
++        applied.name;
++  }
++
++  protected isPresetModified_(): boolean {
++    return this.changedKeys_().length > 0;
++  }
++
++  protected isActiveUserPreset_(): boolean {
++    const applied = this.applied_();
++    return !!applied && !!this.userPresets_().find(p => p.id === applied.id);
++  }
++
++  protected activePresetName_(): string {
++    return this.applied_()?.name || '';
++  }
++
++  protected pendingPresetName_(): string {
++    return this.findPreset_(this.pendingPreset_)?.name || '';
++  }
++
++  protected pendingPresetGroups_(): Array<{id: PresetGroup, label: string}> {
++    const preset = this.findPreset_(this.pendingPreset_);
++    return preset ? PRESET_GROUPS.filter(g => preset.groups[g.id]) : [];
++  }
++
++  protected isPendingGroup_(group: PresetGroup): boolean {
++    return this.pendingGroups_.includes(group);
++  }
++
++  // A small drawing of the preset's window: sidebar tint, row spacing, where
++  // the toolbar sits, and whether favourites show. Colour falls back to the
++  // current colour when the preset doesn't set one.
++  protected thumbStyle_(preset: Preset): string {
++    const look = {...this.presetState_, ...presetValues(preset)};
++    const grey = look['browser.theme.is_grayscale2'] === true ||
++        !look['browser.theme.user_color2'];
++    const colour =
++        grey ? '#8e8e93' : prefToHex(Number(look['browser.theme.user_color2']));
++    const tint = [10, 18, 32][Number(look['helium.helm.look.tint'] ?? 1)] ?? 18;
++    const gap = [4, 5, 7, 5][Number(look['helium.helm.look.density'] ?? 1)] ?? 5;
++    return `--thumb-colour: ${colour}; --thumb-tint: ${tint}%; ` +
++        `--thumb-gap: ${gap}px`;
++  }
++
++  protected thumbClass_(preset: Preset): string {
++    const look = {...this.presetState_, ...presetValues(preset)};
++    return [
++      'thumb',
++      look['helium.helm.look.compact'] === false ? 'toolbar-top' : '',
++      look['helium.helm.look.favourites'] === 2 ? 'no-favourites' : '',
++      look['helium.helm.look.material'] === 2 ? 'material' : '',
++    ].join(' ');
++  }
++
++  protected onPresetClick_(e: Event) {
++    const id = (e.currentTarget as HTMLElement).dataset['id'] || '';
++    const preset = this.findPreset_(id);
++    if (!preset) {
++      return;
++    }
++    this.presetMessage_ = '';
++    this.pendingPreset_ = id;
++    this.pendingGroups_ =
++        PRESET_GROUPS.map(g => g.id).filter(g => preset.groups[g]);
++  }
++
++  protected onPresetGroupChange_(e: Event) {
++    const box = e.target as HTMLInputElement;
++    const group = box.dataset['group'] as PresetGroup;
++    this.pendingGroups_ = box.checked ?
++        [...this.pendingGroups_, group] :
++        this.pendingGroups_.filter(g => g !== group);
++  }
++
++  protected onCancelPresetClick_() {
++    this.pendingPreset_ = '';
++  }
++
++  // Applies the ticked groups, with Undo for 10 seconds (Reset appearance's).
++  protected onApplyPresetClick_() {
++    const preset = this.findPreset_(this.pendingPreset_);
++    this.pendingPreset_ = '';
++    if (!preset || !this.pendingGroups_.length) {
++      return;
++    }
++    const values = presetValues(preset, new Set(this.pendingGroups_));
++    this.setMany_(values, /*undoable=*/ true);
++    this.set_(PRESET_APPLIED_PREF,
++              {id: preset.id, name: preset.name, values});
++  }
++
++  private setMany_(values: PresetValues, undoable: boolean) {
++    const prefs = PrefService.getInstance();
++    const before: Record<string, unknown> = {};
++    for (const [key, value] of Object.entries(values)) {
++      before[key] = prefs.getPref(key).value;
++      void prefs.setPrefValue(key, value);
++    }
++    if (undoable) {
++      before[PRESET_APPLIED_PREF] = this.presetState_[PRESET_APPLIED_PREF];
++      this.appearanceUndo_ = before;
++      clearTimeout(this.appearanceUndoTimer_);
++      this.appearanceUndoTimer_ =
++          setTimeout(() => this.appearanceUndo_ = null, 10000);
++    }
++  }
++
++  private currentValues_(groups: PresetGroup[]):
++      Partial<Record<PresetGroup, PresetValues>> {
++    const out: Partial<Record<PresetGroup, PresetValues>> = {};
++    for (const group of groups) {
++      const values: PresetValues = {};
++      for (const key of GROUP_PREFS[group]) {
++        values[key] = this.presetState_[key];
++      }
++      out[group] = values;
++    }
++    return out;
++  }
++
++  private saveUserPresets_(presets: Preset[]) {
++    this.set_(PRESETS_PREF, presets.map(
++        p => ({id: p.id, name: p.name, groups: p.groups})));
++  }
++
++  // P2: your whole look, shortcuts included, as a new preset.
++  protected onSavePresetClick_() {
++    const presets = this.userPresets_();
++    const names = new Set(presets.map(p => p.name));
++    let name = 'My look';
++    for (let n = 2; names.has(name); n++) {
++      name = `My look ${n}`;
++    }
++    const preset: Preset = {
++      id: `user-${Date.now()}`,
++      name,
++      groups: this.currentValues_(PRESET_GROUPS.map(g => g.id)),
++    };
++    this.saveUserPresets_([...presets, preset]);
++    this.set_(PRESET_APPLIED_PREF,
++              {id: preset.id, name, values: presetValues(preset)});
++    this.presetMessage_ = `Saved as ${name}. Rename it below.`;
++  }
++
++  protected onPresetNameChange_(e: Event) {
++    const name = (e.target as HTMLInputElement).value.trim();
++    const applied = this.applied_();
++    if (!name || !applied) {
++      return;
++    }
++    this.saveUserPresets_(this.userPresets_().map(
++        p => p.id === applied.id ? {...p, name} : p));
++    this.set_(PRESET_APPLIED_PREF, {...applied, name});
++    this.presetMessage_ = '';
++  }
++
++  protected onDeletePresetClick_() {
++    const applied = this.applied_();
++    if (!applied) {
++      return;
++    }
++    this.saveUserPresets_(
++        this.userPresets_().filter(p => p.id !== applied.id));
++    this.set_(PRESET_APPLIED_PREF, {});
++    this.presetMessage_ = `Deleted ${applied.name}.`;
++  }
++
++  // O5: back to what the preset set.
++  protected onRevertPresetClick_() {
++    const applied = this.applied_();
++    if (applied) {
++      this.setMany_(applied.values, /*undoable=*/ true);
++    }
++  }
++
++  // O5: keep the changes in the preset. A built-in stays as it is, so its
++  // changes go into a copy of your own.
++  protected onUpdatePresetClick_() {
++    const applied = this.applied_();
++    const preset = applied && this.findPreset_(applied.id);
++    if (!applied || !preset) {
++      return;
++    }
++    const groups = Object.keys(preset.groups) as PresetGroup[];
++    const updated: Preset = {...preset, groups: {}};
++    for (const group of groups) {
++      const values: PresetValues = {};
++      for (const key of Object.keys(preset.groups[group] || {})) {
++        values[key] = this.presetState_[key];
++      }
++      updated.groups[group] = values;
++    }
++    if (preset.builtin) {
++      updated.id = `user-${Date.now()}`;
++      updated.name = `${preset.name} (mine)`;
++      delete updated.builtin;
++      this.saveUserPresets_([...this.userPresets_(), updated]);
++    } else {
++      this.saveUserPresets_(
++          this.userPresets_().map(p => p.id === updated.id ? updated : p));
++    }
++    this.set_(PRESET_APPLIED_PREF, {
++      id: updated.id,
++      name: updated.name,
++      values: presetValues(updated),
++    });
++  }
++
++  // P3: your presets as a file.
++  protected onExportPresetsClick_() {
++    const presets = this.userPresets_();
++    if (!presets.length) {
++      this.presetMessage_ = 'Save a preset first, then export it.';
++      return;
++    }
++    const file = new Blob(
++        [JSON.stringify({
++          format: PRESET_FILE_FORMAT,
++          version: 1,
++          presets: presets.map(p => ({name: p.name, groups: p.groups})),
++        }, null, 2)],
++        {type: 'application/json'});
++    const link = document.createElement('a');
++    link.href = URL.createObjectURL(file);
++    link.download = 'Helm presets.json';
++    link.click();
++    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
++  }
++
++  protected onImportPresetsClick_() {
++    this.shadowRoot.querySelector<HTMLInputElement>('#import-presets')?.click();
++  }
++
++  // Imported presets join the list without changing anything; only known
++  // groups and the prefs each group covers are kept.
++  protected async onImportFileChange_(e: Event) {
++    const input = e.target as HTMLInputElement;
++    const file = input.files?.[0];
++    input.value = '';
++    if (!file) {
++      return;
++    }
++    let data: {format?: string, presets?: unknown[]};
++    try {
++      data = JSON.parse(await file.text());
++    } catch {
++      this.presetMessage_ = 'That file isn\'t a Helm presets file.';
++      return;
++    }
++    if (data.format !== PRESET_FILE_FORMAT || !Array.isArray(data.presets)) {
++      this.presetMessage_ = 'That file isn\'t a Helm presets file.';
++      return;
++    }
++    const imported: Preset[] = [];
++    data.presets.forEach((raw, i) => {
++      const source = raw as {name?: unknown, groups?: Record<string, unknown>};
++      const groups: Partial<Record<PresetGroup, PresetValues>> = {};
++      for (const group of PRESET_GROUPS.map(g => g.id)) {
++        const values = source.groups?.[group] as PresetValues | undefined;
++        if (!values || typeof values !== 'object') {
++          continue;
++        }
++        const kept: PresetValues = {};
++        for (const key of GROUP_PREFS[group]) {
++          if (key in values) {
++            kept[key] = values[key];
++          }
++        }
++        if (Object.keys(kept).length) {
++          groups[group] = kept;
++        }
++      }
++      if (Object.keys(groups).length) {
++        imported.push({
++          id: `user-${Date.now()}-${i}`,
++          name: String(source.name || 'Imported look').slice(0, 60),
++          groups,
++        });
++      }
++    });
++    this.saveUserPresets_([...this.userPresets_(), ...imported]);
++    this.presetMessage_ = imported.length ?
++        `Added ${imported.length} preset${imported.length === 1 ? '' : 's'}.` +
++            ' Choose one to apply it.' :
++        'That file has no presets Helm can use.';
++  }
++
++  // O6: a preset for Light and one for Dark; the browser applies it when the
++  // Mac switches (helm_appearance_presets.cc).
++  protected pairedId_(pref: string): string {
++    const pairing = this.presetState_[pref] as {id?: string}|undefined;
++    return pairing?.id || '';
++  }
++
++  protected onPairingChange_(e: Event) {
++    const select = e.target as HTMLSelectElement;
++    const pref = select.dataset['pref'] || '';
++    const preset = this.findPreset_(select.value);
++    this.set_(pref, preset ? {
++      id: preset.id,
++      name: preset.name,
++      values: presetValues(preset),
++    } :
++                             {});
++  }
+ 
++  // The toolbar's order and every item's show pref, by pref name.
++  protected accessor toolbarValues_: Record<string, unknown> = {};
++  protected accessor draggedToolbarId_: string = '';
++
++  // TOOLBAR_ITEMS in the saved order: known ids first, the rest after.
++  protected toolbarItems_(): ToolbarItem[] {
++    const saved = this.toolbarValues_[TOOLBAR_ORDER_PREF];
++    const order = Array.isArray(saved) ? saved as string[] : [];
++    const listed = order.map(id => TOOLBAR_ITEMS.find(item => item.id === id))
++                       .filter((item): item is ToolbarItem => !!item);
++    return [
++      ...listed,
++      ...TOOLBAR_ITEMS.filter(item => !listed.includes(item)),
++    ];
++  }
++
++  protected isToolbarShown_(item: ToolbarItem): boolean {
++    return !item.pref ||
++        (this.toolbarValues_[item.pref] ?? item.fallback) === true;
++  }
++
++  private moveToolbarItem_(id: string, to: number) {
++    const ids = this.toolbarItems_().map(item => item.id);
++    const from = ids.indexOf(id);
++    if (from < 0 || to < 0 || to >= ids.length || from === to) {
++      return;
++    }
++    ids.splice(to, 0, ...ids.splice(from, 1));
++    this.set_(TOOLBAR_ORDER_PREF, ids);
++  }
++
++  protected onToolbarToggleChange_(e: CustomEvent<boolean>) {
++    const pref = (e.currentTarget as HTMLElement).dataset['pref'];
++    if (pref) {
++      this.set_(pref, e.detail);
++    }
++  }
++
++  // ⌥↑ and ⌥↓ move the focused item, like the new tab page's shortcuts.
++  protected onToolbarItemKeydown_(e: KeyboardEvent) {
++    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) {
++      return;
++    }
++    e.preventDefault();
++    const row = e.currentTarget as HTMLElement;
++    const id = row.dataset['id'] || '';
++    const index = Number(row.dataset['index']);
++    this.moveToolbarItem_(id, index + (e.key === 'ArrowUp' ? -1 : 1));
++    this.updateComplete.then(() => {
++      this.shadowRoot.querySelector<HTMLElement>(
++                          `.toolbar-item[data-id="${id}"]`)
++          ?.focus();
++    });
++  }
++
++  protected onToolbarItemDragstart_(e: DragEvent) {
++    const row = e.currentTarget as HTMLElement;
++    this.draggedToolbarId_ = row.dataset['id'] || '';
++    e.dataTransfer?.setData('text/plain', this.draggedToolbarId_);
++    if (e.dataTransfer) {
++      e.dataTransfer.effectAllowed = 'move';
++    }
++  }
++
++  protected onToolbarItemDragover_(e: DragEvent) {
++    if (this.draggedToolbarId_) {
++      e.preventDefault();
++    }
++  }
++
++  protected onToolbarItemDrop_(e: DragEvent) {
++    e.preventDefault();
++    const row = e.currentTarget as HTMLElement;
++    this.moveToolbarItem_(this.draggedToolbarId_,
++                          Number(row.dataset['index']));
++    this.draggedToolbarId_ = '';
++  }
++
++  protected onToolbarItemDragend_() {
++    this.draggedToolbarId_ = '';
++  }
++
++  // AS4: the stock order and buttons. Share follows the current style.
++  protected onRestoreToolbarClick_() {
++    this.set_(TOOLBAR_ORDER_PREF, []);
++    const style = STYLES[this.currentStyle_()];
++    for (const item of TOOLBAR_ITEMS) {
++      if (item.pref) {
++        const value = style.values[item.pref];
++        this.set_(item.pref,
++                  typeof value === 'boolean' ? value : item.fallback);
++      }
++    }
++  }
++
++  protected styles_ = STYLES;
++
++  protected currentStyle_(): number {
++    const style = Number(this.styleValues_[STYLE_PREF] ?? 0);
++    return STYLES[style] ? style : 0;
++  }
++
++  protected isStyle_(index: number): boolean {
++    return this.currentStyle_() === index;
++  }
++
++  protected styleModified_(): boolean {
++    const values = STYLES[this.currentStyle_()].values;
++    return Object.entries(values).some(
++        ([key, value]) => key in this.styleValues_ &&
++            this.styleValues_[key] !== value);
++  }
++
++  protected styleNote_(): string {
++    const style = STYLES[this.currentStyle_()];
++    return this.styleModified_() ? `${style.name} (modified)` : style.about;
++  }
++
++  protected onStyleClick_(e: Event) {
++    const index = Number((e.currentTarget as HTMLElement).dataset['value']);
++    const style = STYLES[index];
++    if (!style) {
++      return;
++    }
++    this.set_(STYLE_PREF, index);
++    for (const [key, value] of Object.entries(style.values)) {
++      this.set_(key, value);
++    }
++  }
++
+   protected lookRows_: LookRow[] = [
+     {
++      pref: 'helium.helm.look.accent',
++      label: 'Controls and selection',
++      sub: 'The colour of selected rows, focus rings and controls',
++      fallback: 0,
++      choices: [
++        {value: 0, label: 'Your colour'},
++        {value: 1, label: 'macOS accent'},
++      ],
++    },
++    {
++      pref: 'helium.helm.look.icons',
++      label: 'Icons',
++      sub: 'In the toolbar and sidebar',
++      fallback: 0,
++      choices: [
++        {value: 0, label: 'Helm'},
++        {value: 1, label: 'SF Symbols'},
++      ],
++    },
++    {
+       pref: 'helium.helm.look.tint',
+       label: 'Tint',
+       sub: 'How strongly your colour fills the sidebar and window',
+@@ -165,12 +974,14 @@
+     {
+       pref: 'helium.helm.look.density',
+       label: 'Density',
+-      sub: 'How tall tab rows are in the sidebar',
++      sub: 'How tall tab rows are in the sidebar. System follows the ' +
++          'sidebar icon size in System Settings.',
+       fallback: 1,
+       choices: [
+         {value: 0, label: 'Compact'},
+         {value: 1, label: 'Standard'},
+         {value: 2, label: 'Spacious'},
++        {value: 3, label: 'System'},
+       ],
+     },
+     {
+@@ -221,12 +1032,13 @@
+     {
+       pref: 'helium.helm.look.motion_character',
+       label: 'Motion character',
+-      sub: 'How movement feels when it happens',
++      sub: 'How movement feels when it happens. System never overshoots.',
+       fallback: 1,
+       choices: [
+         {value: 0, label: 'Snappy'},
+         {value: 1, label: 'Balanced'},
+         {value: 2, label: 'Bouncy'},
++        {value: 3, label: 'System'},
+       ],
+     },
+     {
+@@ -248,7 +1060,7 @@
+       choices: [
+         {value: 0, label: 'Gradient'},
+         {value: 1, label: 'Solid'},
+-        {value: 2, label: 'Translucent'},
++        {value: 2, label: 'System material'},
+       ],
+     },
+     {
+@@ -314,6 +1126,17 @@
+         {value: 0, label: 'Last used'},
+         {value: 1, label: 'The one below'},
+         {value: 2, label: 'The one above'},
++      ],
++    },
++    {
++      pref: 'helium.helm.look.fullscreen_sidebar',
++      label: 'Sidebar in full screen',
++      sub: 'View > Show Sidebar reveals it either way',
++      fallback: 0,
++      choices: [
++        {value: 0, label: 'As in the window'},
++        {value: 1, label: 'Hidden'},
++        {value: 2, label: 'Shown'},
+       ],
+     },
+     {
+@@ -451,6 +1274,15 @@
+     super.connectedCallback();
+     // The look rows: read once the prefs are in, then follow changes.
+     const prefs = PrefService.getInstance();
++    const styleKeys = [STYLE_PREF, ...Object.keys(STYLES[1].values)];
++    const presetKeys = [
++      PRESETS_PREF, PRESET_APPLIED_PREF, PRESET_LIGHT_PREF, PRESET_DARK_PREF,
++      ...PRESET_PREFS,
++    ];
++    const toolbarKeys = [
++      TOOLBAR_ORDER_PREF,
++      ...new Set(TOOLBAR_ITEMS.map(item => item.pref).filter(pref => pref)),
++    ];
+     const readLook = () => {
+       const values: Record<string, number> = {};
+       for (const row of this.lookRows_) {
+@@ -459,12 +1291,42 @@
+       }
+       values[EFFECTS_PREF] = prefs.getPref<number>(EFFECTS_PREF).value;
+       this.lookValues_ = values;
++      const style: Record<string, unknown> = {};
++      for (const key of styleKeys) {
++        style[key] = prefs.getPref(key).value;
++      }
++      this.styleValues_ = style;
++      const toolbar: Record<string, unknown> = {};
++      for (const key of toolbarKeys) {
++        toolbar[key] = prefs.getPref(key).value;
++      }
++      this.toolbarValues_ = toolbar;
++      const presets: Record<string, unknown> = {};
++      for (const key of presetKeys) {
++        presets[key] = prefs.getPref(key).value;
++      }
++      this.presetState_ = presets;
+     };
+     prefs.whenInitialized().then(() => {
+       readLook();
+-      for (const key of [...this.lookRows_.map(r => r.pref), EFFECTS_PREF]) {
++      const keys = new Set([
++        ...this.lookRows_.map(r => r.pref),
++        EFFECTS_PREF,
++        ...styleKeys,
++        ...toolbarKeys,
++        ...presetKeys,
++      ]);
++      for (const key of keys) {
+         this.lookObservers_.push(prefs.addObserver(key, readLook));
+       }
++      // View > Customize Toolbar… opens chrome://settings/appearance#toolbar.
++      if (location.hash === '#toolbar') {
++        this.updateComplete.then(() => {
++          const editor = this.shadowRoot.querySelector<HTMLElement>('#toolbar');
++          editor?.scrollIntoView({block: 'start'});
++          editor?.querySelector<HTMLElement>('.toolbar-item')?.focus();
++        });
++      }
+     });
+     this.mirrorPrefs({
+       [COLOR_SCHEME_PREF]: 'colorSchemePref_',
+@@ -491,7 +1353,7 @@
+     }
+   }
+ 
+-  private set_(key: string, value: number|string|boolean) {
++  private set_(key: string, value: unknown) {
+     void PrefService.getInstance().setPrefValue(key, value);
+   }
+ 
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -10,7 +10,82 @@
+   // clang-format off
+   return html`<!--_html_template_start_-->
+ <settings-section page-title="Make Helm yours">
+-  <div class="look-row first">
++  <div class="look-row column first" id="presets">
++    <div class="look-label">Presets<small>${this.presetNote_()}</small></div>
++    <div class="presets" role="list">
++      ${this.allPresets_().map(p => html`
++        <button class="preset" role="listitem" data-id="${p.id}"
++            aria-pressed="${this.isPresetActive_(p)}"
++            @click="${this.onPresetClick_}">
++          <span class="${this.thumbClass_(p)}" style="${this.thumbStyle_(p)}"
++              aria-hidden="true">
++            <span class="side"><b></b><i></i><i></i><i></i><i></i></span>
++            <span class="page"><b></b></span>
++          </span>
++          <span class="preset-name">${p.name}</span>
++        </button>`)}
++    </div>
++    ${this.pendingPreset_ ? html`
++      <div class="apply-preset" role="group"
++          aria-label="Apply ${this.pendingPresetName_()}">
++        <span>Apply ${this.pendingPresetName_()} to</span>
++        ${this.pendingPresetGroups_().map(g => html`
++          <label class="effect">
++            <input type="checkbox" data-group="${g.id}"
++                .checked="${this.isPendingGroup_(g.id)}"
++                @change="${this.onPresetGroupChange_}">
++            <span>${g.label}</span>
++          </label>`)}
++        <span class="spacer"></span>
++        <cr-button @click="${this.onCancelPresetClick_}">Cancel</cr-button>
++        <cr-button class="action-button" @click="${this.onApplyPresetClick_}"
++            ?disabled="${!this.pendingGroups_.length}">Apply</cr-button>
++      </div>` : ''}
++    <div class="preset-actions">
++      ${this.isPresetModified_() ? html`
++        <cr-button @click="${this.onRevertPresetClick_}">
++          Revert to ${this.activePresetName_()}
++        </cr-button>
++        <cr-button @click="${this.onUpdatePresetClick_}">Update preset</cr-button>` : ''}
++      ${this.isActiveUserPreset_() ? html`
++        <input class="preset-rename" aria-label="Preset name"
++            .value="${this.activePresetName_()}" maxlength="60"
++            @change="${this.onPresetNameChange_}">
++        <cr-button @click="${this.onDeletePresetClick_}">Delete</cr-button>` : ''}
++      <span class="spacer"></span>
++      <cr-button @click="${this.onSavePresetClick_}">Save current look</cr-button>
++      <cr-button @click="${this.onExportPresetsClick_}">Export…</cr-button>
++      <cr-button @click="${this.onImportPresetsClick_}">Import…</cr-button>
++      <input type="file" id="import-presets" accept="application/json,.json"
++          hidden @change="${this.onImportFileChange_}">
++    </div>
++    <div class="preset-pairing">
++      ${[['helium.helm.look.preset_light', 'In Light mode'],
++         ['helium.helm.look.preset_dark', 'In Dark mode']].map(([pref, label]) => html`
++        <label>
++          <span>${label}</span>
++          <select class="md-select" data-pref="${pref}"
++              @change="${this.onPairingChange_}">
++            <option value="" ?selected="${!this.pairedId_(pref)}">Keep the current look</option>
++            ${this.allPresets_().map(p => html`
++              <option value="${p.id}" ?selected="${this.pairedId_(pref) === p.id}">${p.name}</option>`)}
++          </select>
++        </label>`)}
++    </div>
++  </div>
++
++  <div class="look-row">
++    <div class="look-label">Style<small>${this.styleNote_()}</small></div>
++    <div class="segmented" role="radiogroup" aria-label="Style">
++      ${this.styles_.map((s, i) => html`
++        <button role="radio" aria-checked="${this.isStyle_(i)}"
++            data-value="${i}" @click="${this.onStyleClick_}">
++          ${s.name}
++        </button>`)}
++    </div>
++  </div>
++
++  <div class="look-row">
+     <div class="look-label">Mode</div>
+     <div class="segmented" role="radiogroup" aria-label="Mode">
+       ${this.schemes_.map(s => html`
+@@ -74,27 +149,33 @@
+       </cr-button>
+     </div>` : ''}
+ 
+-  <div class="look-row column">
+-    <div class="look-label">Toolbar buttons<small>Hide what you don't use. The address bar always stays.</small></div>
++  <div class="look-row column" id="toolbar">
++    <div class="look-label">Toolbar<small>Drag to reorder, or select one and press ⌥ with ↑ or ↓. In the compact sidebar, the address field sits on its own row.</small></div>
++    <ol class="toolbar-items" aria-label="Toolbar">
++      ${this.toolbarItems_().map((item, i) => html`
++        <li class="toolbar-item ${this.draggedToolbarId_ === item.id ? 'dragging' : ''}"
++            tabindex="0" draggable="true" data-id="${item.id}" data-index="${i}"
++            aria-label="${item.label}, ${i + 1} of ${this.toolbarItems_().length}"
++            @keydown="${this.onToolbarItemKeydown_}"
++            @dragstart="${this.onToolbarItemDragstart_}"
++            @dragover="${this.onToolbarItemDragover_}"
++            @drop="${this.onToolbarItemDrop_}"
++            @dragend="${this.onToolbarItemDragend_}">
++          <span class="grip" aria-hidden="true"></span>
++          <span class="look-label">${item.label}${item.note ? html`<small>${item.note}</small>` : ''}</span>
++          ${item.pref ? html`
++            <cr-toggle ?checked="${this.isToolbarShown_(item)}"
++                data-pref="${item.pref}" aria-label="Show ${item.label}"
++                @change="${this.onToolbarToggleChange_}">
++            </cr-toggle>` : ''}
++        </li>`)}
++    </ol>
++    <div class="toolbar-actions">
++      <cr-button @click="${this.onRestoreToolbarClick_}">
++        Restore default toolbar
++      </cr-button>
++    </div>
+   </div>
+-  <settings-toggle-button class="hr" pref-key="helium.browser.show_back_button"
+-      label="Back and forward">
+-  </settings-toggle-button>
+-  <settings-toggle-button class="hr" pref-key="helium.browser.show_reload_button"
+-      label="Reload">
+-  </settings-toggle-button>
+-  <settings-toggle-button class="hr" pref-key="helium.browser.show_extensions_button"
+-      label="Extensions">
+-  </settings-toggle-button>
+-  <settings-toggle-button class="hr" pref-key="helium.browser.show_media_button"
+-      label="Media controls" sub-label="Appears while something is playing">
+-  </settings-toggle-button>
+-  <settings-toggle-button class="hr" pref-key="helium.browser.show_avatar_button"
+-      label="Profile">
+-  </settings-toggle-button>
+-  <settings-toggle-button class="hr" pref-key="helium.browser.show_menu_button"
+-      label="Menu" sub-label="Helm's menu stays in the menu bar and on right-click">
+-  </settings-toggle-button>
+ 
+   <div class="look-row column">
+     <div class="look-label">App icon<small>Shows in the Dock and the app switcher while Helm is open</small></div>
+@@ -109,7 +190,10 @@
+   </div>
+   ${this.lookRows_.map(row => html`
+     <div class="look-row">
+-      <div class="look-label">${row.label}${row.sub ? html`<small>${row.sub}</small>` : ''}</div>
++      <div class="look-label">
++        <span>${this.isRowModified_(row.pref) ? html`<span class="mod-dot" title="Changed since ${this.activePresetName_()}"></span>` : ''}${row.label}</span>
++        ${row.sub ? html`<small>${row.sub}</small>` : ''}
++      </div>
+       <div class="segmented" role="radiogroup" aria-label="${row.label}">
+         ${row.choices.map(c => html`
+           <button role="radio" aria-checked="${this.isLook_(row, c.value)}"
+@@ -131,6 +215,10 @@
+         </label>`)}
+     </div>
+   </div>
++  <settings-toggle-button class="hr" pref-key="helium.helm.look.mac_menus"
++      label="Mac menu wording"
++      sub-label="New Private Window and Share… in the menus, with no icon column">
++  </settings-toggle-button>
+   <settings-toggle-button class="hr" pref-key="helium.helm.look.contrast"
+       label="Increase contrast"
+       sub-label="Stronger edges and text in Helm's sidebar and toolbar">
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.css
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.css
+@@ -5,8 +5,9 @@
+ /* #css_wrapper_metadata_start
+  * #type=style-lit
+  * #import=chrome://resources/cr_elements/cr_shared_style_lit.css.js
++ * #import=chrome://resources/cr_elements/md_select_lit.css.js
+  * #import=../settings_shared_lit.css.js
+- * #include=cr-shared-style-lit settings-shared-lit
++ * #include=cr-shared-style-lit md-select-lit settings-shared-lit
+  * #css_wrapper_metadata_end */
+ 
+ .look-row {
+@@ -40,31 +41,33 @@
+ }
+ 
+ .segmented {
+-  background: var(--cr-hover-background-color, rgba(127, 127, 127, .12));
+-  border-radius: 999px;
++  background: var(--helm-control-fill, rgba(127, 127, 127, .12));
++  border-radius: 7px;
+   display: flex;
+   flex: none;
+   gap: 2px;
+-  padding: 3px;
++  padding: 2px;
+ }
+ 
+ .segmented button {
+   align-items: center;
+   background: none;
+   border: none;
+-  border-radius: 999px;
++  border-radius: 5px;
+   color: var(--cr-secondary-text-color);
+   cursor: pointer;
+   display: flex;
+   font: inherit;
++  font-size: 13px;
+   gap: 6px;
+-  padding: 6px 14px;
++  min-height: 22px;
++  padding: 2px 12px;
+   transition: background-color 160ms, color 160ms;
+ }
+ 
+ .segmented button[aria-checked='true'] {
+-  background: var(--cr-card-background-color);
+-  box-shadow: 0 1px 3px rgba(0, 0, 0, .18);
++  background: var(--helm-control-bg, var(--cr-card-background-color));
++  box-shadow: var(--helm-control-edge, 0 1px 3px rgba(0, 0, 0, .18));
+   color: var(--cr-primary-text-color);
+ }
+ 
+@@ -194,4 +197,266 @@
+ .effect input {
+   accent-color: var(--cr-checked-color);
+   margin: 0;
++}
++
++/* The toolbar editor: one row per item, a grip to drag by, and a switch
++   for the ones that can hide. */
++.toolbar-items {
++  border: var(--cr-separator-line);
++  border-radius: 8px;
++  list-style: none;
++  margin: 8px 0 0;
++  padding: 0;
++}
++
++.toolbar-item {
++  align-items: center;
++  background: var(--cr-card-background-color);
++  cursor: grab;
++  display: flex;
++  gap: 10px;
++  min-height: 36px;
++  outline: none;
++  padding: 4px 10px 4px 6px;
++}
++
++.toolbar-item + .toolbar-item {
++  border-top: var(--cr-separator-line);
++}
++
++.toolbar-item:first-child {
++  border-radius: 8px 8px 0 0;
++}
++
++.toolbar-item:last-child {
++  border-radius: 0 0 8px 8px;
++}
++
++.toolbar-item:focus-visible {
++  box-shadow: inset 0 0 0 2px var(--cr-focus-outline-color);
++}
++
++.toolbar-item.dragging {
++  opacity: .4;
++}
++
++.toolbar-item .look-label {
++  flex: 1;
++}
++
++.grip {
++  background-image: radial-gradient(currentColor 1px, transparent 1.4px);
++  background-size: 4px 4px;
++  color: var(--cr-secondary-text-color);
++  flex: none;
++  height: 14px;
++  opacity: .7;
++  width: 8px;
+ }
++
++.toolbar-actions {
++  display: flex;
++  justify-content: flex-end;
++  margin-top: 10px;
++}
++
++:host-context([helm-settings]) cr-toggle {
++  --cr-toggle-bar-border: none;
++  --cr-toggle-bar-width: 30px;
++  --cr-toggle-checked-button-color: white;
++  --cr-toggle-knob-diameter: 12px;
++  --cr-toggle-ripple-diameter: 0px;
++  --cr-toggle-unchecked-bar-color: var(--helm-switch-off);
++  --cr-toggle-unchecked-button-color: white;
++}
++
++/* Presets: a drawing of each look, the checklist on apply, and the actions
++   for your own. */
++.presets {
++  display: grid;
++  gap: 12px;
++  grid-template-columns: repeat(6, minmax(0, 1fr));
++  margin-top: 10px;
++}
++
++.preset {
++  align-items: center;
++  background: none;
++  border: none;
++  color: var(--cr-primary-text-color);
++  cursor: pointer;
++  display: flex;
++  flex-direction: column;
++  font: inherit;
++  gap: 6px;
++  padding: 0;
++}
++
++.preset:focus-visible {
++  outline: none;
++}
++
++.preset:focus-visible .thumb {
++  outline: 2px solid var(--cr-focus-outline-color);
++  outline-offset: 2px;
++}
++
++.preset[aria-pressed='true'] .thumb {
++  box-shadow: 0 0 0 2px var(--cr-checked-color);
++}
++
++.preset-name {
++  font-size: 12px;
++}
++
++.thumb {
++  aspect-ratio: 16 / 10;
++  background: var(--cr-card-background-color);
++  border-radius: 8px;
++  box-shadow: 0 0 0 1px rgba(127, 127, 127, .25);
++  display: flex;
++  gap: 3px;
++  overflow: hidden;
++  padding: 4px;
++  width: 100%;
++}
++
++.thumb .side {
++  background: color-mix(in srgb, var(--thumb-colour) var(--thumb-tint),
++      transparent);
++  border-radius: 5px;
++  display: flex;
++  flex: 0 0 30%;
++  flex-direction: column;
++  gap: var(--thumb-gap);
++  padding: 4px 3px;
++}
++
++.thumb.material .side {
++  backdrop-filter: blur(4px);
++  background: color-mix(in srgb, var(--thumb-colour) 8%,
++      rgba(127, 127, 127, .18));
++}
++
++.thumb .side b {
++  background: rgba(127, 127, 127, .35);
++  border-radius: 3px;
++  height: 6px;
++}
++
++.thumb .side i {
++  background: rgba(127, 127, 127, .3);
++  border-radius: 2px;
++  height: 3px;
++}
++
++.thumb .side i:first-of-type {
++  background: var(--thumb-colour);
++  opacity: .8;
++}
++
++.thumb .page {
++  background: rgba(127, 127, 127, .1);
++  border-radius: 5px;
++  display: flex;
++  flex: 1;
++  flex-direction: column;
++  padding: 3px;
++}
++
++.thumb .page b {
++  display: none;
++}
++
++/* The toolbar above the page instead of in the sidebar. */
++.thumb.toolbar-top .side b {
++  display: none;
++}
++
++.thumb.toolbar-top .page b {
++  background: rgba(127, 127, 127, .35);
++  border-radius: 3px;
++  display: block;
++  height: 6px;
++}
++
++.thumb.no-favourites .side i:nth-of-type(n + 3) {
++  display: none;
++}
++
++.apply-preset,
++.preset-actions {
++  align-items: center;
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++  margin-top: 12px;
++}
++
++.apply-preset {
++  background: rgba(127, 127, 127, .08);
++  border-radius: 8px;
++  padding: 8px 10px;
++}
++
++.spacer {
++  flex: 1;
++}
++
++.preset-rename {
++  background: var(--cr-input-background-color, rgba(127, 127, 127, .1));
++  border: none;
++  border-radius: 5px;
++  color: inherit;
++  font: inherit;
++  height: 22px;
++  padding: 0 8px;
++  width: 160px;
++}
++
++.preset-pairing {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 16px;
++  margin-top: 12px;
++}
++
++.preset-pairing label {
++  align-items: center;
++  display: flex;
++  gap: 8px;
++}
++
++.preset-pairing .md-select {
++  width: 180px;
++}
++
++/* A setting changed since the preset was applied (O5). */
++.mod-dot {
++  background: var(--cr-checked-color);
++  border-radius: 50%;
++  display: inline-block;
++  height: 6px;
++  margin-inline-end: 6px;
++  vertical-align: middle;
++  width: 6px;
++}
++
++/* The Light and Dark pickers as Mac pop-up buttons (AN9). */
++:host-context([helm-settings]) .md-select {
++  --md-arrow-width: 9px;
++  --md-select-bg-color: var(--helm-control-bg);
++  --md-select-side-padding: 8px;
++  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="9" height="13" viewBox="0 0 9 13" fill="none" stroke="%238e8e93" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4.5 4.5 1.5l3 3M1.5 8.5l3 3 3-3"/></svg>');
++  background-size: 9px 13px;
++  border: none;
++  border-radius: 5px;
++  box-shadow: var(--helm-control-edge);
++  font-size: 13px;
++  height: 22px;
++}
++
++:host-context([helm-settings]) .md-select:hover {
++  background-color: var(--helm-control-bg);
++}
++
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -744,7 +744,26 @@
+       break;
+     case IDC_TAB_SEARCH:
+       ShowTabSearch(browser_);
++      break;
++    case IDC_HELM_RESET_SIDEBAR_WIDTH: {
++      // The current layout's saved width goes; the sidebar follows the pref.
++      PrefService* prefs = profile()->GetPrefs();
++      prefs->ClearPref(prefs->GetBoolean("helium.helm.look.compact")
++                           ? "helium.helm.look.sidebar_width_compact"
++                           : "helium.helm.look.sidebar_width_full");
++      break;
++    }
++    case IDC_HELM_SHARE:
++      // The macOS share picker; elsewhere, Chromium's share bubble.
++      if (!helm::ShowSharePicker(browser_)) {
++        SharingHub(browser_);
++      }
+       break;
++    case IDC_HELM_CUSTOMIZE_TOOLBAR:
++      // The toolbar editor in Make Helm yours.
++      chrome::ShowSettingsSubPage(
++          browser_, std::string(chrome::kAppearanceSubPage) + "#toolbar");
++      break;
+     case IDC_HELM_COMMAND_BAR:
+       // Setup's "Command bar on ⌘E" switch (helium.helm.features.command_bar);
+       // when it's off, ⌘E does nothing.
+@@ -2201,6 +2220,11 @@
+                                          enable_tab_search_commands);
+   command_updater_->UpdateCommandEnabled(IDC_HELM_COMMAND_BAR,
+                                          enable_tab_search_commands);
++  for (int command : {IDC_HELM_RESET_SIDEBAR_WIDTH, IDC_HELM_SHARE,
++                      IDC_HELM_CUSTOMIZE_TOOLBAR}) {
++    command_updater_->UpdateCommandEnabled(command,
++                                           enable_tab_search_commands);
++  }
+   command_updater_->UpdateCommandEnabled(IDC_TAB_SEARCH_CLOSE,
+                                          enable_tab_search_commands);
+   command_updater_->UpdateCommandEnabled(IDC_TAB_SEARCH_TOGGLE_PIN,
+--- a/chrome/browser/ui/helm/helm_commands.h
++++ b/chrome/browser/ui/helm/helm_commands.h
+@@ -69,6 +69,14 @@
+ bool SetAddressRevealedFor(const void* contents);
+ bool IsAddressRevealedFor(const void* contents);
+ 
++// Share… (UI council track 4, AN6): views show the macOS share picker
++// (NSSharingServicePicker) for the active page, from the toolbar's Share
++// button or, without one, the address field. Returns false when no handler
++// is registered or it couldn't show.
++using SharePickerHandler = bool (*)(BrowserWindowInterface* browser);
++void SetSharePickerHandler(SharePickerHandler handler);
++bool ShowSharePicker(BrowserWindowInterface* browser);
++
+ }  // namespace helm
+ 
+ #endif  // CHROME_BROWSER_UI_HELM_HELM_COMMANDS_H_
+--- a/chrome/browser/ui/helm/helm_commands.cc
++++ b/chrome/browser/ui/helm/helm_commands.cc
+@@ -98,4 +98,16 @@
+   return contents && contents == g_address_revealed_for;
+ }
+ 
++namespace {
++SharePickerHandler g_share_picker = nullptr;
++}  // namespace
++
++void SetSharePickerHandler(SharePickerHandler handler) {
++  g_share_picker = handler;
++}
++
++bool ShowSharePicker(BrowserWindowInterface* browser) {
++  return g_share_picker && browser && g_share_picker(browser);
++}
++
+ }  // namespace helm
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -300,6 +300,16 @@
+                   .remove_if(is_pwa),
+               Item(IDS_CONTEXT_MENU_SHOW_FULL_URLS)
+                   .command_id(IDC_SHOW_FULL_URLS),
++              // Helm: titles set below.
++              Item(IDS_VIEW_MENU_MAC)
++                  .command_id(IDC_TOGGLE_VERTICAL_TABS_COLLAPSE)
++                  .remove_if(is_pwa),
++              Item(IDS_VIEW_MENU_MAC)
++                  .command_id(IDC_HELM_RESET_SIDEBAR_WIDTH)
++                  .remove_if(is_pwa),
++              Item(IDS_VIEW_MENU_MAC)
++                  .command_id(IDC_HELM_CUSTOMIZE_TOOLBAR)
++                  .remove_if(is_pwa),
+               Item(IDS_CUSTOMIZE_TOUCH_BAR)
+                   .tag(IDC_CUSTOMIZE_TOUCH_BAR)
+                   .action(@selector(toggleTouchBarCustomizationPalette:))
+@@ -348,6 +358,16 @@
+         })
+         .Build();
+   // clang-format on
++  // Helm (UI council track 4, AST4 and S1): the sidebar's View items, in Mac
++  // wording. "Show Sidebar" or "Hide Sidebar" follows the window
++  // (BrowserNativeWidgetMac::ValidateUserInterfaceItem).
++  NSMenu* view_menu = item.submenu;
++  [view_menu itemWithTag:IDC_TOGGLE_VERTICAL_TABS_COLLAPSE].title =
++      @"Hide Sidebar";
++  [view_menu itemWithTag:IDC_HELM_RESET_SIDEBAR_WIDTH].title =
++      @"Reset Sidebar Width";
++  [view_menu itemWithTag:IDC_HELM_CUSTOMIZE_TOOLBAR].title =
++      @"Customize Toolbar\u2026";
+   return item;
+ }
+ 
+--- a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+@@ -306,8 +306,25 @@
+       result->new_title.emplace(l10n_util::GetStringUTF16(
+           browser->GetWindow()->IsFullscreen() ? IDS_EXIT_FULLSCREEN_MAC
+                                                : IDS_ENTER_FULLSCREEN_MAC));
++      break;
++    }
++    // Helm (UI council track 4): the View menu says what the sidebar command
++    // will do, and Mac wording names the private window.
++    case IDC_TOGGLE_VERTICAL_TABS_COLLAPSE: {
++      auto* vertical_tabs = tabs::VerticalTabStripStateController::From(browser);
++      const bool shown =
++          vertical_tabs && vertical_tabs->GetCollapseState() ==
++                               tabs::VerticalTabStripCollapseState::kExpanded;
++      result->new_title.emplace(shown ? u"Hide Sidebar" : u"Show Sidebar");
+       break;
+     }
++    case IDC_NEW_INCOGNITO_WINDOW:
++      result->new_title.emplace(
++          browser->GetProfile()->GetPrefs()->GetBoolean(
++              "helium.helm.look.mac_menus")
++              ? u"New Private Window"
++              : l10n_util::GetStringUTF16(IDS_NEW_INCOGNITO_WINDOW_MAC));
++      break;
+     case IDC_SHOW_AS_TAB: {
+       // Hide this menu option if the window is tabbed or is the devtools
+       // window.
+@@ -455,10 +472,9 @@
+         result->set_hidden_state = true;
+         result->new_hidden_state =
+             !vertical_tab_strip_state_controller->ShouldDisplayVerticalTabs();
+-        result->new_toggle_state =
+-            vertical_tab_strip_state_controller->GetCollapseState() !=
+-            tabs::VerticalTabStripCollapseState::kExpanded;
+       }
++      // Helm: the title says Show or Hide Sidebar, so no checkmark.
++      result->set_toggle_state = false;
+       break;
+     }
+     case IDC_TOGGLE_JAVASCRIPT_APPLE_EVENTS: {
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -2126,6 +2126,14 @@
+ 
+   CreateFindAndEditSubMenu();
+ 
++#if BUILDFLAG(IS_MAC)
++  // Helm (UI council track 4, AN6): the macOS share picker for this page.
++  AddItemWithIcon(IDC_HELM_SHARE, u"Share\u2026",
++                  ui::ImageModel::FromVectorIcon(omnibox::kShareIcon,
++                                                 ui::kColorMenuIcon,
++                                                 kDefaultIconSize));
++#endif
++
+   sub_menus_.push_back(
+       std::make_unique<SaveAndShareSubMenuModel>(this, browser_));
+   int string_id = media_router::MediaRouterEnabled(browser()->GetProfile())
+@@ -2225,6 +2233,25 @@
+   }
+ #endif  // !BUILDFLAG(IS_CHROMEOS)
+ 
++  // Helm (UI council track 4, AN7): Mac wording, which Apple native turns
++  // on. A private window says so, and the menu is text first: no icon
++  // column, in the submenus too.
++  if (browser_->GetProfile()->GetPrefs()->GetBoolean(
++          "helium.helm.look.mac_menus")) {
++    if (std::optional<size_t> index =
++            GetIndexOfCommandId(IDC_NEW_INCOGNITO_WINDOW)) {
++      SetLabel(*index, u"New Private Window");
++    }
++    for (size_t i = 0; i < GetItemCount(); ++i) {
++      SetIcon(i, ui::ImageModel());
++    }
++    for (const auto& sub_menu : sub_menus_) {
++      for (size_t i = 0; i < sub_menu->GetItemCount(); ++i) {
++        sub_menu->SetIcon(i, ui::ImageModel());
++      }
++    }
++  }
++
+   uma_action_recorded_ = false;
+ }
+ 
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -77,6 +77,10 @@
+     {"zoom-out", IDC_ZOOM_MINUS},
+     {"zoom-reset", IDC_ZOOM_NORMAL},
+     {"task-manager", IDC_TASK_MANAGER_MAIN_MENU},
++    {"toggle-sidebar", IDC_TOGGLE_VERTICAL_TABS_COLLAPSE},
++    {"reset-sidebar-width", IDC_HELM_RESET_SIDEBAR_WIDTH},
++    {"share", IDC_HELM_SHARE},
++    {"customize-toolbar", IDC_HELM_CUSTOMIZE_TOOLBAR},
+ };
+ 
+ constexpr const char* kAppIcons[] = {"glow",  "midnight", "paper",
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
+@@ -72,6 +72,8 @@
+     // Ink (grayscale): the glow and Plain go neutral. The theme's primary
+     // colour keeps the seed's hue even then.
+     {"browser.theme.is_grayscale2", base::Value::Type::BOOLEAN, false},
++    // Make Helm yours > Style: Apple native makes Automatic Plain.
++    {"helium.helm.look.style", base::Value::Type::INTEGER, false},
+ };
+ 
+ const HelmNtpPref* FindPref(std::string_view name) {
+--- a/chrome/browser/ui/browser.cc
++++ b/chrome/browser/ui/browser.cc
+@@ -89,6 +89,7 @@
+ #include "chrome/browser/ui/global_error/global_error.h"
+ #include "chrome/browser/ui/global_error/global_error_service.h"
+ #include "chrome/browser/ui/global_error/global_error_service_factory.h"
++#include "chrome/browser/ui/helm/helm_appearance_presets.h"
+ #include "chrome/browser/ui/helm/helm_tab_archiver.h"
+ #include "chrome/browser/ui/location_bar/location_bar.h"
+ #include "chrome/browser/ui/page_action/page_action_icon_type.h"
+@@ -333,9 +334,11 @@
+   // the browser list until it is marked for destruction.
+   is_initialized_ = true;
+ 
+-  // Helm: Make Helm yours > Archive unused tabs.
++  // Helm: Make Helm yours > Archive unused tabs, and presets paired with
++  // Light and Dark.
+   if (type_ == TYPE_NORMAL) {
+     helm::EnsureTabArchiver(profile_);
++    helm::EnsureAppearancePresets(profile_);
+   }
+ 
+   if (profile_->IsGuestSession()) {
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1366,6 +1366,8 @@
+   source_set("core") {
+     sources = [
+       "browser.cc",
++      "helm/helm_appearance_presets.cc",
++      "helm/helm_appearance_presets.h",
+       "helm/helm_tab_archiver.cc",
+       "helm/helm_tab_archiver.h",
+     ]
+@@ -1476,6 +1478,7 @@
+       "//ui/base:types",
+       "//ui/base/mojom",
+       "//ui/gfx",
++      "//ui/native_theme",
+       "//url",
+     ]
+     if (is_chromeos) {
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_appearance_presets.h
+@@ -0,0 +1,23 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_APPEARANCE_PRESETS_H_
++#define CHROME_BROWSER_UI_HELM_HELM_APPEARANCE_PRESETS_H_
++
++class Profile;
++
++namespace helm {
++
++// Make Helm yours > Presets > In Light mode / In Dark mode (UI council
++// track 3, O6). The settings page stores each pairing as
++// {"id", "name", "values": {pref: value}} in helium.helm.look.preset_light
++// and preset_dark; when macOS switches between light and dark, this applies
++// the matching preset's values. Only Helm's look prefs are written, and only
++// when the stored value's type matches the pref's. Call it for every new
++// window; the profile keeps one.
++void EnsureAppearancePresets(Profile* profile);
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_APPEARANCE_PRESETS_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_appearance_presets.cc
+@@ -0,0 +1,98 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_appearance_presets.h"
++
++#include <memory>
++#include <optional>
++#include <string_view>
++
++#include "base/memory/raw_ptr.h"
++#include "base/scoped_observation.h"
++#include "base/strings/string_util.h"
++#include "base/supports_user_data.h"
++#include "base/values.h"
++#include "chrome/browser/profiles/profile.h"
++#include "components/prefs/pref_service.h"
++#include "ui/native_theme/native_theme.h"
++#include "ui/native_theme/native_theme_observer.h"
++
++namespace helm {
++
++namespace {
++
++constexpr char kLightPref[] = "helium.helm.look.preset_light";
++constexpr char kDarkPref[] = "helium.helm.look.preset_dark";
++const char kPresetsKey = 0;
++
++// A preset may only touch the look: Helm's prefs, Helium's toolbar and layout
++// prefs, the theme and two of Chromium's toolbar buttons.
++bool MayApply(std::string_view name) {
++  return base::StartsWith(name, "helium.helm.look.") ||
++         base::StartsWith(name, "helium.browser.") ||
++         base::StartsWith(name, "browser.theme.") ||
++         name == "vertical_tabs.expand_on_hover" ||
++         name == "browser.show_home_button" ||
++         name == "browser.show_forward_button";
++}
++
++bool IsDark() {
++  return ui::NativeTheme::GetInstanceForNativeUi()->preferred_color_scheme() ==
++         ui::NativeTheme::PreferredColorScheme::kDark;
++}
++
++class AppearancePresets : public base::SupportsUserData::Data,
++                          public ui::NativeThemeObserver {
++ public:
++  explicit AppearancePresets(Profile* profile) : profile_(profile) {
++    observation_.Observe(ui::NativeTheme::GetInstanceForNativeUi());
++    dark_ = IsDark();
++  }
++
++  // ui::NativeThemeObserver:
++  void OnNativeThemeUpdated(ui::NativeTheme* theme) override {
++    const bool dark = IsDark();
++    if (dark == dark_) {
++      return;
++    }
++    dark_ = dark;
++    Apply(dark ? kDarkPref : kLightPref);
++  }
++
++ private:
++  void Apply(const char* pairing) {
++    PrefService* prefs = profile_->GetPrefs();
++    const base::DictValue& preset = prefs->GetDict(pairing);
++    const base::DictValue* values = preset.FindDict("values");
++    if (!values) {
++      return;
++    }
++    for (const auto [name, value] : *values) {
++      const PrefService::Preference* pref = prefs->FindPreference(name);
++      if (MayApply(name) && pref && pref->IsUserModifiable() &&
++          pref->GetType() == value.type()) {
++        prefs->Set(name, value);
++      }
++    }
++  }
++
++  raw_ptr<Profile> profile_;
++  bool dark_ = false;
++  base::ScopedObservation<ui::NativeTheme, ui::NativeThemeObserver>
++      observation_{this};
++};
++
++}  // namespace
++
++void EnsureAppearancePresets(Profile* profile) {
++  if (!profile || profile->IsOffTheRecord() ||
++      !profile->GetPrefs()->FindPreference(kLightPref) ||
++      profile->GetUserData(&kPresetsKey)) {
++    return;
++  }
++  profile->SetUserData(&kPresetsKey,
++                       std::make_unique<AppearancePresets>(profile));
++}
++
++}  // namespace helm
