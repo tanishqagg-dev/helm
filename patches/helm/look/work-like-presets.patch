@@ -1,0 +1,1039 @@
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -50,6 +50,9 @@
+ // Every preset in this page's order, for the preset commands and their names
+ // in Settings > Keyboard (IDC_HELM_APPLY_PRESET_n).
+ export const PRESET_COMMANDS_PREF = 'helium.helm.look.preset_commands';
++// While a preset is tried: what it changed and the values before, so Helm
++// puts them back if it quits or crashes mid-trial (track 6, apply rule 12).
++export const PRESET_TRIAL_PREF = 'helium.helm.look.preset_trial';
+ 
+ // Presets (UI council track 3, P1 to P3 and O4 to O6; track 4, N2; track 6,
+ // experience presets: work like another browser). A preset declares some of
+@@ -68,6 +71,14 @@
+   name: string;
+   builtin?: boolean;
+   groups: Partial<Record<PresetGroup, PresetValues>>;
++  // Work like… cards (track 6): a plain subtitle, what your hands will do
++  // (what ⌘T opens first), and what Helm only approximates or lacks.
++  about?: string;
++  lines?: string[];
++  lacks?: string;
++  // Values offered as their own opt-in on Keep, never tried on the window
++  // (Arc's 12-hour archive): pref to value and the checkbox's label.
++  optIns?: Array<{pref: string, value: unknown, label: string}>;
+ }
+ 
+ // In the checklist's order.
+@@ -130,7 +141,8 @@
+     'helium.helm.spaces.enabled',
+   ],
+   toolbar: [
+-    'helium.helm.look.address_display', 'helium.browser.centered_location_bar',
++    'helium.helm.look.address_display', 'helium.helm.look.address_ring',
++    'helium.browser.centered_location_bar',
+     'helium.browser.minimal_location_bar', 'omnibox.prevent_url_elisions',
+     'helium.helm.look.toolbar_order', 'helium.helm.look.share_button',
+     'helium.browser.show_back_button', 'browser.show_forward_button',
+@@ -157,7 +169,6 @@
+   motion: [
+     'helium.helm.look.motion', 'helium.helm.look.motion_character',
+     'helium.helm.look.effects', 'helium.helm.look.collapse_style',
+-    'helium.helm.look.address_ring',
+   ],
+ };
+ 
+@@ -195,72 +206,291 @@
+ 
+ const OCEAN = (0xff000000 | 0x1c8ef2) | 0;
+ 
+-function builtin(id: string, name: string, values: PresetValues): Preset {
+-  return {id, name, builtin: true, groups: groupValues(values)};
++function builtin(
++    id: string, name: string, values: PresetValues,
++    card: Pick<Preset, 'about'|'lines'|'lacks'|'optIns'> = {}): Preset {
++  return {id, name, builtin: true, groups: groupValues(values), ...card};
+ }
+ 
++// The keyboard's shortcut sets, as Settings > Keyboard writes them
++// (browser_shortcuts_page.ts, SHORTCUT_SETS).
++const KEYS_HELM = {};
++const KEYS_CHROME = {'40710': {removed: ['Meta+KeyE']}};
++const KEYS_SAFARI = {
++  '52500': {added: ['Shift+Meta+Backslash']},
++  '40303': {added: ['Shift+Meta+KeyR']},
++  '33007': {removed: ['Shift+Meta+KeyR']},
++};
++const KEYS_ARC = {
++  '35013': {added: ['Meta+KeyD']},
++  '35000': {removed: ['Meta+KeyD']},
++};
++const KEY_SETS = [KEYS_HELM, KEYS_CHROME, KEYS_SAFARI, KEYS_ARC].map(
++    set => JSON.stringify(set));
++
++// Your own shortcuts: anything in custom_accelerators that isn't one of the
++// sets above.
++function isOwnKeys(value: unknown): boolean {
++  return !!value && typeof value === 'object' &&
++      Object.keys(value).length > 0 &&
++      !KEY_SETS.includes(JSON.stringify(value));
++}
++
++// Prefs a preset fills in rather than replaces: the new tab page's options,
++// and your own shortcuts (a preset's set replaces one of the sets, but only
++// its own commands in yours).
++function resolveValue(key: string, value: unknown, current: unknown): unknown {
++  const merge = key === 'helium.helm.ntp.settings' ||
++      (key === 'helium.browser.custom_accelerators' && isOwnKeys(current));
++  return merge && value && typeof value === 'object' && current &&
++          typeof current === 'object' ?
++      {...current, ...value} :
++      value;
++}
++
++// UI council track 6: "Work like…". Each makes Helm work like a browser
++// (helm/design/council.nosync/track6-spec.md, merged by majority), then
++// look like it. Light, dark or automatic stays yours (track 3), and so does
++// the Dock icon.
+ export const BUILTIN_PRESETS: Preset[] = [
+   builtin('helm', 'Helm', {
+-    'browser.theme.user_color2': GRAPHITE,
+-    'browser.theme.color_variant2': 1,
++    'helium.browser.layout': 2, 'helium.helm.look.compact': true,
++    'helium.browser.vertical_right_aligned': false,
++    'vertical_tabs.expand_on_hover': false,
++    'helium.helm.look.fullscreen_sidebar': 0, 'helium.browser.zen_mode': false,
++    'helium.browser.rounded_frame': true,
++    'helium.helm.look.new_tab_card': true,
++    'helium.helm.tabs.new_tab_position': 0,
++    'helium.helm.look.new_tab_row': true,
++    'helium.helm.ntp.settings': {
++      bg: 'auto', layout: 'centred', mode: 'most', rows: 1, closed: false,
++      reading: false,
++    },
++    'helium.helm.tabs.select_after_close': 0,
++    'helium.helm.tabs.auto_archive_hours': 0,
++    'helium.helm.look.favourites': 0, 'helium.helm.look.swipe_action': 0,
++    'helium.helm.look.close_buttons': 0, 'helium.helm.look.title_lines': 1,
++    'helium.browser.mru_tab_cycling': false,
++    'helium.helm.look.address_display': 0, 'helium.helm.look.address_ring': 0,
++    'helium.helm.look.toolbar_order': [],
++    'helium.browser.show_back_button': true,
++    'browser.show_forward_button': true,
++    'helium.browser.show_reload_button': true,
++    'browser.show_home_button': false,
++    'helium.browser.show_extensions_button': true,
++    'helium.browser.show_media_button': true,
++    'helium.browser.show_avatar_button': false,
++    'helium.browser.show_menu_button': true,
++    'helium.helm.look.share_button': false, 'helium.helm.look.button_labels': 0,
++    'bookmark_bar.visibility_state': 1,
++    'helium.helm.features.command_bar': true,
++    'helium.browser.custom_accelerators': KEYS_HELM,
++    'helium.helm.look.mac_menus': false,
++    'browser.theme.user_color2': GRAPHITE, 'browser.theme.color_variant2': 1,
+     'browser.theme.is_grayscale2': false, 'helium.helm.look.tint': 1,
++    'helium.helm.look.accent': 0, 'helium.helm.look.accent_from_page': false,
+     'helium.helm.look.material': 0,
+     'helium.browser.native_frame_materials': false,
+-    'helium.helm.look.accent': 0,
+-    'helium.helm.look.style': 0, 'helium.helm.look.compact': true,
+-    'helium.helm.look.density': 1, 'helium.helm.look.favourites': 0,
+-    'helium.helm.look.close_buttons': 0, 'helium.helm.look.icons': 0,
+-    'helium.helm.look.mac_menus': false,
++    'helium.helm.look.corner_radius': 12, 'helium.helm.look.ui_size': 100,
++    'helium.helm.look.density': 1, 'helium.helm.look.icons': 0,
++    'helium.helm.look.style': 0,
+     'helium.helm.look.motion': 0, 'helium.helm.look.motion_character': 1,
+-    'helium.helm.look.effects': 0x7F, 'helium.helm.look.address_ring': 0,
++    'helium.helm.look.effects': 0x7F, 'helium.helm.look.collapse_style': 0,
++  }, {
++    about: 'Sidebar with the toolbar inside, search card, Helm shortcuts',
++    lines: [
++      '⌘T opens a search card over the page.',
++      'Tabs live in the sidebar, with favourites on top.',
++      '⌘E finds any tab or command.',
++    ],
+   }),
+-  // Arc-like. Only this preset uses Bouncy motion.
+-  builtin('colourful', 'Colourful', {
+-    'browser.theme.user_color2': OCEAN,
+-    'browser.theme.color_variant2': 3,
++  builtin('chrome', 'Chrome', {
++    'helium.browser.layout': 0, 'helium.helm.look.compact': false,
++    'helium.browser.vertical_right_aligned': false,
++    'vertical_tabs.expand_on_hover': false, 'helium.browser.zen_mode': false,
++    'helium.browser.rounded_frame': false,
++    'helium.helm.look.new_tab_card': false,
++    'helium.helm.tabs.new_tab_position': 0,
++    'helium.helm.look.new_tab_row': false,
++    'helium.helm.ntp.settings': {
++      bg: 'plain', layout: 'centred', mode: 'most', rows: 2, labels: true,
++      closed: false, reading: false,
++    },
++    'helium.helm.tabs.select_after_close': 1,
++    'helium.helm.tabs.auto_archive_hours': 0,
++    'helium.helm.look.favourites': 2, 'helium.helm.look.close_buttons': 2,
++    'helium.helm.look.title_lines': 1, 'helium.helm.look.tab_min_width': 0,
++    'helium.helm.look.tab_max_width': 0,
++    'helium.browser.mru_tab_cycling': false,
++    'helium.helm.look.address_display': 1, 'helium.helm.look.address_ring': 1,
++    'helium.helm.look.toolbar_order': [],
++    'helium.browser.show_back_button': true,
++    'browser.show_forward_button': true,
++    'helium.browser.show_reload_button': true,
++    'browser.show_home_button': false,
++    'helium.browser.show_extensions_button': true,
++    'helium.browser.show_media_button': true,
++    'helium.browser.show_avatar_button': true,
++    'helium.browser.show_menu_button': true,
++    'helium.helm.look.share_button': false, 'helium.helm.look.button_labels': 0,
++    'bookmark_bar.visibility_state': 1,
++    'helium.helm.bookmarks.icons_only': false,
++    'helium.helm.features.command_bar': false,
++    'helium.browser.custom_accelerators': KEYS_CHROME,
++    'helium.helm.look.mac_menus': false,
++    'browser.theme.user_color2': GRAPHITE, 'browser.theme.is_grayscale2': false,
++    'helium.helm.look.tint': 0, 'helium.helm.look.accent': 0,
++    'helium.helm.look.accent_from_page': false,
++    'helium.helm.look.material': 1,
++    'helium.browser.native_frame_materials': false,
++    'helium.helm.look.corner_radius': 8, 'helium.helm.look.ui_size': 100,
++    'helium.helm.look.density': 1, 'helium.helm.look.icons': 0,
++    'helium.helm.look.motion': 0, 'helium.helm.look.motion_character': 1,
++    'helium.helm.look.effects': 0x67, 'helium.helm.look.collapse_style': 2,
++  }, {
++    about: 'Top tabs, new tab page, Chrome shortcuts',
++    lines: [
++      '⌘T opens a new tab page.',
++      'Tabs move to the top.',
++      'Closing a tab selects the one to its right.',
++      '⌘E is free; the command bar is off.',
++    ],
++    lacks: 'Not in Helm yet: Chrome\'s side panel for the reading list, ' +
++        'bookmarks and history.',
++  }),
++  builtin('arc', 'Arc', {
++    'helium.browser.layout': 2, 'helium.helm.look.compact': true,
++    'helium.browser.vertical_right_aligned': false,
++    'vertical_tabs.expand_on_hover': true,
++    'helium.helm.look.fullscreen_sidebar': 1, 'helium.browser.zen_mode': false,
++    'helium.browser.rounded_frame': true,
++    'helium.helm.look.new_tab_card': true,
++    'helium.helm.tabs.new_tab_position': 1,
++    'helium.helm.look.new_tab_row': true,
++    'helium.helm.tabs.select_after_close': 0,
++    'helium.helm.look.favourites': 0, 'helium.helm.look.close_buttons': 0,
++    'helium.helm.look.title_lines': 1,
++    'helium.browser.mru_tab_cycling': true,
++    'helium.helm.look.address_display': 0, 'helium.helm.look.address_ring': 1,
++    'helium.helm.look.toolbar_order': [],
++    'helium.browser.show_back_button': true,
++    'browser.show_forward_button': true,
++    'helium.browser.show_reload_button': true,
++    'browser.show_home_button': false,
++    'helium.browser.show_extensions_button': true,
++    'helium.browser.show_media_button': true,
++    'helium.browser.show_avatar_button': false,
++    'helium.browser.show_menu_button': true,
++    'helium.helm.look.share_button': false, 'helium.helm.look.button_labels': 0,
++    'bookmark_bar.visibility_state': 2,
++    'helium.helm.features.command_bar': true,
++    'helium.browser.custom_accelerators': KEYS_ARC,
++    'helium.helm.look.mac_menus': false,
++    'browser.theme.user_color2': OCEAN, 'browser.theme.color_variant2': 3,
+     'browser.theme.is_grayscale2': false, 'helium.helm.look.tint': 2,
++    'helium.helm.look.accent': 0, 'helium.helm.look.accent_from_page': false,
+     'helium.helm.look.material': 0,
+     'helium.browser.native_frame_materials': false,
+-    'helium.helm.look.accent': 0,
+-    'helium.helm.look.density': 2, 'helium.helm.look.favourites': 0,
++    'helium.helm.look.corner_radius': 12, 'helium.helm.look.ui_size': 100,
++    'helium.helm.look.density': 1, 'helium.helm.look.icons': 0,
+     'helium.helm.look.motion': 0, 'helium.helm.look.motion_character': 2,
+-    'helium.helm.look.effects': 0x7F, 'helium.helm.look.address_ring': 0,
++    'helium.helm.look.effects': 0x7F, 'helium.helm.look.collapse_style': 0,
++  }, {
++    about: 'Sidebar with favourites, search card, Arc shortcuts',
++    lines: [
++      '⌘T opens a search card over the page.',
++      'New tabs go to the top of the sidebar.',
++      '⌃Tab goes to the tab you used last.',
++      '⌘D pins the tab.',
++    ],
++    lacks: 'Not in Helm yet: Spaces and Little Arc.',
++    optIns: [{
++      pref: 'helium.helm.tabs.auto_archive_hours',
++      value: 12,
++      label: 'Archive tabs you haven\'t used for 12 hours, counting from now',
++    }],
+   }),
+-  // Safari-like: the toolbar above the page, no colour, quiet motion.
+-  builtin('classic', 'Classic', {
+-    'browser.theme.user_color2': 0, 'browser.theme.is_grayscale2': true,
+-    'helium.helm.look.tint': 0,
+-    'helium.helm.look.compact': false, 'helium.helm.look.density': 1,
+-    'helium.helm.look.motion': 1, 'helium.helm.look.address_ring': 2,
+-  }),
+-  // More page: no favourites or New Tab row, and the sidebar peeks in from
+-  // the edge when hidden.
+-  builtin('focus', 'Focus', {
+-    'helium.helm.look.favourites': 2, 'helium.helm.look.new_tab_row': false,
+-    'vertical_tabs.expand_on_hover': true, 'helium.helm.look.compact': true,
+-    'helium.helm.look.motion': 1,
+-  }),
+-  builtin('dense', 'Dense', {
+-    'helium.helm.look.density': 0, 'helium.helm.look.close_buttons': 2,
++  builtin('safari', 'Safari', {
++    'helium.browser.layout': 1, 'helium.helm.look.compact': false,
++    'helium.browser.vertical_right_aligned': false,
++    'vertical_tabs.expand_on_hover': false, 'helium.browser.zen_mode': false,
++    'helium.browser.rounded_frame': false,
++    'helium.helm.look.new_tab_card': false,
++    'helium.helm.tabs.new_tab_position': 0,
++    'helium.helm.look.new_tab_row': false,
++    'helium.helm.ntp.settings': {
++      bg: 'plain', layout: 'centred', mode: 'mine', labels: true,
++      closed: false, reading: false,
++    },
++    'helium.helm.tabs.select_after_close': 1,
++    'helium.helm.tabs.auto_archive_hours': 0,
++    'helium.helm.look.favourites': 2, 'helium.helm.look.close_buttons': 0,
+     'helium.helm.look.title_lines': 1,
+-    'helium.helm.look.motion': 2,
+-  }),
+-  // Track 4, N2: the same values as the Apple native style. LG7: Liquid
+-  // Glass, Regular and untinted; before macOS 26 the window shows System
+-  // material instead, and the pref stays Liquid Glass.
+-  builtin('apple', 'Apple native', {
++    'helium.browser.mru_tab_cycling': false,
++    'helium.helm.look.address_display': 0, 'helium.helm.look.address_ring': 2,
++    'helium.helm.look.toolbar_order':
++        ['back', 'forward', 'address', 'reload', 'share', 'extensions'],
++    'helium.browser.show_back_button': true,
++    'browser.show_forward_button': true,
++    'helium.browser.show_reload_button': true,
++    'browser.show_home_button': false,
++    'helium.browser.show_extensions_button': true,
++    'helium.browser.show_media_button': false,
++    'helium.browser.show_avatar_button': false,
++    'helium.browser.show_menu_button': false,
++    'helium.helm.look.share_button': true, 'helium.helm.look.button_labels': 0,
++    'bookmark_bar.visibility_state': 2,
++    'helium.helm.features.command_bar': false,
++    'helium.browser.custom_accelerators': KEYS_SAFARI,
++    'helium.helm.look.mac_menus': true,
++    'helium.helm.look.accent': 1, 'helium.helm.look.accent_from_page': false,
++    'browser.theme.is_grayscale2': false,
++    // LG7: Liquid Glass; before macOS 26 the window shows System material
++    // and the pref stays Liquid Glass.
+     'helium.helm.look.material': 3,
+-    'helium.helm.look.glass_style': 0,
+-    'helium.helm.look.glass_tint': 0,
+     'helium.browser.native_frame_materials': true,
+-    'helium.helm.look.accent': 1,
+-    'helium.helm.look.style': 1, 'helium.helm.look.icons': 1,
+-    'helium.helm.look.density': 3, 'helium.helm.look.share_button': true,
+-    'helium.helm.look.mac_menus': true, 'helium.helm.look.ui_size': 100,
+-    'helium.helm.look.title_lines': 1,
+-    'helium.helm.look.motion_character': 3,
+-    'helium.helm.look.address_ring': 2, 'helium.helm.look.effects': 0x73,
++    'helium.helm.look.glass_style': 0, 'helium.helm.look.glass_tint': 0,
++    'helium.helm.look.glass_legibility': 0,
++    'helium.helm.look.corner_radius': -1, 'helium.helm.look.ui_size': 100,
++    'helium.helm.look.density': 3, 'helium.helm.look.icons': 1,
++    'helium.helm.look.style': 1,
++    'helium.helm.look.motion': 0, 'helium.helm.look.motion_character': 3,
++    'helium.helm.look.effects': 0x73, 'helium.helm.look.collapse_style': 0,
++  }, {
++    about: 'One row of tabs, Liquid Glass, Safari shortcuts',
++    lines: [
++      '⌘T opens your start page, with your shortcuts.',
++      'Tabs and the address field share one row.',
++      '⇧⌘\\ shows all your tabs.',
++      'Share sits in the toolbar.',
++    ],
++    lacks: 'Helm only approximates Safari\'s compact tab bar, and has no tab ' +
++        'overview yet.',
+   }),
++  builtin('focus', 'Focus', {
++    'helium.browser.layout': 2, 'helium.helm.look.compact': true,
++    'vertical_tabs.expand_on_hover': true,
++    'helium.helm.look.fullscreen_sidebar': 0, 'helium.browser.zen_mode': true,
++    'helium.browser.rounded_frame': false,
++    'helium.helm.look.new_tab_card': false,
++    'helium.helm.look.new_tab_row': false,
++    'helium.helm.ntp.settings': {
++      bg: 'plain', layout: 'minimal', mode: 'hidden', logo: false,
++      closed: false, reading: false,
++    },
++    'helium.helm.look.favourites': 2, 'helium.helm.look.close_buttons': 1,
++    'helium.helm.look.address_ring': 2, 'helium.helm.look.button_labels': 0,
++    'bookmark_bar.visibility_state': 2,
++    'helium.helm.look.material': 1, 'helium.helm.look.tint': 0,
++    'helium.helm.look.motion': 2, 'helium.helm.look.collapse_style': 2,
++  }, {
++    about: 'Only the page: the sidebar and toolbar hide until you need them',
++    lines: [
++      'Point at the window\'s edge to show the sidebar.',
++      '⌘T opens a page with only a search field.',
++      'Nothing moves on screen.',
++    ],
++  }),
+ ];
+ 
+ // Every pref a preset can carry, for reading the current look.
+@@ -488,6 +718,7 @@
+       presetState_: {type: Object},
+       pendingPreset_: {type: String},
+       pendingGroups_: {type: Array},
++      pendingOptIns_: {type: Array},
+       presetMessage_: {type: String},
+       appearanceUndo_: {type: Object},
+     };
+@@ -567,6 +798,8 @@
+   // The preset waiting on its checklist, and the groups ticked there.
+   protected accessor pendingPreset_: string = '';
+   protected accessor pendingGroups_: PresetGroup[] = [];
++  // The preset's opt-ins ticked so far; they apply on Keep.
++  protected accessor pendingOptIns_: string[] = [];
+   protected accessor presetMessage_: string = '';
+   protected presetGroups_ = PRESET_GROUPS;
+ 
+@@ -622,7 +855,8 @@
+     }
+     const applied = this.applied_();
+     if (!applied) {
+-      return 'A whole look in one click. Each changes only what it covers.';
++      return 'Make Helm work like another browser, then look like it. Try ' +
++          'one on this window first; it changes only what it lists.';
+     }
+     const changes = this.changedKeys_().length;
+     return changes ?
+@@ -648,11 +882,70 @@
+     return this.findPreset_(this.pendingPreset_)?.name || '';
+   }
+ 
++  // The checklist: only the groups the preset declares that would change
++  // something, each with how many settings (track 6, apply rule 2).
+   protected pendingPresetGroups_(): Array<{id: PresetGroup, label: string}> {
+     const preset = this.findPreset_(this.pendingPreset_);
+-    return preset ? PRESET_GROUPS.filter(g => preset.groups[g.id]) : [];
++    if (!preset) {
++      return [];
++    }
++    return PRESET_GROUPS.flatMap(g => {
++      const count = this.changesIn_(preset, g.id);
++      return count ? [{id: g.id, label: `${g.label} (${count})`}] : [];
++    });
++  }
++
++  // How many of `group`'s values differ from before the trial.
++  private changesIn_(preset: Preset, group: PresetGroup): number {
++    const before = this.tryBefore_ || {};
++    return Object.entries(preset.groups[group] || {})
++        .filter(([key, value]) => {
++          const current = key in before ? before[key] : this.presetState_[key];
++          return JSON.stringify(resolveValue(key, value, current)) !==
++              JSON.stringify(current);
++        })
++        .length;
+   }
+ 
++  // The card's lines while it's tried: what your hands will do, what Helm
++  // lacks, and its opt-ins (track 6, apply rules 1, 3 and 4).
++  protected pendingLines_(): string[] {
++    return this.findPreset_(this.pendingPreset_)?.lines || [];
++  }
++
++  protected pendingLacks_(): string {
++    return this.findPreset_(this.pendingPreset_)?.lacks || '';
++  }
++
++  protected pendingOptInList_(): Array<{pref: string, label: string}> {
++    return this.findPreset_(this.pendingPreset_)?.optIns || [];
++  }
++
++  // Your own shortcuts, while the Keyboard group is left out for them.
++  protected keyboardNote_(): string {
++    const own = this.presetState_['helium.browser.custom_accelerators'];
++    if (!isOwnKeys(own) || this.pendingGroups_.includes('keyboard') ||
++        !this.findPreset_(this.pendingPreset_)?.groups.keyboard) {
++      return '';
++    }
++    const count = Object.keys(own as object).length;
++    return `You have ${count} custom shortcut${count === 1 ? '' : 's'}. ` +
++        'Tick Keyboard and menus to use this preset\'s; yours stay for the ' +
++        'commands it doesn\'t set.';
++  }
++
++  protected isPendingOptIn_(pref: string): boolean {
++    return this.pendingOptIns_.includes(pref);
++  }
++
++  protected onPresetOptInChange_(e: Event) {
++    const box = e.target as HTMLInputElement;
++    const pref = box.dataset['pref'] || '';
++    this.pendingOptIns_ = box.checked ?
++        [...this.pendingOptIns_, pref] :
++        this.pendingOptIns_.filter(p => p !== pref);
++  }
++
+   protected isPendingGroup_(group: PresetGroup): boolean {
+     return this.pendingGroups_.includes(group);
+   }
+@@ -677,11 +970,24 @@
+     return [
+       'thumb',
+       look['helium.helm.look.compact'] === false ? 'toolbar-top' : '',
++      look['helium.browser.layout'] === 2 ? '' : 'top-tabs',
+       look['helium.helm.look.favourites'] === 2 ? 'no-favourites' : '',
+       look['helium.helm.look.material'] === 2 ? 'material' : '',
+     ].join(' ');
+   }
+ 
++  // A preset's values for `groups`, filled in against the current values
++  // (the new tab page's options, your own shortcuts).
++  private resolved_(preset: Preset, groups: Set<PresetGroup>,
++                    against: Record<string, unknown> = {}): PresetValues {
++    const values: PresetValues = {};
++    for (const [key, value] of Object.entries(presetValues(preset, groups))) {
++      const current = key in against ? against[key] : this.presetState_[key];
++      values[key] = resolveValue(key, value, current);
++    }
++    return values;
++  }
++
+   // AST2: a preset is tried on the real window at once. Keep saves it;
+   // Revert, or Escape, puts the previous look back. The checklist (O4)
+   // adds or takes away a group while trying.
+@@ -705,17 +1011,18 @@
+     this.revertTry_();
+     this.presetMessage_ = '';
+     this.pendingPreset_ = id;
+-    // Your own shortcuts aren't replaced unless you tick Keyboard.
+-    const ownKeys = this.presetState_['helium.browser.custom_accelerators'];
+-    const keepKeys = !!ownKeys && Object.keys(ownKeys).length > 0 &&
+-        JSON.stringify(ownKeys) !==
+-            JSON.stringify(
+-                preset.groups.keyboard?.['helium.browser.custom_accelerators']);
++    this.pendingOptIns_ = [];
++    // The values before, for every pref the preset could change.
++    this.tryBefore_ = this.snapshot_(Object.keys(presetValues(preset)));
++    // Your own shortcuts aren't replaced unless you tick Keyboard (rule 7).
++    const ownKeys =
++        isOwnKeys(this.presetState_['helium.browser.custom_accelerators']);
+     this.pendingGroups_ = PRESET_GROUPS.map(g => g.id).filter(
+-        g => preset.groups[g] && !(g === 'keyboard' && keepKeys));
+-    const values = presetValues(preset, new Set(this.pendingGroups_));
+-    this.tryBefore_ = this.snapshot_(Object.keys(values));
+-    this.setMany_(values, /*undoable=*/ false);
++        g => this.changesIn_(preset, g) > 0 && !(g === 'keyboard' && ownKeys));
++    this.set_(PRESET_TRIAL_PREF, {id, before: this.tryBefore_});
++    this.setMany_(
++        this.resolved_(preset, new Set(this.pendingGroups_), this.tryBefore_),
++        /*undoable=*/ false);
+   }
+ 
+   protected onPresetGroupChange_(e: Event) {
+@@ -730,7 +1037,9 @@
+     }
+     const groupValues = preset.groups[group] || {};
+     if (box.checked) {
+-      this.setMany_(groupValues, /*undoable=*/ false);
++      this.setMany_(
++          this.resolved_(preset, new Set([group]), this.tryBefore_),
++          /*undoable=*/ false);
+     } else {
+       const before: Record<string, unknown> = {};
+       for (const key of Object.keys(groupValues)) {
+@@ -743,9 +1052,11 @@
+   private revertTry_() {
+     if (this.tryBefore_) {
+       this.setMany_(this.tryBefore_, /*undoable=*/ false);
++      this.set_(PRESET_TRIAL_PREF, {});
+     }
+     this.tryBefore_ = null;
+     this.pendingPreset_ = '';
++    this.pendingOptIns_ = [];
+   }
+ 
+   protected onCancelPresetClick_() {
+@@ -760,31 +1071,51 @@
+     }
+   };
+ 
+-  // Keep: the tried groups stay, Undo is offered for 10 seconds (Reset
+-  // appearance's), and the preset becomes the one "modified" marks follow.
++  // Keep: the tried groups and ticked opt-ins stay as one change, which
++  // Undo takes back for 10 seconds; what was there before is kept as the
++  // preset "Before <name>"; and the preset becomes the one "modified" marks
++  // follow (track 6, apply rules 13 and 14).
+   protected onApplyPresetClick_() {
+     const preset = this.findPreset_(this.pendingPreset_);
+-    const before = this.tryBefore_;
++    const before = this.tryBefore_ || {};
++    const optIns = (preset?.optIns || [])
++                       .filter(o => this.pendingOptIns_.includes(o.pref));
+     this.tryBefore_ = null;
+     this.pendingPreset_ = '';
+-    if (!preset || !this.pendingGroups_.length) {
+-      if (before) {
+-        this.setMany_(before, /*undoable=*/ false);
+-      }
++    this.pendingOptIns_ = [];
++    this.set_(PRESET_TRIAL_PREF, {});
++    if (!preset || (!this.pendingGroups_.length && !optIns.length)) {
++      this.setMany_(before, /*undoable=*/ false);
+       return;
+     }
+-    const values = presetValues(preset, new Set(this.pendingGroups_));
++    const values =
++        this.resolved_(preset, new Set(this.pendingGroups_), before);
++    const changed: Record<string, unknown> = {};
++    for (const key of Object.keys(values)) {
++      changed[key] = before[key];
++    }
++    for (const optIn of optIns) {
++      changed[optIn.pref] = this.presetState_[optIn.pref];
++      this.set_(optIn.pref, optIn.value);
++      values[optIn.pref] = optIn.value;
++    }
+     this.set_(PRESET_APPLIED_PREF,
+               {id: preset.id, name: preset.name, values});
+-    if (before) {
+-      this.appearanceUndo_ = {
+-        ...before,
+-        [PRESET_APPLIED_PREF]: this.presetState_[PRESET_APPLIED_PREF],
+-      };
+-      clearTimeout(this.appearanceUndoTimer_);
+-      this.appearanceUndoTimer_ =
+-          setTimeout(() => this.appearanceUndo_ = null, 10000);
+-    }
++    // Before <name>: the settings this changed, as they were.
++    this.saveUserPresets_([
++      ...this.userPresets_().filter(p => p.id !== 'before'),
++      {id: 'before', name: `Before ${preset.name}`, groups: groupValues(changed)},
++    ]);
++    this.appearanceUndo_ = {
++      ...changed,
++      [PRESET_APPLIED_PREF]: this.presetState_[PRESET_APPLIED_PREF],
++    };
++    clearTimeout(this.appearanceUndoTimer_);
++    this.appearanceUndoTimer_ = setTimeout(() => {
++      this.appearanceUndo_ = null;
++      this.presetMessage_ = '';
++    }, 10000);
++    this.presetMessage_ = `Now working like ${preset.name}.`;
+   }
+ 
+   // AST5: what changed since the applied preset, each with its own restore.
+@@ -1635,7 +1966,7 @@
+         ];
+       default:
+         return [
+-          {title: 'Presets', group: 'look.presets', before: 'presets'},
++          {title: 'Work like…', group: 'look.presets', before: 'presets'},
+           {title: 'Colour', group: 'look.colour', before: 'colour',
+            after: 'customColours'},
+           {title: 'Material', group: 'look.material', after: 'materialExtras'},
+@@ -2068,6 +2399,7 @@
+   override connectedCallback() {
+     super.connectedCallback();
+     window.addEventListener('keydown', this.onTryKeydown_);
++    window.addEventListener('pagehide', this.onPageHide_);
+     // The look rows: read once the prefs are in, then follow changes.
+     const prefs = PrefService.getInstance();
+     const styleKeys = [STYLE_PREF, ...Object.keys(STYLES[1].values)];
+@@ -2111,8 +2443,17 @@
+           (prefs.getPref(SITE_FILTERS_PREF).value || {}) as
+           Record<string, Record<string, boolean>>;
+       // Keep the commands' list in step with the presets shown here.
+-      const list = this.allPresets_().slice(0, 8).map(
+-          p => ({id: p.id, name: p.name, values: presetValues(p)}));
++      // Filled in as Settings would, without replacing your own shortcuts
++      // (only Settings' checklist can) and without opt-ins.
++      const own = isOwnKeys(this.presetState_['helium.browser.custom_accelerators']);
++      const list = this.allPresets_().slice(0, 8).map(p => ({
++        id: p.id,
++        name: p.name,
++        values: this.resolved_(
++            p,
++            new Set(PRESET_GROUPS.map(g => g.id)
++                        .filter(g => !(own && g === 'keyboard')))),
++      }));
+       if (JSON.stringify(prefs.getPref(PRESET_COMMANDS_PREF).value) !==
+           JSON.stringify(list)) {
+         void prefs.setPrefValue(PRESET_COMMANDS_PREF, list);
+@@ -2149,9 +2490,14 @@
+     });
+   }
+ 
++  // Closing Settings mid-trial puts the previous values back (rule 12);
++  // the browser does it at the next start if this doesn't get to.
++  private onPageHide_ = () => this.revertTry_();
++
+   override disconnectedCallback() {
+     super.disconnectedCallback();
+     window.removeEventListener('keydown', this.onTryKeydown_);
++    window.removeEventListener('pagehide', this.onPageHide_);
+     for (const id of this.lookObservers_) {
+       PrefService.getInstance().removeObserver(id);
+     }
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -34,25 +34,45 @@
+               <span class="page"><b></b></span>
+             </span>
+             <span class="preset-name">${p.name}</span>
++            ${p.about ? html`
++              <span class="preset-about">${p.about}</span>` : ''}
+           </button>`)}
+       </div>
+       ${this.pendingPreset_ ? html`
+         <div class="apply-preset" role="group"
+             aria-label="Trying ${this.pendingPresetName_()}">
+-          <span>Trying ${this.pendingPresetName_()}:</span>
+-          ${this.pendingPresetGroups_().map(pg => html`
+-            <label class="effect">
+-              <input type="checkbox" data-group="${pg.id}"
+-                  .checked="${this.isPendingGroup_(pg.id)}"
+-                  @change="${this.onPresetGroupChange_}">
+-              <span>${pg.label}</span>
++          ${this.pendingLines_().length ? html`
++            <ul class="preset-lines">
++              ${this.pendingLines_().map(line => html`<li>${line}</li>`)}
++            </ul>` : ''}
++          ${this.pendingLacks_() ? html`
++            <p class="preset-note">${this.pendingLacks_()}</p>` : ''}
++          <div class="apply-row">
++            <span>Trying ${this.pendingPresetName_()} on this window:</span>
++            ${this.pendingPresetGroups_().map(pg => html`
++              <label class="effect">
++                <input type="checkbox" data-group="${pg.id}"
++                    .checked="${this.isPendingGroup_(pg.id)}"
++                    @change="${this.onPresetGroupChange_}">
++                <span>${pg.label}</span>
++              </label>`)}
++          </div>
++          ${this.pendingOptInList_().map(o => html`
++            <label class="effect">
++              <input type="checkbox" data-pref="${o.pref}"
++                  .checked="${this.isPendingOptIn_(o.pref)}"
++                  @change="${this.onPresetOptInChange_}">
++              <span>${o.label}</span>
+             </label>`)}
+-          <span class="spacer"></span>
+-          <cr-button @click="${this.onCancelPresetClick_}"
+-              title="Esc">Revert</cr-button>
+-          <cr-button class="action-button" @click="${this.onApplyPresetClick_}">
+-            Keep
+-          </cr-button>
++          ${this.keyboardNote_() ? html`
++            <p class="preset-note">${this.keyboardNote_()}</p>` : ''}
++          <div class="apply-row">
++            <span class="spacer"></span>
++            <cr-button @click="${this.onCancelPresetClick_}"
++                title="Esc">Revert</cr-button>
++            <cr-button class="action-button"
++                @click="${this.onApplyPresetClick_}">Keep</cr-button>
++          </div>
+         </div>` : ''}
+       ${this.isPresetModified_() && !this.pendingPreset_ ? html`
+         <ul class="changes" aria-label="Changed since ${this.activePresetName_()}">
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.css
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.css
+@@ -274,8 +274,8 @@
+    for your own. */
+ .presets {
+   display: grid;
+-  gap: 12px;
+-  grid-template-columns: repeat(6, minmax(0, 1fr));
++  gap: 14px 12px;
++  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+   margin-top: 10px;
+ }
+ 
+@@ -307,8 +307,17 @@
+ 
+ .preset-name {
+   font-size: 12px;
++  font-weight: 500;
+ }
+ 
++/* Work like…: what each card changes in use. */
++.preset-about {
++  color: var(--cr-secondary-text-color);
++  font-size: 11px;
++  line-height: 1.3;
++  text-align: center;
++}
++
+ .thumb {
+   aspect-ratio: 16 / 10;
+   background: var(--cr-card-background-color);
+@@ -384,6 +393,18 @@
+   display: none;
+ }
+ 
++/* Tabs across the top: no sidebar, the toolbar above the page. */
++.thumb.top-tabs .side {
++  display: none;
++}
++
++.thumb.top-tabs .page b {
++  background: rgba(127, 127, 127, .35);
++  border-radius: 3px;
++  display: block;
++  height: 6px;
++}
++
+ .apply-preset,
+ .preset-actions {
+   align-items: center;
+@@ -394,11 +415,33 @@
+ }
+ 
+ .apply-preset {
++  align-items: stretch;
+   background: rgba(127, 127, 127, .08);
+   border-radius: 8px;
+-  padding: 8px 10px;
++  flex-direction: column;
++  padding: 10px 12px;
+ }
+ 
++.apply-row {
++  align-items: center;
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++}
++
++.preset-lines {
++  font-size: 13px;
++  line-height: 1.45;
++  margin: 0;
++  padding-inline-start: 18px;
++}
++
++.preset-note {
++  color: var(--cr-secondary-text-color);
++  font-size: 12px;
++  margin: 0;
++}
++
+ .spacer {
+   flex: 1;
+ }
+--- a/chrome/browser/ui/helm/helm_appearance_presets.cc
++++ b/chrome/browser/ui/helm/helm_appearance_presets.cc
+@@ -24,6 +24,7 @@
+ 
+ constexpr char kLightPref[] = "helium.helm.look.preset_light";
+ constexpr char kDarkPref[] = "helium.helm.look.preset_dark";
++constexpr char kTrialPref[] = "helium.helm.look.preset_trial";
+ const char kPresetsKey = 0;
+ 
+ bool IsDark() {
+@@ -72,6 +73,23 @@
+       observation_{this};
+ };
+ 
++// A preset was being tried when Helm quit or crashed: put back what it
++// changed (track 6, apply rule 12). Settings clears the pref on Keep or
++// Revert.
++void RestoreInterruptedTrial(PrefService* prefs) {
++  const base::DictValue* before = prefs->GetDict(kTrialPref).FindDict("before");
++  if (before) {
++    for (const auto [name, value] : *before) {
++      const PrefService::Preference* pref = prefs->FindPreference(name);
++      if (MayPresetSet(name) && pref && pref->IsUserModifiable() &&
++          pref->GetType() == value.type()) {
++        prefs->Set(name, value);
++      }
++    }
++  }
++  prefs->ClearPref(kTrialPref);
++}
++
+ }  // namespace
+ 
+ void EnsureAppearancePresets(Profile* profile) {
+@@ -80,6 +98,10 @@
+       profile->GetUserData(&kPresetsKey)) {
+     return;
+   }
++  // The profile's first window: nothing can be mid-trial yet.
++  if (profile->GetPrefs()->FindPreference(kTrialPref)) {
++    RestoreInterruptedTrial(profile->GetPrefs());
++  }
+   profile->SetUserData(&kPresetsKey,
+                        std::make_unique<AppearancePresets>(profile));
+ }
+--- a/chrome/browser/ui/helm/helm_tab_archiver.cc
++++ b/chrome/browser/ui/helm/helm_tab_archiver.cc
+@@ -5,12 +5,15 @@
+ #include "chrome/browser/ui/helm/helm_tab_archiver.h"
+ 
+ #include <memory>
++#include <optional>
++#include <string>
+ 
+ #include "base/functional/bind.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/supports_user_data.h"
+ #include "base/time/time.h"
+ #include "base/timer/timer.h"
++#include "base/values.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+@@ -18,6 +21,7 @@
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "components/prefs/pref_change_registrar.h"
+ #include "components/prefs/pref_service.h"
++#include "components/tab_groups/tab_group_id.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/web_contents.h"
+ 
+@@ -26,12 +30,17 @@
+ namespace {
+ 
+ constexpr char kHoursPref[] = "helium.helm.tabs.auto_archive_hours";
++constexpr char kSincePref[] = "helium.helm.tabs.archive_since";
++constexpr char kSpacesPref[] = "helium.helm.spaces.enabled";
++constexpr char kSpacePinsPref[] = "helium.helm.spaces.pins";
+ constexpr base::TimeDelta kCheckEvery = base::Minutes(15);
+ const char kArchiverKey = 0;
+ 
+ class TabArchiver : public base::SupportsUserData::Data {
+  public:
+-  explicit TabArchiver(Profile* profile) : profile_(profile) {
++  explicit TabArchiver(Profile* profile)
++      : profile_(profile),
++        hours_(profile->GetPrefs()->GetInteger(kHoursPref)) {
+     registrar_.Init(profile->GetPrefs());
+     registrar_.Add(kHoursPref,
+                    base::BindRepeating(&TabArchiver::OnHoursChanged,
+@@ -41,20 +50,47 @@
+ 
+  private:
+   void OnHoursChanged() {
+-    if (profile_->GetPrefs()->GetInteger(kHoursPref) <= 0) {
++    const int hours = profile_->GetPrefs()->GetInteger(kHoursPref);
++    // A new or shorter interval counts from now (track 6, apply rule 15):
++    // turning on Arc's 12 hours doesn't archive every older tab at once.
++    if (hours > 0 && (hours_ <= 0 || hours < hours_)) {
++      profile_->GetPrefs()->SetTime(kSincePref, base::Time::Now());
++    }
++    hours_ = hours;
++    if (hours <= 0) {
+       timer_.Stop();
+     } else if (!timer_.IsRunning()) {
+       timer_.Start(FROM_HERE, kCheckEvery, this, &TabArchiver::Archive);
+     }
+   }
+ 
+-  static bool ShouldStay(TabStripModel* model, int index) {
++  // With Spaces on, `space` is the window's focused group: its tabs may be
++  // archived, except those in its Pinned section; other spaces' tabs stay
++  // (track 6, G1: auto-archive acts on the active space only).
++  static bool ShouldStay(TabStripModel* model,
++                         int index,
++                         std::optional<tab_groups::TabGroupId> space,
++                         const base::ListValue* space_pins) {
+     if (index == model->active_index()) {
+       return true;
+     }
+     tabs::TabInterface* tab = model->GetTabAtIndex(index);
+     content::WebContents* contents = tab->GetContents();
+-    return tab->IsPinned() || tab->GetGroup() || tab->IsSplit() ||
++    if (space.has_value() && tab->GetGroup() == space) {
++      if (space_pins) {
++        const std::string url = contents->GetLastCommittedURL().spec();
++        for (const base::Value& pin : *space_pins) {
++          const std::string* pinned =
++              pin.is_dict() ? pin.GetDict().FindString("url") : nullptr;
++          if (pinned && *pinned == url) {
++            return true;
++          }
++        }
++      }
++    } else if (tab->GetGroup()) {
++      return true;
++    }
++    return tab->IsPinned() || tab->IsSplit() ||
+            contents->IsCurrentlyAudible() || contents->IsBeingCaptured() ||
+            contents->HasPictureInPictureVideo() ||
+            contents->HasPictureInPictureDocument() ||
+@@ -68,14 +104,25 @@
+     }
+     // Wall-clock time, so hours the Mac spent asleep count too.
+     const base::Time cutoff = base::Time::Now() - base::Hours(hours);
++    const base::Time since = profile_->GetPrefs()->GetTime(kSincePref);
++    if (since >= cutoff) {
++      return;
++    }
++    const bool spaces = profile_->GetPrefs()->GetBoolean(kSpacesPref);
++    const base::DictValue& pins = profile_->GetPrefs()->GetDict(kSpacePinsPref);
+     ProfileBrowserCollection::GetForProfile(profile_)->ForEach(
+-        [cutoff](BrowserWindowInterface* browser) {
++        [cutoff, spaces, &pins](BrowserWindowInterface* browser) {
+           if (browser->GetType() != BrowserWindowInterface::TYPE_NORMAL) {
+             return true;
+           }
+           TabStripModel* model = browser->GetTabStripModel();
++          const std::optional<tab_groups::TabGroupId> space =
++              spaces ? model->GetFocusedGroup() : std::nullopt;
++          const base::ListValue* space_pins =
++              space.has_value() ? pins.FindList(space->token().ToString())
++                                : nullptr;
+           for (int i = model->count() - 1; i >= 0; --i) {
+-            if (!ShouldStay(model, i) &&
++            if (!ShouldStay(model, i, space, space_pins) &&
+                 model->GetWebContentsAt(i)->GetLastActiveTime() < cutoff) {
+               model->CloseWebContentsAt(
+                   i, TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
+@@ -86,6 +133,7 @@
+   }
+ 
+   raw_ptr<Profile> profile_;
++  int hours_;
+   PrefChangeRegistrar registrar_;
+   base::RepeatingTimer timer_;
+ };
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -9,6 +9,7 @@
+ #include <utility>
+ 
+ #include "base/numerics/safe_conversions.h"
++#include "base/time/time.h"
+ #include "build/branding_buildflags.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -289,6 +290,12 @@
+   // Each space's own Pinned section: group token (hex) to a list of
+   // {"url", "title"}.
+   registry->RegisterDictionaryPref("helium.helm.spaces.pins");
++  // A preset being tried: {"id", "before": {pref: value}}, so the values
++  // come back if Helm quits mid-trial (track 6, apply rule 12).
++  registry->RegisterDictionaryPref("helium.helm.look.preset_trial");
++  // When the archive's current interval began: a new or shorter one counts
++  // from then, so tabs already old aren't archived at once (rule 15).
++  registry->RegisterTimePref("helium.helm.tabs.archive_since", base::Time());
+   // Settings reopens at the pane you last used (AST4).
+   registry->RegisterStringPref("helium.helm.settings.last_pane", "");
+   // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -326,7 +326,7 @@
+       settings_api::PrefType::kList;
+   for (const char* key :
+        {"helium.helm.look.preset_applied", "helium.helm.look.preset_light",
+-        "helium.helm.look.preset_dark"}) {
++        "helium.helm.look.preset_dark", "helium.helm.look.preset_trial"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kDictionary;
+   }
+   (*s_allowlist)["helium.helm.look.contrast"] =
