@@ -82,7 +82,11 @@ At the bottom of **Make Helm yours**, **Reset appearance** puts Helm's look back
 - **Motion:** Motion, Motion character, Effects, Sidebar collapse, Address ring.
 - **Sidebar and menus:** Favourites, Sidebar side, Sidebar in full screen, Close buttons, Mac menu wording, the Share button, Style and the app icon.
 
-It leaves the tab rows (**New tabs open**, **After closing a tab, go to**, **Archive unused tabs**, **Swipe a tab to**), **Address field**, your toolbar order and the on/off switches as they are.
+It leaves these alone:
+
+- The tab rows (**New tabs open**, **After closing a tab, go to**, **Archive unused tabs**, **Swipe a tab to**). They're how Helm behaves, not how it looks.
+- Your toolbar order. The toolbar editor has its own **Restore default toolbar**. See [[toolbar-buttons]].
+- **Address field**, and the on/off switches such as **Command bar** and **Toolbar in the sidebar**.
 
 1. Click **Reset** next to **Reset appearance**.
 2. Changed your mind? The button turns into **Undo** for 10 seconds.
