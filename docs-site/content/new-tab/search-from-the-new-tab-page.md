@@ -10,6 +10,7 @@ related: image-search-google-lens, new-tab-page, default-search-engine, search-s
 order: 4
 source: webui/pages/newtab.js
 source: patches/helm/ntp/native-new-tab-page.patch
+source: patches/helm/ntp/ntp-council-round2.patch
 ---
 
 The box on the new tab page searches with the same engine as the address bar, opens sites you type, and shows suggestions as you type.
@@ -20,7 +21,7 @@ The box on the new tab page searches with the same engine as the address bar, op
 - Type an address such as `github.com` to go straight there.
 - Type a sum such as `12*7` and the first suggestion is the answer.
 - Click the empty box to see your last five searches. Each has a remove button.
-- Each suggestion says what it does: **Switch to tab** for a page that's already open (these come first), **Open** for a site, or **Search**. <kbd>⏎</kbd> still does what you typed.
+- The first suggestion is what <kbd>⏎</kbd> does: open the address you typed, or search for it. Your open tabs come next, one row per address, marked **Switch to tab**. Other rows say **Open** or **Search**.
 - Suggestions come from your history and, when [[search-suggestions]] is on, from the search engine.
 - Paste or drop a picture to search with it. See [[image-search-google-lens]].
 - Press <kbd>/</kbd> anywhere on the page to jump to the box.

@@ -23,5 +23,5 @@ Two optional lists for the new tab page: **Recently closed**, to get back a tab 
 
 ## Good to know
 
-- **Recently closed** shows up to five tabs or windows. One click brings one back. <kbd>⌘⇧T</kbd> does the same for the last one. See [[reopen-closed-tab]].
+- **Recently closed** shows up to five tabs or windows, only real web pages, each address once. One click brings one back. <kbd>⌘⇧T</kbd> does the same for the last one. See [[reopen-closed-tab]].
 - **Reading list** shows your unread pages, up to five, and hides itself when there's nothing saved.

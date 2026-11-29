@@ -32,6 +32,6 @@ The name of the colour you're using shows under **Accent colour**.
 
 - With any colour but **Ink**, including the default Graphite, the window is one soft gradient of it, warmer at the top and cooler at the bottom. **Ink** and image themes keep a flat window. **Tint** sets how strong it is. See [[tint]].
 - Picking a colour turns **Grayscale** off so the colour shows. Picking **Ink** turns it on. See [[grayscale]].
-- Resetting the theme puts Graphite back.
+- **Reset appearance** at the bottom of **Make Helm yours** puts Graphite back, with **Undo** for 10 seconds. See [[customize-helm]].
 - **Colour style** sets how strongly the colour tints Helm. See [[colour-style]].
 - Websites keep their own colours.

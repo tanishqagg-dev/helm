@@ -26,6 +26,8 @@ Helm's new tab page is a search page: the Helm mark, one search box, and a row o
 3. Change any section. Changes apply at once.
 4. Close the panel with the ✕, <kbd>esc</kbd>, or a click outside it.
 
+The page slides aside while the panel is open, so you can still see the search box.
+
 ## What the Customise panel has
 
 | Section | Choices | Page |
@@ -39,7 +41,7 @@ Helm's new tab page is a search page: the Helm mark, one search box, and a row o
 ## Good to know
 
 - When a new tab page opens, the cursor is in its search box, not the address bar. Press <kbd>⌘L</kbd> to jump to the address bar, or <kbd>/</kbd> to come back to the box.
-- The box has a steady ring in your accent colour.
+- The box has a steady ring in your accent colour. With **Ink**, it uses the macOS focus colour.
 - Light or dark follows **Mode** in **Make Helm yours**, not a setting on this page. See [[light-and-dark]].
 - The app icon and the compact sidebar used to be in this panel. They're in **Settings** > **Appearance and behavior** > **Make Helm yours** now. See [[app-icon]] and [[compact-sidebar]].
 - Choices in the panel are saved with this page, not in Settings, so **Reset settings** doesn't touch them.

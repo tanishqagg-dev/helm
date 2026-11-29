@@ -14,6 +14,7 @@ source: third_party/ublock/assets/assets.json
 source: patches/helm/ublock/enable-annoyance-lists.patch
 source: components/helium_services/extension_ids.h
 source: extensions/browser/ui_util.cc
+source: patches/helm/ublock/defer-annoyance-lists.patch
 ---
 
 Helm comes with uBlock Origin built in and turned on. It blocks ads, trackers and known malware sites on every page, with nothing to set up.
@@ -46,5 +47,5 @@ Helm comes with uBlock Origin built in and turned on. It blocks ads, trackers an
 
 - uBlock Origin is part of Helm and shows up at helm://extensions and in the extensions menu. Its filter lists update in the background; see [[helium-services]] for where updates come from.
 - Its extension ID is `blockjmkbacgjkknlgpkjjiijinjdanf`.
-- Helm ships its three extra annoyance lists inside the app, so they work from the first launch. uBlock updates them from AdGuard later.
+- Helm's three extra annoyance lists ship inside the app. On a new profile they switch on once, about a minute after uBlock first starts, so the first launch stays quick. After that they stay on, and any list you turn off stays off.
 - For one box that uBlock misses, use [[hide-distractions]].

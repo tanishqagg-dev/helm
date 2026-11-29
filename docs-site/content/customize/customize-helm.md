@@ -1,7 +1,7 @@
 ---
 title: Make Helm yours
 kind: setting
-synonyms: customize helm, customise helm, personalise, personalize, look and feel, style helm, helm look settings, appearance settings, make helm mine
+synonyms: reset appearance, reset look, reset colours, customize helm, customise helm, personalise, personalize, look and feel, style helm, helm look settings, appearance settings, make helm mine
 origin: helm
 status: shipped
 path: helm://settings/appearance
@@ -15,6 +15,7 @@ source: patches/helm/command/new-tab-card.patch
 source: patches/helm/look/council-round4-prefs.patch
 source: patches/helm/look/graphite-default.patch
 source: chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+source: patches/helm/ntp/ntp-council-round2.patch
 ---
 
 **Make Helm yours** is the first card in **Appearance and behavior**. It holds Helm's look in one place: light or dark, the accent colour, corners, toolbar buttons and the app icon, plus switches for the command bar and the new tab search card.
@@ -48,6 +49,15 @@ source: chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
 | **New Tab row in the sidebar** | On or off | [[new-tab-row]] |
 | **Command bar** | On or off (<kbd>⌘E</kbd>) | [[command-bar]] |
 | **New tabs open as a search card** | On or off (<kbd>⌘T</kbd>) | [[new-tab-search-card]] |
+
+## Reset appearance
+
+At the bottom of **Make Helm yours**, **Reset appearance** puts Helm's look back to its defaults: Graphite colour, System mode, Tonal colour style, Grayscale off, Round corners, and the default tint, density, address ring, close buttons, motion, favourites, sidebar side and app icon.
+
+1. Click **Reset** next to **Reset appearance**.
+2. Changed your mind? The button turns into **Undo** for 10 seconds.
+
+It doesn't touch the new tab page, which has its own **Reset new tab page** in its **Customise** panel. See [[new-tab-page]].
 
 ## Still to come
 
