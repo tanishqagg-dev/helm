@@ -46,6 +46,24 @@ helm_webui_sources() {
   done
 }
 
+# Helm: the three AdGuard annoyance lists Helm turns on in uBlock
+# (patches/helm/ublock) ship inside uBlock, like its default lists, so a new
+# profile's uBlock is ready in about a second instead of waiting ~10 s to
+# download them (and holding pages back meanwhile). uBlock still updates them
+# from filters.adtidy.org. A failed download only means the first run fetches
+# them, as before.
+helm_ublock_lists() {
+  local dest="$_src_dir/third_party/ublock/assets/thirdparties/filters.adtidy.org" n
+  mkdir -p "$dest" || return
+  for n in 19 20 21; do
+    curl -fsSL --retry 3 --max-time 120 -o "$dest/$n.txt.part" \
+      "https://filters.adtidy.org/extension/ublock/filters/$n.txt" &&
+      mv "$dest/$n.txt.part" "$dest/$n.txt" ||
+      { rm -f "$dest/$n.txt.part"; echo "helm: couldn't bundle AdGuard list $n; uBlock will fetch it"; }
+  done
+  return 0
+}
+
 helm_core_sources() {
   local src="$_root_dir/extension/helm-core" dest="$_src_dir/components/helm_core"
   rm -rf "$dest" && mkdir -p "$dest" || return
@@ -108,6 +126,7 @@ prepare_sources() {
   helm_webui_sources || return
 
   python3 "$_main_repo/utils/patches.py" apply "$_src_dir" "$_main_repo/patches" "$_root_dir/patches"
+  helm_ublock_lists
   python3 "$_main_repo/utils/domain_substitution.py" apply -r "$_main_repo/domain_regex.list" -f "$_main_repo/domain_substitution.list" "$_src_dir"
   python3 "$_main_repo/utils/name_substitution.py" --sub -t "$_src_dir"
   # Helm: second pass, Helium -> Helm in user-visible strings (keeps .xtb IDs in sync)

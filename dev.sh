@@ -32,6 +32,7 @@ ___helium_setup_presetup() {
     helm_onboarding
     helm_core_sources
     helm_webui_sources
+    helm_ublock_lists
     helium_resources
     write_gn_args "$_arch" dev
 

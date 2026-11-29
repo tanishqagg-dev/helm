@@ -1,0 +1,38 @@
+--- a/third_party/ublock/assets/assets.json
++++ b/third_party/ublock/assets/assets.json
+@@ -381,7 +381,10 @@
+ 		"parent": "AdGuard – Annoyances",
+ 		"title": "AdGuard – Popup Overlays",
+ 		"tags": "annoyances",
+-		"contentURL": "https://filters.adtidy.org/extension/ublock/filters/19.txt",
++		"contentURL": [
++			"https://filters.adtidy.org/extension/ublock/filters/19.txt",
++			"assets/thirdparties/filters.adtidy.org/19.txt"
++		],
+ 		"supportURL": "https://github.com/AdguardTeam/AdguardFilters#adguard-filters"
+ 	},
+ 	"adguard-mobile-app-banners": {
+@@ -390,7 +393,10 @@
+ 		"parent": "AdGuard – Annoyances",
+ 		"title": "AdGuard – Mobile App Banners",
+ 		"tags": "annoyances mobile",
+-		"contentURL": "https://filters.adtidy.org/extension/ublock/filters/20.txt",
++		"contentURL": [
++			"https://filters.adtidy.org/extension/ublock/filters/20.txt",
++			"assets/thirdparties/filters.adtidy.org/20.txt"
++		],
+ 		"supportURL": "https://github.com/AdguardTeam/AdguardFilters#adguard-filters"
+ 	},
+ 	"adguard-other-annoyances": {
+@@ -399,7 +405,10 @@
+ 		"parent": "AdGuard – Annoyances",
+ 		"title": "AdGuard – Other Annoyances",
+ 		"tags": "annoyances",
+-		"contentURL": "https://filters.adtidy.org/extension/ublock/filters/21.txt",
++		"contentURL": [
++			"https://filters.adtidy.org/extension/ublock/filters/21.txt",
++			"assets/thirdparties/filters.adtidy.org/21.txt"
++		],
+ 		"supportURL": "https://github.com/AdguardTeam/AdguardFilters#adguard-filters"
+ 	},
+ 	"adguard-widgets": {
