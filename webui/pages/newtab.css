@@ -45,7 +45,8 @@ kbd { font: 500 11px/1 "Geist Mono", ui-monospace, monospace; padding: 3px 5px; 
 .aurora { position: fixed; left: -4%; right: -4%; bottom: -70px; height: calc(34vh + 70px); transform-origin: 50% 100%; pointer-events: none;
   transition: height 1.1s var(--ease), opacity .5s var(--ease);
   animation: aurora-in 1.8s var(--ease) .2s both, breathe 7s ease-in-out 2s infinite alternate; }
-.aurora canvas { width: 100%; height: 100%; display: block; filter: blur(18px) saturate(1.15); transform-origin: 50% 100%;
+.aurora canvas { width: 100%; height: 100%; display: block; filter: blur(18px) saturate(1.15);
+  background: url(glow-poster.png) 0 0 / 100% 100%; /* the first frame, until WebGL starts */ transform-origin: 50% 100%;
   -webkit-mask-image: radial-gradient(70% 100% at 50% 100%, #000 30%, rgb(0 0 0 / .5) 62%, transparent 100%);
           mask-image: radial-gradient(70% 100% at 50% 100%, #000 30%, rgb(0 0 0 / .5) 62%, transparent 100%); }
 body[data-bg="plain"] .aurora { opacity: 0; }
@@ -55,7 +56,7 @@ body.dragging .aurora { height: calc(60vh + 70px); }
 .aurora canvas.swell { animation: swell .55s var(--ease); }
 .aurora canvas.flare { animation: flare-sky 1s var(--ease); }
 /* The glow script sets data-idle after 5 s without input; nothing loops then. */
-:root[data-idle] .aurora { animation-play-state: paused; }
+:root[data-idle] .aurora { animation-play-state: running, paused; } /* the intro plays, the breathing waits */
 @keyframes aurora-in { from { opacity: 0; transform: scaleY(.2); } }
 @keyframes breathe { from { transform: scaleY(.94); } to { transform: scaleY(1.06); } }
 @keyframes swell { 35% { transform: scaleY(1.1); } }

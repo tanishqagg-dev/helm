@@ -191,9 +191,9 @@ const queuePrehide = () => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && Object.keys(changes).some(key => key.startsWith('hide:'))) queuePrehide()
 })
-// No onStartup listener: the script persists across sessions, and listening
-// would start this worker (and an extension process) on every launch.
-chrome.runtime.onInstalled.addListener(queuePrehide)
+// No onStartup or onInstalled listener: either one starts this worker (and an
+// extension process) at launch. The registration persists across sessions
+// and updates, and storage.onChanged above keeps it in step with the rules.
 
 // The agent panel (panel.html) keeps a port open to the worker.
 chrome.runtime.onConnect.addListener(port => {

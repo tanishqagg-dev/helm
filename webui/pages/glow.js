@@ -40,22 +40,32 @@ window.mountGlow = function mountGlow(canvas, options = {}) {
   const o = { sat: 1, gain: 1, drift: 1, lean: 1, zoom: 1, ox: 0, oy: 0, mirror: false, scale: 0.6, ...options };
   const spec = window.HELM_GLOW;
   const n = spec.centers.length;
-  const gl = canvas.getContext('webgl', { antialias: false, premultipliedAlpha: false });
-  if (!gl) return { set() {} };
-  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const prog = gl.createProgram();
-  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT));
-  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG(n)));
-  gl.linkProgram(prog); gl.useProgram(prog);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  // No WebGL until someone moves the pointer or types: until then the canvas
+  // shows glow-poster.png (its CSS background), the same picture as the first
+  // frame (utils/make_glow_poster.mjs). A new tab that's only looked at never
+  // pays for a GL context, shader compile or GPU memory.
+  let gl = null, prog = null, failed = false;
   const U = (k) => gl.getUniformLocation(prog, k);
-  gl.uniform2fv(U('u_c'), spec.centers.flat());
-  gl.uniform3fv(U('u_w'), spec.weights.flat());
-  gl.uniform3fv(U('u_bias'), spec.bias);
-  gl.uniform1f(U('u_sigma'), spec.sigma);
+  const startGL = () => {
+    if (gl || failed) return !!gl;
+    gl = canvas.getContext('webgl', { antialias: false, premultipliedAlpha: false });
+    if (!gl) { failed = true; return false; }
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+    prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT));
+    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG(n)));
+    gl.linkProgram(prog); gl.useProgram(prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.uniform2fv(U('u_c'), spec.centers.flat());
+    gl.uniform3fv(U('u_w'), spec.weights.flat());
+    gl.uniform3fv(U('u_bias'), spec.bias);
+    gl.uniform1f(U('u_sigma'), spec.sigma);
+    canvas.dataset.gl = 'on';
+    return true;
+  };
 
   const mouse = { x: .5, y: .5, tx: .5, ty: .5 };
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -68,8 +78,11 @@ window.mountGlow = function mountGlow(canvas, options = {}) {
   const IDLE_MS = 5000, STEP_MS = 1000 / 30;
   let clock = 0, last = 0, drawn = 0, awakeUntil = 0, queued = false;
   const root = document.documentElement;
+  // Nothing moves until someone interacts, so CSS loops start paused too.
+  root.dataset.idle = '';
 
   const draw = () => {
+    if (!gl) return;
     const w = Math.max(1, Math.round(canvas.clientWidth * o.scale)), h = Math.max(1, Math.round(canvas.clientHeight * o.scale));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.viewport(0, 0, w, h);
@@ -98,7 +111,11 @@ window.mountGlow = function mountGlow(canvas, options = {}) {
     else { last = 0; root.dataset.idle = ''; }
   };
 
-  const wake = () => {
+  // `fromUser`: a real pointer, key, wheel, paste or drop. Only that starts
+  // WebGL; showing the page (or its autofocus) never does.
+  const wake = (fromUser) => {
+    if (still) return;
+    if (!gl && (fromUser !== true || !startGL())) return;
     awakeUntil = performance.now() + IDLE_MS;
     if (root.dataset.idle !== undefined) delete root.dataset.idle;
     if (!queued && !document.hidden && o.active !== false) { queued = true; requestAnimationFrame(frame); }
@@ -107,14 +124,15 @@ window.mountGlow = function mountGlow(canvas, options = {}) {
   addEventListener('pointermove', (e) => {
     const r = canvas.getBoundingClientRect();
     mouse.tx = (e.clientX - r.left) / r.width; mouse.ty = (e.clientY - r.top) / r.height;
-    wake();
+    wake(true);
   }, { passive: true });
-  for (const type of ['keydown', 'pointerdown', 'focusin', 'wheel', 'resize', 'helm-surge', 'helm-send', 'helm-keystroke']) {
-    addEventListener(type, wake, { passive: true });
+  for (const type of ['keydown', 'pointerdown', 'wheel', 'helm-surge', 'helm-send']) {
+    addEventListener(type, () => wake(true), { passive: true });
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
-  wake();
+  for (const type of ['focusin', 'resize', 'helm-keystroke']) addEventListener(type, () => wake(false), { passive: true });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(false); });
   return {
-    set(next) { Object.assign(o, next); if (o.active !== false) { if (still) draw(); wake(); } },
+    // Reduce motion: the poster is the still frame, no GL at all.
+    set(next) { Object.assign(o, next); if (o.active !== false) wake(false); },
   };
 }
