@@ -3,8 +3,8 @@ title: Text size
 synonyms: bigger text, larger text, font size, text too small, text too big, make text bigger, increase font size, smaller text, readable text, default font size, minimum font size
 origin: chromium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Appearance > Font size
+path: helm://settings/websiteContent
+menu: Settings > Website content > Font size
 default: Medium (Recommended), which is 16 points
 pref: webkit.webprefs.default_font_size | integer | 16 | 9 = Very small, 12 = Small, 16 = Medium, 20 = Large, 24 = Very large
 pref: webkit.webprefs.default_fixed_font_size | integer | 13 | follows the font size, 3 points smaller
@@ -21,9 +21,8 @@ Sets how big text is on web pages that don't fix their own size. It changes text
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Appearance**, next to **Font size**, choose **Very small**, **Small**, **Medium (Recommended)**, **Large** or **Very large**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Website content** in the sidebar.
+2. Next to **Font size**, choose **Very small**, **Small**, **Medium (Recommended)**, **Large** or **Very large**.
 
 ## Set an exact size or a minimum
 

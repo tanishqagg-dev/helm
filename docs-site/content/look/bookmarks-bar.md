@@ -3,8 +3,8 @@ title: Bookmarks bar
 synonyms: show bookmarks bar, hide bookmarks bar, favorites bar, favourites bar, bookmark toolbar, always show bookmarks, bookmarks bar disappeared, bookmarks bar only on new tab, cmd shift b
 origin: chromium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Appearance > Bookmarks bar
+path: helm://settings/toolbarAndAddress
+menu: Settings > Toolbar & address > Bookmarks bar
 default: Only show on New Tab page
 pref: bookmark_bar.visibility_state | integer | 1 | 0 = Always show, 1 = Only show on New Tab page, 2 = Always hide
 related: tab-groups, compact-sidebar, new-tab-page
@@ -23,9 +23,8 @@ The bookmarks bar is a row of your bookmarks under the toolbar. You choose wheth
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Appearance**, next to **Bookmarks bar**, choose **Always show**, **Only show on New Tab page** or **Always hide**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Toolbar & address** in the sidebar.
+2. Under **Bookmarks bar**, turn **Bookmarks bar** on to show it on every page. **Tab groups in the bookmarks bar** shows your groups there too.
 
 ## Good to know
 

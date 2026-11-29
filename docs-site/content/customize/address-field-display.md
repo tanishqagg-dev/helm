@@ -4,8 +4,8 @@ kind: setting
 synonyms: address field, show full url, show site only, full address on hover, url display, show path, domain only
 origin: helm
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > Address field
+path: helm://settings/toolbarAndAddress
+menu: Settings > Toolbar & address > Address field
 default: Site
 pref: helium.helm.look.address_display | integer | 0 | 0 = Site, 1 = Full address, 2 = Full on hover
 related: address-bar-url, compact-sidebar, customize-helm
@@ -17,14 +17,8 @@ Chooses what the address field shows when you're not typing in it: the **Site**,
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
-2. Under **Make Helm yours**, next to **Address field**, pick **Site**, **Full address** or **Full on hover**.
-
-| Choice | When you're not typing |
-|---|---|
-| **Site** (default) | Just the site, like `en.wikipedia.org` |
-| **Full address** | The whole address |
-| **Full on hover** | The site, and the whole address while you point at it |
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Toolbar & address** in the sidebar.
+2. Under **Address field**, next to **Address field**, pick **Site**, **Full address** or **Full on hover**.
 
 ## Good to know
 

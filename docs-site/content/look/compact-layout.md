@@ -3,8 +3,8 @@ title: Compact layout
 synonyms: one row, single row toolbar, tabs and address bar in one line, safari compact tabs, small toolbar, thin toolbar, smaller address bar, save vertical space, slim browser, make the address bar smaller
 origin: helium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Layout > Browser layout > Compact
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Layout > Tabs > Compact
 default: Not selected. Helm starts in Vertical.
 pref: helium.browser.layout | integer | 2 | 0 = Classic, 1 = Compact, 2 = Vertical, 3 = Dynamic
 related: browser-layouts, compact-sidebar, address-bar-options, classic-layout
@@ -21,9 +21,8 @@ Tabs and the toolbar share one row at the top of the window. The toolbar and a s
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Layout**, pick **Compact**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Layout**, next to **Tabs**, pick **Compact**.
 
 ## Good to know
 

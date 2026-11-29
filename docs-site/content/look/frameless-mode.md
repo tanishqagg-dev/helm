@@ -1,10 +1,10 @@
 ---
-title: Frameless mode
+title: Frameless mode (hide the sidebar and toolbar)
 synonyms: hide the toolbar, hide browser ui, zen mode, focus mode, distraction free, auto hide toolbar, auto hide sidebar, hide address bar, kiosk look, minimal browser, show toolbar on hover, toolbar disappeared, address bar missing, turn off frameless mode
 origin: helium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Layout > Frameless mode
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Showing and hiding > Hide the sidebar and toolbar until you need them
 default: Off
 pref: helium.browser.zen_mode | boolean | false | true hides the toolbar and tabs until you hover the window edge
 pref: helium.browser.zen_mode_sidebar_pinned | boolean | false | true keeps the tab sidebar showing in Frameless mode
@@ -22,19 +22,18 @@ Hides the toolbar, address bar and tabs so the page fills the window. Move the p
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Layout**, turn on **Frameless mode**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Showing and hiding**, turn on **Hide the sidebar and toolbar until you need them**.
 
 ## Keep part of the browser showing
 
-Two more switches appear under **Frameless mode** once it's on:
+Settings no longer has switches to keep part of the browser showing. Use the keys instead:
 
-- **Always show the top bar** keeps the toolbar and address bar in view. <kbd>⌘⇧L</kbd> turns it on and off.
-- **Always show the sidebar** keeps the tab sidebar in view. It only shows in the Vertical layout. <kbd>⌘S</kbd> turns it on and off, unless you've turned that shortcut off (see [[collapse-sidebar]]).
+- <kbd>⌘⇧L</kbd> keeps the toolbar and address bar in view, or lets them hide again.
+- <kbd>⌘S</kbd> keeps the tab sidebar in view, in the sidebar layout. See [[collapse-sidebar]].
 
 ## Good to know
 
-- If the address bar has gone missing, Frameless mode is probably on. Press <kbd>⌘⇧L</kbd> to keep the top bar showing, or turn the mode off in Settings.
+- If the address bar has gone missing, Frameless mode is probably on. Press <kbd>⌘⇧L</kbd> to keep the top bar showing, or turn it off in **Sidebar & tabs** > **Showing and hiding**.
 - The [[compact-sidebar]] is off while Frameless mode is on.
-- While the sidebar is hidden, [[expand-tabs-on-hover|Auto expand tabs on hover]] shows as on and greyed out.
+- While the sidebar is hidden this way, it slides out when you point at the window's edge.

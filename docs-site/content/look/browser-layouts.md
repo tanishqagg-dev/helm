@@ -4,8 +4,8 @@ kind: feature
 synonyms: layout, window layout, change layout, tabs position, where tabs go, tab bar position, browser layout, classic, dynamic, compact, vertical, one row toolbar, single toolbar, safari compact, arc layout, make the toolbar smaller
 origin: helium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Layout > Browser layout
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Layout > Tabs
 default: Vertical
 helm: Helm starts in the Vertical layout. Helium and Chrome start with tabs on top.
 pref: helium.browser.layout | integer | 2 | 0 = Classic, 1 = Compact, 2 = Vertical, 3 = Dynamic
@@ -25,9 +25,8 @@ Helm has four ways to arrange the tabs and the toolbar. Pick one in Settings and
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Layout**, click the picture of the layout you want: **Classic**, **Dynamic**, **Compact** or **Vertical**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Layout**, next to **Tabs**, pick **In the sidebar**, **On top**, **Compact** or **Dynamic**.
 
 ## What each layout looks like
 
@@ -42,6 +41,7 @@ Each layout has its own page: [[classic-layout]], [[dynamic-layout]], [[compact-
 
 ## Good to know
 
+- Settings calls the layouts **In the sidebar** (Vertical), **On top** (Classic), **Compact** and **Dynamic**.
 - Right-click an empty part of the top of the window and use **Browser Layout** to switch without opening Settings.
 - Some switches under **Layout** only show for one layout. The sidebar switches need **Vertical**. **Centered address bar** is hidden in **Compact**.
 - To give pages even more room, see [[compact-sidebar]] (Vertical only) and [[frameless-mode]] (any layout).

@@ -3,8 +3,8 @@ title: Full or short URLs in the address bar
 synonyms: show full url, always show full urls, show https, show www, hide url path, show only the domain, minimal url, short url, site name only, safari style url, url is cut off, url is hidden, full web address, turn off minimal url
 origin: helium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Layout > Minimal URL in the address bar
+path: helm://settings/toolbarAndAddress
+menu: Settings > Toolbar & address > Address field > Always show full addresses
 default: Both off. The address bar shows the address without https:// and www.
 pref: helium.browser.minimal_location_bar | boolean | false | true shows only the site's name, centred, until you click the address bar
 pref: omnibox.prevent_url_elisions | boolean | false | true always shows the whole address, including https:// and www.
@@ -24,19 +24,18 @@ You can make the address bar show just the site's name, or always the whole addr
 
 ## Show only the site's name
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Layout**, turn on **Minimal URL in the address bar**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Toolbar & address** in the sidebar.
+2. Under **Address field**, next to **Address field**, pick **Site**. See [[address-field-display]].
 
-The address bar then shows `example.com` in the middle instead of `example.com/some/page`. Click the address bar and the full address comes back for editing.
+**Minimal address field**, in the same section, shows fewer icons inside the field.
 
 ## Always show the full address
 
-1. Right-click the address bar.
-2. Click **Always Show Full URLs**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Toolbar & address** in the sidebar.
+2. Under **Address field**, turn on **Always show full addresses**. It overrides the **Address field** choice.
 
-The same item is in the menu bar under **View** > **Always Show Full URLs**.
+Or right-click the address bar and click **Always Show Full URLs**, or use **View** > **Always Show Full URLs**.
 
 ## Good to know
 
-- **Make Helm yours** > **Address field** chooses between the site, the full address, or the full address on hover. See [[address-field-display]].
+- **Address field** chooses between the site, the full address, or the full address on hover. See [[address-field-display]].

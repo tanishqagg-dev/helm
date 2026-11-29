@@ -3,8 +3,8 @@ title: Toolbar buttons
 synonyms: customize toolbar, customise toolbar, rearrange toolbar, reorder toolbar buttons, add button to toolbar, remove toolbar button, hide toolbar buttons, show forward button, reload button, home button, share button, hide back button, hide extensions button, hide profile button, hide menu button, restore default toolbar, toolbar editor
 origin: helm
 status: shipped
-path: helm://settings/appearance
-menu: View > Customize Toolbar…
+path: helm://settings/toolbarAndAddress
+menu: Settings > Toolbar & address > Toolbar > Customize Toolbar…
 default: Helm's default buttons
 pref: helium.helm.look.toolbar_order | list | [] | The toolbar's buttons in order, by name (back, forward, reload, home, split, address, share, new_tab, extensions, pinned, media, avatar, menu). Empty means the default order.
 pref: helium.browser.show_back_button | boolean | true | Back
@@ -24,11 +24,11 @@ source: patches/helm/look/council-colour.patch
 source: chrome/browser/ui/browser_ui_prefs.cc:185
 ---
 
-Choose which buttons the toolbar shows and in what order. The editor is in **Make Helm yours**.
+Choose which buttons the toolbar shows and in what order, in the toolbar editor.
 
 ## Steps
 
-1. Choose **View** > **Customize Toolbar…**, or right-click the toolbar and pick it there. Settings opens at the toolbar editor.
+1. Choose **View** > **Customize Toolbar…**, or right-click the toolbar and pick it there. Or go to **Settings** > **Toolbar & address** and click **Customize Toolbar…**. The editor opens as a sheet.
 2. Turn each button on or off: **Back**, **Forward**, **Reload**, **Home**, **Share**, **New tab**, **Extensions**, **Media controls**, **Profile** and **Menu**.
 3. To reorder, drag a button to its new place, or select it and press <kbd>⌥↑</kbd> or <kbd>⌥↓</kbd>.
 4. To start over, click **Restore default toolbar**.

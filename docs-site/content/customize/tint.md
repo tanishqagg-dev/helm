@@ -5,7 +5,7 @@ synonyms: tint, colour strength, color intensity, sidebar colour, window colour,
 origin: helm
 status: shipped
 path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > Tint
+menu: Settings > Look > Colour > Tint
 default: Standard
 pref: helium.helm.look.tint | integer | 1 | 0 = Soft, 1 = Standard, 2 = Rich
 related: accent-colour, colour-style, customize-helm
@@ -18,8 +18,8 @@ Sets how strongly your accent colour fills the sidebar and the window: **Soft**,
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
-2. Under **Make Helm yours**, next to **Tint**, click **Soft**, **Standard** or **Rich**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Look** in the sidebar.
+2. Under **Colour**, next to **Tint**, click **Soft**, **Standard** or **Rich**.
 
 ## Good to know
 

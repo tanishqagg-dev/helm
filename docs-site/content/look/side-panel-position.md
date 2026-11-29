@@ -3,8 +3,8 @@ title: Side panel position
 synonyms: side panel left, side panel right, move side panel, reading list position, bookmarks panel side, customize panel position, panel on the left
 origin: chromium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Appearance > Side panel position
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Showing and hiding > Side panel
 default: Right
 pref: side_panel.is_right_aligned | boolean | true | true puts the side panel on the right, false on the left
 related: vertical-tabs-on-right, themes
@@ -18,9 +18,8 @@ The side panel holds things like bookmarks and the reading list. This setting pi
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Appearance**, next to **Side panel position**, choose **Left** or **Right**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Showing and hiding**, next to **Side panel**, pick **Left** or **Right**.
 
 ## Good to know
 

@@ -3,8 +3,8 @@ title: Right-click on sites that block it
 synonyms: right click blocked, right click disabled, force context menu, shift right click, can't right click, site blocks copy, enable right click, context menu not showing, save image blocked
 origin: helium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Behavior > Force context menu with Shift+Right Click
+path: helm://settings/keyboard
+menu: Settings > Keyboard & commands > Keyboard shortcuts > ⇧ right-click shows Helm's menu on any page
 default: On
 pref: helium.browser.shift_right_click_context_menu | boolean | true | true makes Shift-right-click always open Helm's menu
 related: picture-in-picture, copy-link-shortcut
@@ -18,10 +18,8 @@ Some sites replace or block the right-click menu. Hold <kbd>⇧</kbd> while you 
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Behavior**, make sure **Force context menu with Shift+Right Click** is on.
-4. On the page, hold <kbd>⇧</kbd> and right-click.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Keyboard & commands** in the sidebar.
+2. Under **Keyboard shortcuts**, turn **⇧ right-click shows Helm's menu on any page** on or off.
 
 ## Good to know
 

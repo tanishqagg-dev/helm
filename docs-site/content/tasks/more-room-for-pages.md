@@ -5,7 +5,7 @@ synonyms: more screen space, bigger page area, hide the toolbar, less chrome, mi
 origin: helm
 status: shipped
 path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Layout
+menu: Settings > Sidebar & tabs > Layout
 related: compact-sidebar, frameless-mode, browser-layouts, make-helm-look-like-arc
 order: 3
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts
@@ -15,11 +15,11 @@ On a small screen, every row of browser counts. These settings give the page mor
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Appearance and behavior**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
 2. Pick one or more:
-   - With **Vertical** layout, keep **Toolbar in the sidebar** on (Helm's default): no toolbar row above the page. See [[compact-sidebar]].
+   - With tabs **In the sidebar**, keep **Toolbar in the sidebar** on under **Layout** (Helm's default): no toolbar row above the page. See [[compact-sidebar]].
    - With tabs on top, pick the **Compact** layout: tabs and the address bar share one row. See [[browser-layouts]].
-   - Turn on **Frameless mode**: the browser's bars hide until you point at the window's edge. See [[frameless-mode]].
+   - Under **Showing and hiding**, turn on **Hide the sidebar and toolbar until you need them**. See [[frameless-mode]].
 3. Press <kbd>⌃⌘F</kbd> for full screen when you want the whole display.
 
 ## Good to know

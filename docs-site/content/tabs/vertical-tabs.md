@@ -3,8 +3,8 @@ title: Vertical tabs
 synonyms: swipe to close, newest tabs on top, arc sidebar, new tab button in sidebar, new tab row, sidebar tabs, tabs on the side, side tabs, tab sidebar, arc style, arc tabs, edge vertical tabs, tabs on the left, tab list, turn off vertical tabs, tabs on top, horizontal tabs, move tabs back to the top
 origin: helium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Layout > Browser layout > Vertical
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Layout > Tabs > In the sidebar
 default: Vertical
 helm: Helm starts with vertical tabs. Helium and Chrome put tabs on top.
 pref: helium.browser.layout | integer | 2 | 0 = Classic, 1 = Compact, 2 = Vertical, 3 = Dynamic
@@ -27,14 +27,12 @@ Your tabs sit in a sidebar on the left of the window instead of in a row along t
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Layout**, pick **Vertical**.
-
-To put tabs back on top, pick **Classic** instead. See [[browser-layouts]] for the other choices.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Layout**, next to **Tabs**, pick **In the sidebar**.
 
 ## Good to know
 
+- Settings calls the layouts **In the sidebar** (Vertical), **On top** (Classic), **Compact** and **Dynamic**.
 - The sidebar runs, top to bottom: the toolbar, the **New Tab** pill, your pinned tabs, then today's tabs, newest first. A new tab goes to the top of today's tabs, unless you change **New tabs open**; a tab opened from a link goes next to the page it came from. See [[new-tab-position]].
 - Swipe left on a tab's row with two fingers to close it, or to archive or pin it. See [[swipe-a-tab]].
 - **Clear**, above today's tabs, closes them all and keeps your pins. See [[clear-todays-tabs]].
@@ -42,5 +40,5 @@ To put tabs back on top, pick **Classic** instead. See [[browser-layouts]] for t
 - Drag the sidebar's edge to change its width. It goes from 160 to 400 pixels. Drag it narrower than about 100 pixels and it collapses to a strip of icons. See [[collapse-sidebar]].
 - Each window remembers its own sidebar width and whether it's collapsed.
 - The sidebar also holds pinned tabs and tab groups.
-- Once you pick **Vertical**, more switches appear under **Layout**: [[vertical-tabs-on-right|Show vertical tabs on right side]], [[compact-sidebar|Compact sidebar]] and [[expand-tabs-on-hover|Auto expand tabs on hover]].
+- With tabs **In the sidebar**, more rows appear in **Sidebar & tabs**: **Sidebar** (left or right), **Toolbar in the sidebar** and **Peek at the sidebar from the edge**. See [[vertical-tabs-on-right]], [[compact-sidebar]] and [[edge-peek]].
 - You can also switch layouts without Settings. Right-click an empty part of the top of the window and choose **Browser Layout** > **Vertical**. In the command bar (<kbd>⌘E</kbd>), type "vertical tabs" or "tabs on top".

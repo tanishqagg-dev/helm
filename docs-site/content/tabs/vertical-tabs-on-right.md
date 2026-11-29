@@ -3,8 +3,8 @@ title: Tabs on the right side
 synonyms: sidebar on the right, right sidebar, move sidebar right, vertical tabs right, tabs right side, flip sidebar, left handed, sidebar on the left
 origin: helium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > Sidebar > Right
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Layout > Sidebar > Right
 default: Off. The sidebar is on the left.
 pref: helium.browser.vertical_right_aligned | boolean | false | true puts the tab sidebar on the right
 related: vertical-tabs, side-panel-position, collapse-sidebar
@@ -19,14 +19,11 @@ Moves the tab sidebar from the left edge of the window to the right edge. It onl
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Layout**, make sure **Vertical** is picked.
-4. Turn on **Show vertical tabs on right side**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Layout**, next to **Sidebar**, pick **Right**. It shows with tabs in the sidebar.
 
 ## Good to know
 
-- **Make Helm yours** has the same choice as **Sidebar**: **Left** or **Right**.
 - With the sidebar on the right, the toolbar stays in a row across the top: the toolbar only moves into the sidebar on the left, beside the window buttons. See [[compact-sidebar]].
 - The switch only shows while the layout is **Vertical**. See [[vertical-tabs]].
 - You can also right-click an empty part of the top of the window and choose **Browser Layout** > **Tabs on Right Side**. That item only shows in the Vertical layout.

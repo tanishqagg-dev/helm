@@ -4,12 +4,12 @@ kind: feature
 synonyms: command palette, cmd e, ⌘E, quick actions, search open tabs, find a tab, switch tab by name, spotlight for tabs, raycast, arc command bar, launcher, helm bar, run a command
 origin: helm
 status: shipped
-menu: Any window > ⌘E
+menu: Settings > Toolbar & address > Command bar and new tabs > Command bar
 default: On, opens with ⌘E
-path: helm://settings/appearance
+path: helm://settings/toolbarAndAddress
 related: new-tab-search-card, full-page-screenshot, hide-distractions, agent-panel, switch-tabs, keyboard-shortcuts
 order: 1
-pref: helium.helm.features.command_bar | boolean | true | false turns ⌘E off. Setup and Make Helm yours both set it.
+pref: helium.helm.features.command_bar | boolean | true | false turns ⌘E off. Setup and Settings both set it.
 source: patches/helm/command/native-command-bar.patch
 source: webui/pages/command.js
 source: webui/pages/command.html
@@ -43,12 +43,12 @@ Press ⌘E in any Helm window to open the command bar near the top of the window
 | **Agent panel** | Opens the [[agent-panel]] (<kbd>⌘J</kbd>). |
 | **Tabs on top** or **Vertical tabs** | Switches the layout. See [[browser-layouts]]. |
 | **Compact sidebar** or **Normal sidebar** | Only with vertical tabs. See [[compact-sidebar]]. |
-| **Make Helm yours** | Opens Helm's look settings. See [[customize-helm]]. |
+| **Make Helm yours** | Opens **Look** in Settings. See [[customize-helm]]. |
 | **App icon:** name | Switches the app icon. See [[app-icon]]. |
 
 ### Every other command
 
-The bar also lists every command from **Settings** > **System** > **Keyboard shortcuts**, such as New tab, Reopen closed tab, Bookmark this tab, Print, Zoom in, Developer tools and Task manager, plus each of your presets. Each row shows its shortcut as you've set it, and you can run any of them by name.
+The bar also lists every command from **Settings** > **Keyboard & commands** > **Shortcuts**, such as New tab, Reopen closed tab, Bookmark this tab, Print, Zoom in, Developer tools and Task manager, plus each of your presets. Each row shows its shortcut as you've set it, and you can run any of them by name.
 
 ### Search one site
 
@@ -59,5 +59,5 @@ Type a site-search keyword, a space and your words, such as `bing.com cats`, and
 - In Chrome on the Mac, <kbd>⌘E</kbd> is **Edit** > **Find** > **Use Selection for Find**. Helm took the shortcut off that menu item so the bar can have it. Websites keep <kbd>⌘K</kbd> for their own search.
 - You can't change the bar's key yet: it isn't listed on Helm's keyboard shortcuts page. If you give <kbd>⌘E</kbd> to an extension at helm://extensions/shortcuts, the extension gets it instead.
 - The two hiding actions only show while uBlock Origin is on.
-- To turn ⌘E off, press <kbd>⌘,</kbd>, click **Appearance and behavior**, and under **Make Helm yours** turn off **Command bar**. Setup has the same switch.
+- To turn ⌘E off, press <kbd>⌘,</kbd>, click **Toolbar & address**, and under **Command bar and new tabs** turn off **Command bar**. Setup has the same switch.
 - <kbd>⌘T</kbd> opens the same bar as a search card for new tabs. See [[new-tab-search-card]].

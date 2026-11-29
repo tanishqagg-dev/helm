@@ -4,8 +4,8 @@ kind: task
 synonyms: tabs on top, horizontal tabs, look like chrome, classic layout, move tabs back to the top, turn off vertical tabs, no sidebar, normal tabs
 origin: helium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Layout > Browser layout > Classic
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Layout > Tabs > On top
 default: Vertical
 pref: helium.browser.layout | integer | 2 | 0 = Classic (tabs on top)
 related: vertical-tabs, browser-layouts, compact-sidebar
@@ -17,9 +17,8 @@ Helm starts with tabs in a sidebar. To get Chrome's row of tabs along the top, s
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> to open **Settings**.
-2. Click **Appearance and behavior**.
-3. Under **Browser layout**, pick **Classic**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Layout**, next to **Tabs**, pick **On top**.
 
 ## Good to know
 

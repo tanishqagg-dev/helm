@@ -4,8 +4,8 @@ kind: setting
 synonyms: shortcut set, keyboard like safari, keyboard like chrome, keyboard like arc, safari shortcuts, arc shortcuts, chrome shortcuts, export shortcuts, import shortcuts, share my shortcuts, helm-shortcuts json, keymap preset
 origin: helm
 status: shipped
-path: helm://settings/system/shortcuts
-menu: Settings > System > Keyboard shortcuts > Shortcut set
+path: helm://settings/keyboard/shortcuts
+menu: Settings > Keyboard & commands > Shortcuts > Shortcut set
 default: Helm
 pref: helium.browser.custom_accelerators | dictionary | {} | The shortcuts you changed; a set is a ready-made version of this
 related: change-keyboard-shortcuts, keyboard-shortcuts, presets
@@ -17,7 +17,7 @@ Switch Helm's shortcuts to match the browser your fingers know: **Helm**, **Chro
 
 ## Pick a set
 
-1. Press <kbd>⌘,</kbd>, click **System**, then **Keyboard shortcuts**.
+1. Press <kbd>⌘,</kbd>, click **Keyboard & commands**, then **Shortcuts**.
 2. At the top, open **Shortcut set** and pick one. Helm lists what it will change.
 3. Confirm. Changed your mind? Click **Undo** within 10 seconds.
 

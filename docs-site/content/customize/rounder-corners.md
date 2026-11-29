@@ -5,9 +5,10 @@ synonyms: make it rounder, round corners, rounded corners, corner radius, pill a
 origin: helm
 status: shipped
 path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > Corners
+menu: Settings > Look > Shape > Corners
 default: Round, with the rounded frame around pages on
 helm: Helm's Round style makes the address bar a pill and doubles most corners. Standard puts back Chromium's sizes.
+pref: helium.helm.look.corner_radius | integer | -1 | Corner radius in points, 0 to 16; -1 follows helm.ui.corner_style
 pref: helm.ui.corner_style | integer | 2 | 0 = Sharp, 1 = Standard, 2 = Round | local
 pref: helium.browser.rounded_frame | boolean | true | true rounds the corners of the page area
 related: corner-style, customize-helm, app-icon, compact-sidebar
@@ -23,17 +24,17 @@ Helm starts with its Round corner style: the address bar is a pill, and tabs, th
 
 ## Make Helm rounder or squarer
 
-1. Press <kbd>⌘,</kbd> to open **Settings**.
-2. Click **Appearance and behavior**.
-3. Under **Make Helm yours**, next to **Corners**, pick **Round**, **Standard** or **Sharp**, then click **Restart**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Look** in the sidebar.
+2. Under **Shape**, drag **Corners** towards **Round**, **Standard** or **Sharp**. It changes as you drag.
 
 ## Turn the rounded page frame on or off
 
-Under **Make Helm yours**, next to **Page frame**, pick **Inset card** (the rounded frame) or **Edge to edge**. It changes at once.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Showing and hiding**, next to **Page frame**, pick **Inset card** (the rounded frame) or **Edge to edge**. It changes at once.
 
 ## Corner sizes
 
-| Part | Round (default) | Standard | Sharp |
+| Part | Round (default, 12) | Standard (8) | Sharp (2) |
 |---|---|---|---|
 | Address bar | a full pill | 8 px | 4 px |
 | Chips and icons in the address bar | 12 px | 6 px | 3 px |

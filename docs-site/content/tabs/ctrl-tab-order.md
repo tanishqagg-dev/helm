@@ -3,8 +3,8 @@ title: Switch tabs in recently used order
 synonyms: ctrl tab, control tab, most recently used, mru tabs, alt tab for tabs, last used tab, previous tab, switch to last tab, recent tab order, tab cycling
 origin: helium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Behavior > Cycle through tabs in most recently used order with Ctrl+Tab
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Tab behaviour > ⌃Tab goes to the tab you used last
 default: Off. Ctrl+Tab moves to the next tab in the row.
 pref: helium.browser.mru_tab_cycling | boolean | false | true makes Ctrl+Tab go to the tab you used before this one
 related: keyboard-shortcuts, new-tab-position
@@ -21,9 +21,8 @@ Makes <kbd>⌃Tab</kbd> jump to the tab you used last, the way <kbd>⌘Tab</kbd>
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Behavior**, turn on **Cycle through tabs in most recently used order with Ctrl+Tab**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Tab behaviour**, turn on **⌃Tab goes to the tab you used last**.
 
 ## Good to know
 

@@ -4,8 +4,8 @@ kind: setting
 synonyms: motion character, animation feel, springy, bouncy animations, snappy, less bouncy, overshoot, animation style
 origin: helm
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > Motion character
+path: helm://settings/motion
+menu: Settings > Motion > Motion > Motion character
 default: Balanced
 pref: helium.helm.look.motion_character | integer | 1 | 0 = Snappy, 1 = Balanced, 2 = Bouncy, 3 = System
 related: motion, effects, customize-helm
@@ -18,15 +18,8 @@ Sets how movement feels when Helm animates: **Snappy**, **Balanced**, **Bouncy**
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
-2. Under **Make Helm yours**, next to **Motion character**, pick one.
-
-| Choice | Feel |
-|---|---|
-| **Snappy** | Quick, with no bounce |
-| **Balanced** (default) | A little spring |
-| **Bouncy** | Springier, with some overshoot |
-| **System** | Like macOS: never overshoots |
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Motion** in the sidebar.
+2. Under **Motion**, next to **Motion character**, pick **Snappy**, **Balanced**, **Bouncy** or **System**.
 
 ## Good to know
 

@@ -4,8 +4,8 @@ kind: feature
 synonyms: favourites, favorites, favourite tiles, pinned tiles, pin a tab, pin tab, unpin, sticky tabs, favorite tabs, arc pinned tabs, pinned sites, keep tabs open, pinned tabs in every window, pins disappear, persistent pins, essentials
 origin: helium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Behavior > Keep pinned tabs across windows and sessions
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Tab behaviour > Pinned tabs keep their page
 default: On. Pinned tabs show in every window and stay pinned when closed.
 pref: helium.browser.persistent_pins | boolean | true | true shares pinned tabs across windows and keeps them when closed; false gives each window its own pinned tabs
 related: tab-groups, vertical-tabs, memory-saver
@@ -30,9 +30,8 @@ To unpin it, right-click it and click **Unpin**. You can also use **Tabs** > **P
 
 ## Give each window its own pinned tabs
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Behavior**, turn off **Keep pinned tabs across windows and sessions**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Tab behaviour**, turn off **Pinned tabs keep their page**.
 
 ## Good to know
 

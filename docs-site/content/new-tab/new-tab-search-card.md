@@ -4,8 +4,8 @@ kind: setting
 synonyms: new tab card, cmd t, ⌘T, arc new tab, little arc, search card, new tab popup, new tab opens a box, turn off new tab card, normal new tab, quick search, spotlight new tab
 origin: helm
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > New tabs open as a search card
+path: helm://settings/toolbarAndAddress
+menu: Settings > Toolbar & address > Command bar and new tabs > New tabs open as a search card
 default: On
 helm: Like Arc, ⌘T opens a search card over the page you're on instead of an empty tab.
 pref: helium.helm.look.new_tab_card | boolean | true | true opens the search card on ⌘T; false opens a new tab page
@@ -30,7 +30,7 @@ The selected row fills with your accent colour. Rows that go to a tab you have o
 ## Get an ordinary new tab
 
 - Press <kbd>⏎</kbd> with nothing typed. Helm opens the [[new-tab-page]].
-- Or turn the card off: press <kbd>⌘,</kbd>, click **Appearance and behavior**, and under **Make Helm yours** turn off **New tabs open as a search card**.
+- Or turn the card off: press <kbd>⌘,</kbd>, click **Toolbar & address**, and under **Command bar and new tabs** turn off **New tabs open as a search card**.
 
 ## Good to know
 

@@ -5,7 +5,7 @@ synonyms: grey, gray, black and white, colourless, no colour, ink look, monochro
 origin: helium
 status: shipped
 path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > Grayscale
+menu: Settings > Look > Colour > Grayscale
 default: Off. New profiles start with Graphite.
 pref: browser.theme.is_grayscale2 | boolean | false | true draws Helm in greys
 related: accent-colour, colour-style, light-and-dark, customize-helm
@@ -18,8 +18,8 @@ Draws Helm's tabs, toolbar and menus in greys, with no colour. Helm starts in co
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
-2. Under **Make Helm yours**, turn **Grayscale** on or off.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Look** in the sidebar.
+2. Under **Colour**, turn **Grayscale** on or off.
 
 ## Good to know
 

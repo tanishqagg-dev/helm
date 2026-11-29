@@ -4,8 +4,8 @@ kind: setting
 synonyms: after closing a tab, tab focus after close, go to last used tab, select tab below, select tab above, close tab jumps
 origin: helm
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > After closing a tab, go to
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Tab behaviour > After closing a tab, go to
 default: Last used
 pref: helium.helm.tabs.select_after_close | integer | 0 | 0 = last used, 1 = the one below, 2 = the one above
 related: new-tab-position, vertical-tabs
@@ -18,5 +18,5 @@ Chooses where Helm takes you when you close the tab you're on: the tab you used 
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
-2. Under **Make Helm yours**, next to **After closing a tab, go to**, pick **Last used**, **The one below** or **The one above**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Tab behaviour**, next to **After closing a tab, go to**, pick **Last used**, **The one below** or **The one above**.

@@ -5,7 +5,7 @@ synonyms: sf symbols, mac icons, toolbar icons, sidebar icons, apple icons, icon
 origin: helm
 status: shipped
 path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > Icons
+menu: Settings > Look > Shape > Icons
 default: Helm
 pref: helium.helm.look.icons | integer | 0 | 0 = Helm's icons, 1 = SF Symbols
 related: apple-native-style, customize-helm
@@ -17,5 +17,5 @@ Chooses the icons in the toolbar and sidebar: **Helm**'s own, or Apple's **SF Sy
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
-2. Under **Make Helm yours**, next to **Icons**, pick **Helm** or **SF Symbols**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Look** in the sidebar.
+2. Under **Shape**, next to **Icons**, pick **Helm** or **SF Symbols**.

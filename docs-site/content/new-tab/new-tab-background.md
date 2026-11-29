@@ -15,6 +15,8 @@ source: webui/pages/photo.js
 source: webui/pages/glow.js
 source: patches/helm/ntp/ntp-council-track2.patch
 source: patches/helm/ntp/ntp-council-round2.patch
+pref: helium.helm.look.ntp_glow | boolean | true | false stops the glow and makes Automatic use Plain
+source: patches/helm/settings/one-page-per-topic.patch
 ---
 
 The new tab page has five backgrounds: **Automatic**, **Plain**, **Aurora** (the moving Helm glow), **Paper** (a warm light page) and **Your photo**.
@@ -32,4 +34,4 @@ The new tab page has five backgrounds: **Automatic**, **Plain**, **Aurora** (the
 - On a photo, the search box gets a frosted backdrop.
 - Your photo stays on this Mac, saved with the new tab page. It isn't uploaded anywhere.
 - The Aurora glow starts as a still picture. It only starts moving once you move the pointer or press a key on the page, and stops again 5 seconds after you stop, to save battery.
-- If you turned the glow off during setup, the new tab starts with **Plain**.
+- To stop the glow moving at all, turn off **Settings** > **New tab page** > **Moving glow**. With it off, **Automatic** uses **Plain**. Turning the glow off during setup does the same.

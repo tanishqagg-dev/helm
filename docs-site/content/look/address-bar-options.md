@@ -3,12 +3,12 @@ title: Address bar options
 synonyms: fluid ring, address bar ring, address bar glow, center the address bar, centered url bar, centre address bar, address bar in the middle, loading bar, progress bar, page loading indicator, loading line, hide loading progress, omnibox options, url bar settings, make the address bar smaller
 origin: helium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Layout > Centered address bar
+path: helm://settings/toolbarAndAddress
+menu: Settings > Toolbar & address > Address field > Centre the address field
 default: Centered address bar off, loading progress on
 pref: helium.browser.centered_location_bar | boolean | false | true makes the address bar narrower and puts it in the middle of the toolbar
 pref: helium.browser.show_progress_bar | boolean | true | true shows page loading progress in the address bar
-related: address-bar-url, compact-sidebar, compact-layout, page-zoom, address-bar-style
+related: address-bar-url, compact-sidebar, compact-layout, page-zoom
 order: 7
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts:62
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts:70
@@ -23,17 +23,15 @@ Two switches change how the address bar looks. One puts it in the middle of the 
 
 ## Center the address bar
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Layout**, turn on **Centered address bar**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Toolbar & address** in the sidebar.
+2. Under **Address field**, turn on **Centre the address field**. It shows when tabs aren't in the sidebar.
 
 The address bar gets narrower and sits in the middle of the toolbar.
 
 ## Hide the loading progress
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Layout**, turn off **Show loading progress in the address bar**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Toolbar & address** in the sidebar.
+2. Under **Toolbar**, turn off **Loading bar**.
 
 ## Good to know
 

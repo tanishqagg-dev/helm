@@ -5,27 +5,28 @@ synonyms: presets, themes for helm, look presets, save my look, export settings,
 origin: helm
 status: shipped
 path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > Presets
+menu: Settings > Look > Presets
 default: Helm
 pref: helium.helm.look.presets | list | [] | Your saved presets
 pref: helium.helm.look.preset_applied | dictionary | {} | The preset you applied last and the values it set, so Helm can show what you've changed since
 pref: helium.helm.look.preset_light | dictionary | {} | The preset Helm applies when macOS switches to Light mode
 pref: helium.helm.look.preset_dark | dictionary | {} | The preset Helm applies when macOS switches to Dark mode
-pref: helium.helm.look.preset_commands | list | [] | Your first eight presets, each with its id, name and values, for the Preset keyboard commands. Opening Make Helm yours once fills it in.
+pref: helium.helm.look.preset_commands | list | [] | Your first eight presets, each with its id, name and values, for the Preset keyboard commands. Opening Look once fills it in.
 related: customize-helm, apple-native-style, light-and-dark
 order: 0
 source: patches/helm/look/apple-native-presets-toolbar.patch
 source: patches/helm/keyboard/every-command-sets-import.patch
+source: patches/helm/settings/one-page-per-topic.patch
 ---
 
-A preset changes many look settings at once. Pick a built-in one, or save your own look and share it as a file. At the top of **Make Helm yours**.
+A preset changes many look settings at once. Pick a built-in one, or save your own look and share it as a file. Presets are at the top of **Look**.
 
-## Apply a preset
+## Try a preset on
 
-1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
-2. Under **Presets**, click a preset.
-3. Tick the groups it should change: **Colour**, **Layout**, **Motion** and **Keyboard shortcuts**. Then click **Apply**.
-4. Changed your mind? Click **Undo** within 10 seconds.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Look** in the sidebar.
+2. Under **Presets**, click a preset. Helm puts it on the window straight away, so you can see it.
+3. Tick or untick the groups it changes: **Colour**, **Layout**, **Motion** and **Keyboard shortcuts**. The window follows as you tick.
+4. Click **Keep** to keep it, with **Undo** for 10 seconds. Click **Revert**, or press <kbd>esc</kbd>, to put your old look back.
 
 ## The built-in presets
 
@@ -36,7 +37,7 @@ A preset changes many look settings at once. Pick a built-in one, or save your o
 | **Classic** | Like Safari: grey, the toolbar above the page, quiet motion and the macOS focus ring |
 | **Focus** | More page: no favourites or New Tab row, and the hidden sidebar peeks in from the edge |
 | **Dense** | Compact rows, close buttons always shown, no animation |
-| **Apple native** | The same as the Apple native style. See [[apple-native-style]]. |
+| **Apple native** | Like a built-in Mac app. See [[apple-native-style]]. |
 
 ## Save, rename and share your own
 
@@ -45,7 +46,7 @@ A preset changes many look settings at once. Pick a built-in one, or save your o
 
 ## When you change something after applying a preset
 
-Settings you've changed since get a dot ("Changed since" the preset). **Revert** puts the preset's values back, and **Update preset** saves your changes into it.
+**Changed since** and the preset's name lists each setting you've changed, with **Restore** next to each one. **Restore all** puts all of the preset's values back. **Update preset** saves your changes into it instead.
 
 ## A preset for light and one for dark
 
@@ -53,5 +54,5 @@ Under **In Light mode** and **In Dark mode**, pick a preset for each. Helm appli
 
 ## Good to know
 
-- Give a preset a keyboard shortcut in **Settings** > **System** > **Keyboard shortcuts**: each of your first eight presets is listed as **Preset:** and its name. You can also run one by name from the command bar (<kbd>⌘E</kbd>). See [[change-keyboard-shortcuts]].
-- **Reset appearance**, at the bottom of **Make Helm yours**, puts Helm's defaults back. See [[customize-helm]].
+- Give a preset a keyboard shortcut in **Keyboard & commands** > **Shortcuts**: each of your first eight presets is listed as **Preset:** and its name. You can also run one by name from the command bar (<kbd>⌘E</kbd>). See [[change-keyboard-shortcuts]].
+- **Reset**, at the bottom of **Look**, puts Helm's defaults back. See [[customize-helm]].

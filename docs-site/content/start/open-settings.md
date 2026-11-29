@@ -28,7 +28,13 @@ Press ⌘, in any Helm window to open Settings. Most of what these docs describe
 | Sidebar item | What's in it |
 |---|---|
 | **Profiles** | Your profile, and importing from other browsers |
-| **Appearance and behavior** | Make Helm yours (mode, colour, corners, toolbar buttons, app icon), layout, vertical tabs, fonts |
+| **Look** | Presets, colour, material, corners, size, app icon |
+| **Sidebar & tabs** | Layout, tab rows, how tabs behave, showing and hiding the sidebar |
+| **Toolbar & address** | Toolbar buttons, the address field, the command bar, the bookmarks bar |
+| **Motion** | How much and how Helm animates |
+| **New tab page** | The moving glow, and a link to the page's own Customise |
+| **Keyboard & commands** | Shortcuts, shortcut switches, menu wording |
+| **Website content** | Text size, fonts and page zoom |
 | **Privacy and security** | Cookies, site permissions, clearing data, secure DNS |
 | **Performance** | Memory Saver and Energy Saver |
 | **Search engine** | The default engine and suggestions |
@@ -36,8 +42,8 @@ Press ⌘, in any Helm window to open Settings. Most of what these docs describe
 | **On startup** | What opens when Helm starts |
 | **Languages** | Languages and spell check |
 | **Downloads** | Where files go |
-| **Accessibility** | Captions, focus highlight and more |
-| **System** | Hardware acceleration, proxy, keyboard shortcuts |
+| **Accessibility** | Increase contrast, captions, focus highlight and more |
+| **System** | Hardware acceleration, proxy, letting AI agents control Helm |
 | **Reset settings** | Put everything back |
 | **Extensions** | Opens helm://extensions |
 | **About Helm** | Version and updates |

@@ -4,8 +4,8 @@ kind: setting
 synonyms: archive tabs, auto close old tabs, close unused tabs, tab cleanup, arc archive, tabs close themselves, where did my tab go
 origin: helm
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > Archive unused tabs
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Tab behaviour > Archive unused tabs
 default: Never
 pref: helium.helm.tabs.auto_archive_hours | integer | 0 | 0 = never; 12, 24 or 168 hours
 related: clear-todays-tabs, memory-saver, reopen-closed-tab
@@ -18,8 +18,8 @@ Closes tabs you haven't looked at for a while: after **12 hours**, **1 day** or 
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
-2. Under **Make Helm yours**, next to **Archive unused tabs**, pick **Never**, **12 hours**, **1 day** or **1 week**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Tab behaviour**, next to **Archive unused tabs**, pick **Never**, **12 hours**, **1 day** or **1 week**.
 
 ## Good to know
 

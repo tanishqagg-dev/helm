@@ -4,7 +4,7 @@ synonyms: change font, customize fonts, default font, typeface, serif font, sans
 origin: chromium
 status: shipped
 path: helm://settings/fonts
-menu: Settings > Appearance and behavior > Appearance > Customize fonts
+menu: Settings > Website content > Customise fonts
 default: Standard Times, Serif Times, Sans-serif Helvetica, Fixed-width Menlo, Mathematical STIX Two Math
 pref: webkit.webprefs.fonts.standard.Zyyy | string | Times | the standard font
 pref: webkit.webprefs.fonts.serif.Zyyy | string | Times | the serif font
@@ -23,9 +23,8 @@ Picks the fonts web pages use when they don't choose their own. You can set a di
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Appearance**, click **Customize fonts**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Website content** in the sidebar.
+2. Click **Customise fonts**.
 4. Choose a font under **Standard font**, **Serif font**, **Sans-serif font**, **Fixed-width font** or **Mathematical font**. Each shows a sample line as you change it.
 
 ## Good to know

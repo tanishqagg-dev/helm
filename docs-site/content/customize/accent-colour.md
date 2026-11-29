@@ -5,7 +5,7 @@ synonyms: graphite, default colour, grey blue, gradient window, arc gradient, ac
 origin: helm
 status: shipped
 path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > Accent colour
+menu: Settings > Look > Colour > Accent colour
 default: Graphite, with the Tonal colour style
 pref: browser.theme.user_color2 | integer | 0 | The colour as a signed 32-bit ARGB number, for example -10788240 for Graphite (#5B6270). New profiles start with Graphite. 0 means no accent (Ink).
 related: colour-style, grayscale, light-and-dark, themes, customize-helm
@@ -22,8 +22,8 @@ Pick a colour and Helm recolours its tabs, toolbar, menus and its own pages to m
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
-2. Under **Make Helm yours**, next to **Accent colour**, click a swatch: **Graphite (default)**, **Violet**, **Signal**, **Rose**, **Ember**, **Sun**, **Mint**, **Ocean**, **Slate** or **Ink**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Look** in the sidebar.
+2. Under **Colour**, next to **Accent colour**, click a swatch: **Graphite (default)**, **Violet**, **Signal**, **Rose**, **Ember**, **Sun**, **Mint**, **Ocean**, **Slate** or **Ink**.
 3. For any other colour, click **Custom colour** and pick one.
 
 The name of the colour you're using shows under **Accent colour**.
@@ -32,6 +32,7 @@ The name of the colour you're using shows under **Accent colour**.
 
 - With any colour but **Ink**, including the default Graphite, the window is one soft gradient of it, warmer at the top and cooler at the bottom. **Ink** and image themes keep a flat window. **Tint** sets how strong it is. See [[tint]].
 - Picking a colour turns **Grayscale** off so the colour shows. Picking **Ink** turns it on. See [[grayscale]].
-- **Reset appearance** at the bottom of **Make Helm yours** puts Graphite back, with **Undo** for 10 seconds. See [[customize-helm]].
+- **Reset** at the bottom of **Look** puts Graphite back, with **Undo** for 10 seconds. See [[customize-helm]].
+- To let each site set the colour, see [[colour-from-the-page]]. To pick every colour yourself, see [[custom-colours]].
 - **Colour style** sets how strongly the colour tints Helm. See [[colour-style]].
 - Websites keep their own colours.

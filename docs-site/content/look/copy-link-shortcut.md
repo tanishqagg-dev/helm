@@ -3,8 +3,8 @@ title: Copy the page link with ⌘⇧C
 synonyms: copy url shortcut, copy link shortcut, copy page address, cmd shift c, command shift c, copy current url, share link, inspect element shortcut, cmd shift c opens devtools
 origin: helium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Behavior > Enable quick page link copying with ⌘+Shift+C
+path: helm://settings/keyboard
+menu: Settings > Keyboard & commands > Keyboard shortcuts > ⇧⌘C copies the page address
 default: On
 pref: helium.settings.a11y.copy_page_url_shortcut | boolean | true | true makes ⌘⇧C copy the page's address; false makes it open Inspect element
 related: keyboard-shortcuts, address-bar-url
@@ -20,9 +20,8 @@ source: chrome/browser/ui/cocoa/main_menu_builder.mm:198
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Behavior**, turn **Enable quick page link copying with ⌘+Shift+C** on or off.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Keyboard & commands** in the sidebar.
+2. Under **Keyboard shortcuts**, turn **⇧⌘C copies the page address** on or off.
 
 ## Good to know
 

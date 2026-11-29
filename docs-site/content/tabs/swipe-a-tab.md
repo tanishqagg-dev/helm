@@ -4,8 +4,8 @@ kind: setting
 synonyms: swipe to close, swipe to archive, swipe to pin, trackpad swipe tab, two finger swipe
 origin: helm
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > Swipe a tab to
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Tab behaviour > Swipe a tab to
 default: Close it
 pref: helium.helm.look.swipe_action | integer | 0 | 0 = close, 1 = archive, 2 = pin
 related: vertical-tabs, archive-unused-tabs, pinned-tabs
@@ -18,8 +18,8 @@ In the sidebar, swipe left on a tab with two fingers to act on it. Choose what t
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
-2. Under **Make Helm yours**, next to **Swipe a tab to**, pick **Close it**, **Archive it** or **Pin it**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Tab behaviour**, next to **Swipe a tab to**, pick **Close it**, **Archive it** or **Pin it**.
 
 ## Good to know
 

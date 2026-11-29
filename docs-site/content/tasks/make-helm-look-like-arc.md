@@ -5,7 +5,7 @@ synonyms: arc browser, arc style, like arc, sidebar browser, address bar in the 
 origin: helm
 status: shipped
 path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Layout
+menu: Settings > Sidebar & tabs > Layout
 default: Already on: vertical tabs, the toolbar in the sidebar, the Graphite colour
 related: vertical-tabs, compact-sidebar, frameless-mode, more-room-for-pages
 order: 2
@@ -17,11 +17,11 @@ Arc keeps the tabs, the address bar and the buttons in one sidebar and gives the
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> to open **Settings**.
-2. Click **Appearance and behavior**.
-3. Under **Browser layout**, pick **Vertical** (Helm's default).
-4. Under **Make Helm yours**, check that **Toolbar in the sidebar** is on (it is by default). The address bar and buttons sit in the sidebar, and pages use the full height of the window.
-5. For even less, turn on **Frameless mode**: the sidebar hides until you move the pointer to the edge of the window.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Layout**, next to **Tabs**, pick **In the sidebar** (Helm's default).
+3. Check that **Toolbar in the sidebar** is on (it is by default). The address bar and buttons sit in the sidebar, and pages use the full height of the window.
+4. For even less, under **Showing and hiding**, turn on **Hide the sidebar and toolbar until you need them**: the sidebar hides until you move the pointer to the edge of the window.
+5. For Arc's look in one step, try the **Colourful** preset in **Look**. See [[presets]].
 
 ## Good to know
 

@@ -3,8 +3,8 @@ title: Page zoom
 synonyms: zoom in, zoom out, make everything bigger, make pages bigger, default zoom, zoom level, page too small, page too big, reset zoom, actual size, magnifier icon, zoom indicator, cmd plus, cmd minus, scale pages
 origin: chromium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Appearance > Page zoom
+path: helm://settings/websiteContent
+menu: Settings > Website content > Page zoom
 default: 100%
 pref: helium.browser.show_zoom_indicator | boolean | true | true shows a zoom icon in the address bar when a page isn't at the default zoom
 related: font-size, fonts, address-bar-options
@@ -22,9 +22,8 @@ Makes everything on web pages bigger or smaller, including text, pictures and la
 
 ## Set the zoom for every site
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Appearance**, next to **Page zoom**, pick a size from 25% to 500%.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Website content** in the sidebar.
+2. Next to **Page zoom**, pick a size from 25% to 500%.
 
 ## Zoom the page you're on
 

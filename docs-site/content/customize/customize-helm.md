@@ -1,82 +1,38 @@
 ---
-title: Make Helm yours
+title: Helm's look settings
 kind: setting
-synonyms: reset appearance, reset look, reset colours, customize helm, customise helm, personalise, personalize, look and feel, style helm, helm look settings, appearance settings, make helm mine
+synonyms: make helm yours, customize helm, customise helm, look, appearance, personalise, personalize, look and feel, style helm, reset appearance, reset look, reset colours, where are the look settings
 origin: helm
 status: shipped
 path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours
-default: System mode, Graphite accent (Tonal), Grayscale off, Round corners, every toolbar button shown, Glow icon, command bar and new tab card on
-related: light-and-dark, accent-colour, colour-style, grayscale, corner-style, toolbar-buttons, app-icon
+menu: Settings > Look
+default: Graphite, System mode, Round corners, 100% size, Glow icon
+related: presets, accent-colour, sidebar-material, corner-style, vertical-tabs, toolbar-buttons, motion
 order: 0
-source: patches/helm/look/make-helm-yours.patch
-source: patches/helm/look/colour-by-default.patch
-source: patches/helm/command/new-tab-card.patch
-source: patches/helm/look/council-round4-prefs.patch
-source: patches/helm/look/graphite-default.patch
-source: chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
-source: patches/helm/ntp/ntp-council-round2.patch
+source: patches/helm/settings/one-page-per-topic.patch
 source: patches/helm/look/apple-native-presets-toolbar.patch
-source: patches/helm/look/track3-prefs.patch
-source: patches/helm/keyboard/every-command-sets-import.patch
+source: patches/helm/ntp/ntp-council-round2.patch
 ---
 
-**Make Helm yours** is the first card in **Appearance and behavior**. The **⋮** menu's **Appearance…** opens it too. It holds Helm's look in one place: light or dark, the accent colour, corners, toolbar buttons and the app icon, plus switches for the command bar and the new tab search card.
+Helm's own look settings are spread over a few pages in Settings, one per topic. **Look** holds colour, material, shape and the app icon. The **⋮** menu's **Appearance…** opens it.
 
-## Steps
+## Where everything is
 
-1. Press <kbd>⌘,</kbd> to open **Settings**.
-2. Click **Appearance and behavior**. **Make Helm yours** is at the top.
-3. Change any row. Everything except **Corners** applies at once.
-
-## What's on it
-
-| Row | Choices | Page |
+| Settings page | Sections | Pages here |
 |---|---|---|
-| **Presets** | Helm, Colourful, Classic, Focus, Dense, Apple native, and your own | [[presets]] |
-| **Style** | Helm, Apple native | [[apple-native-style]] |
-| **Mode** | System, Light, Dark | [[light-and-dark]] |
-| **Accent colour** | Graphite (default), Violet, Signal, Rose, Ember, Sun, Mint, Ocean, Slate, Ink, or **Custom colour**. The current colour's name shows underneath. | [[accent-colour]] |
-| **Colour style** | Tonal, Neutral, Vibrant, Expressive | [[colour-style]] |
-| **Grayscale** | On or off | [[grayscale]] |
-| **Controls and selection** | Your colour, macOS accent | [[controls-accent]] |
-| **Tint** | Soft, Standard, Rich | [[tint]] |
-| **Sidebar material** | Gradient, Solid, System material | [[sidebar-material]] |
-| **Icons** | Helm, SF Symbols | [[icons]] |
-| **Density** | Compact, Standard, Spacious, System | [[tab-density]] |
-| **Tab titles** | 1 line, 2 lines | [[tab-titles]] |
-| **Size** | 100%, 110%, 125% | [[ui-size]] |
-| **Increase contrast** | On or off | [[increase-contrast]] |
-| **Corners** | Sharp, Standard, Round | [[corner-style]] |
-| **Page frame** | Inset card, Edge to edge | [[rounder-corners]] |
-| **Address ring** | Fluid, Accent, System | [[address-ring]] |
-| **Address field** | Site, Full address, Full on hover | [[address-field-display]] |
-| **Close buttons** | Hover, Selected, Always | [[close-buttons]] |
-| **Motion** | System, Subtle, Off | [[motion]] |
-| **Motion character** | Snappy, Balanced, Bouncy, System | [[motion-character]] |
-| **Effects** | A switch for each animation | [[effects]] |
-| **Sidebar collapse** | Slide, Fade, Instant | [[sidebar-collapse-style]] |
-| **Favourites** | Grid, Strip, Hidden | [[favourites-layout]] |
-| **Sidebar** | Left, Right | [[vertical-tabs-on-right]] |
-| **Sidebar in full screen** | As in the window, Hidden, Shown | [[fullscreen-sidebar]] |
-| **Toolbar in the sidebar** | On or off (vertical tabs) | [[compact-sidebar]] |
-| **Peek at the sidebar from the edge** | On or off | [[edge-peek]] |
-| **New Tab row in the sidebar** | On or off | [[new-tab-row]] |
-| **New tabs open** | At the top, At the bottom, Next to this tab | [[new-tab-position]] |
-| **After closing a tab, go to** | Last used, The one below, The one above | [[after-closing-a-tab]] |
-| **Archive unused tabs** | Never, 12 hours, 1 day, 1 week | [[archive-unused-tabs]] |
-| **Swipe a tab to** | Close it, Archive it, Pin it | [[swipe-a-tab]] |
-| **Mac menu wording** | On or off | [[mac-menu-wording]] |
-| **Toolbar** | Show, hide and reorder buttons | [[toolbar-buttons]] |
-| **Command bar** | On or off (<kbd>⌘E</kbd>) | [[command-bar]] |
-| **New tabs open as a search card** | On or off (<kbd>⌘T</kbd>) | [[new-tab-search-card]] |
-| **App icon** | Glow, Midnight, Paper, Ember, Ocean, Mono | [[app-icon]] |
+| **Look** | Presets, Colour, Material, Shape, App icon, Reset | [[presets]], [[accent-colour]], [[light-and-dark]], [[colour-style]], [[controls-accent]], [[tint]], [[grayscale]], [[colour-from-the-page]], [[custom-colours]], [[sidebar-material]], [[corner-style]], [[ui-size]], [[icons]], [[app-icon]] |
+| **Sidebar & tabs** | Layout, Tab rows, Tab behaviour, Showing and hiding | [[browser-layouts]], [[vertical-tabs-on-right]], [[compact-sidebar]], [[tabs-along-the-bottom]], [[sidebar-and-tab-width]], [[tab-density]], [[tab-titles]], [[close-buttons]], [[favourites-layout]], [[new-tab-row]], [[new-tab-position]], [[after-closing-a-tab]], [[swipe-a-tab]], [[archive-unused-tabs]], [[fullscreen-sidebar]], [[rounder-corners]], [[side-panel-position]], [[edge-peek]], [[frameless-mode]], [[tab-hover-previews]] |
+| **Toolbar & address** | Toolbar, Address field, Command bar and new tabs, Bookmarks bar | [[toolbar-buttons]], [[button-labels]], [[address-field-display]], [[address-ring]], [[address-bar-options]], [[address-bar-url]], [[command-bar]], [[new-tab-search-card]], [[bookmarks-bar]] |
+| **Motion** | Motion, Effects | [[motion]], [[motion-character]], [[sidebar-collapse-style]], [[effects]] |
+| **New tab page** | New tab page | [[new-tab-background]], [[new-tab-page]] |
+| **Keyboard & commands** | Keyboard shortcuts, Menus | [[change-keyboard-shortcuts]], [[copy-link-shortcut]], [[save-page]], [[shift-right-click]], [[mac-menu-wording]] |
+| **Website content** | Font size, fonts, page zoom | [[font-size]], [[fonts]], [[page-zoom]] |
 
-Settings changed since you applied a preset show a dot. See [[presets]].
+**Increase contrast** is on the **Accessibility** page. See [[increase-contrast]].
 
-## Reset appearance
+## Reset
 
-At the bottom of **Make Helm yours**, **Reset appearance** puts Helm's look back to its defaults:
+At the bottom of **Look**, **Reset** puts Helm's look back to its defaults:
 
 - **Colour:** Graphite, Tonal, Grayscale off, System mode, Controls and selection, Tint, Sidebar material.
 - **Shape and size:** Corners, Page frame, Density, Tab titles, Size, Increase contrast, Icons, Address field.
@@ -94,6 +50,7 @@ It leaves these alone:
 
 It doesn't touch the new tab page, which has its own **Reset new tab page** in its **Customise** panel. See [[new-tab-page]].
 
-## Still to come
+## Good to know
 
-Tab and address bar styles are planned. See [[tab-style]] and [[address-bar-style]].
+- Each setting has exactly one row in Settings now. Older Chromium and Helium rows that did the same thing are gone.
+- Settings reopens on the page you used last.

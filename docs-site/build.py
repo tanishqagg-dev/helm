@@ -806,6 +806,16 @@ def tree_routes():
             elif parent in vars_:
                 vars_[name] = vars_[parent].rstrip("/") + "/" + path
     paths.update(vars_.values())
+    # Helm's patches can add or remove routes before the dev tree catches up.
+    for patch in sorted((HELM / "patches" / "helm").glob("**/*.patch")):
+        for line in patch.read_text(errors="replace").splitlines():
+            m = re.search(r"create(?:Section|Child)\(\s*'(/[^']+)'", line)
+            if not m:
+                continue
+            if line.startswith("+") and not line.startswith("+++"):
+                paths.add(m.group(1))
+            elif line.startswith("-") and not line.startswith("---"):
+                paths.discard(m.group(1))
     return paths
 
 

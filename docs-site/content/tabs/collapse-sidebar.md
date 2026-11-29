@@ -3,8 +3,8 @@ title: Collapse the sidebar
 synonyms: hide sidebar, hide tabs, shrink sidebar, minimize sidebar, icons only, collapse tabs, expand tabs, toggle sidebar, cmd s, command s, sidebar toggle shortcut, narrow sidebar, show sidebar again
 origin: helium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Behavior > Use ⌘+S to toggle vertical tabs in Vertical layout
+path: helm://settings/keyboard
+menu: Settings > Keyboard & commands > Keyboard shortcuts > ⌘S shows or hides the sidebar
 default: On. ⌘S collapses and expands the sidebar, and the toolbar has a Collapse Tabs button.
 pref: helium.settings.behavior.vertical_collapse_shortcut | boolean | true | true makes ⌘S collapse and expand the sidebar in the Vertical layout
 pref: helium.browser.show_vertical_tabs_collapse_button | boolean | true | true shows the Collapse Tabs button in the toolbar
@@ -29,9 +29,8 @@ Shrinks the tab sidebar to a narrow strip that shows only each tab's icon, so pa
 
 ## Turn off the ⌘S shortcut
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Behavior**, turn off **Use ⌘+S to toggle vertical tabs in Vertical layout**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Keyboard & commands** in the sidebar.
+2. Under **Keyboard shortcuts**, turn off **⌘S shows or hides the sidebar**.
 
 With the switch off, or in any layout other than Vertical, <kbd>⌘S</kbd> saves the page as it does in Chrome.
 

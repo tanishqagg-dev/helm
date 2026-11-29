@@ -4,8 +4,8 @@ kind: setting
 synonyms: close button, x on tabs, show close button, hide close button, close button always, tab x, close tab button
 origin: helm
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > Close buttons
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Tab rows > Close buttons
 default: Hover
 pref: helium.helm.look.close_buttons | integer | 0 | 0 = Hover (on the tab under the pointer and the selected tab), 1 = Selected (only the selected tab), 2 = Always
 related: vertical-tabs, customize-helm
@@ -18,8 +18,8 @@ Chooses when tabs show their close button: **Hover** (on the tab you point at, a
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
-2. Under **Make Helm yours**, next to **Close buttons**, click **Hover**, **Selected** or **Always**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Tab rows**, next to **Close buttons**, click **Hover**, **Selected** or **Always**.
 
 ## Good to know
 

@@ -4,8 +4,8 @@ kind: task
 synonyms: save page, save as, save web page, save html, download page, cmd s, command s, cmd s hides tabs, cmd s collapses sidebar, cmd s doesn't save, save page shortcut
 origin: helium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Behavior > Use ⌘+S to toggle vertical tabs in Vertical layout
+path: helm://settings/keyboard
+menu: Settings > Keyboard & commands > Keyboard shortcuts > ⌘S shows or hides the sidebar
 default: On, so ⌘S collapses and expands the tab sidebar instead of saving
 helm: Helm starts in the Vertical layout, so ⌘S toggles the sidebar from the first launch. In Chrome, ⌘S always saves the page.
 pref: helium.settings.behavior.vertical_collapse_shortcut | boolean | true | true makes ⌘S collapse and expand the sidebar in the Vertical layout; false makes it save the page
@@ -30,16 +30,15 @@ In Helm, ⌘S collapses and expands the tab sidebar instead of saving the page. 
 
 ## Make ⌘S save again
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Behavior**, turn off **Use ⌘+S to toggle vertical tabs in Vertical layout**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Keyboard & commands** in the sidebar.
+2. Under **Keyboard shortcuts**, turn off **⌘S shows or hides the sidebar**.
 
 <kbd>⌘S</kbd> now saves the page. To collapse the sidebar, use the toolbar button instead. See [[collapse-sidebar]].
 
 ## Keep ⌘S for the sidebar and save with other keys
 
 1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **System**, then **Keyboard shortcuts**.
+2. Click **Keyboard & commands**, then **Shortcuts**.
 3. Find **Save page as** and click **Add**.
 4. Press the keys you want, such as <kbd>⌘⇧S</kbd>, then click **Save**.
 

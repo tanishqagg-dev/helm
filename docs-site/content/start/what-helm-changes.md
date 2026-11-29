@@ -22,7 +22,7 @@ Helm is Chromium with Helium's changes on top, plus Helm's own. This page lists 
 | With a colour picked, the window is a soft gradient of it. | [[accent-colour]] |
 | Helm starts in Graphite, a cool grey-blue, as a soft Tonal theme. Helium starts in plain grey. | [[accent-colour]] |
 | <kbd>⌘T</kbd> opens a search card over the page, like Arc. | [[new-tab-search-card]] |
-| **Make Helm yours** in Settings: mode, accent colour, tint, density, corners, address ring, close buttons, motion, favourites, sidebar side, toolbar buttons and the app icon in one card. | [[customize-helm]] |
+| Settings has a page per topic for Helm's look: Look, Sidebar & tabs, Toolbar & address, Motion, New tab page, Keyboard & commands, Website content. | [[customize-helm]] |
 | Six app icons to pick from. | [[app-icon]] |
 | Rounder chrome: a pill address bar, bigger corners on tabs, menus and dialogs. Pick Round, Standard or Sharp. | [[rounder-corners]] |
 | The address bar gets a ring in your accent colour when you click in. | [[address-ring]] |

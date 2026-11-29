@@ -81,7 +81,7 @@ To switch to Chrome's, Safari's or Arc's keys in one step, see [[shortcut-sets]]
 ⇧⌦ | Remove a suggestion from the address bar list | - | Highlight the suggestion first. On a laptop, press <kbd>⇧ fn ⌫</kbd>.
 esc | Close the address bar suggestions | - | Press it again to put the page's address back.
 ⌘V | Search with an image you copied | Edit > Paste | Helm only. Paste into the address bar when the clipboard holds an image and no text. Uses your search engine's image search, or Google Lens. See [[image-search-google-lens]].
-⌘⇧C | Copy the page's URL | - | Helium only. Edit > Copy URL does the same. Turn off **Enable quick page link copying with ⌘+Shift+C** in Settings > Appearance and behavior > Behavior and ⌘⇧C inspects an element instead, as in Chrome.
+⌘⇧C | Copy the page's URL | - | Helium only. Edit > Copy URL does the same. Turn off **⇧⌘C copies the page address** in Settings > Keyboard & commands > Keyboard shortcuts.
 ```
 
 ### Web page
@@ -182,7 +182,7 @@ Undo, Redo, Cut, Copy, Paste and Select All use the usual Mac keys: <kbd>⌘Z</k
 | <kbd>⌘⌥</kbd> and click a link | Opens it beside the current tab in split view. |
 | <kbd>⇧</kbd> and click a link | Opens it in a new window. |
 | <kbd>⌥</kbd> and click a link | Downloads it. |
-| <kbd>⇧</kbd> and right-click | Shows Helm's own menu on sites that replace the right-click menu. Helium only. Turn it off with **Force context menu with Shift+Right Click** in Settings > Appearance and behavior > Behavior. |
+| <kbd>⇧</kbd> and right-click | Shows Helm's own menu on sites that replace the right-click menu. Helium only. Turn it off with **⇧ right-click shows Helm's menu on any page** in Settings > Keyboard & commands. |
 
 ## Good to know
 

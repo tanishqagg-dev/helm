@@ -3,8 +3,8 @@ title: Tab hover previews
 synonyms: tab preview, hover card, tab thumbnail, preview image on hover, tab memory usage, how much memory a tab uses, turn off tab previews, hide tab preview, ram per tab
 origin: chromium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Appearance > Tab hover preview card
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Showing and hiding > Page previews on tab hover
 default: Preview images on, memory usage off
 pref: browser.hovercard.image_previews_enabled | boolean | true | true shows a picture of the page in the card
 pref: browser.hovercard.memory_usage_enabled | boolean | false | true shows how much memory the tab uses
@@ -21,10 +21,8 @@ When you rest the pointer on a tab, a card shows the page's title and site. It c
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Appearance**, find **Tab hover preview card**.
-4. Turn **Show tab preview images** and **Show tab memory usage** on or off.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Showing and hiding**, turn **Page previews on tab hover** and **Memory use on tab hover** on or off.
 
 ## Good to know
 

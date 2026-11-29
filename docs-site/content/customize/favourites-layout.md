@@ -4,8 +4,8 @@ kind: setting
 synonyms: favourites, favorites, pinned tiles, favourites grid, favourites strip, hide favourites, hide pinned tabs, pinned sites at the top
 origin: helm
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > Favourites
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Tab rows > Favourites
 default: Grid
 pref: helium.helm.look.favourites | integer | 0 | 0 = Grid, 1 = Strip, 2 = Hidden
 related: pinned-tabs, vertical-tabs, customize-helm
@@ -17,8 +17,8 @@ Chooses how your pinned sites show at the top of the sidebar: as a **Grid** of t
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
-2. Under **Make Helm yours**, next to **Favourites**, click **Grid**, **Strip** or **Hidden**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Tab rows**, next to **Favourites**, click **Grid**, **Strip** or **Hidden**.
 
 ## Good to know
 

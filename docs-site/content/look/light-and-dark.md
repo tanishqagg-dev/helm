@@ -4,7 +4,7 @@ synonyms: dark mode, night mode, dark theme, black theme, light mode, white them
 origin: chromium
 status: shipped
 path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Mode
+menu: Settings > Look > Colour > Mode
 default: System. Helm follows your Mac's light or dark setting.
 helm: Helm's dark mode uses its own ink colours, a deep blue-grey that lets the page stand out.
 pref: browser.theme.color_scheme2 | integer | 0 | 0 = follow macOS, 1 = Light, 2 = Dark
@@ -25,11 +25,8 @@ Makes Helm's tabs, toolbar, menus and its own pages light or dark. By default He
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Next to **Mode**, at the top of the page, click **Dark**, **Light** or **System**.
-
-You can also click the **⋮** menu and choose **Appearance…**, which opens the same settings.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Look** in the sidebar.
+2. Under **Colour**, next to **Mode**, click **System**, **Light** or **Dark**.
 
 ## Good to know
 

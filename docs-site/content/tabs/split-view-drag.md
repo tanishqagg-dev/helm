@@ -3,8 +3,8 @@ title: Split view by dragging a tab
 synonyms: split screen, side by side tabs, two tabs at once, drag tab to edge, split view, tile tabs, safari split view, stop split view when dragging, accidental split view, turn off split drag
 origin: chromium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Behavior > Allow split view drag-and-drop on left or right edge of window
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Tab behaviour > Drag a tab to a page's edge to split
 default: On
 pref: browser.split_view_drag_and_drop_enabled | boolean | true | true lets you drop a tab or link on the page's left or right edge to open a split view
 related: vertical-tabs, keyboard-shortcuts
@@ -20,9 +20,8 @@ Drag a tab or a link to the left or right edge of the page, and Helm shows it si
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Behavior**, turn **Allow split view drag-and-drop on left or right edge of window** on or off.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
+2. Under **Tab behaviour**, turn **Drag a tab to a page's edge to split** on or off.
 
 ## Good to know
 

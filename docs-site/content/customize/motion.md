@@ -4,8 +4,8 @@ kind: setting
 synonyms: animations, reduce motion, turn off animations, less animation, no animation, subtle motion, sliding highlights, calmer ui, motion sickness
 origin: helm
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > Motion
+path: helm://settings/motion
+menu: Settings > Motion > Motion
 default: System
 pref: helium.helm.look.motion | integer | 0 | 0 = System (full motion), 1 = Subtle (fades only, nothing slides), 2 = Off
 related: motion-character, effects, address-ring, accessibility, customize-helm
@@ -17,8 +17,8 @@ Sets how much Helm animates: **System**, **Subtle** or **Off**. It covers the si
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
-2. Under **Make Helm yours**, next to **Motion**, click **System**, **Subtle** or **Off**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Motion** in the sidebar.
+2. Under **Motion**, next to **Motion**, click **System**, **Subtle** or **Off**.
 
 ## What each one does
 

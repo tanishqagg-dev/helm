@@ -1,26 +1,27 @@
 ---
-title: Apple native style
+title: Apple native look
 kind: setting
 synonyms: apple native, mac native, look like a mac app, look like safari, native mac style, system look, sf symbols, macos style, style
 origin: helm
 status: shipped
 path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > Style
-default: Helm
-pref: helium.helm.look.style | integer | 0 | 0 = Helm, 1 = Apple native
+menu: Settings > Look > Presets > Apple native
+default: Off
+pref: helium.helm.look.style | integer | 0 | 0 = Helm, 1 = Apple native. Set by the Apple native preset.
 related: presets, sidebar-material, controls-accent, icons, mac-menu-wording, customize-helm
 order: 1
 source: patches/helm/look/apple-native-presets-toolbar.patch
+source: patches/helm/settings/one-page-per-topic.patch
 ---
 
-The **Style** row switches Helm between its own look and **Apple native**, which makes Helm look and behave like a built-in Mac app in one step.
+The **Apple native** preset makes Helm look and behave like a built-in Mac app in one step.
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
-2. Under **Make Helm yours**, next to **Style**, click **Helm** or **Apple native**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Look** in the sidebar.
+2. Under **Presets**, click **Apple native**, then **Keep**.
 
-## What Apple native changes
+## What it changes
 
 | Setting | Becomes |
 |---|---|
@@ -37,5 +38,4 @@ The **Style** row switches Helm between its own look and **Apple native**, which
 
 ## Good to know
 
-- Every setting it changes stays editable. Change one and the row says **Apple native (modified)**.
-- There's also an **Apple native** preset with the same values. See [[presets]].
+- There's no separate **Style** row any more. Apple native is a preset, and every setting it changes stays editable. See [[presets]].

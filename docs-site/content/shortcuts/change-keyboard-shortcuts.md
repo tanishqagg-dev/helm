@@ -3,8 +3,8 @@ title: Change keyboard shortcuts
 synonyms: customize shortcuts, custom shortcuts, rebind keys, remap keys, reassign shortcut, edit shortcuts, set a shortcut, add a shortcut, remove a shortcut, reset shortcuts, custom hotkeys, keybindings, keymap
 origin: helium
 status: shipped
-path: helm://settings/system/shortcuts
-menu: Settings > System > Keyboard shortcuts
+path: helm://settings/keyboard/shortcuts
+menu: Settings > Keyboard & commands > Shortcuts
 default: Helm's standard shortcuts, with nothing changed
 helm: Same as Helium. Chrome has no page for this.
 pref: helium.browser.custom_accelerators | dictionary | {} | Only what you changed: for each command, the keys you added and the keys you removed
@@ -28,13 +28,12 @@ Give Helm's commands your own keys, take keys away, or put the defaults back. Mo
 
 ## Steps
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **System**.
-3. Click **Keyboard shortcuts**.
-4. Find the command. Type part of its name in **Search shortcuts** to filter the list.
-5. Click **Add** next to it.
-6. Press the keys you want.
-7. Click **Save**, or press <kbd>⏎</kbd>.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Keyboard & commands** in the sidebar.
+2. Click **Shortcuts**.
+3. Find the command. Type part of its name in **Search shortcuts** to filter the list.
+4. Click **Add** next to it.
+5. Press the keys you want.
+6. Click **Save**, or press <kbd>⏎</kbd>.
 
 The new keys work right away. If the command is a menu bar item that already had a shortcut, the menu shows your new keys next to it.
 

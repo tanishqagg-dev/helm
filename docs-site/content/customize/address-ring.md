@@ -4,8 +4,8 @@ kind: setting
 synonyms: address bar ring, fluid ring, focus ring, glowing address bar, address bar outline, turn off the ring, plain focus ring, system focus colour, accent ring
 origin: helm
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Make Helm yours > Address ring
+path: helm://settings/toolbarAndAddress
+menu: Settings > Toolbar & address > Address field > Address ring
 default: Fluid
 pref: helium.helm.look.address_ring | integer | 0 | 0 = Fluid (accent ring with a short sweep as you click in), 1 = Accent (the same ring, no sweep), 2 = System (macOS's focus colour)
 related: address-bar-options, accent-colour, customize-helm
@@ -18,8 +18,8 @@ Chooses the ring round the address field while you type: **Fluid**, **Accent** o
 
 ## Steps
 
-1. Press <kbd>⌘,</kbd> and click **Appearance and behavior**.
-2. Under **Make Helm yours**, next to **Address ring**, click **Fluid**, **Accent** or **System**.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Toolbar & address** in the sidebar.
+2. Under **Address field**, next to **Address ring**, click **Fluid**, **Accent** or **System**.
 
 ## What each one does
 

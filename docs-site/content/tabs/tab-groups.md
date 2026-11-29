@@ -4,8 +4,8 @@ kind: feature
 synonyms: folders, tab folders, group tabs into folders, group tabs, tab folders, organize tabs, arc spaces, safari tab groups, saved tab groups, tab groups in bookmarks bar, stop pinning tab groups, hide tab groups bookmarks bar, ungroup
 origin: chromium
 status: shipped
-path: helm://settings/appearance
-menu: Settings > Appearance and behavior > Appearance > Show tab groups in bookmarks bar
+path: helm://settings/sidebarAndTabs
+menu: Settings > Sidebar & tabs > Tab behaviour > Pin new tab groups
 default: Groups show in the bookmarks bar, and new groups are pinned there.
 pref: bookmark_bar.show_tab_groups | boolean | true | true shows saved tab groups in the bookmarks bar
 pref: auto_pin_new_tab_groups | boolean | true | true pins each new tab group to the bookmarks bar
@@ -31,10 +31,9 @@ To take a tab out, right-click it and click **Remove From Group**. **Tabs** > **
 
 ## Stop groups from showing in the bookmarks bar
 
-1. Open **Settings** with <kbd>⌘,</kbd>.
-2. Click **Appearance and behavior**.
-3. Under **Appearance**, turn off **Show tab groups in bookmarks bar**.
-4. Under **Behavior**, turn off **Automatically pin new tab groups to the bookmarks bar** if you don't want new groups added there.
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Toolbar & address** in the sidebar.
+2. Under **Bookmarks bar**, turn off **Tab groups in the bookmarks bar**.
+3. To stop new groups being pinned there, click **Sidebar & tabs** and, under **Tab behaviour**, turn off **Pin new tab groups**.
 
 ## Good to know
 
