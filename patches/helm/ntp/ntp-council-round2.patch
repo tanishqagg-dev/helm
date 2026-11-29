@@ -1,0 +1,112 @@
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h"
+ 
+ #include <algorithm>
++#include <set>
+ #include <string_view>
+ #include <vector>
+ #include <utility>
+@@ -68,6 +69,9 @@
+     // Setup's "glow" switch: off means the Plain background until the page's
+     // own Background setting says otherwise.
+     {"helium.helm.look.ntp_glow", base::Value::Type::BOOLEAN, false},
++    // Ink (grayscale): the glow and Plain go neutral. The theme's primary
++    // colour keeps the seed's hue even then.
++    {"browser.theme.is_grayscale2", base::Value::Type::BOOLEAN, false},
+ };
+ 
+ const HelmNtpPref* FindPref(std::string_view name) {
+@@ -488,6 +492,9 @@
+   base::ListValue list;
+   if (sessions::TabRestoreService* service =
+           TabRestoreServiceFactory::GetForProfile(profile_)) {
++    // Real pages only (no helm://, chrome-extension:// and the like), each
++    // address once, then the cap.
++    std::set<std::string> seen;
+     for (const auto& entry : service->entries()) {
+       if (list.size() >= 5) {
+         break;
+@@ -513,6 +520,10 @@
+         continue;
+       }
+       const auto& nav = tab->navigations[tab->normalized_navigation_index()];
++      const GURL& page = nav.virtual_url();
++      if (!page.SchemeIsHTTPOrHTTPS() || !seen.insert(page.spec()).second) {
++        continue;
++      }
+       list.Append(base::DictValue()
+                       .Set("id", entry->id.id())
+                       .Set("url", nav.virtual_url().spec())
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -88,7 +88,53 @@
+       appIconPref_: {type: Object},
+       cornerStyleAtStart_: {type: Number},
+       lookValues_: {type: Object},
++      appearanceUndo_: {type: Object},
+     };
++  }
++
++  // "Reset appearance": Helm's own looks back to their defaults, separate
++  // from the new tab page's reset. Undo stays offered for 10 seconds.
++  protected accessor appearanceUndo_: Record<string, unknown>|null = null;
++  private appearanceUndoTimer_ = 0;
++  private static readonly APPEARANCE_DEFAULTS: Record<string, unknown> = {
++    [COLOR_SCHEME_PREF]: 0,
++    [USER_COLOR_PREF]: hexToPref('#5b6270'),
++    [COLOR_VARIANT_PREF]: 1,
++    [GRAYSCALE_PREF]: false,
++    [CORNER_STYLE_PREF]: 2,
++    [APP_ICON_PREF]: 'glow',
++    'helium.helm.look.tint': 1,
++    'helium.helm.look.density': 1,
++    'helium.helm.look.address_ring': 0,
++    'helium.helm.look.close_buttons': 0,
++    'helium.helm.look.motion': 0,
++    'helium.helm.look.favourites': 0,
++    'helium.browser.vertical_right_aligned': false,
++  };
++
++  protected onResetAppearanceClick_() {
++    const prefs = PrefService.getInstance();
++    const before: Record<string, unknown> = {};
++    for (const [key, value] of
++         Object.entries(SettingsHelmLookPageElement.APPEARANCE_DEFAULTS)) {
++      before[key] = prefs.getPref(key).value;
++      void prefs.setPrefValue(key, value);
++    }
++    this.appearanceUndo_ = before;
++    clearTimeout(this.appearanceUndoTimer_);
++    this.appearanceUndoTimer_ =
++        setTimeout(() => this.appearanceUndo_ = null, 10000);
++  }
++
++  protected onUndoAppearanceClick_() {
++    const before = this.appearanceUndo_;
++    if (!before) {
++      return;
++    }
++    for (const [key, value] of Object.entries(before)) {
++      void PrefService.getInstance().setPrefValue(key, value);
++    }
++    this.appearanceUndo_ = null;
+   }
+ 
+   // Current values of lookRows_ prefs, by pref name.
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -140,6 +140,12 @@
+       label="New tabs open as a search card"
+       sub-label="⌘T shows a search card over the page. Off, it opens a new tab page.">
+   </settings-toggle-button>
++  <div class="look-row">
++    <div class="look-label">Reset appearance<small>Colour, mode, corners and the sidebar's look go back to Helm's defaults. Your new tab page keeps its own reset.</small></div>
++    ${this.appearanceUndo_ ? html`
++      <cr-button @click="${this.onUndoAppearanceClick_}">Undo</cr-button>` : html`
++      <cr-button @click="${this.onResetAppearanceClick_}">Reset</cr-button>`}
++  </div>
+ </settings-section>
+ <!--_html_template_end_-->`;
+   // clang-format on

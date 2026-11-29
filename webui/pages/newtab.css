@@ -329,5 +329,22 @@ body[data-layout="minimal"] .logo, body[data-layout="minimal"] .tiles, body[data
 
 /* Results say what they do: Switch to tab, Open, Search. */
 .opt .s:empty { display: none; }
-.opt .tag { margin-left: auto; flex: none; padding-left: 12px; font-size: 12px; color: var(--faint); }
-.opt[aria-selected="true"] .tag { color: var(--dim); }
+.opt .tag { margin-left: auto; flex: none; padding-left: 12px; font-size: 12px; color: var(--text-2); opacity: .82; }
+.opt[aria-selected="true"] .tag { opacity: 1; }
+
+/* ---- UI council track 2, round 2 ---- */
+.photo-acts[hidden] { display: none; }
+/* Ink: no hue anywhere. */
+body.ink[data-bg="plain"] { --bg: #141417; }
+body.ink[data-scheme="light"][data-bg="plain"] { --bg: #f4f4f3; }
+body.ink .box { --ring: -webkit-focus-ring-color; }
+body.ink .send { background: var(--btn); }
+/* Customise pushes the page aside instead of covering the search field, and
+   its reset stays in reach at the bottom while the panel scrolls. */
+.page { transition: padding .45s var(--ease); }
+body.panel-on .page { padding-right: 376px; }
+body.panel-on .box { width: min(640px, calc(100vw - 440px)); }
+.panel { overscroll-behavior: contain; display: flex; flex-direction: column; }
+.panel .reset { position: sticky; bottom: 0; align-self: flex-start; margin-top: auto; flex: none;
+  box-shadow: 0 0 0 14px var(--panel); }
+.panel .reset::before { content: ""; position: absolute; left: -18px; right: -400px; top: -15px; height: 1px; background: var(--hair); }

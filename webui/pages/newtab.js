@@ -306,8 +306,8 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   const panel = $('#panel'), customizeBtn = $('.customize');
   // Customise and the search list never overlap: opening the panel closes the
   // suggestions and moves focus in; closing it returns focus to its button.
-  function openPanel() { closeSuggest(); syncPanel(); panel.inert = false; panel.classList.add('on'); panel.querySelector('[aria-checked="true"]')?.focus(); }
-  function closePanel() { if (!panel.classList.contains('on')) return; panel.classList.remove('on'); panel.inert = true; customizeBtn.focus(); }
+  function openPanel() { closeSuggest(); syncPanel(); panel.inert = false; panel.classList.add('on'); document.body.classList.add('panel-on'); panel.querySelector('[aria-checked="true"]')?.focus(); }
+  function closePanel() { if (!panel.classList.contains('on')) return; panel.classList.remove('on'); document.body.classList.remove('panel-on'); panel.inert = true; customizeBtn.focus(); }
   customizeBtn.addEventListener('click', () => panel.classList.contains('on') ? closePanel() : openPanel());
   panel.querySelector('[data-close]').addEventListener('click', closePanel);
   function syncPanel() {
@@ -377,6 +377,8 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     const matrix = document.getElementById('glow-tint-m');
     if (!m || !matrix) return;
     let [r, g, b] = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16) / 255);
+    // Ink: the theme's primary keeps the seed's hue, so go by the pref.
+    if (document.body.classList.contains('ink')) r = g = b = 1;
     const top = Math.max(r, g, b) || 1;
     [r, g, b] = [r, g, b].map(v => (v / top) * 1.12);
     const row = k => `${(k * 0.2126).toFixed(4)} ${(k * 0.7152).toFixed(4)} ${(k * 0.0722).toFixed(4)} 0 0`;
@@ -444,11 +446,13 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // Helm's own prefs in Customize: the app icon, and the compact sidebar when
   // tabs are vertical.
   const ICON_PREF = 'helium.helm.look.app_icon', COMPACT_PREF = 'helium.helm.look.compact', LAYOUT_PREF = 'helium.browser.layout';
-  const GLOW_PREF = 'helium.helm.look.ntp_glow';
+  const GLOW_PREF = 'helium.helm.look.ntp_glow', GRAY_PREF = 'browser.theme.is_grayscale2';
   const helm = { ready: false, icon: 'glow', vertical: false, compact: false };
   async function loadHelmPrefs() {
     try {
-      const prefs = await host.getPrefs([ICON_PREF, COMPACT_PREF, LAYOUT_PREF, GLOW_PREF]);
+      const prefs = await host.getPrefs([ICON_PREF, COMPACT_PREF, LAYOUT_PREF, GLOW_PREF, GRAY_PREF]);
+      document.body.classList.toggle('ink', prefs[GRAY_PREF] === true);
+      tintGlow();
       Object.assign(helm, { ready: true, icon: prefs[ICON_PREF] || 'glow', vertical: prefs[LAYOUT_PREF] === 2, compact: prefs[COMPACT_PREF] === true });
       // Glow turned off in setup (or by an agent) and no background picked
       // here yet: use Plain, and remember it so the next new tab paints it first.
@@ -566,30 +570,35 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
       opts = recent.slice(0, 5).map(r => ({ kind: 'recent', lead: ICON.clock, html: esc(r), value: r, removable: true }));
       foot = `<div class="foot"><span><kbd>${MOD} V</kbd>paste an image</span><span><kbd>Drop</kbd>files to search with them</span></div>`;
     } else {
-      // Open tabs come first, like the address bar; each row says what it does.
+      // The first row is what Enter does (open the address, or search), then
+      // your open tabs, then the rest. Each row says what it does.
+      const urlRow = { kind: 'url', lead: favicon(q), html: esc(q.replace(/^https?:\/\//, '')), tag: 'Open', value: q };
+      const imgs = atts.filter(a => a.kind === 'image').length;
+      const searchRow = { kind: 'search', lead: ICON.search, html: esc(q), sub: imgs ? 'Google Lens with your image' : `${esc(engineName)}`, tag: 'Search', value: q };
+      opts.push(looksLikeUrl(q) && !imgs ? urlRow : searchRow);
       const seenTabs = new Set();
       for (const t of openTabsList.filter(t => ((t.title || '').toLowerCase().includes(ql) || hostOf(t.url).includes(ql)) && !seenTabs.has(t.url) && seenTabs.add(t.url)).slice(0, 3))
         opts.push({ kind: 'tab', id: t.id, lead: favicon(t.url, t.title), html: boldMatch(t.title || hostOf(t.url), q), sub: esc(hostOf(t.url)), tag: 'Switch to tab', value: t.url });
+      if (looksLikeUrl(q) && !imgs) opts.push(searchRow);
       const n = calc(q);
       if (n !== null) opts.push({ kind: 'calc', lead: ICON.calc, html: `<b>${n.toLocaleString()}</b>`, sub: `${esc(q)} =`, tag: 'Copy', value: String(n) });
-      if (looksLikeUrl(q)) opts.push({ kind: 'url', lead: favicon(q), html: esc(q.replace(/^https?:\/\//, '')), tag: 'Open', value: q });
-      const imgs = atts.filter(a => a.kind === 'image').length;
-      opts.push({ kind: 'search', lead: ICON.search, html: esc(q), sub: imgs ? 'Google Lens with your image' : `${esc(engineName)}`, tag: 'Search', value: q });
       for (const r of recent) if (r.toLowerCase().startsWith(ql) && r.toLowerCase() !== ql)
         opts.push({ kind: 'recent', lead: ICON.clock, html: boldRest(r, q), tag: 'Search', value: r, removable: true });
       if (remote.q === q) {
         const shown = new Set([ql, ...recent.map(r => r.toLowerCase())]);
         for (const w of remote.words.slice(0, 4)) if (!shown.has(w.toLowerCase()) && shown.add(w.toLowerCase()))
-          opts.push({ kind: 'recent', lead: ICON.search, html: boldRest(w, q), tag: 'Search', value: w });
+          opts.push(looksLikeUrl(w)
+            ? { kind: 'url', lead: favicon(w), html: esc(w.replace(/^https?:\/\//, '')), tag: 'Open', value: w }
+            : { kind: 'recent', lead: ICON.search, html: boldRest(w, q), tag: 'Search', value: w });
         for (const h of remote.history.slice(0, 3))
           opts.push({ kind: 'history', lead: favicon(h.url, h.title), html: boldMatch(h.title || hostOf(h.url), q), sub: esc(hostOf(h.url)), tag: 'Open', value: h.url });
       }
       opts = opts.slice(0, 8);
     }
     if (!opts.length) return closeSuggest();
-    // Enter keeps doing what you typed: the first row that isn't an open tab.
+    // The highlighted row is what Enter does: the first one.
     const kept = opts.findIndex(o => o.value === keep);
-    sel = q ? (kept >= 0 ? kept : Math.max(0, opts.findIndex(o => o.kind !== 'tab'))) : -1;
+    sel = q ? (kept >= 0 ? kept : 0) : -1;
     suggest.innerHTML = head + opts.map((o, i) => `<div class="opt" role="option" id="opt-${i}" data-i="${i}" aria-selected="${i === sel}">
       <span class="lead">${o.lead}</span><span class="t">${o.html}</span>${o.sub ? `<span class="s">${o.sub}</span>` : '<span class="s"></span>'}
       ${o.tag ? `<span class="tag">${o.tag}</span>` : ''}${o.removable ? `<button type="button" class="rm" tabindex="-1" data-rm="${i}" aria-label="Remove ${esc(o.value)} from history">${ICON.x}</button>` : ''}</div>`).join('') + foot;
