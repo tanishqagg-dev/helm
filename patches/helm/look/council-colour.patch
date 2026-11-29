@@ -1025,14 +1025,17 @@
  #include "ui/views/view_class_properties.h"
  #include "ui/views/view_utils.h"
  #include "ui/views/widget/tooltip_manager.h"
-@@ -206,6 +220,70 @@
+@@ -205,6 +219,72 @@
+                              ActionItemEngagedIndicatorStyle::kUnderline)
  
  namespace {
- 
++
 +// Helm: the toolbar editor's item order (UI council track 3, L1).
 +constexpr char kHelmToolbarOrderPref[] = "helium.helm.look.toolbar_order";
 +// Helm: the Share button (UI council track 4, AN6).
 +constexpr char kHelmShareButtonPref[] = "helium.helm.look.share_button";
++// Helm: text beside the toolbar's icons (UI council track 5, V14).
++constexpr char kHelmButtonLabelsPref[] = "helium.helm.look.button_labels";
 +
 +// Helm: shows the macOS share picker for the page (UI council track 4,
 +// AN6). Its glyph is Apple's share symbol in every icon style; Chromium has
@@ -1092,11 +1095,10 @@
 +                 ->GetProfileAttributesStorage()
 +                 .GetNumberOfProfiles() > 1;
 +}
-+
+ 
  constexpr int kPreferredCompactWidth = 350;
  constexpr int kToolbarFlexOrderOffset = 1000;
- constexpr int kLocationBarFlexOrder = kToolbarFlexOrderOffset + 1;
-@@ -601,6 +679,23 @@
+@@ -601,6 +681,23 @@
    if (location_bar_view) {
      location_bar_view_ = AddChildView(std::move(location_bar_view));
      location_bar_ = location_bar_view_;
@@ -1120,12 +1122,13 @@
    } else {
      location_bar_ = toolbar_webview_->GetLocationBar();
    }
-@@ -868,6 +963,15 @@
+@@ -868,6 +965,16 @@
        base::BindRepeating(&ToolbarView::UpdateToolbarLayout,
                            base::Unretained(this)));
  
 +  helm_toolbar_order_registrar_.Init(prefs);
-+  for (const char* pref : {kHelmToolbarOrderPref, kHelmShareButtonPref}) {
++  for (const char* pref : {kHelmToolbarOrderPref, kHelmShareButtonPref,
++                           kHelmButtonLabelsPref}) {
 +    if (prefs->FindPreference(pref)) {
 +      helm_toolbar_order_registrar_.Add(
 +          pref, base::BindRepeating(&ToolbarView::UpdateToolbarLayout,
@@ -1136,7 +1139,7 @@
    show_avatar_button_.Init(
        prefs::kShowAvatarButton, prefs,
        base::BindRepeating(&ToolbarView::OnShowAvatarButtonChanged,
-@@ -878,7 +982,7 @@
+@@ -878,7 +985,7 @@
    if (browser_->GetProfile()->IsRegularProfile() &&
        !base::CommandLine::ForCurrentProcess()->HasSwitch(
            "show-avatar-button")) {
@@ -1145,7 +1148,7 @@
    }
  
    if (extensions_container_) {
-@@ -1438,6 +1542,7 @@
+@@ -1438,6 +1545,7 @@
    if (location_bar_) {
      location_bar_->Update(tab);
    }
@@ -1153,7 +1156,7 @@
  
    if (custom_tab_bar_) {
      custom_tab_bar_->UpdateContents();
-@@ -1792,10 +1897,19 @@
+@@ -1792,10 +1900,19 @@
  
    const bool compact_sidebar =
        display_mode_ == DisplayMode::kNormal && IsCompactSidebar();
@@ -1175,7 +1178,7 @@
          corners->SetPrimaryColor(CustomCornersBackground::FrameTheme());
        } else {
          corners->SetPrimaryColor(CustomCornersBackground::ToolbarTheme());
-@@ -1960,7 +2074,9 @@
+@@ -1960,7 +2077,9 @@
    }
    auto* vertical =
        tabs::VerticalTabStripStateController::From(browser_view_->browser());
@@ -1186,7 +1189,7 @@
  }
  
  
-@@ -2173,6 +2289,9 @@
+@@ -2173,6 +2292,9 @@
    }
  
    LayoutCommon();
@@ -1196,7 +1199,7 @@
  }
  
  void ToolbarView::LayoutCommon() {
-@@ -2422,6 +2541,157 @@
+@@ -2422,8 +2544,182 @@
            .WithOrder(kTabStripFlexOrder));
  
    InvalidateLayout();
@@ -1226,8 +1229,8 @@
 +  if (browser_view && browser_view->toolbar()) {
 +    browser_view->toolbar()->SetHelmScrolled(!at_top, /*animate=*/true);
 +  }
-+}
-+
+ }
+ 
 +void ToolbarView::SetHelmScrolled(bool scrolled, bool animate) {
 +  if (!helm_scroll_edge_) {
 +    return;
@@ -1285,6 +1288,29 @@
 +    helm_share_button_->SetVisible(
 +        prefs->FindPreference(kHelmShareButtonPref) &&
 +        prefs->GetBoolean(kHelmShareButtonPref));
++  }
++  // Look > Button labels: the buttons' names beside their icons. The menu
++  // and profile buttons keep their own text (update and sync chips).
++  const bool labels = prefs->FindPreference(kHelmButtonLabelsPref) &&
++                      prefs->GetInteger(kHelmButtonLabelsPref) != 0;
++  // Through LabelButton: ToolbarButton keeps SetText protected.
++  const std::pair<views::LabelButton*, const char16_t*> labelled[] = {
++      {back_.get(), u"Back"},
++      {forward_.get(), u"Forward"},
++      {reload_.get(), u"Reload"},
++      {home_.get(), u"Home"},
++      {split_tabs_.get(), u"Split"},
++      {helm_share_button_.get(), u"Share"},
++      {dynamic_new_tab_button_.get(), u"New Tab"},
++  };
++  for (const auto& [button, text] : labelled) {
++    if (button && button->GetText() != (labels ? text : u"")) {
++      button->SetText(labels ? text : u"");
++      // Icon first, then the name ("‹ Back"); toolbar buttons otherwise
++      // align right so chips grow leftward.
++      button->SetHorizontalAlignment(labels ? gfx::ALIGN_LEFT
++                                            : gfx::ALIGN_RIGHT);
++    }
 +  }
 +  if (!prefs->FindPreference(kHelmToolbarOrderPref)) {
 +    return;
@@ -1351,10 +1377,12 @@
 +  if (moved) {
 +    InvalidateLayout();
 +  }
- }
- 
++}
++
  void ToolbarView::UpdateToolbarLayout() {
-@@ -2441,6 +2711,7 @@
+   if (!location_bar_) {
+     return;
+@@ -2441,6 +2737,7 @@
        ReorderChildView(vertical_tabs_collapse_button_, target_index);
      }
    }
@@ -1362,7 +1390,7 @@
  
    const int location_bar_margin =
        GetLayoutConstant(LayoutConstant::kLocationBarMargin);
-@@ -2815,7 +3086,8 @@
+@@ -2815,7 +3112,8 @@
  }
  
  void ToolbarView::OnShowAvatarButtonChanged() {

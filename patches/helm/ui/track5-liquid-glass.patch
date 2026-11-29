@@ -470,3 +470,64 @@
 +
 +  AddHelmCustomColorMixer(provider);
  }
+--- a/chrome/browser/ui/views/bookmarks/bookmark_bar_view.h
++++ b/chrome/browser/ui/views/bookmarks/bookmark_bar_view.h
+@@ -24,6 +24,7 @@
+ #include "chrome/browser/ui/views/bookmarks/bookmark_menu_controller_observer.h"
+ #include "chrome/browser/ui/views/bookmarks/bookmark_menu_controller_views.h"
+ #include "components/bookmarks/browser/bookmark_node_data.h"
++#include "components/prefs/pref_change_registrar.h"
+ #include "ui/accessibility/ax_action_data.h"
+ #include "ui/base/metadata/metadata_header_macros.h"
+ #include "ui/base/mojom/menu_source_type.mojom-forward.h"
+@@ -487,6 +488,9 @@
+ 
+   const raw_ptr<BrowserWindowInterface> browser_;
+   raw_ptr<BrowserView> browser_view_;
++
++  // Helm: watches helium.helm.bookmarks.icons_only.
++  PrefChangeRegistrar helm_prefs_;
+   std::unique_ptr<BookmarkBarUIController> controller_;
+ 
+   // True if the owning browser is showing an infobar.
+--- a/chrome/browser/ui/views/bookmarks/bookmark_bar_view.cc
++++ b/chrome/browser/ui/views/bookmarks/bookmark_bar_view.cc
+@@ -409,6 +409,22 @@
+   if (controller_) {
+     controller_->Bind(this);
+   }
++
++  // Helm: icon-only links apply at once (UI council track 5, SO2).
++  PrefService* const prefs = browser_->GetProfile()->GetPrefs();
++  if (prefs->FindPreference("helium.helm.bookmarks.icons_only")) {
++    helm_prefs_.Init(prefs);
++    helm_prefs_.Add(
++        "helium.helm.bookmarks.icons_only",
++        base::BindRepeating(
++            [](BookmarkBarView* bar) {
++              if (bar->bookmark_service_ && bar->bookmark_service_->loaded()) {
++                bar->BookmarkParentFolderChildrenReordered(
++                    BookmarkParentFolder::BookmarkBarFolder());
++              }
++            },
++            base::Unretained(this)));
++  }
+ }
+ 
+ BookmarkBarView::~BookmarkBarView() {
+@@ -1706,7 +1722,14 @@
+ 
+ void BookmarkBarView::ConfigureButton(const BookmarkNode* node,
+                                       views::LabelButton* button) {
+-  button->SetText(node->GetTitle());
++  // Helm: icon-only links (UI council track 5, SO2). The name stays in the
++  // tooltip (hover and keyboard focus) and the accessible name.
++  constexpr char kHelmIconsOnlyPref[] = "helium.helm.bookmarks.icons_only";
++  const PrefService* const helm_prefs = browser_->GetProfile()->GetPrefs();
++  const bool icons_only = node->is_url() &&
++                          helm_prefs->FindPreference(kHelmIconsOnlyPref) &&
++                          helm_prefs->GetBoolean(kHelmIconsOnlyPref);
++  button->SetText(icons_only ? std::u16string() : node->GetTitle());
+   button->GetViewAccessibility().SetName(std::u16string(node->GetTitle()));
+   button->SetID(VIEW_ID_BOOKMARK_BAR_ELEMENT);
+   // We don't always have a color provider (ui tests, for example).
