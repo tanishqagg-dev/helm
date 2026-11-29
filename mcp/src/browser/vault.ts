@@ -9,7 +9,7 @@
 // dialog (HELM_MCP_LOGIN_APPROVAL=dialog, the default; "none" for tests).
 // HELM_MCP_KEYCHAIN points at another keychain file (tests use a throwaway one).
 import { execFile, execFileSync, spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, createHmac } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { dataDir } from '../util/paths.js'
@@ -17,7 +17,7 @@ import { ToolError } from '../util/errors.js'
 
 const SERVICE = 'Helm MCP'
 
-export interface VaultEntry { site: string; username: string; added: string }
+export interface VaultEntry { site: string; username: string; added: string; totp?: boolean }
 
 const indexFile = () => join(dataDir(), 'logins.json')
 const keychainArgs = () => (process.env.HELM_MCP_KEYCHAIN ? [process.env.HELM_MCP_KEYCHAIN] : [])
@@ -67,9 +67,75 @@ export async function agentToken(): Promise<string | null> {
   return token
 }
 
+// --- 2FA codes (TOTP) -----------------------------------------------------------
+
+interface TotpSpec { secret: string; digits: number; period: number; algorithm: 'SHA1' | 'SHA256' | 'SHA512' }
+
+/** Accepts a base32 secret or an otpauth://totp/… URI (what QR codes hold). */
+export function parseTotp(input: string): TotpSpec {
+  const t = input.trim()
+  if (/^otpauth:\/\//i.test(t)) {
+    const u = new URL(t)
+    if (u.host.toLowerCase() !== 'totp') throw new Error('Only time-based codes (otpauth://totp/…) are supported.')
+    const secret = u.searchParams.get('secret') ?? ''
+    const alg = (u.searchParams.get('algorithm') ?? 'SHA1').toUpperCase() as TotpSpec['algorithm']
+    return { secret: cleanB32(secret), digits: Number(u.searchParams.get('digits') ?? 6), period: Number(u.searchParams.get('period') ?? 30), algorithm: ['SHA1', 'SHA256', 'SHA512'].includes(alg) ? alg : 'SHA1' }
+  }
+  return { secret: cleanB32(t), digits: 6, period: 30, algorithm: 'SHA1' }
+}
+
+const cleanB32 = (s: string) => {
+  const c = s.replace(/[\s-]/g, '').toUpperCase().replace(/=+$/, '')
+  if (!c || /[^A-Z2-7]/.test(c)) throw new Error('That does not look like an authenticator secret (base32, letters A-Z and digits 2-7).')
+  return c
+}
+
+function base32(s: string): Buffer {
+  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+  let bits = 0, value = 0
+  const out: number[] = []
+  for (const ch of s) { value = (value << 5) | abc.indexOf(ch); bits += 5; if (bits >= 8) { out.push((value >>> (bits - 8)) & 255); bits -= 8 } }
+  return Buffer.from(out)
+}
+
+/** RFC 6238 time-based one-time password. */
+export function totpCode(spec: TotpSpec, time = Date.now()): string {
+  const counter = Math.floor(time / 1000 / spec.period)
+  const msg = Buffer.alloc(8)
+  msg.writeBigUInt64BE(BigInt(counter))
+  const h = createHmac(spec.algorithm.toLowerCase(), base32(spec.secret)).update(msg).digest()
+  const o = h[h.length - 1] & 15
+  const n = ((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]
+  return String(n % 10 ** spec.digits).padStart(spec.digits, '0')
+}
+
+/** Stores an authenticator secret next to a login. */
+export async function vaultAddTotp(site: string, username: string, secretOrUri: string) {
+  const spec = parseTotp(secretOrUri)
+  const s = normSite(site)
+  await securityStdin(`add-generic-password -U -s ${q(SERVICE)} -a ${q(account(s, username) + '|totp')} -l ${q(`Helm MCP 2FA: ${s} (${username})`)} -w ${q(JSON.stringify(spec))} ${keychainArgs().map(q).join(' ')}\n`)
+  const list = vaultList()
+  const e = list.find(x => x.site === s && x.username === username)
+  if (e) e.totp = true
+  else list.push({ site: s, username, added: new Date().toISOString(), totp: true })
+  saveIndex(list)
+}
+
+/** The current 2FA code for a login, or null if none is stored. Only the server sees the secret. */
+export function vaultTotp(site: string, username: string): Promise<string | null> {
+  return new Promise(resolve => {
+    execFile('security', ['find-generic-password', '-s', SERVICE, '-a', account(site, username) + '|totp', '-w', ...keychainArgs()], { timeout: 60_000 }, (err, stdout) => {
+      if (err) return resolve(null)
+      try { resolve(totpCode(JSON.parse(stdout.trim()))) } catch { resolve(null) }
+    })
+  })
+}
+
 export function vaultRemove(site: string, username: string) {
   const s = normSite(site)
-  try { execFileSync('security', ['delete-generic-password', '-s', SERVICE, '-a', account(s, username), ...keychainArgs()], { stdio: 'ignore' }) } catch {}
+  for (const acct of [account(s, username), account(s, username) + '|totp']) {
+    try { execFileSync('security', ['delete-generic-password', '-s', SERVICE, '-a', acct, ...keychainArgs()], { stdio: 'ignore' }) } catch {}
+  }
   saveIndex(vaultList().filter(e => !(e.site === s && e.username === username)))
 }
 

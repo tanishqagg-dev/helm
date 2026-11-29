@@ -14,7 +14,8 @@
 1. **The person adds a login** in a terminal. The agent has no tool for this.
 
    ```bash
-   helm-mcp logins add github.com tanishq      # asks for the password; nothing is echoed
+   helm-mcp logins add github.com tanishq        # asks for the password; nothing is echoed
+   helm-mcp logins add-totp github.com tanishq   # optional: the authenticator secret or otpauth:// link
    helm-mcp logins list
    helm-mcp logins remove github.com tanishq
    ```
@@ -43,8 +44,18 @@
 
 The agent then clicks "Sign in". The page navigates and the blocks lift.
 
+5. **Or let Helm finish the sign-in:** `logins fill {submit: true}` works through the whole flow.
+   - **Two-page sign-ins** (Google, Microsoft, Apple): it types the username, clicks Next, waits for the password page, and fills that.
+   - **Signing in:** it presses Sign in.
+   - **2FA codes:** if the site then asks for a code and a 2FA secret is saved for that login, Helm computes the code (RFC 6238) and types it. The secret never leaves the Keychain and the server; the code is scrubbed from output like a password.
+   - **Steps only you can do:** for a phone tap, a passkey, a security key or an emailed code, it hands off to you. It shows a banner and a notification, waits, and goes on when the page moves past the step (or you click Done). `handoff: false` returns instead, so the agent can decide.
+
+   A second step is only recognised from a code field or wording like "Verify it's you", "Check your phone" or "Enter the code". Pages that merely mention 2FA don't count.
+
 `npm test` covers all of this ("logins: vault fill without revealing the password"), with a throwaway keychain and approval turned off:
 
+- a two-page sign-in that ends in a 2FA code typed from the vault;
+- a sign-in that waits for "Tap Yes on your phone", handed to the person;
 - no fill on another host, even when `site` names the right one;
 - no fill after the agent ran code on the page;
 - evaluate is blocked on the login tab and on other tabs;
@@ -55,6 +66,10 @@ The agent then clicks "Sign in". The page navigates and the blocks lift.
 ## Helm's own password manager
 
 Helium force-disables Chromium's password manager (`disable-password-manager.patch`: a policy handler pins `credentials_enable_service` to false). If Helm ever turns it back on, `logins` also offers those logins: `list` reads them through `passwordsPrivate` (usernames only), and `fill` clicks the field, picks the suggestion with the keyboard, and arms secret mode the same way.
+
+## Google
+
+See the README's "Google sign-in" section. In short: reuse a profile that's already signed in, or let the person sign in once through `handoff`. Google binds sessions to the profile, so copying Google cookies elsewhere doesn't work.
 
 ## Known gaps
 

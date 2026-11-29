@@ -29,6 +29,15 @@ export interface Dialog {
   openedAt: number
 }
 
+/** A browser-drawn sign-in prompt (FedCM: "Sign in with Google", One Tap). */
+export interface FedCmDialog {
+  id: string
+  type: string // AccountChooser | AutoReauthn | ConfirmIdpLogin | Error
+  title: string
+  subtitle?: string
+  accounts: { id: string; email?: string; name?: string; idp?: string }[]
+}
+
 export interface ConsoleEntry {
   level: string
   text: string
@@ -63,6 +72,7 @@ export class Tab {
   /** sessionId -> frameId -> { main, isolated } execution context ids */
   private contexts = new Map<string, Map<string, { main?: number; isolated?: number }>>()
   dialog?: Dialog
+  fedcm?: FedCmDialog
   dialogPolicy: 'manual' | 'accept' | 'dismiss' = 'manual'
   private inflightAction?: Promise<unknown>
   readonly console: ConsoleEntry[] = []
@@ -133,6 +143,8 @@ export class Tab {
       s.send('Runtime.enable'),
       s.send('Network.enable', { maxTotalBufferSize: 64 * 1024 * 1024, maxResourceBufferSize: 16 * 1024 * 1024 }),
       s.send('Log.enable').catch(() => {}),
+      // Browser-drawn sign-in prompts (FedCM) become visible to the agent.
+      s.send('FedCm.enable', { disableRejectionDelay: true }).catch(() => {}),
       // New OOPIFs wait until routes and init scripts are applied to them.
       s.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'iframe', exclude: false }, { exclude: true }] }).catch(() =>
         s.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true })),
@@ -230,6 +242,14 @@ export class Tab {
         this.dialog = d
       })
       s.on('Page.javascriptDialogClosed', () => { this.dialog = undefined })
+      s.on('FedCm.dialogShown', (p) => {
+        this.fedcm = {
+          id: p.dialogId, type: p.dialogType, title: p.title, subtitle: p.subtitle,
+          accounts: (p.accounts ?? []).map((a: any) => ({ id: a.accountId, email: a.email, name: a.name, idp: a.idpConfigUrl ? new URL(a.idpConfigUrl).host : undefined })),
+        }
+        this.notices.push(fedcmText(this.fedcm))
+      })
+      s.on('FedCm.dialogClosed', ({ dialogId }) => { if (this.fedcm?.id === dialogId) this.fedcm = undefined })
       s.on('Inspector.targetCrashed', () => { this.crashed = true; this.notices.push('The page crashed. Reload it to continue.') })
       s.on('Page.fileChooserOpened', (p) => { this.lastFileChooser = { ...p, at: Date.now() } })
       s.on('WebMCP.toolsAdded', ({ tools }) => { for (const t of tools) this.webmcpTools.set(`${t.frameId}:${t.name}`, t) })
@@ -498,6 +518,13 @@ export class Tab {
       return fn()
     })
   }
+}
+
+export function fedcmText(d: FedCmDialog): string {
+  const accts = d.accounts.map((a, i) => `${i}) ${a.email ?? a.name ?? a.id}${a.name && a.email ? ` (${a.name})` : ''}${a.idp ? ` via ${a.idp}` : ''}`).join('; ')
+  if (d.type === 'AccountChooser' || d.type === 'AutoReauthn') return `Helm shows a sign-in prompt: "${d.title}"${accts ? `, accounts ${accts}` : ''}. Call dialog with account (index or email) to continue, or accept: false to dismiss.`
+  if (d.type === 'ConfirmIdpLogin') return `Helm asks to sign in to the identity provider first: "${d.title}". Call dialog accept: true to open its sign-in page, or accept: false.`
+  return `Helm shows a sign-in error: "${d.title}". Call dialog accept: false to close it.`
 }
 
 export class DialogInterrupt extends Error {

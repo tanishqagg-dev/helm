@@ -18,6 +18,10 @@ import { execFileSync, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { Connection } from '../src/cdp/connection.js'
 import { MAIN, FRAME, XFRAME, FORM, ARTICLE, LOGIN, WEBMCP, INJECT } from './fixtures.js'
+import { totpCode } from '../src/browser/vault.js'
+
+const TOTP_SECRET = 'JBSWY3DPEHPK3PXP'
+let phoneApproved = false
 
 const here = dirname(fileURLToPath(import.meta.url))
 const SERVER = join(here, 'helm-mcp.mjs')
@@ -58,6 +62,18 @@ const fixtures = await listen(async (req, res) => {
     case '/login': return html(res, LOGIN)
     case '/webmcp': return html(res, WEBMCP)
     case '/inject': return html(res, INJECT)
+    // Two-step sign-in: username, then password, then a 2FA code.
+    case '/login2': return html(res, `<!doctype html><title>Sign in</title><h1>Sign in</h1><form method="post" action="/login2/next"><label>Email or username <input name="identifier" autocomplete="username"></label><button>Next</button></form>`)
+    case '/login2/next': { const p = new URLSearchParams(await body(req)); return html(res, `<!doctype html><title>Password</title><h1>Welcome ${p.get('identifier')}</h1><form method="post" action="/login2/pw"><input type="hidden" name="identifier" value="${p.get('identifier')}"><label>Enter your password <input type="password" name="password" autocomplete="current-password"></label><button>Next</button></form>`) }
+    case '/login2/pw': { const p = new URLSearchParams(await body(req)); if (p.get('password') !== PASSWORD) return html(res, '<title>No</title><h1>Wrong password</h1>'); return html(res, `<!doctype html><title>2-Step Verification</title><h1>2-Step Verification</h1><p>Enter the code from your authenticator app</p><form method="post" action="/login2/verify"><input type="hidden" name="identifier" value="${p.get('identifier')}"><label>Code <input name="code" autocomplete="one-time-code" inputmode="numeric"></label><button>Verify</button></form>`) }
+    case '/login2/verify': { const p = new URLSearchParams(await body(req)); const now = Date.now(); const okCode = [now - 30_000, now, now + 30_000].some(t => totpCode({ secret: TOTP_SECRET, digits: 6, period: 30, algorithm: 'SHA1' }, t) === p.get('code')); return html(res, `<!doctype html><title>Done</title><h1>${okCode ? `Signed in as ${p.get('identifier')} with 2FA` : 'Wrong code'}</h1>`) }
+    // Sign-in that ends in "tap Yes on your phone" (the test approves it).
+    case '/login3': return html(res, `<!doctype html><title>Sign in</title><form method="post" action="/login3/pw"><label>Username <input name="u" autocomplete="username"></label><label>Password <input type="password" name="p"></label><button>Sign in</button></form>`)
+    case '/login3/pw': phoneApproved = false; setTimeout(() => { phoneApproved = true }, 3000); return html(res, `<!doctype html><title>Check your phone</title><h1>Check your phone</h1><p>Tap Yes on your phone to approve the sign-in.</p><script>setInterval(() => fetch('/login3/status').then(r => r.text()).then(t => { if (t === 'yes') location = '/login3/done' }), 400)</script>`)
+    case '/login3/status': res.writeHead(200); return res.end(phoneApproved ? 'yes' : 'no')
+    case '/login3/done': return html(res, '<!doctype html><title>Welcome</title><h1>Signed in as phoneuser</h1>')
+    // A site that offers "Sign in with Localhost ID" through FedCM.
+    case '/fedcm': return html(res, `<!doctype html><title>FedCM site</title><button id="fed" onclick="navigator.credentials.get({ identity: { mode: 'active', providers: [{ configURL: 'http://localhost:${B}/fedcm/config.json', clientId: 'rp-test' }] } }).then(c => out.textContent = 'token ' + c.token).catch(e => out.textContent = 'error ' + e.name + ': ' + e.message)">Sign in with Localhost ID</button><p id="out"></p>`)
     case '/echo': return html(res, `<!doctype html><title>Echo</title><h1>Received</h1><pre id="out">${[...u.searchParams].map(([k, v]) => `${k}=${v}`).join('\n')}</pre>`)
     case '/welcome': {
       const p = new URLSearchParams(await body(req))
@@ -77,9 +93,18 @@ const fixtures = await listen(async (req, res) => {
   }
 })
 A = fixtures.port
-const cross = await listen((req, res) => {
+const json = (res: any, v: unknown, extra: Record<string, string> = {}) => { res.writeHead(200, { 'content-type': 'application/json', ...extra }); res.end(JSON.stringify(v)) }
+const cross = await listen(async (req, res) => {
   if (req.url === '/xframe') return html(res, XFRAME)
   if (req.url === '/login') return html(res, LOGIN)
+  // A tiny FedCM identity provider.
+  const idp = `http://localhost:${B}`
+  if (req.url === '/.well-known/web-identity') return json(res, { provider_urls: [`${idp}/fedcm/config.json`] })
+  if (req.url === '/fedcm/config.json') return json(res, { accounts_endpoint: '/fedcm/accounts', client_metadata_endpoint: '/fedcm/client', id_assertion_endpoint: '/fedcm/assert', login_url: '/fedcm/login' })
+  if (req.url === '/fedcm/accounts') return json(res, { accounts: [{ id: 'u1', name: 'Ada Lovelace', given_name: 'Ada', email: 'ada@example.com' }] })
+  if (req.url === '/fedcm/client') return json(res, { privacy_policy_url: `${idp}/pp`, terms_of_service_url: `${idp}/tos` })
+  if (req.url === '/fedcm/assert') { await body(req); return json(res, { token: 'fedcm-token-ok' }, { 'access-control-allow-origin': BASE, 'access-control-allow-credentials': 'true' }) }
+  if (req.url === '/fedcm/status' || req.url === '/fedcm/login') return html(res, '<!doctype html><title>Localhost ID</title><p>Signed in to Localhost ID</p>', { 'set-login': 'logged-in' })
   res.writeHead(404); res.end()
 })
 B = cross.port
@@ -115,7 +140,7 @@ let helmPid = 0
 let helmPort = 0
 
 const KEYCHAIN = join(WORK, 'test.keychain-db')
-const serverEnv = () => ({ HELM_MCP_LOG: LOG, HELM_MCP_HOME: join(WORK, 'home'), HELM_MCP_KEYCHAIN: KEYCHAIN, HELM_MCP_LOGIN_APPROVAL: 'none' })
+const serverEnv = () => ({ HELM_MCP_LOG: LOG, HELM_MCP_HOME: join(WORK, 'home'), HELM_MCP_KEYCHAIN: KEYCHAIN, HELM_MCP_LOGIN_APPROVAL: 'none', HELM_MCP_QUIET: '1' })
 let savedKeychains: string[] = []
 function setupKeychain() {
   savedKeychains = execFileSync('security', ['list-keychains', '-d', 'user']).toString().split('\n').map(s => s.trim().replace(/^"|"$/g, '')).filter(Boolean)
@@ -181,7 +206,11 @@ test('launch and status', async () => {
   const cmd = execFileSync('ps', ['-o', 'command=', '-p', String(helmPid)]).toString()
   expect(cmd.includes(PROFILE), `pid ${helmPid} is not our Helm: ${cmd.slice(0, 200)}`)
   has(r, 'Bridge extension: ready', 'bridge')
-  return `Helm pid ${helmPid}, port ${helmPort}`
+  // Google refuses sign-in when the browser says it's automated.
+  ok(await call('tab_open', { url: BASE + '/article', observe: 'none', timeout: 60_000 }))
+  const wd = await js('navigator.webdriver')
+  expect(wd === 'false', 'navigator.webdriver must be false, got ' + wd)
+  return `Helm pid ${helmPid}, port ${helmPort}, navigator.webdriver false`
 })
 
 test('tabs: open, list', async () => {
@@ -796,6 +825,41 @@ test('logins: vault fill without revealing the password', async () => {
   ok(await call('tab_close', { tabs: [other2] }))
   has(ok(await call('logins', { action: 'status', tab: loginTab })), 'no filled password')
   return f.text.split('\n')[0]
+})
+
+test('logins: two-step sign-in with a 2FA code from the vault', async () => {
+  const run = (args: string[], input: string) => new Promise<number>(r => { const p = spawn(process.execPath, [SERVER, 'logins', ...args], { env: { ...process.env, ...serverEnv() }, stdio: ['pipe', 'ignore', 'ignore'] }); p.stdin.end(input + '\n'); p.on('close', c => r(c ?? 1)) })
+  expect(await run(['add', '127.0.0.1', 'stepuser', '--password-stdin'], PASSWORD) === 0, 'add login')
+  expect(await run(['add-totp', '127.0.0.1', 'stepuser', '--secret-stdin'], `otpauth://totp/Test:stepuser?secret=${TOTP_SECRET}&issuer=Test`) === 0, 'add 2FA secret')
+  has(ok(await call('logins', { action: 'list', site: '127.0.0.1' })), 'stepuser (2FA codes saved)')
+  ok(await call('navigate', { url: BASE + '/login2', observe: 'none' }))
+  const r = ok(await call('logins', { action: 'fill', username: 'stepuser', submit: true }))
+  has(r, '2FA code from the vault'); has(r, 'Signed in as stepuser with 2FA')
+  expect(!/you finished/.test(r.text), 'no handoff once signed in: ' + r.text.split('\n')[0])
+  expect(!r.text.includes(PASSWORD), 'no password in output')
+  return r.text.split('\n')[0]
+})
+
+test('logins: hands "tap Yes on your phone" to the person', async () => {
+  const p = spawn(process.execPath, [SERVER, 'logins', 'add', '127.0.0.1', 'phoneuser', '--password-stdin'], { env: { ...process.env, ...serverEnv() }, stdio: ['pipe', 'ignore', 'ignore'] })
+  p.stdin.end(PASSWORD + '\n'); await new Promise(r => p.on('close', r))
+  ok(await call('navigate', { url: BASE + '/login3', observe: 'none' }))
+  const r = ok(await call('logins', { action: 'fill', username: 'phoneuser', submit: true, handoffTimeout: 30_000 }))
+  has(r, 'you finished the'); has(r, 'Signed in as phoneuser')
+  return r.text.split('\n')[0]
+})
+
+test('FedCM: browser sign-in prompts can be answered', async () => {
+  ok(await call('navigate', { url: `http://localhost:${B}/fedcm/status`, observe: 'none' }))
+  ok(await call('navigate', { url: BASE + '/fedcm', observe: 'none' }))
+  const c = ok(await call('click', { target: 'Sign in with Localhost ID', observe: 'none' }))
+  let shown = /sign-in prompt/.test(c.text)
+  for (let i = 0; i < 20 && !shown; i++) { await new Promise(r => setTimeout(r, 300)); shown = /sign-in prompt/.test(ok(await call('dialog', {})).text) }
+  expect(shown, 'FedCM prompt reported: ' + c.text)
+  has(ok(await call('dialog', {})), 'ada@example.com')
+  ok(await call('dialog', { account: 'ada@example.com', observe: 'none' }))
+  ok(await call('wait_for', { text: 'token fedcm-token-ok', timeout: 15_000 }))
+  return 'account chosen through FedCm.selectAccount'
 })
 
 test('webmcp: list and call a site tool', async () => {

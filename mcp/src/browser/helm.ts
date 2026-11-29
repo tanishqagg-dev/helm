@@ -221,6 +221,9 @@ export class Helm {
 
   // --- secrets (logins) ------------------------------------------------------
 
+  /** Scrubs a value from every output from now on (2FA codes, passwords). */
+  rememberSecret(value: string) { if (value) this.secretValues.add(value) }
+
   arm(tab: Tab, secret: string, fieldBackendNodeId: number, sessionId: string) {
     this.secretValues.add(secret)
     let host = ''
@@ -260,11 +263,11 @@ export class Helm {
     if (existsSync(stateFile)) {
       try {
         const st = JSON.parse(readFileSync(stateFile, 'utf8'))
-        const ap = readActivePort(dir)
-        if (st.pid && isAlive(st.pid) && ap) {
-          const ws = await wsFromPort(ap.port)
-          this.launched = { proc: undefined as any, pid: st.pid, executable: st.executable, userDataDir: dir, wsUrl: ws, port: ap.port }
-          this.attachedTo = `Helm pid ${st.pid} on port ${ap.port} (launched earlier with ${dir})`
+        const port: number | undefined = st.port ?? readActivePort(dir)?.port
+        if (st.pid && isAlive(st.pid) && port) {
+          const ws = await wsFromPort(port)
+          this.launched = { proc: undefined as any, pid: st.pid, executable: st.executable, userDataDir: dir, wsUrl: ws, port }
+          this.attachedTo = `Helm pid ${st.pid} on port ${port} (launched earlier with ${dir})`
           this.reused = true
           return ws
         }
@@ -277,7 +280,7 @@ export class Helm {
     const l = await launchHelm({
       executable: this.cfg.executable,
       userDataDir: dir,
-      port: 0,
+      port: undefined, // the launcher picks a free one
       headless: this.cfg.headless,
       mockKeychain: this.cfg.mockKeychain,
       webmcp: this.cfg.webmcp,

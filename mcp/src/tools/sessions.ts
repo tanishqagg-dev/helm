@@ -78,7 +78,11 @@ tool({
         }
       }
       writeFileSync(file, JSON.stringify(saved, null, 1))
-      return `Saved session "${a.name}": ${tabs.length} tabs${saved.cookies ? `, ${saved.cookies.length} cookies, localStorage for ${Object.keys(saved.storage ?? {}).length} sites` : ''} → ${file}`
+      // Google ties its sign-in sessions to this profile's device key (DBSC),
+      // so copied Google cookies get signed out elsewhere.
+      const google = saved.cookies?.some((c: any) => /(^|\.)(google|youtube|gmail)\.[a-z.]+$/.test(String(c.domain).replace(/^\./, '')))
+      return lines(`Saved session "${a.name}": ${tabs.length} tabs${saved.cookies ? `, ${saved.cookies.length} cookies, localStorage for ${Object.keys(saved.storage ?? {}).length} sites` : ''} → ${file}`,
+        google ? 'Note: Google sign-ins usually do not carry over to another profile or context (Google binds them to this profile). Restore into this profile, or sign in once in the other one.' : '')
     }
     // restore
     if (!existsSync(file)) throw new ToolError(`No session "${a.name}".`, 'sessions action=list shows saved ones.')

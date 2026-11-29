@@ -1,5 +1,6 @@
 // Finds, launches and discovers Helm instances.
 import { spawn, type ChildProcess } from 'node:child_process'
+import { createServer } from 'node:net'
 import { existsSync, mkdirSync, readFileSync, rmSync, openSync, readlinkSync } from 'node:fs'
 import { homedir, platform } from 'node:os'
 import { join } from 'node:path'
@@ -83,7 +84,7 @@ export async function wsFromPort(port: number, host = '127.0.0.1', timeoutMs = 3
 export interface LaunchOptions {
   executable?: string
   userDataDir: string
-  port?: number // 0 = pick a free one
+  port?: number // omitted or 0: we pick a free one (never pass 0 to Helm)
   headless?: boolean
   mockKeychain?: boolean
   webmcp?: boolean
@@ -101,10 +102,31 @@ export interface Launched {
   port: number
 }
 
+/**
+ * A free loopback port, chosen by us. Never pass --remote-debugging-port=0:
+ * Chromium reads port 0 as ChromeDriver-style automation and sets
+ * navigator.webdriver = true, which makes Google sign-in refuse the browser
+ * ("This browser or app may not be secure"). A specific port is treated as a
+ * debugger attached, and the browser behaves normally
+ * (content/child/runtime_features.cc).
+ */
+export function freePort(avoid: number[] = []): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const s = createServer()
+    s.unref()
+    s.on('error', reject)
+    s.listen(0, '127.0.0.1', () => {
+      const p = (s.address() as any).port as number
+      s.close(() => avoid.includes(p) ? freePort(avoid).then(resolve, reject) : resolve(p))
+    })
+  })
+}
+
 export function launchArgs(o: LaunchOptions, exe: string): string[] {
+  if (!o.port) throw new Error('launchArgs needs a concrete port')
   const args = [
     `--user-data-dir=${o.userDataDir}`,
-    `--remote-debugging-port=${o.port ?? 0}`,
+    `--remote-debugging-port=${o.port}`,
     '--no-first-run',
     '--no-default-browser-check',
     // Agents work in background tabs; keep those running at full speed.
@@ -117,6 +139,7 @@ export function launchArgs(o: LaunchOptions, exe: string): string[] {
   const ownProfile = userHelmDataDirs().some(d => o.userDataDir.replace(/\/+$/, '') === d)
   if (!ownProfile && (o.mockKeychain ?? isDevBuild(exe))) args.push('--use-mock-keychain')
   if (o.webmcp !== false) args.push('--enable-blink-features=WebMCP,DeclarativeWebMCP')
+  // Headless also sets navigator.webdriver; Google sign-in won't work there.
   if (o.headless) args.push('--headless=new')
   args.push(...(o.extraArgs ?? []))
   args.push(o.url ?? 'about:blank')
@@ -131,7 +154,8 @@ export async function launchHelm(o: LaunchOptions): Promise<Launched> {
   if (owner) throw new ToolError(`The profile ${o.userDataDir} is in use by another browser (pid ${owner}).`, 'Pick another profile folder, or attach to that browser instead (--port or --attach-user).')
   // A stale file from a crashed run would point at a dead port.
   rmSync(join(o.userDataDir, 'DevToolsActivePort'), { force: true })
-  const args = launchArgs(o, exe)
+  const port = o.port && o.port > 0 ? o.port : await freePort([9333, 9444, 9222, 9229])
+  const args = launchArgs({ ...o, port }, exe)
   log.info(`launching ${exe} ${args.join(' ')}`)
   const out = o.logFile ? openSync(o.logFile, 'a') : 'ignore'
   const proc = spawn(exe, args, { stdio: ['ignore', out, out], detached: true })
@@ -143,14 +167,13 @@ export async function launchHelm(o: LaunchOptions): Promise<Launched> {
   // macOS checks every dylib, so wait patiently.
   const deadline = started + Number(process.env.HELM_MCP_LAUNCH_TIMEOUT ?? 180_000)
   while (Date.now() < deadline) {
-    const ap = readActivePort(o.userDataDir)
-    if (ap) {
-      try {
-        const wsUrl = await wsFromPort(ap.port)
-        log.info(`Helm is up (pid ${proc.pid}, port ${ap.port}) after ${Date.now() - started} ms`)
-        return { proc, pid: proc.pid!, executable: exe, userDataDir: o.userDataDir, wsUrl, port: ap.port }
-      } catch { /* not listening yet */ }
-    }
+    // Chromium writes DevToolsActivePort only for port 0, so poll our port.
+    // (helm.ts then checks the browser's pid before using the socket.)
+    try {
+      const wsUrl = await wsFromPort(port, '127.0.0.1', 1500)
+      log.info(`Helm is up (pid ${proc.pid}, port ${port}) after ${Date.now() - started} ms`)
+      return { proc, pid: proc.pid!, executable: exe, userDataDir: o.userDataDir, wsUrl, port }
+    } catch { /* not listening yet */ }
     if (exited !== null) {
       throw new ToolError(
         `Helm exited (code ${exited}) before opening its DevTools port.`,
@@ -159,7 +182,10 @@ export async function launchHelm(o: LaunchOptions): Promise<Launched> {
     }
     await sleep(250)
   }
+  // Stop the Helm we started, so it doesn't keep the profile locked.
   try { process.kill(proc.pid!, 'SIGTERM') } catch {}
+  for (let i = 0; i < 25 && isAlive(proc.pid!); i++) await sleep(200)
+  if (isAlive(proc.pid!)) { try { process.kill(proc.pid!, 'SIGKILL') } catch {} }
   throw new ToolError('Helm did not open its DevTools port in time.', 'Check that the Helm build runs (try launching it by hand), or raise HELM_MCP_LAUNCH_TIMEOUT.')
 }
 

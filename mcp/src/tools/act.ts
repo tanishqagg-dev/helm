@@ -8,7 +8,7 @@ import { clickAt, clickElement, hoverElement, fillElement, selectOptions, setChe
 import { ToolError } from '../util/errors.js'
 import { truncate } from '../util/text.js'
 import { sleep } from '../util/async.js'
-import type { Tab } from '../browser/tab.js'
+import { fedcmText, type Tab } from '../browser/tab.js'
 
 const modsArg = z.array(z.enum(['Shift', 'Control', 'Alt', 'Meta'])).optional().describe('Modifier keys held during the action (Meta = Cmd).')
 
@@ -321,17 +321,39 @@ tool({
   name: 'dialog',
   title: 'Answer a dialog',
   toolset: 'core',
-  description: 'Accepts or dismisses the open alert/confirm/prompt/"leave site?" dialog, or sets what happens to future dialogs on this tab (policy).',
+  description: 'Answers the open dialog: a page\'s alert/confirm/prompt/"leave site?", or a browser sign-in prompt such as "Sign in with Google" / One Tap (FedCM: pick an account). Also sets what happens to future page dialogs (policy).',
   schema: {
     tab: tabArg,
     accept: z.boolean().optional().describe('true = OK, false = Cancel.'),
     promptText: z.string().optional().describe('Text to enter in a prompt().'),
+    account: z.union([z.number().int().min(0), z.string()]).optional().describe('Sign-in prompts: the account to continue with (index or email).'),
     policy: z.enum(['manual', 'accept', 'dismiss']).optional().describe('manual (default): dialogs wait for this tool. accept/dismiss: answer them automatically from now on.'),
     observe: observeArg,
   },
   async handler(a, ctx) {
     const t = await ctx.helm.tab(a.tab)
     const out: string[] = []
+    // Browser-drawn sign-in prompts (FedCM) don't block the page.
+    if (t.fedcm && !t.dialog && (a.account !== undefined || a.accept !== undefined)) {
+      const d = t.fedcm
+      const s = t.session!
+      if (a.accept === false) {
+        await s.send('FedCm.dismissDialog', { dialogId: d.id, triggerCooldown: false })
+        t.fedcm = undefined
+        return `Dismissed the sign-in prompt "${d.title}".`
+      }
+      if (d.type === 'ConfirmIdpLogin') {
+        await s.send('FedCm.clickDialogButton', { dialogId: d.id, dialogButton: 'ConfirmIdpLoginContinue' })
+        return lines(`Continuing to the identity provider's sign-in page for "${d.title}".`, await observe(t, a.observe, false))
+      }
+      if (d.type === 'Error') { await s.send('FedCm.clickDialogButton', { dialogId: d.id, dialogButton: 'ErrorGotIt' }).catch(() => s.send('FedCm.dismissDialog', { dialogId: d.id })); return 'Closed the sign-in error.' }
+      let i = typeof a.account === 'number' ? a.account : typeof a.account === 'string' ? d.accounts.findIndex(x => x.email?.toLowerCase() === String(a.account).toLowerCase() || x.name === a.account || x.id === a.account) : (d.accounts.length === 1 ? 0 : -1)
+      if (i < 0 || i >= d.accounts.length) throw new ToolError(`Pick an account for "${d.title}".`, `Accounts: ${d.accounts.map((x, j) => `${j}) ${x.email ?? x.name ?? x.id}`).join('; ')}`)
+      await s.send('FedCm.selectAccount', { dialogId: d.id, accountIndex: i })
+      t.fedcm = undefined
+      await sleep(300)
+      return lines(`Signed in with ${d.accounts[i].email ?? d.accounts[i].name ?? d.accounts[i].id} (${d.title}).`, await observe(t, a.observe ?? 'snapshot', true))
+    }
     if (a.policy) { t.dialogPolicy = a.policy; out.push(`Dialogs on ${t.handle} are now ${a.policy === 'manual' ? 'left for you to answer' : a.policy === 'accept' ? 'accepted automatically' : 'dismissed automatically'}.`) }
     if (a.accept !== undefined) {
       const d = t.dialog
@@ -349,7 +371,7 @@ tool({
         }
       }
     }
-    if (!out.length) out.push(t.dialog ? `Open ${t.dialog.type} dialog: "${t.dialog.message}"${t.dialog.defaultPrompt ? ` (default "${t.dialog.defaultPrompt}")` : ''}. Pass accept.` : `No dialog is open on ${t.handle}. Policy: ${t.dialogPolicy}.`)
+    if (!out.length) out.push(t.dialog ? `Open ${t.dialog.type} dialog: "${t.dialog.message}"${t.dialog.defaultPrompt ? ` (default "${t.dialog.defaultPrompt}")` : ''}. Pass accept.` : t.fedcm ? fedcmText(t.fedcm) : `No dialog is open on ${t.handle}. Policy: ${t.dialogPolicy}.`)
     return lines(out)
   },
 })

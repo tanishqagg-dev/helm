@@ -10,6 +10,7 @@ import { sleep } from '../util/async.js'
 import { globToRegExp, truncate } from '../util/text.js'
 import { observe } from '../page/observe.js'
 import type { Tab } from '../browser/tab.js'
+import type { Helm } from '../browser/helm.js'
 
 function run(cmd: string, args: string[], input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -40,6 +41,52 @@ async function inWorld(t: Tab, worldName: string, expr: string): Promise<any> {
   return r.result?.value
 }
 
+export interface WaitOpts { untilUrl?: string; untilText?: string; until?: () => Promise<boolean>; timeoutMs: number }
+
+/**
+ * Brings the tab forward, shows a banner with a Done button, notifies the
+ * person, and waits until they click Done or a condition holds. Returns why
+ * it ended, or null on timeout.
+ */
+export async function waitForPerson(h: Helm, t: Tab, message: string, o: WaitOpts): Promise<{ why: string; secs: number } | null> {
+  if (h.cfg.headless) throw new ToolError('Helm is running headless, so nobody can see the page.', 'Run the server without --headless to hand steps over.')
+  await t.attach()
+  const t0 = Date.now()
+  const end = t0 + o.timeoutMs
+  const id = 'helm-handoff-' + randomUUID().slice(0, 8)
+  const world = 'helm-handoff-' + randomUUID()
+  await h.conn!.send('Target.activateTarget', { targetId: t.targetId }).catch(() => {})
+  // HELM_MCP_QUIET (tests): switch tabs, but don't pull the window forward or notify.
+  const quiet = !!process.env.HELM_MCP_QUIET
+  await h.privileged.ext(`const id = await helm.tabIdFor(args.targetId); const tab = await chrome.tabs.update(id, { active: true }); if (!args.quiet) await chrome.windows.update(tab.windowId, { focused: true, drawAttention: true })`, { targetId: t.targetId, quiet }).catch(() => {})
+  h.markTab(t, 'needs-you', Math.min(900, Math.ceil(o.timeoutMs / 1000))).catch(() => {})
+  if (!quiet) run('osascript', ['-e', `display notification ${JSON.stringify(truncate(message, 200))} with title "Helm needs you" sound name "Glass"`]).catch(() => {})
+  const urlRe = o.untilUrl?.includes('*') ? globToRegExp(o.untilUrl) : undefined
+  let loader = ''
+  let why = ''
+  try {
+    while (!why) {
+      if (t.closed) { why = 'closed the tab'; break }
+      if (t.dialog) { why = `left a ${t.dialog.type} dialog open`; break }
+      // (Re)show the banner on each new document.
+      if (t.currentLoaderId !== loader) { loader = t.currentLoaderId; await inWorld(t, world, BANNER(id, message)).catch(() => {}) }
+      if (await inWorld(t, world, 'globalThis.__helmHandoffDone === true').catch(() => false)) { why = 'clicked Done'; break }
+      if (o.untilUrl && (urlRe ? urlRe.test(t.url) : t.url.includes(o.untilUrl))) { why = 'reached the page you were waiting for'; break }
+      if (o.untilText) {
+        const seen = await t.evaluate<boolean>(`(document.body?.innerText || '').toLowerCase().includes(${JSON.stringify(o.untilText.toLowerCase())})`, { world: 'isolated', timeoutMs: 3000 }).catch(() => false)
+        if (seen) { why = `made "${o.untilText}" appear`; break }
+      }
+      if (o.until && await o.until().catch(() => false)) { why = 'finished the step'; break }
+      if (Date.now() > end) break
+      await sleep(500)
+    }
+  } finally {
+    await inWorld(t, world, `document.getElementById(${JSON.stringify(id)})?.remove()`).catch(() => {})
+    h.markTab(t, 'working').catch(() => {})
+  }
+  return why ? { why, secs: Math.round((Date.now() - t0) / 1000) } : null
+}
+
 tool({
   name: 'handoff',
   title: 'Hand over to the person',
@@ -54,40 +101,11 @@ tool({
     observe: observeArg,
   },
   async handler(a, ctx) {
-    const h = ctx.helm
-    if (h.cfg.headless) throw new ToolError('Helm is running headless, so nobody can see the page.', 'Run the server without --headless to hand steps over.')
-    const t = await h.tab(a.tab)
-    await t.attach()
-    const t0 = Date.now()
-    const end = t0 + (a.timeout ?? 600_000)
-    const id = 'helm-handoff-' + randomUUID().slice(0, 8)
-    const world = 'helm-handoff-' + randomUUID()
-    await h.conn!.send('Target.activateTarget', { targetId: t.targetId }).catch(() => {})
-    await h.privileged.ext('const id = await helm.tabIdFor(args.targetId); const tab = await chrome.tabs.update(id, { active: true }); await chrome.windows.update(tab.windowId, { focused: true, drawAttention: true })', { targetId: t.targetId }).catch(() => {})
-    h.markTab(t, 'needs-you', Math.min(900, Math.ceil((a.timeout ?? 600_000) / 1000))).catch(() => {})
-    run('osascript', ['-e', `display notification ${JSON.stringify(truncate(a.message, 200))} with title "Helm needs you" sound name "Glass"`]).catch(() => {})
-    const urlRe = a.untilUrl?.includes('*') ? globToRegExp(a.untilUrl) : undefined
-    let loader = ''
-    let why = ''
-    while (!why) {
-      if (t.closed) { why = 'closed the tab'; break }
-      if (t.dialog) { why = `left a ${t.dialog.type} dialog open`; break }
-      // (Re)show the banner on each new document.
-      if (t.currentLoaderId !== loader) { loader = t.currentLoaderId; await inWorld(t, world, BANNER(id, a.message)).catch(() => {}) }
-      if (await inWorld(t, world, 'globalThis.__helmHandoffDone === true').catch(() => false)) { why = 'clicked Done'; break }
-      if (a.untilUrl && (urlRe ? urlRe.test(t.url) : t.url.includes(a.untilUrl))) { why = 'reached the page you were waiting for'; break }
-      if (a.untilText) {
-        const seen = await t.evaluate<boolean>(`(document.body?.innerText || '').toLowerCase().includes(${JSON.stringify(a.untilText.toLowerCase())})`, { world: 'isolated', timeoutMs: 3000 }).catch(() => false)
-        if (seen) { why = `made "${a.untilText}" appear`; break }
-      }
-      if (Date.now() > end) break
-      await sleep(500)
-    }
-    await inWorld(t, world, `document.getElementById(${JSON.stringify(id)})?.remove()`).catch(() => {})
-    h.markTab(t, 'working').catch(() => {})
-    const secs = Math.round((Date.now() - t0) / 1000)
-    if (!why) throw new ToolError(`Nobody finished the handoff within ${Math.round((a.timeout ?? 600_000) / 1000)} s.`, 'Ask the person in chat, or try another way.')
-    return lines(`The person ${why} after ${secs} s. ${t.handle} is at ${t.url}.`, t.closed ? '' : await observe(t, a.observe ?? 'snapshot', true))
+    const t = await ctx.helm.tab(a.tab)
+    const timeoutMs = a.timeout ?? 600_000
+    const r = await waitForPerson(ctx.helm, t, a.message, { untilUrl: a.untilUrl, untilText: a.untilText, timeoutMs })
+    if (!r) throw new ToolError(`Nobody finished the handoff within ${Math.round(timeoutMs / 1000)} s.`, 'Ask the person in chat, or try another way.')
+    return lines(`The person ${r.why} after ${r.secs} s. ${t.handle} is at ${t.url}.`, t.closed ? '' : await observe(t, a.observe ?? 'snapshot', true))
   },
 })
 

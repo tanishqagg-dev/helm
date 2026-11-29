@@ -118,7 +118,7 @@ tool({
   async handler(a, ctx) {
     const t = await ctx.helm.tab(a.tab)
     await ctx.helm.conn!.send('Target.activateTarget', { targetId: t.targetId })
-    await ctx.helm.privileged.ext('const id = await helm.tabIdFor(args.targetId); const tab = await chrome.tabs.update(id, { active: true }); await chrome.windows.update(tab.windowId, { focused: true })', { targetId: t.targetId }).catch(() => {})
+    await ctx.helm.privileged.ext('const id = await helm.tabIdFor(args.targetId); const tab = await chrome.tabs.update(id, { active: true }); if (!args.quiet) await chrome.windows.update(tab.windowId, { focused: true })', { targetId: t.targetId, quiet: !!process.env.HELM_MCP_QUIET }).catch(() => {})
     return `${t.handle} is in front: ${t.title} — ${t.url}`
   },
 })

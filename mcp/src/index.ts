@@ -8,7 +8,7 @@ import { createServer, VERSION, allTools } from './server.js'
 import { userHelmDataDirs } from './browser/launcher.js'
 import { TOOLSETS, type Toolset } from './tools/registry.js'
 import { log } from './util/log.js'
-import { vaultAdd, vaultRemove, vaultList } from './browser/vault.js'
+import { vaultAdd, vaultAddTotp, vaultRemove, vaultList } from './browser/vault.js'
 
 const HELP = `helm-mcp ${VERSION}: MCP server for the Helm browser.
 
@@ -36,6 +36,7 @@ Behaviour:
 
 Logins (run by a person, in a terminal; the agent never sees passwords):
   helm-mcp logins add <site> <username> [--password-stdin]
+  helm-mcp logins add-totp <site> <username> [--secret-stdin]   (authenticator secret or otpauth:// link)
   helm-mcp logins remove <site> <username>
   helm-mcp logins list
 
@@ -120,13 +121,19 @@ async function readSecret(prompt: string, fromStdin: boolean): Promise<string> {
 
 async function loginsCli(argv: string[]) {
   const [cmd, site, user] = argv
-  if (cmd === 'list') { for (const e of vaultList()) process.stdout.write(`${e.site}\t${e.username}\t(added ${e.added.slice(0, 10)})\n`); return }
-  if (!site || !user) { process.stderr.write('Usage: helm-mcp logins add|remove <site> <username>\n'); process.exit(2) }
+  if (cmd === 'list') { for (const e of vaultList()) process.stdout.write(`${e.site}\t${e.username}${e.totp ? '\t2FA' : ''}\t(added ${e.added.slice(0, 10)})\n`); return }
+  if (!site || !user) { process.stderr.write('Usage: helm-mcp logins add|add-totp|remove <site> <username>\n'); process.exit(2) }
   if (cmd === 'add') {
     const pw = await readSecret(`Password for ${user} on ${site} (not shown): `, argv.includes('--password-stdin'))
     if (!pw) { process.stderr.write('Empty password; nothing saved.\n'); process.exit(1) }
     await vaultAdd(site, user, pw)
     process.stderr.write(`Saved ${user} on ${site} to the Keychain. Agents can now ask Helm to sign in; you approve each time.\n`)
+    return
+  }
+  if (cmd === 'add-totp') {
+    const secret = await readSecret(`Authenticator secret or otpauth:// link for ${user} on ${site} (not shown): `, argv.includes('--secret-stdin'))
+    await vaultAddTotp(site, user, secret)
+    process.stderr.write(`Saved the 2FA secret for ${user} on ${site}. Helm can now type its codes when the site asks, after you approve the sign-in.\n`)
     return
   }
   if (cmd === 'remove') { vaultRemove(site, user); process.stderr.write(`Removed ${user} on ${site}.\n`); return }
