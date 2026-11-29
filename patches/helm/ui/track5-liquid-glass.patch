@@ -1,0 +1,221 @@
+--- a/chrome/browser/ui/ui_features.cc
++++ b/chrome/browser/ui/ui_features.cc
+@@ -26,7 +26,9 @@
+ // TODO: Re-enable once Helium's browser commands are migrated to actions.
+ BASE_FEATURE(kUseActionsForBrowserCommands, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+-BASE_FEATURE(kHeliumNativeFrameMaterials, base::FEATURE_DISABLED_BY_DEFAULT);
++// Helm: on, so Look > Material (System material, Liquid Glass) works; the
++// `helium.browser.native_frame_materials` pref still decides per profile.
++BASE_FEATURE(kHeliumNativeFrameMaterials, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kHeliumHidePageActions, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+--- a/chrome/browser/ui/views/helium/native_frame_materials_mac.h
++++ b/chrome/browser/ui/views/helium/native_frame_materials_mac.h
+@@ -19,6 +19,18 @@
+     ui::ColorProviderKey::ColorMode color_mode,
+     SkColor theme_color);
+ 
++// Helm: Liquid Glass behind the sidebar and toolbar (UI council track 5,
++// LG1, LG2, LG5). Real NSGlassEffectView on macOS 26 and later; nil before.
++NSView* CreateHelmGlassBackgroundView(NSRect frame);
++bool IsHelmGlassBackgroundView(NSView* view);
++// `style`: 0 regular, 1 clear. `tint`: none (SK_ColorTRANSPARENT) or a
++// colour. `more_legible` lays a frost under the chrome's text.
++void UpdateHelmGlassBackgroundView(NSView* background_view,
++                                   ui::ColorProviderKey::ColorMode color_mode,
++                                   int style,
++                                   SkColor tint,
++                                   bool more_legible);
++
+ }  // namespace helium
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_HELIUM_NATIVE_FRAME_MATERIALS_MAC_H_
+--- a/chrome/browser/ui/views/helium/native_frame_materials_mac.mm
++++ b/chrome/browser/ui/views/helium/native_frame_materials_mac.mm
+@@ -5,6 +5,7 @@
+ #import "chrome/browser/ui/views/helium/native_frame_materials_mac.h"
+ 
+ #include "base/apple/foundation_util.h"
++#include "skia/ext/skia_utils_mac.h"
+ 
+ namespace helium {
+ namespace {
+@@ -66,6 +67,18 @@
+ @property(nonatomic, strong) NSView* themeTintOverlay;
+ @end
+ 
++// Helm: Liquid Glass behind the chrome; clicks pass through like the
++// material view's.
++API_AVAILABLE(macos(26.0))
++@interface HelmGlassBackgroundView : NSGlassEffectView
++@end
++
++@implementation HelmGlassBackgroundView
++- (NSView*)hitTest:(NSPoint)point {
++  return nil;
++}
++@end
++
+ @implementation HeliumFrameMaterialBackgroundView
+ 
+ @synthesize neutralOverlay = _neutralOverlay;
+@@ -112,4 +125,58 @@
+       GetFrameMaterialThemeTintOverlayColor(theme_color, is_dark).CGColor;
+ }
+ 
++// Helm: Liquid Glass (UI council track 5).
++NSView* CreateHelmGlassBackgroundView(NSRect frame) {
++  if (@available(macOS 26, *)) {
++    HelmGlassBackgroundView* glass =
++        [[HelmGlassBackgroundView alloc] initWithFrame:frame];
++    glass.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
++    NSView* content = [[NSView alloc] initWithFrame:glass.bounds];
++    content.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
++    content.wantsLayer = YES;
++    glass.contentView = content;
++    return glass;
++  }
++  return nil;
++}
++
++bool IsHelmGlassBackgroundView(NSView* view) {
++  if (@available(macOS 26, *)) {
++    return [view isKindOfClass:[HelmGlassBackgroundView class]];
++  }
++  return false;
++}
++
++void UpdateHelmGlassBackgroundView(NSView* background_view,
++                                   ui::ColorProviderKey::ColorMode color_mode,
++                                   int style,
++                                   SkColor tint,
++                                   bool more_legible) {
++  if (@available(macOS 26, *)) {
++    auto* glass = base::apple::ObjCCast<HelmGlassBackgroundView>(
++        background_view);
++    if (!glass) {
++      return;
++    }
++    const bool is_dark = color_mode == ui::ColorProviderKey::ColorMode::kDark;
++    glass.appearance = [NSAppearance
++        appearanceNamed:is_dark ? NSAppearanceNameDarkAqua
++                                : NSAppearanceNameAqua];
++    glass.style = style == 1 ? NSGlassEffectViewStyleClear
++                             : NSGlassEffectViewStyleRegular;
++    glass.tintColor = SkColorGetA(tint) == 0
++                          ? nil
++                          : skia::SkColorToSRGBNSColor(tint);
++    // More legible: a light frost of the appearance's background under the
++    // text, so labels hold their contrast over busy desktops.
++    glass.contentView.layer.backgroundColor =
++        more_legible
++            ? [GetFrameMaterialNeutralOverlayColor(is_dark)
++                  colorWithAlphaComponent:is_dark ? 0.35 : 0.45]
++                  .CGColor
++            : NSColor.clearColor.CGColor;
++  }
++}
++
+ }  // namespace helium
++
+--- a/chrome/browser/ui/views/frame/browser_native_widget_mac.h
++++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.h
+@@ -101,6 +101,8 @@
+   void UpdateBackground();
+   void UpdateGlassEligibility(bool is_glass_eligible);
+   void UpdateBackgroundColor();
++  // Helm: swaps the system material and Liquid Glass (Look > Material).
++  void UpdateHelmGlassKind();
+   void OnNativeFrameMaterialsPrefChanged();
+   // Called when the window's first frame is on screen. Posts
+   // EndInputContextDeferral().
+--- a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+@@ -47,6 +47,7 @@
+ #include "chrome/browser/ui/web_applications/app_browser_controller.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
++#include "chrome/browser/ui/views/animations/helm_system.h"
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
+ #include "chrome/browser/ui/views/helium/native_frame_materials_mac.h"
+ #include "chrome/common/pref_names.h"
+@@ -76,6 +77,7 @@
+ #include "ui/compositor/compositor.h"
+ #import "ui/views/cocoa/native_widget_mac_ns_window_host.h"
+ #include "ui/views/interaction/element_tracker_views.h"
++#include "ui/views/layout/helm_corner_style.h"
+ 
+ namespace {
+ 
+@@ -858,9 +860,37 @@
+     return;
+   }
+   UpdateGlassEligibility(helium::ShouldUseNativeFrameMaterials(browser_view_));
++  UpdateHelmGlassKind();
+   UpdateBackgroundColor();
+ }
+ 
++void BrowserNativeWidgetMac::UpdateHelmGlassKind() {
++  // Helm: Material > Liquid Glass puts real NSGlassEffectView behind the
++  // chrome in place of the system material (UI council track 5, LG1). Before
++  // macOS 26 there's no glass, so the material stays.
++  if (!background_view_) {
++    return;
++  }
++  const bool want_glass = views::GetHelmMaterial() == 3;
++  if (helium::IsHelmGlassBackgroundView(background_view_) == want_glass) {
++    return;
++  }
++  NSView* const replacement =
++      want_glass ? helium::CreateHelmGlassBackgroundView(background_view_.frame)
++                 : helium::CreateNativeFrameMaterialBackgroundView(
++                       background_view_.frame);
++  if (!replacement) {
++    return;
++  }
++  [background_view_.superview addSubview:replacement
++                              positioned:NSWindowBelow
++                              relativeTo:nil];
++  [background_view_ removeFromSuperview];
++  background_view_ = replacement;
++  last_color_mode_.reset();
++  last_theme_color_.reset();
++}
++
+ void BrowserNativeWidgetMac::UpdateGlassEligibility(bool is_glass_eligible) {
+   if (!GetNSWindowHost()) {
+     return;
+@@ -915,6 +945,31 @@
+ 
+   const auto color_mode = widget->GetColorMode();
+   const SkColor theme_color = widget->GetColorProvider()->GetColor(kColorToolbar);
++  // Helm: glass follows its style, tint and legibility too, which change
++  // without a theme change, so it's always refreshed (UI council track 5,
++  // LG1, LG2, LG5).
++  if (helium::IsHelmGlassBackgroundView(background_view_)) {
++    SkColor tint = SK_ColorTRANSPARENT;
++    switch (views::GetHelmGlassTint()) {
++      case 1:
++        tint = SkColorSetA(helm_system::AccentColor(), 0x59);
++        break;
++      case 2:
++        tint = SkColorSetA(theme_color, 0x59);
++        break;
++      case 3:
++        tint = static_cast<SkColor>(views::GetHelmGlassTintColor());
++        break;
++      default:
++        break;
++    }
++    helium::UpdateHelmGlassBackgroundView(
++        background_view_, color_mode, views::GetHelmGlassStyle(), tint,
++        views::GetHelmGlassLegibility() == 1);
++    last_color_mode_ = color_mode;
++    last_theme_color_ = theme_color;
++    return;
++  }
+   if (last_color_mode_ == color_mode && last_theme_color_ == theme_color) {
+     return;
+   }

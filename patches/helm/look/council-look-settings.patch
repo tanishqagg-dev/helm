@@ -1,6 +1,15 @@
 --- a/ui/views/layout/helm_corner_style.h
 +++ b/ui/views/layout/helm_corner_style.h
-@@ -25,6 +25,68 @@
+@@ -4,6 +4,8 @@
+ #ifndef UI_VIEWS_LAYOUT_HELM_CORNER_STYLE_H_
+ #define UI_VIEWS_LAYOUT_HELM_CORNER_STYLE_H_
+ 
++#include <cstdint>
++
+ #include "ui/views/views_export.h"
+ 
+ namespace views {
+@@ -25,6 +27,80 @@
  // Picks the radius for the current style.
  VIEWS_EXPORT int HelmCornerRadius(int round, int standard, int sharp);
  
@@ -39,7 +48,8 @@
 +// Sidebar collapse: 0 slide, 1 fade, 2 instant.
 +VIEWS_EXPORT void SetHelmCollapseStyle(int style);
 +VIEWS_EXPORT int GetHelmCollapseStyle();
-+// Sidebar material: 0 gradient, 1 solid, 2 translucent.
++// Sidebar material: 0 gradient, 1 solid, 2 translucent (System material),
++// 3 Liquid Glass (macOS 26+; UI council track 5).
 +VIEWS_EXPORT void SetHelmMaterial(int material);
 +VIEWS_EXPORT int GetHelmMaterial();
 +// Sidebar tab titles: 1 or 2 lines.
@@ -58,6 +68,17 @@
 +// Icons: 0 Helm's, 1 SF Symbols.
 +VIEWS_EXPORT void SetHelmIcons(int icons);
 +VIEWS_EXPORT int GetHelmIcons();
++// UI council track 5 (Liquid Glass, 2026-11-29):
++// Glass style: 0 regular, 1 clear.
++VIEWS_EXPORT void SetHelmGlassStyle(int style);
++VIEWS_EXPORT int GetHelmGlassStyle();
++// Glass tint: 0 none, 1 accent, 2 window colour, 3 custom (the colour).
++VIEWS_EXPORT void SetHelmGlassTint(int tint, uint32_t custom_argb);
++VIEWS_EXPORT int GetHelmGlassTint();
++VIEWS_EXPORT uint32_t GetHelmGlassTintColor();
++// Legibility over glass: 0 automatic, 1 more legible (a frost under text).
++VIEWS_EXPORT void SetHelmGlassLegibility(int legibility);
++VIEWS_EXPORT int GetHelmGlassLegibility();
 +// System Settings > Appearance > Sidebar icon size: 1 small, 2 medium,
 +// 3 large (read on macOS; medium elsewhere).
 +VIEWS_EXPORT void SetHelmSystemSidebarSize(int size);
@@ -79,7 +100,7 @@
  #include "ui/views/controls/focus_ring.h"
  #include "ui/views/style/typography_provider.h"
  #include "ui/views/views_delegate.h"
-@@ -192,8 +193,148 @@
+@@ -192,8 +193,175 @@
  
  namespace {
  HelmCornerStyle g_helm_corner_style = HelmCornerStyle::kRound;
@@ -100,8 +121,35 @@
 +int g_helm_accent = 0;
 +int g_helm_icons = 0;
 +int g_helm_system_sidebar_size = 2;
++int g_helm_glass_style = 0;
++int g_helm_glass_tint = 0;
++uint32_t g_helm_glass_tint_color = 0;
++int g_helm_glass_legibility = 0;
  }  // namespace
- 
++
++void SetHelmGlassStyle(int style) {
++  g_helm_glass_style = std::clamp(style, 0, 1);
++}
++int GetHelmGlassStyle() {
++  return g_helm_glass_style;
++}
++void SetHelmGlassTint(int tint, uint32_t custom_argb) {
++  g_helm_glass_tint = std::clamp(tint, 0, 3);
++  g_helm_glass_tint_color = custom_argb;
++}
++int GetHelmGlassTint() {
++  return g_helm_glass_tint;
++}
++uint32_t GetHelmGlassTintColor() {
++  return g_helm_glass_tint_color;
++}
++void SetHelmGlassLegibility(int legibility) {
++  g_helm_glass_legibility = std::clamp(legibility, 0, 1);
++}
++int GetHelmGlassLegibility() {
++  return g_helm_glass_legibility;
++}
++
 +void SetHelmAccent(int accent) {
 +  g_helm_accent = std::clamp(accent, 0, 1);
 +}
@@ -140,7 +188,7 @@
 +  return g_helm_collapse_style;
 +}
 +void SetHelmMaterial(int material) {
-+  g_helm_material = std::clamp(material, 0, 2);
++  g_helm_material = std::clamp(material, 0, 3);
 +}
 +int GetHelmMaterial() {
 +  // macOS Reduce transparency makes the sidebar Solid (UI council track 4,
@@ -176,7 +224,7 @@
 +int GetHelmSwipeAction() {
 +  return g_helm_swipe_action;
 +}
-+
+ 
 +void SetHelmMotion(int motion) {
 +  g_helm_motion = std::clamp(motion, 0, 2);
 +}

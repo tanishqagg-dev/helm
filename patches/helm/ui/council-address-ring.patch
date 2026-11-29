@@ -478,7 +478,7 @@
  #include "chrome/browser/ui/views/bubble_anchor_util_views.h"
  #include "chrome/browser/ui/views/chrome_layout_provider.h"
  #include "chrome/browser/ui/views/chrome_typography.h"
-@@ -198,6 +203,82 @@
+@@ -198,6 +203,89 @@
      }
    }
    return nullptr;
@@ -544,6 +544,13 @@
 +  views::SetHelmAccent(int_pref("helium.helm.look.accent", 0));
 +  views::SetHelmIcons(int_pref("helium.helm.look.icons", 0));
 +  views::SetHelmSystemSidebarSize(helm_system::SidebarIconSize());
++  // Track 5 (Liquid Glass).
++  views::SetHelmGlassStyle(int_pref("helium.helm.look.glass_style", 0));
++  views::SetHelmGlassTint(
++      int_pref("helium.helm.look.glass_tint", 0),
++      static_cast<uint32_t>(int_pref("helium.helm.look.glass_tint_color", 0)));
++  views::SetHelmGlassLegibility(
++      int_pref("helium.helm.look.glass_legibility", 0));
 +  if (HelmFluidRing* ring = HelmRingOf(location_bar)) {
 +    ring->SetStyle(static_cast<HelmFluidRing::Style>(std::clamp(
 +        prefs->GetInteger("helium.helm.look.address_ring"), 0, 2)));
@@ -561,11 +568,10 @@
  }
  
  int IncrementalMinimumWidth(const views::View* view) {
-@@ -592,6 +673,28 @@
-   // Helm: the fluid ring around the address pill (MOTION.md).
+@@ -593,6 +681,31 @@
    if (!is_popup_mode_) {
      AddChildView(std::make_unique<HelmFluidRing>());
-+  }
+   }
 +  if (browser_ && pref_registrar_) {
 +    PrefService* const prefs = browser_->GetProfile()->GetPrefs();
 +    for (const char* pref :
@@ -577,7 +583,10 @@
 +          "helium.helm.look.collapse_style", "helium.helm.look.material",
 +          "helium.helm.look.title_lines", "helium.helm.look.contrast",
 +          "helium.helm.look.ui_size", "helium.helm.look.swipe_action",
-+          "helium.helm.look.accent", "helium.helm.look.icons"}) {
++          "helium.helm.look.accent", "helium.helm.look.icons",
++          "helium.helm.look.glass_style", "helium.helm.look.glass_tint",
++          "helium.helm.look.glass_tint_color",
++          "helium.helm.look.glass_legibility"}) {
 +      if (!prefs->FindPreference(pref)) {
 +        continue;
 +      }
@@ -587,10 +596,11 @@
 +                                    /*refresh=*/true));
 +    }
 +    ApplyHelmLook(this, prefs, /*refresh=*/false);
-   }
++  }
  
    is_initialized_ = true;
-@@ -1413,6 +1516,14 @@
+ }
+@@ -1413,6 +1526,14 @@
      return true;
    }
  
@@ -605,10 +615,11 @@
    // Also hide them if the popup is open for any other reason, e.g. ZeroSuggest,
    // except under the full WebUI popup, which keeps the focused look. The page
    // action icons are not relevant to the displayed suggestions.
-@@ -1518,6 +1629,23 @@
+@@ -1517,6 +1638,23 @@
+   SkColor normal = color_provider->GetColor(kColorLocationBarBackground);
    SkColor hovered =
        color_provider->GetColor(kColorLocationBarBackgroundHovered);
- 
++
 +  // Helm: with the sidebar the field at rest is a translucent tint over the
 +  // window's gradient, not an opaque slab; it turns solid while you edit
 +  // (UI council round 4, A).
@@ -625,11 +636,10 @@
 +    normal = SkColorSetA(ink, helm_dark ? 0x14 : 0x0D);
 +    hovered = SkColorSetA(ink, helm_dark ? 0x1F : 0x14);
 +  }
-+
+ 
    background_color_ = gfx::Tween::ColorValueBetween(opacity, normal, hovered);
    if (is_caret_visible) {
-     // Match the background color to the popup if the Omnibox is visibly
-@@ -1545,6 +1673,10 @@
+@@ -1545,6 +1683,10 @@
      // but still contains in-progress user input, a unique border color will be
      // applied.
      border_color = color_provider->GetColor(kColorLocationBarBorderOnMismatch);
@@ -640,7 +650,7 @@
    }
  
    if (is_popup_mode_) {
-@@ -1561,7 +1693,11 @@
+@@ -1561,7 +1703,11 @@
  
    // The divider between indicators and request chips should have the same color
    // as the omnibox.
@@ -653,7 +663,7 @@
  
    SchedulePaint();
  }
-@@ -2232,12 +2368,6 @@
+@@ -2232,12 +2378,6 @@
    InvalidateLayout();
    SchedulePaint();
    UpdateChipVisibility();
@@ -666,7 +676,7 @@
    // The AI mode page action visibility depends on whether or not
    // user text has been entered into the omnibox, so refresh the icon on
    // changes.
-@@ -2270,6 +2400,12 @@
+@@ -2270,6 +2410,12 @@
    // The AI mode page action should only be visible when the omnibox
    // is focused, so if there is a change in focus, refresh the icon.
    RefreshAiModePageAction();
@@ -679,7 +689,7 @@
  }
  
  void LocationBarView::OpenOmniboxPopup(bool query_zps) {
-@@ -2297,6 +2433,12 @@
+@@ -2297,6 +2443,12 @@
    RefreshAiModePageAction();
  
    location_icon_view_->Update(false, false);
@@ -692,7 +702,7 @@
  }
  
  bool LocationBarView::IsFullWebUiOmniboxReady() const {
-@@ -2308,6 +2450,14 @@
+@@ -2308,6 +2460,14 @@
    if (HelmFluidRing* ring = HelmRingOf(this)) {
      ring->SetHovered(is_hovering);
    }
