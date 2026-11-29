@@ -554,10 +554,15 @@
      }
 --- a/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.h
 +++ b/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.h
-@@ -22,6 +22,10 @@
-   // shows its shortcut as a faint keycap, like the prototype.
+@@ -18,10 +18,12 @@
+   explicit VerticalNewTabButton(BrowserWindowInterface* browser);
+   ~VerticalNewTabButton() override;
+ 
+-  // Helm: the New Tab row behaves like a tab row (the same hover pill) and
+-  // shows its shortcut as a faint keycap, like the prototype.
++  // Helm: the New Tab row behaves like a tab row (the same hover pill).
    void OnPaintBackground(gfx::Canvas* canvas) override;
-   void PaintButtonContents(gfx::Canvas* canvas) override;
+-  void PaintButtonContents(gfx::Canvas* canvas) override;
 +  // The label, the plus and the keycap use the sidebar's secondary
 +  // foreground, which holds 4.5:1 on the gradient (the stock disabled-icon
 +  // colour measured 2.2-2.9:1; UI council round 1).
@@ -575,31 +580,60 @@
  #include "ui/views/view_utils.h"
  #include "ui/views/widget/widget.h"
  #include "chrome/grit/generated_resources.h"
-@@ -89,8 +90,7 @@
-   const std::u16string text = accelerator.GetShortcutText();
-   const gfx::FontList font =
-       views::Label::GetDefaultFontList().DeriveWithSizeDelta(-2);
--  const SkColor color =
--      GetColorProvider()->GetColor(kColorToolbarButtonIconDisabled);
-+  const SkColor color = HelmSidebarSecondaryForeground(this);
-   constexpr int kKeyPaddingX = 5;
-   constexpr int kKeyHeight = 18;
-   constexpr int kTrailingInset = 8;
-@@ -106,5 +106,14 @@
-                                   gfx::Canvas::TEXT_ALIGN_CENTER);
+@@ -70,40 +71,25 @@
+       GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius), flags);
  }
  
+-void VerticalNewTabButton::PaintButtonContents(gfx::Canvas* canvas) {
+-  shared::NewTabButton::PaintButtonContents(canvas);
+-  // The shortcut keycap, at the trailing edge; only when the row is wide.
+-  constexpr int kMinWidthForHint = 140;
+-  if (width() < kMinWidthForHint || !GetColorProvider()) {
+-    return;
+-  }
 +void VerticalNewTabButton::OnThemeChanged() {
 +  shared::NewTabButton::OnThemeChanged();
++  // The shortcut lives in the tooltip, as in Mac apps, not as a keycap in the
++  // row (the owner called the inline "Cmd+T" chip slop, 2026-11-29).
+   const BrowserView* browser_view = nullptr;
+   for (const views::View* v = parent(); v && !browser_view; v = v->parent()) {
+     browser_view = views::AsViewClass<BrowserView>(v);
+   }
+   ui::Accelerator accelerator;
+-  if (!browser_view ||
+-      !browser_view->GetAccelerator(IDC_NEW_TAB, &accelerator)) {
+-    return;
++  const std::u16string name = l10n_util::GetStringUTF16(IDS_ACCNAME_NEWTAB);
++  SetTooltipText(browser_view &&
++                         browser_view->GetAccelerator(IDC_NEW_TAB, &accelerator)
++                     ? name + u" (" + accelerator.GetShortcutText() + u")"
++                     : name);
 +  // Look > "New Tab row in the sidebar" (Cmd+T works either way).
 +  SetVisible(views::GetHelmNewTabRow());
 +  if (GetWidget()) {
 +    SetForegroundColorOverride(HelmSidebarSecondaryForeground(this));
-+  }
-+}
-+
+   }
+-  const std::u16string text = accelerator.GetShortcutText();
+-  const gfx::FontList font =
+-      views::Label::GetDefaultFontList().DeriveWithSizeDelta(-2);
+-  const SkColor color =
+-      GetColorProvider()->GetColor(kColorToolbarButtonIconDisabled);
+-  constexpr int kKeyPaddingX = 5;
+-  constexpr int kKeyHeight = 18;
+-  constexpr int kTrailingInset = 8;
+-  const int text_width = gfx::GetStringWidth(text, font);
+-  const gfx::Rect key(
+-      width() - kTrailingInset - text_width - 2 * kKeyPaddingX,
+-      (height() - kKeyHeight) / 2, text_width + 2 * kKeyPaddingX, kKeyHeight);
+-  cc::PaintFlags key_flags;
+-  key_flags.setAntiAlias(true);
+-  key_flags.setColor(SkColorSetA(color, 0x1F));
+-  canvas->DrawRoundRect(gfx::RectF(key), 6, key_flags);
+-  canvas->DrawStringRectWithFlags(text, font, color, key,
+-                                  gfx::Canvas::TEXT_ALIGN_CENTER);
+ }
+ 
  BEGIN_METADATA(VerticalNewTabButton)
- END_METADATA
 --- a/chrome/browser/ui/views/tabs/shared/tab_strip_flat_edge_button.h
 +++ b/chrome/browser/ui/views/tabs/shared/tab_strip_flat_edge_button.h
 @@ -8,7 +8,9 @@
