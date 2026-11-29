@@ -1,0 +1,41 @@
+--- a/chrome/browser/themes/theme_service.cc
++++ b/chrome/browser/themes/theme_service.cc
+@@ -105,12 +105,12 @@
+ 
+ namespace {
+ 
+-// Helm: the default look is colour, Arc-style: Violet from the Helm glow, as
+-// a soft Tonal theme. Helium's grayscale ink is a choice in Settings >
+-// Appearance > Make Helm yours ("Ink").
++// Helm: the default look is colour, Arc-style: Graphite, a cool grey-blue
++// the user picked over Violet, as a soft Tonal theme. Helium's grayscale ink
++// is a choice in Settings > Appearance > Make Helm yours ("Ink").
+ void SetHelmDefaultColors(PrefService* prefs) {
+   prefs->SetBoolean(prefs::kGrayscaleThemeEnabled, false);
+-  prefs->SetInteger(prefs::kUserColor, SkColorSetRGB(0x7B, 0x3B, 0xFF));
++  prefs->SetInteger(prefs::kUserColor, SkColorSetRGB(0x5B, 0x62, 0x70));
+   prefs->SetString(prefs::kCurrentThemeID, ThemeService::kUserColorThemeID);
+   prefs->SetInteger(prefs::kBrowserColorVariant,
+                     static_cast<int>(ui::mojom::BrowserColorVariant::kTonalSpot));
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -206,8 +206,9 @@
+     {value: 2, label: 'Dark'},
+   ];
+ 
+-  // Violet (from the Helm glow) is the default; Ink is the old colourless look.
++  // Graphite is the default (the user's pick); Ink is the old colourless look.
+   protected accents_: Accent[] = [
++    {name: 'Graphite (default)', hex: '#5b6270'},
+     {name: 'Violet', hex: '#7b3bff'},
+     {name: 'Signal', hex: '#3d5afe'},
+     {name: 'Rose', hex: '#e8467c'},
+@@ -320,7 +321,7 @@
+     this.setAccent_((e.target as HTMLInputElement).value);
+   }
+ 
+-  // Helm's default look is colour: Violet, Tonal (theme_service.cc sets it for
++  // Helm's default look is colour: Graphite, Tonal (theme_service.cc sets it for
+   // new profiles). Picking a colour turns grayscale off so the colour shows;
+   // "Ink" is no accent with grayscale on.
+   private setAccent_(hex: string) {
