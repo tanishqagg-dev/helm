@@ -1,6 +1,17 @@
 --- a/chrome/browser/ui/views/tabs/common/tab_view.h
 +++ b/chrome/browser/ui/views/tabs/common/tab_view.h
-@@ -257,6 +257,12 @@
+@@ -201,6 +201,10 @@
+   void CloseButtonPressed(const ui::Event& event);
+   void RecordMousePressedInTab();
+ 
++  // Helm: refreshes this tab's hover card data just before it shows; a
++  // favourite that shares its name and site with another shows its address.
++  void RefreshHelmHoverCardData();
++
+   void UpdateHoverCard(HoverCardAnchorTarget* target,
+                        int hover_card_update_type);
+ 
+@@ -257,6 +261,12 @@
    bool collapsed_ = false;
    // Helm: the glow wake / Ember ring for agent states (helm_tab_wake.h).
    raw_ptr<HelmTabWake> helm_wake_ = nullptr;
@@ -47,17 +58,26 @@
    SetProperty(views::kElementIdentifierKey, kTabElementId);
    // Layout manager must be set after child views are created because the
    // vertical layout stores pointers to those children.
-@@ -588,11 +599,35 @@
+@@ -588,11 +599,44 @@
  }
  
  void TabView::Layout(PassKey) {
 +  // Helm: sidebar titles follow Look > Density (12/13/14 pt; UI council
 +  // round 4, L).
 +  if (orientation_ == TabStripOrientation::kVertical) {
-+    const int delta = views::GetHelmSidebarDensity() - 1;
++    // Look > UI size adds a point or two on top of Density.
++    const int ui_size = views::GetHelmUiSize();
++    const int delta = views::GetHelmSidebarDensity() - 1 +
++                      (ui_size >= 125 ? 2 : ui_size >= 110 ? 1 : 0);
 +    const gfx::FontList& base = views::Label::GetDefaultFontList();
 +    if (title_->font_list().GetFontSize() != base.GetFontSize() + delta) {
 +      title_->SetFontList(base.DeriveWithSizeDelta(delta));
++    }
++    // Look > Tab titles: one or two lines (favourite tiles stay one line).
++    const bool two_lines = views::GetHelmTitleLines() == 2 && !pinned_;
++    if (title_->GetMultiLine() != two_lines) {
++      title_->SetMultiLine(two_lines);
++      title_->SetMaxLines(two_lines ? 2 : 0);
 +    }
 +  }
    LayoutSuperclass<views::View>(this);
@@ -83,7 +103,7 @@
    }
    alert_indicator_->UpdateAlertIndicatorAnimation();
    // Click-to-mute depends on the tab width and the close button, which can
-@@ -685,6 +720,10 @@
+@@ -685,6 +729,10 @@
    const ui::ListSelectionModel original_selection_model =
        controller->GetSelectionModel();
  
@@ -94,7 +114,35 @@
    if (event.IsOnlyLeftMouseButton() ||
        (event.IsOnlyRightMouseButton() && event.flags() & ui::EF_FROM_TOUCH)) {
      // Changing the selection may cause our bounds to change. If that happens
-@@ -960,10 +999,88 @@
+@@ -848,7 +896,9 @@
+     helm_swipe_active_ = false;
+     event->SetHandled();
+     const float threshold = std::min(96.f, width() * 0.35f);
+-    if (helm_swipe_dx_ < -threshold) {
++    // Look > Swipe on a tab: 0 close, 1 archive (closes it into history until
++    // Helm has an archive), 2 pin or unpin (UI council track 3, AS6).
++    if (helm_swipe_dx_ < -threshold && views::GetHelmSwipeAction() != 2) {
+       if (close_button_) {
+         close_button_->SetVisible(false);
+       }
+@@ -856,6 +906,16 @@
+                                                   CloseTabSource::kFromTouch);
+       return;
+     }
++    if (helm_swipe_dx_ < -threshold) {
++      tabs::TabInterface* const tab =
++          const_cast<tabs::TabInterface*>(GetTabInterface());
++      TabStripModel* const model =
++          tab ? tab->GetBrowserWindowInterface()->GetTabStripModel() : nullptr;
++      const int index = model ? model->GetIndexOfTab(tab) : TabStripModel::kNoTab;
++      if (index != TabStripModel::kNoTab) {
++        model->SetTabPinned(index, !model->IsTabPinned(index));
++      }
++    }
+     // Not far enough: spring back.
+     ui::ScopedLayerAnimationSettings settings(layer()->GetAnimator());
+     settings.SetTransitionDuration(base::Milliseconds(220));
+@@ -960,10 +1020,88 @@
    }
  
    tab_styling()->PaintTab(canvas);
@@ -183,7 +231,7 @@
  void TabView::AddedToWidget() {
    paint_as_active_subscription_ =
        GetWidget()->RegisterPaintAsActiveChangedCallback(base::BindRepeating(
-@@ -1355,7 +1472,17 @@
+@@ -1355,7 +1493,17 @@
      UpdateAccessibleName();
    }
  
@@ -202,7 +250,7 @@
    icon_->SetActiveState(tab->IsActivated());
    icon_->SetAttention(TabIcon::AttentionType::kBlockedWebContents,
                        !tab->IsActivated() && tab->IsBlocked());
-@@ -1380,8 +1507,15 @@
+@@ -1380,8 +1528,15 @@
      helm_wake_->SetCornerRadius(
          GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius));
    }
@@ -219,6 +267,46 @@
    }
    SetHoverCardDataFrom(tab_data_);
  }
+@@ -1593,12 +1748,39 @@
+     return;
+   }
+ 
++  if (target == this) {
++    RefreshHelmHoverCardData();
++  }
+   if (TabHoverCardController* hover_card_controller =
+           collection_node_->GetController()->GetHoverCardController()) {
+     hover_card_controller->UpdateHoverCard(
+         target, static_cast<TabSlotController::HoverCardUpdateType>(
+                     hover_card_update_type));
++  }
++}
++
++void TabView::RefreshHelmHoverCardData() {
++  SetHoverCardDataFrom(tab_data_);
++  if (!pinned_ || !parent()) {
++    return;
+   }
++  const auto address = [](const tabs::TabData& data) -> const GURL& {
++    return data.last_committed_url.is_valid() ? data.last_committed_url
++                                              : data.visible_url;
++  };
++  const GURL& url = address(tab_data_);
++  for (views::View* sibling : parent()->children()) {
++    const auto* other = views::AsViewClass<TabView>(sibling);
++    if (!other || other == this || !other->pinned_) {
++      continue;
++    }
++    const GURL& other_url = address(other->tab_data_);
++    if (other->tab_data_.title == tab_data_.title &&
++        other_url.host() == url.host() && other_url != url) {
++      ShowHoverCardAddress(url);
++      return;
++    }
++  }
+ }
+ 
+ SkScalar TabView::GetCornerRadius() const {
 --- a/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
 @@ -10,6 +10,8 @@
@@ -288,7 +376,17 @@
  
        if (!is_centered) {
          bounds_remaining.Inset(
-@@ -156,6 +188,12 @@
+@@ -120,7 +152,8 @@
+     // make calculating bounds cheaper.
+     views::Label* label = views::AsViewClass<views::Label>(config.view);
+     CHECK(label);
+-    preferred_height = label->GetLineHeight();
++    preferred_height =
++        label->GetLineHeight() * (label->GetMultiLine() ? 2 : 1);
+   } else {
+     const gfx::Size preferred_size = config.view->GetPreferredSize();
+     preferred_width = preferred_size.width();
+@@ -156,6 +189,12 @@
    if (child_view == TabView().alert_indicator_) {
      const std::optional<tabs::TabAlert> current_alert_state =
          TabView().alert_indicator_->showing_alert_state();
@@ -301,7 +399,7 @@
      if (TabView().glic_tab_underline_view_ &&
          (current_alert_state == tabs::TabAlert::kGlicAccessing ||
           current_alert_state == tabs::TabAlert::kGlicSharing ||
-@@ -195,7 +233,16 @@
+@@ -195,7 +234,16 @@
        return TabView().active_ && hovered_or_focused;
      }
  
@@ -632,7 +730,7 @@
  void HelmTabWake::SetCornerRadius(int radius) {
    if (corner_radius_ != radius) {
      corner_radius_ = radius;
-@@ -148,68 +152,108 @@
+@@ -148,68 +152,112 @@
    }
  }
  
@@ -757,13 +855,17 @@
 +  // The wash.
 +  flags.setColor(SkColorSetA(ember, dark ? 0x2E : 0x1F));
 +  canvas->DrawRoundRect(row, radius, flags);
-+  // The edge: 1.5 pt, solid.
-+  gfx::RectF edge = row;
-+  edge.Inset(0.75f);
-+  flags.setStyle(cc::PaintFlags::kStroke_Style);
-+  flags.setStrokeWidth(1.5f);
-+  flags.setColor(ember);
-+  canvas->DrawRoundRect(edge, std::max(0.f, radius - 0.75f), flags);
++  // The edge: 1.5 pt, solid, only where the Review chip doesn't fit (the
++  // collapsed rail); with the chip, the wash and chip say it (UI council
++  // track 3, Z15).
++  if (mark_bounds_.IsEmpty() || around_icon_) {
++    gfx::RectF edge = row;
++    edge.Inset(0.75f);
++    flags.setStyle(cc::PaintFlags::kStroke_Style);
++    flags.setStrokeWidth(1.5f);
++    flags.setColor(ember);
++    canvas->DrawRoundRect(edge, std::max(0.f, radius - 0.75f), flags);
++  }
 +
 +  // The chip, right-aligned in the trailing slot.
 +  if (mark_bounds_.IsEmpty() || around_icon_) {
@@ -868,10 +970,12 @@
  #if BUILDFLAG(IS_CHROMEOS)
  #include "chromeos/constants/chromeos_features.h"
  #endif
-@@ -54,6 +58,15 @@
+@@ -52,6 +56,34 @@
+     return std::clamp(local_state->GetInteger("helm.ui.corner_style"), 0, 2);
+   }();
    return style == 0 ? sharp : style == 1 ? standard : round;
- }
- 
++}
++
 +// Look > Density: 0 compact, 1 standard, 2 spacious.
 +int HelmDensity() {
 +#if defined(TOOLKIT_VIEWS)
@@ -881,10 +985,27 @@
 +#endif
 +}
 +
- }  // namespace
++// Look > UI size (100/110/125%) applied to a sidebar height.
++int HelmScaled(int height) {
++#if defined(TOOLKIT_VIEWS)
++  return height * views::GetHelmUiSize() / 100;
++#else
++  return height;
++#endif
++}
++
++// A sidebar row: density and UI size, plus a line for two-line titles.
++int HelmRowHeight(int density_height) {
++#if defined(TOOLKIT_VIEWS)
++  return HelmScaled(density_height) +
++         (views::GetHelmTitleLines() == 2 ? HelmScaled(14) : 0);
++#else
++  return density_height;
++#endif
+ }
  
- int GetLayoutConstant(LayoutConstant constant) {
-@@ -215,14 +228,29 @@
+ }  // namespace
+@@ -215,14 +247,26 @@
        return HelmCornerRadius(14, 8, 4);
      case LayoutConstant::kVerticalTabHeight:
        // Spacious density matches the height of horizontal tabs.
@@ -901,13 +1022,10 @@
 +        return std::max(
 +            GetLayoutConstant(LayoutConstant::kLocationBarHeight), 36);
 +      }
-+      switch (HelmDensity()) {
-+        case 0:
-+          return 26;
-+        case 2:
-+          return 34;
-+        default:
-+          return 30;
++      {
++        const int density_height =
++            HelmDensity() == 0 ? 26 : HelmDensity() == 2 ? 34 : 30;
++        return HelmRowHeight(density_height);
 +      }
      case LayoutConstant::kVerticalTabPinnedHeight:
 -      // Helm: pinned tabs are favourite tiles, taller than a row.
@@ -917,7 +1035,7 @@
 +      if (spacious) {
 +        return 44;
 +      }
-+      return HelmDensity() == 0 ? 34 : HelmDensity() == 2 ? 44 : 40;
++      return HelmScaled(HelmDensity() == 0 ? 34 : HelmDensity() == 2 ? 44 : 40);
      case LayoutConstant::kVerticalTabMinWidth:
        return spacious ? 32 : 30;
      case LayoutConstant::kVerticalTabStripHorizontalPadding:

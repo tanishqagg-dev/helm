@@ -1,6 +1,6 @@
 --- a/chrome/browser/ui/views/animations/helm_motion.h
 +++ b/chrome/browser/ui/views/animations/helm_motion.h
-@@ -6,18 +6,32 @@
+@@ -6,18 +6,47 @@
  
  // Helm's motion tokens (helm/design/prototype/MOTION.md): five springs and
  // four fixed curves. Springs are evaluated analytically, so a retargeted
@@ -32,12 +32,62 @@
 +  return ShouldAnimate() && views::GetHelmMotion() == 0;
 +}
 +
++// Look > Effects (`helium.helm.look.effects`): each of Helm's own effects can
++// be turned off on its own. Agent status always animates (it shows state).
++enum Effect {
++  kEffectSelectionSlide = 0,
++  kEffectHoverFade = 1,
++  kEffectPressFlash = 2,
++  kEffectRingSettle = 3,
++  kEffectCardFlight = 4,
++  kEffectSidebarCollapse = 5,
++  kEffectTabOpenClose = 6,
++};
++inline bool EffectOn(Effect effect) {
++  return (views::GetHelmEffects() >> effect) & 1;
++}
++
  struct SpringSpec {
    double stiffness;
    double damping;
+@@ -94,6 +123,24 @@
+   return 1.0 - EvaluateSpring(s, 1.0, 0.0, elapsed.InSecondsF()).displacement;
+ }
+ 
++// Look > Motion character (`helium.helm.look.motion_character`; UI council
++// track 3). The tokens above are Balanced. Snappy is stiffer and critically
++// damped; Bouncy is a little softer with Apple's "around 0.3" bounce at most
++// (damping ratio 0.72). Users pick a word, never a number.
++inline SpringSpec Character(const SpringSpec& base) {
++  const int character = views::GetHelmMotionCharacter();
++  if (character == 1) {
++    return base;
++  }
++  const double stiffness = base.stiffness * (character == 0 ? 1.6 : 0.9);
++  const double zeta = character == 0 ? 1.0 : 0.72;
++  const double w0 = std::sqrt(stiffness / base.mass);
++  // Time to within 0.1% of the target.
++  const double settle_s = zeta >= 1 ? 9.23 / w0 : 6.91 / (zeta * w0);
++  return {stiffness, 2 * zeta * std::sqrt(stiffness * base.mass), base.mass,
++          static_cast<int>(settle_s * 1000)};
++}
++
+ // One retargetable spring-driven value (a coordinate, a width, an opacity).
+ // Retargeting mid-flight keeps the current velocity, so fast pointer moves
+ // carry momentum instead of restarting from rest.
+@@ -101,6 +148,9 @@
+  public:
+   explicit SpringValue(const SpringSpec& spec) : spec_(spec) {}
+ 
++  // Changes the spring for the next SetTarget (Look > Motion character).
++  void SetSpec(const SpringSpec& spec) { spec_ = spec; }
++
+   // Jumps to `value`, at rest.
+   void Snap(double value, base::TimeTicks now) {
+     target_ = value;
 --- a/chrome/browser/ui/views/animations/helm_widget_fly_in.cc
 +++ b/chrome/browser/ui/views/animations/helm_widget_fly_in.cc
-@@ -33,7 +33,7 @@
+@@ -33,13 +33,13 @@
        : views::AnimationDelegateViews(widget->GetContentsView()),
          widget_(widget),
          target_(widget->GetWindowBoundsInScreen()),
@@ -46,14 +96,32 @@
      observation_.Observe(widget);
      const gfx::Point center = from.CenterPoint();
      start_ = gfx::Point(center.x() - target_.width() / 2,
-@@ -102,7 +102,9 @@
+                         center.y() - target_.height() / 2);
+     animation_.SetSlideDuration(
+-        rich_ ? base::Milliseconds(kPop.settle_ms) : kFade);
++        rich_ ? base::Milliseconds(Character(kPop).settle_ms) : kFade);
+     animation_.SetTweenType(gfx::Tween::LINEAR);
+     Apply(0);
+     animation_.Show();
+@@ -70,8 +70,9 @@
+       widget_->SetOpacity(static_cast<float>(t));
+       return;
+     }
++    const SpringSpec spec = Character(kPop);
+     const double p =
+-        SpringProgress(kPop, base::Milliseconds(t * kPop.settle_ms));
++        SpringProgress(spec, base::Milliseconds(t * spec.settle_ms));
+     widget_->SetBounds(gfx::Rect(
+         gfx::Point(gfx::Tween::IntValueBetween(p, start_.x(), target_.x()),
+                    gfx::Tween::IntValueBetween(p, start_.y(), target_.y())),
+@@ -102,7 +103,9 @@
  }  // namespace
  
  void FlyWidgetIn(views::Widget* widget, const gfx::Rect& from_screen_rect) {
 -  if (!widget || from_screen_rect.IsEmpty() || !widget->GetContentsView()) {
 +  // Look > Motion: Off shows the window as it is.
 +  if (!widget || from_screen_rect.IsEmpty() || !widget->GetContentsView() ||
-+      !ShouldAnimate()) {
++      !ShouldAnimate() || !EffectOn(kEffectCardFlight)) {
      return;
    }
    new FlyIn(widget, from_screen_rect);

@@ -1,0 +1,375 @@
+--- a/chrome/browser/ui/animation/browser_animation_provider.h
++++ b/chrome/browser/ui/animation/browser_animation_provider.h
+@@ -449,6 +449,10 @@
+   std::optional<MotionSpecification> GetMotionSpecificationImpl(
+       BrowserAnimationGroup group,
+       BrowserAnimationMotion motion) const override;
++
++  // Helm: drops the cached specifications so the next lookup regenerates them
++  // (for animations that follow user settings, e.g. Look > Sidebar collapse).
++  void InvalidateCachedAnimations() const { cached_infos_.clear(); }
+ 
+   struct Persist {
+     explicit Persist(BrowserAnimationSequence sequence_)
+--- a/chrome/browser/ui/views/animations/tab_strip_animations.h
++++ b/chrome/browser/ui/views/animations/tab_strip_animations.h
+@@ -46,6 +46,13 @@
+ 
+   // CachingBrowserAnimationProvider:
+   GroupInfos GenerateAnimations() const override;
++  std::optional<MotionSpecification> GetMotionSpecificationImpl(
++      BrowserAnimationGroup group,
++      BrowserAnimationMotion motion) const override;
++
++ private:
++  // Helm: the Look settings the cached animations were generated for.
++  mutable int helm_settings_key_ = -1;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_ANIMATIONS_TAB_STRIP_ANIMATIONS_H_
+--- a/chrome/browser/ui/views/animations/tab_strip_animations.cc
++++ b/chrome/browser/ui/views/animations/tab_strip_animations.cc
+@@ -8,6 +8,7 @@
+ #include "chrome/browser/ui/views/animations/common_animation_values.h"
+ #include "chrome/browser/ui/views/animations/helm_motion.h"
+ #include "ui/base/interaction/safe_castable.h"
++#include "ui/views/layout/helm_corner_style.h"
+ 
+ DEFINE_SAFE_CAST_TARGET(TabStripAnimations)
+ 
+@@ -54,12 +55,38 @@
+ 
+ TabStripAnimations::~TabStripAnimations() = default;
+ 
++namespace {
++// Helm: Look > Sidebar collapse is Slide (the glide below) unless it's Fade or
++// Instant, the collapse effect is off, or Motion is Off; then the width
++// change is immediate (Fade brings the sidebar's contents back in over it;
++// VerticalTabStripRegionView::RequestCollapse).
++bool HelmCollapseSlides() {
++  return views::GetHelmCollapseStyle() == 0 &&
++         helm_motion::EffectOn(helm_motion::kEffectSidebarCollapse) &&
++         helm_motion::ShouldAnimate();
++}
++}  // namespace
++
++std::optional<TabStripAnimations::MotionSpecification>
++TabStripAnimations::GetMotionSpecificationImpl(
++    BrowserAnimationGroup group,
++    BrowserAnimationMotion motion) const {
++  const int key = HelmCollapseSlides() ? 1 : 0;
++  if (key != helm_settings_key_) {
++    helm_settings_key_ = key;
++    InvalidateCachedAnimations();
++  }
++  return CachingBrowserAnimationProvider::GetMotionSpecificationImpl(group,
++                                                                     motion);
++}
++
+ TabStripAnimations::GroupInfos TabStripAnimations::GenerateAnimations() const {
+   // Helm: the sidebar glides (MOTION.md "⌘S collapse/expand": `glide`, the
+   // page card morphing with it). Expand reads as done at ~95% (~210 ms);
+   // collapse runs at ~80% of that.
+-  constexpr int kExpandCollapseDurationMs = 380;
+-  constexpr int kCollapseDurationMs = 310;
++  const bool slides = HelmCollapseSlides();
++  const int kExpandCollapseDurationMs = slides ? 380 : 1;
++  const int kCollapseDurationMs = slides ? 310 : 1;
+   constexpr gfx::Tween::Type kExpandCollapseTween = helm_motion::kSpringTween;
+   // Hover expand is a popover peek (`pop` in, `exit` out).
+   constexpr int kPeekShowMs = 320;
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+@@ -3,6 +3,9 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
++#include "ui/views/layout/helm_corner_style.h"
++#include "ui/views/animation/animation_builder.h"
++#include "chrome/browser/ui/views/animations/helm_motion.h"
+ 
+ #include <algorithm>
+ #include <optional>
+@@ -832,6 +835,17 @@
+       collapse ? TabStripAnimations::kCollapse : TabStripAnimations::kExpand;
+   BrowserAnimationController::From(browser_view()->browser())
+       ->Start(TabStripAnimations::kVerticalTabStrip, motion);
++  // Helm: Look > Sidebar collapse > Fade. The width changes at once (see
++  // TabStripAnimations) and the sidebar's contents fade in over it.
++  if (views::GetHelmCollapseStyle() == 1 && helm_motion::ShouldAnimate() &&
++      helm_motion::EffectOn(helm_motion::kEffectSidebarCollapse) &&
++      content_area_view_ && content_area_view_->layer()) {
++    content_area_view_->layer()->SetOpacity(0);
++    views::AnimationBuilder()
++        .Once()
++        .SetDuration(base::Milliseconds(160))
++        .SetOpacity(content_area_view_, 1.f, gfx::Tween::EASE_OUT);
++  }
+ }
+ 
+ void VerticalTabStripRegionView::SetOrganizerPanelShowPercent(double percent) {
+--- a/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc
+@@ -34,6 +34,16 @@
+ 
+ namespace {
+ 
++// Helm: rows reflow on the `snap` spring, shaped by the motion character.
++helm_motion::SpringSpec HelmRowSpring() {
++  return helm_motion::Character(helm_motion::kSnap);
++}
++
++bool HelmRowsMove() {
++  return helm_motion::ShouldAnimate() &&
++         helm_motion::EffectOn(helm_motion::kEffectTabOpenClose);
++}
++
+ // Views of removed TabCollectionNodes may temporarily remain in the View tree
+ // to allow them to animate-out. This property is used to ensure these views
+ // are removed from the View tree once they are no longer required.
+@@ -102,7 +112,7 @@
+   // down (FLIP) | snap | 286 ms"). The slide runs linearly and
+   // AnimationProgressed() maps it through the analytic spring.
+   animation_.SetSlideDuration(gfx::Animation::RichAnimationDuration(
+-      base::Milliseconds(helm_motion::kSnap.settle_ms)));
++      base::Milliseconds(HelmRowSpring().settle_ms)));
+   animation_.SetTweenType(gfx::Tween::LINEAR);
+ }
+ 
+@@ -158,8 +168,12 @@
+       }
+     }
+     animation_.Reset(0.0);
+-    animation_.SetSlideDuration(gfx::Animation::RichAnimationDuration(
+-        base::Milliseconds(helm_motion::kSnap.settle_ms)));
++    // Helm: the tab open/close switch and Motion Off land rows at once
++    // (UI council track 3, A4); the character shapes the spring.
++    animation_.SetSlideDuration(
++        HelmRowsMove() ? gfx::Animation::RichAnimationDuration(
++                             base::Milliseconds(HelmRowSpring().settle_ms))
++                       : base::Milliseconds(1));
+     animation_.Show();
+   } else {
+     // We are still early in the animation. Simply update the starting offset
+@@ -210,9 +224,9 @@
+     AnimationProgressed(const gfx::Animation* animation) {
+   double value = animation->GetCurrentValue();
+   if (use_helm_spring_) {
++    const helm_motion::SpringSpec spring = HelmRowSpring();
+     value = helm_motion::SpringProgress(
+-        helm_motion::kSnap,
+-        base::Milliseconds(value * helm_motion::kSnap.settle_ms));
++        spring, base::Milliseconds(value * spring.settle_ms));
+   }
+   if (current_offset_ == value) {
+     return;
+--- a/chrome/browser/ui/views/animations/BUILD.gn
++++ b/chrome/browser/ui/views/animations/BUILD.gn
+@@ -7,6 +7,7 @@
+ source_set("animations") {
+   sources = [
+     "common_animation_values.h",
++    "helm_haptics.h",
+     "helm_motion.h",
+     "helm_widget_fly_in.cc",
+     "helm_widget_fly_in.h",
+@@ -27,4 +28,9 @@
+   ]
+ 
+   deps = [ "//ui/views" ]
++
++  if (is_mac) {
++    sources += [ "helm_haptics_mac.mm" ]
++    frameworks = [ "AppKit.framework" ]
++  }
+ }
+--- /dev/null
++++ b/chrome/browser/ui/views/animations/helm_haptics.h
+@@ -0,0 +1,24 @@
++// Copyright 2026 The Helm Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_ANIMATIONS_HELM_HAPTICS_H_
++#define CHROME_BROWSER_UI_VIEWS_ANIMATIONS_HELM_HAPTICS_H_
++
++#include "build/build_config.h"
++
++namespace helm_haptics {
++
++// One light trackpad tick as a drag snaps into place: a tab into the
++// favourites, or onto a split zone (UI council track 3, O8). macOS decides
++// whether it plays (System Settings > Trackpad > Force Click and haptic
++// feedback); elsewhere it does nothing.
++#if BUILDFLAG(IS_MAC)
++void Snap();
++#else
++inline void Snap() {}
++#endif
++
++}  // namespace helm_haptics
++
++#endif  // CHROME_BROWSER_UI_VIEWS_ANIMATIONS_HELM_HAPTICS_H_
+--- /dev/null
++++ b/chrome/browser/ui/views/animations/helm_haptics_mac.mm
+@@ -0,0 +1,17 @@
++// Copyright 2026 The Helm Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "chrome/browser/ui/views/animations/helm_haptics.h"
++
++#import <AppKit/AppKit.h>
++
++namespace helm_haptics {
++
++void Snap() {
++  [NSHapticFeedbackManager.defaultPerformer
++      performFeedbackPattern:NSHapticFeedbackPatternAlignment
++             performanceTime:NSHapticFeedbackPerformanceTimeNow];
++}
++
++}  // namespace helm_haptics
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -1441,6 +1441,7 @@
+     ":contents_container_outline",
+     "//chrome/app:generated_resources",
+     "//chrome/app/vector_icons",
++    "//chrome/browser/ui/views/animations",
+     "//chrome/browser/ui/views/helium:frame_corner_radius",
+     "//ui/base",
+     "//ui/base:features",
+--- a/chrome/browser/ui/views/frame/multi_contents_drop_target_view.cc
++++ b/chrome/browser/ui/views/frame/multi_contents_drop_target_view.cc
+@@ -7,6 +7,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "chrome/app/vector_icons/vector_icons.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
++#include "chrome/browser/ui/views/animations/helm_haptics.h"
+ #include "chrome/browser/ui/views/frame/contents_container_outline.h"
+ #include "chrome/browser/ui/views/helium/frame_corner_radius.h"
+ #include "chrome/grit/generated_resources.h"
+@@ -267,6 +268,14 @@
+   // Bottom side should not show a nudge.
+   CHECK(side != DropSide::BOTTOM || state == DropTargetState::kFull);
+ 
++  // Helm: a tick as the drag reaches a zone that will split (UI council
++  // track 3, O8). Only on arrival, not on every update.
++  const bool was_split_zone = IsVisibleAndNotClosing() &&
++                              state_ != DropTargetState::kNudge;
++  if (state != DropTargetState::kNudge && !was_split_zone) {
++    helm_haptics::Snap();
++  }
++
+   // If transitioning from a nudge to full state, start a new animation.
+   if (state == DropTargetState::kNudgeToFull &&
+       state_ == MultiContentsDropTargetView::DropTargetState::kNudge) {
+--- a/chrome/browser/ui/views/tabs/common/tab_drag_handler.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_drag_handler.cc
+@@ -15,6 +15,7 @@
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/ui_features.h"
++#include "chrome/browser/ui/views/animations/helm_haptics.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
+ #include "chrome/browser/ui/views/tabs/common/split_tab_view.h"
+@@ -355,6 +356,19 @@
+   if (!IsDraggingGroups() &&
+       (node.type() == TabCollectionNode::Type::PINNED ||
+        node.type() == TabCollectionNode::Type::UNPINNED)) {
++    // Helm: a tick as the tab snaps into the favourites (UI council track 3,
++    // O8), once per crossing.
++    if (node.type() == TabCollectionNode::Type::PINNED) {
++      const TabDragData* dragged = drag_session_data.source_view_drag_data();
++      const int index =
++          dragged && dragged->contents
++              ? tab_strip_model_->GetIndexOfWebContents(dragged->contents)
++              : TabStripModel::kNoTab;
++      if (index != TabStripModel::kNoTab &&
++          !tab_strip_model_->IsTabPinned(index)) {
++        helm_haptics::Snap();
++      }
++    }
+     helium_pins::SetDraggedTabsPinned(
+         *tab_strip_model_, drag_session_data.tab_drag_data_,
+         node.type() == TabCollectionNode::Type::PINNED);
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.h
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.h
+@@ -30,6 +30,7 @@
+ #include "chrome/browser/ui/views/toolbar/pinned_toolbar_actions.h"
+ #include "chrome/browser/ui/views/toolbar/split_tabs_button.h"
+ #include "components/apps/link_capturing/intent_picker_info.h"
++#include "components/prefs/pref_change_registrar.h"
+ #include "components/prefs/pref_member.h"
+ #include "ui/base/accelerators/accelerator.h"
+ #include "ui/base/interaction/element_identifier.h"
+@@ -183,6 +184,11 @@
+   // Updates the toolbar for the current browser layout.
+   void UpdateToolbarLayout();
+ 
++  // Helm: lays the toolbar's items out in `helium.helm.look.toolbar_order`
++  // (UI council track 3, L1). Only the named items move, and only among the
++  // slots they already hold.
++  void ApplyHelmToolbarOrder();
++
+   // Attaches the tab strip region view when compact layout is enabled.
+   void AttachTabStripRegionView(TabStripRegionView* view);
+ 
+@@ -557,6 +563,9 @@
+   BooleanPrefMember show_extensions_button_;
+ 
+   BooleanPrefMember show_menu_button_;
++
++  // Helm: watches the toolbar editor's order.
++  PrefChangeRegistrar helm_toolbar_order_registrar_;
+ 
+   BooleanPrefMember show_media_button_;
+ 
+--- a/chrome/browser/ui/views/tabs/hovercard/hover_card_anchor_target.h
++++ b/chrome/browser/ui/views/tabs/hovercard/hover_card_anchor_target.h
+@@ -15,6 +15,7 @@
+ #include "ui/views/bubble/bubble_anchor.h"
+ #include "ui/views/bubble/bubble_border.h"
+ 
++class GURL;
+ namespace tabs {
+ struct TabData;
+ struct TabGroupData;
+@@ -84,6 +85,11 @@
+   void SetHoverCardDataFrom(const tabs::TabData& data);
+   void SetHoverCardDataFrom(const tabs::TabGroupData& group_data);
+ 
++  // Helm: the card's second line shows the page's address rather than only
++  // its site, for favourites that share a name and site (UI council track 3,
++  // Z17).
++  void ShowHoverCardAddress(const GURL& url);
++
+  private:
+   raw_ptr<views::View> view_ = nullptr;
+   CardData hover_card_data_;
+--- a/chrome/browser/ui/views/tabs/hovercard/hover_card_anchor_target.cc
++++ b/chrome/browser/ui/views/tabs/hovercard/hover_card_anchor_target.cc
+@@ -168,6 +168,21 @@
+   card_data.is_crashed = tab_data.is_crashed;
+ }
+ 
++void HoverCardAnchorTarget::ShowHoverCardAddress(const GURL& url) {
++  auto* card_data = std::get_if<TabCardData>(&hover_card_data_);
++  if (!card_data || !card_data->domain_data.is_domain_url) {
++    return;
++  }
++  card_data->domain_data.text = url_formatter::FormatUrl(
++      url,
++      url_formatter::kFormatUrlOmitDefaults |
++          url_formatter::kFormatUrlOmitHTTPS |
++          url_formatter::kFormatUrlOmitTrivialSubdomains |
++          url_formatter::kFormatReplaceChromeProtocol,
++      base::UnescapeRule::NORMAL, nullptr, nullptr, nullptr);
++  card_data->domain_data.elide = gfx::ELIDE_MIDDLE;
++}
++
+ views::View* HoverCardAnchorTarget::GetView() {
+   return view_;
+ }

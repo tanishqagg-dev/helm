@@ -1,7 +1,11 @@
 --- a/chrome/browser/ui/views/tabs/common/helm_clear_row.h
 +++ b/chrome/browser/ui/views/tabs/common/helm_clear_row.h
-@@ -6,34 +6,61 @@
+@@ -4,36 +4,68 @@
+ #ifndef CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_CLEAR_ROW_H_
+ #define CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_CLEAR_ROW_H_
  
++#include <string>
++
  #include "base/functional/callback.h"
  #include "base/memory/raw_ptr.h"
 +#include "base/timer/timer.h"
@@ -58,6 +62,9 @@
 +  void OnPressed();
 +  void ApplyColors();
 +  bool IsRail() const;
++  // "Close today's tabs" where it fits, "Clear" (with that tooltip) when
++  // narrow.
++  std::u16string ClearLabel() const;
 +
 +  base::RepeatingCallback<int()> on_clear_;
 +  base::RepeatingClosure on_undo_;
@@ -69,7 +76,7 @@
  #endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_CLEAR_ROW_H_
 --- a/chrome/browser/ui/views/tabs/common/helm_clear_row.cc
 +++ b/chrome/browser/ui/views/tabs/common/helm_clear_row.cc
-@@ -7,71 +7,204 @@
+@@ -7,71 +7,214 @@
  #include <string>
  #include <utility>
  
@@ -100,6 +107,9 @@
 +constexpr int kRailMaxWidth = 80;
 +// The rail divider's length.
 +constexpr int kRailLineWidth = 16;
++// Wide enough to spell the action out (UI council track 3, Z16).
++constexpr int kLongLabelMinWidth = 170;
++constexpr char16_t kLongLabel[] = u"Close today's tabs";
 +// How long Undo stays on offer.
 +constexpr base::TimeDelta kUndoWindow = base::Seconds(8);
  
@@ -218,7 +228,7 @@
 +void HelmClearRow::EndUndo() {
 +  undo_timer_.Stop();
 +  status_->SetVisible(false);
-+  button_->SetText(u"Clear");
++  button_->SetText(ClearLabel());
 +  button_->SetTooltipText(u"Close today's tabs (pins and folders stay)");
 +  button_->GetViewAccessibility().SetName(u"Close today's tabs");
 +  ApplyColors();
@@ -257,6 +267,13 @@
 +  const bool rail = IsRail();
 +  button_->SetVisible(!rail);
 +  status_->SetVisible(!rail && showing_undo());
++  if (!showing_undo()) {
++    button_->SetText(ClearLabel());
++  }
++}
++
++std::u16string HelmClearRow::ClearLabel() const {
++  return width() >= kLongLabelMinWidth ? kLongLabel : u"Clear";
 +}
 +
  gfx::Size HelmClearRow::CalculatePreferredSize(

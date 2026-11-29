@@ -95,7 +95,7 @@
  
 --- a/chrome/browser/ui/views/location_bar/helm_fluid_ring.cc
 +++ b/chrome/browser/ui/views/location_bar/helm_fluid_ring.cc
-@@ -5,84 +5,35 @@
+@@ -5,84 +5,36 @@
  
  #include <algorithm>
  #include <array>
@@ -120,6 +120,7 @@
 -#include "ui/gfx/geometry/skia_conversions.h"
 -#include "ui/gfx/scoped_canvas.h"
 +#include "ui/gfx/color_utils.h"
++#include "ui/views/layout/helm_corner_style.h"
  #include "ui/views/widget/widget.h"
  
  namespace {
@@ -192,7 +193,7 @@
  }
  
  }  // namespace
-@@ -113,9 +64,9 @@
+@@ -113,9 +65,9 @@
    SetPaintToLayer();
    layer()->SetFillsBoundsOpaquely(false);
    const base::TimeTicks now = base::TimeTicks::Now();
@@ -205,7 +206,7 @@
  }
  
  HelmFluidRing::~HelmFluidRing() {
-@@ -125,28 +76,11 @@
+@@ -125,28 +77,11 @@
  void HelmFluidRing::SetFieldBounds(const gfx::Rect& field_bounds, int radius) {
    radius_ = radius;
    gfx::Rect bounds = field_bounds;
@@ -235,7 +236,7 @@
  void HelmFluidRing::SetFocused(bool focused) {
    focused_ = focused;
    SetState(focused_ ? State::kFocus : hovered_ ? State::kHover : State::kRest);
-@@ -157,62 +91,45 @@
+@@ -157,62 +92,49 @@
    SetState(focused_ ? State::kFocus : hovered_ ? State::kHover : State::kRest);
  }
  
@@ -263,7 +264,8 @@
 -    return 0;
 +  const base::TimeTicks now = base::TimeTicks::Now();
 +  if (state == State::kFocus && style_ == Style::kFluid &&
-+      helm_motion::ShouldTravel()) {
++      helm_motion::ShouldTravel() &&
++      helm_motion::EffectOn(helm_motion::kEffectRingSettle)) {
 +    // The one flourish: the sweep settles into the solid ring.
 +    settle_.To(0, base::TimeDelta(), now);
 +    settle_.To(1, kSettle, now);
@@ -285,8 +287,11 @@
 +            : state == State::kHover ? kHoverAlpha
 +                                     : 1,
 +            kStateFade, now);
-+  width_.To(state == State::kFocus ? kFocusWidth : kHoverWidth, kStateFade,
-+            now);
++  // Look > Increase Contrast: a 3 pt focus ring.
++  width_.To(state == State::kFocus
++                ? (views::GetHelmContrast() ? 3.0 : kFocusWidth)
++                : kHoverWidth,
++            kStateFade, now);
 +  SchedulePaint();
 +  if (NeedsFrames(now)) {
 +    EnsureTicking();
@@ -322,7 +327,7 @@
    compositor_ = GetWidget()->GetCompositor();
    compositor_->AddAnimationObserver(this);
  }
-@@ -226,7 +143,10 @@
+@@ -226,7 +148,10 @@
  }
  
  void HelmFluidRing::OnAnimationStep(base::TimeTicks timestamp) {
@@ -334,7 +339,7 @@
  }
  
  void HelmFluidRing::OnCompositingShuttingDown(ui::Compositor* compositor) {
-@@ -237,63 +157,73 @@
+@@ -237,63 +162,73 @@
    StopTicking();
  }
  
@@ -465,12 +470,10 @@
  
  #include <algorithm>
  #include <array>
-@@ -198,6 +202,64 @@
-     }
-   }
+@@ -200,6 +204,78 @@
    return nullptr;
-+}
-+
+ }
+ 
 +// Helm: whether the pointer is over the address pill (OnOmniboxHovered).
 +DEFINE_UI_CLASS_PROPERTY_KEY(bool, kHelmPillHoveredKey, false)
 +
@@ -513,6 +516,20 @@
 +  views::SetHelmMotion(prefs->GetInteger("helium.helm.look.motion"));
 +  views::SetHelmFavourites(prefs->GetInteger("helium.helm.look.favourites"));
 +  views::SetHelmNewTabRow(prefs->GetBoolean("helium.helm.look.new_tab_row"));
++  // Track 3 (registered by the browser chat; read only once they exist).
++  auto int_pref = [prefs](const char* name, int fallback) {
++    return prefs->FindPreference(name) ? prefs->GetInteger(name) : fallback;
++  };
++  views::SetHelmMotionCharacter(
++      int_pref("helium.helm.look.motion_character", 1));
++  views::SetHelmEffects(int_pref("helium.helm.look.effects", 0x7F));
++  views::SetHelmCollapseStyle(int_pref("helium.helm.look.collapse_style", 0));
++  views::SetHelmMaterial(int_pref("helium.helm.look.material", 0));
++  views::SetHelmTitleLines(int_pref("helium.helm.look.title_lines", 1));
++  views::SetHelmUiSize(int_pref("helium.helm.look.ui_size", 100));
++  views::SetHelmSwipeAction(int_pref("helium.helm.look.swipe_action", 0));
++  views::SetHelmContrast(prefs->FindPreference("helium.helm.look.contrast") &&
++                         prefs->GetBoolean("helium.helm.look.contrast"));
 +  if (HelmFluidRing* ring = HelmRingOf(location_bar)) {
 +    ring->SetStyle(static_cast<HelmFluidRing::Style>(std::clamp(
 +        prefs->GetInteger("helium.helm.look.address_ring"), 0, 2)));
@@ -527,31 +544,40 @@
 +  // Re-elides the address (site only in the compact pill) and re-decides the
 +  // page actions.
 +  location_bar->Update(nullptr);
- }
- 
++}
++
  int IncrementalMinimumWidth(const views::View* view) {
-@@ -593,6 +655,20 @@
+   return (view && view->GetVisible()) ? view->GetMinimumSize().width() : 0;
+ }
+@@ -592,6 +668,27 @@
+   // Helm: the fluid ring around the address pill (MOTION.md).
    if (!is_popup_mode_) {
      AddChildView(std::make_unique<HelmFluidRing>());
-   }
++  }
 +  if (browser_ && pref_registrar_) {
 +    PrefService* const prefs = browser_->GetProfile()->GetPrefs();
 +    for (const char* pref :
 +         {"helium.helm.look.density", "helium.helm.look.close_buttons",
 +          "helium.helm.look.tint", "helium.helm.look.address_ring",
 +          "helium.helm.look.compact", "helium.helm.look.motion",
-+          "helium.helm.look.favourites", "helium.helm.look.new_tab_row"}) {
++          "helium.helm.look.favourites", "helium.helm.look.new_tab_row",
++          "helium.helm.look.motion_character", "helium.helm.look.effects",
++          "helium.helm.look.collapse_style", "helium.helm.look.material",
++          "helium.helm.look.title_lines", "helium.helm.look.contrast",
++          "helium.helm.look.ui_size", "helium.helm.look.swipe_action"}) {
++      if (!prefs->FindPreference(pref)) {
++        continue;
++      }
 +      pref_registrar_->Add(
 +          pref, base::BindRepeating(&ApplyHelmLook, base::Unretained(this),
 +                                    base::Unretained(prefs),
 +                                    /*refresh=*/true));
 +    }
 +    ApplyHelmLook(this, prefs, /*refresh=*/false);
-+  }
+   }
  
    is_initialized_ = true;
- }
-@@ -1413,6 +1489,14 @@
+@@ -1413,6 +1510,14 @@
      return true;
    }
  
@@ -566,7 +592,7 @@
    // Also hide them if the popup is open for any other reason, e.g. ZeroSuggest,
    // except under the full WebUI popup, which keeps the focused look. The page
    // action icons are not relevant to the displayed suggestions.
-@@ -1517,6 +1601,23 @@
+@@ -1517,6 +1622,23 @@
    SkColor normal = color_provider->GetColor(kColorLocationBarBackground);
    SkColor hovered =
        color_provider->GetColor(kColorLocationBarBackgroundHovered);
@@ -590,7 +616,7 @@
  
    background_color_ = gfx::Tween::ColorValueBetween(opacity, normal, hovered);
    if (is_caret_visible) {
-@@ -1545,6 +1646,10 @@
+@@ -1545,6 +1667,10 @@
      // but still contains in-progress user input, a unique border color will be
      // applied.
      border_color = color_provider->GetColor(kColorLocationBarBorderOnMismatch);
@@ -601,7 +627,7 @@
    }
  
    if (is_popup_mode_) {
-@@ -1561,7 +1666,11 @@
+@@ -1561,7 +1687,11 @@
  
    // The divider between indicators and request chips should have the same color
    // as the omnibox.
@@ -614,7 +640,7 @@
  
    SchedulePaint();
  }
-@@ -2232,12 +2341,6 @@
+@@ -2232,12 +2362,6 @@
    InvalidateLayout();
    SchedulePaint();
    UpdateChipVisibility();
@@ -627,7 +653,7 @@
    // The AI mode page action visibility depends on whether or not
    // user text has been entered into the omnibox, so refresh the icon on
    // changes.
-@@ -2270,6 +2373,12 @@
+@@ -2270,6 +2394,12 @@
    // The AI mode page action should only be visible when the omnibox
    // is focused, so if there is a change in focus, refresh the icon.
    RefreshAiModePageAction();
@@ -640,7 +666,7 @@
  }
  
  void LocationBarView::OpenOmniboxPopup(bool query_zps) {
-@@ -2297,6 +2406,12 @@
+@@ -2297,6 +2427,12 @@
    RefreshAiModePageAction();
  
    location_icon_view_->Update(false, false);
@@ -653,7 +679,7 @@
  }
  
  bool LocationBarView::IsFullWebUiOmniboxReady() const {
-@@ -2307,6 +2422,14 @@
+@@ -2307,6 +2443,14 @@
  void LocationBarView::OnOmniboxHovered(bool is_hovering) {
    if (HelmFluidRing* ring = HelmRingOf(this)) {
      ring->SetHovered(is_hovering);

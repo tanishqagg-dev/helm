@@ -1,6 +1,6 @@
 --- a/ui/views/layout/helm_corner_style.h
 +++ b/ui/views/layout/helm_corner_style.h
-@@ -25,6 +25,31 @@
+@@ -25,6 +25,56 @@
  // Picks the radius for the current style.
  VIEWS_EXPORT int HelmCornerRadius(int round, int standard, int sharp);
  
@@ -28,13 +28,38 @@
 +// Whether the sidebar shows its New tab row.
 +VIEWS_EXPORT void SetHelmNewTabRow(bool show);
 +VIEWS_EXPORT bool GetHelmNewTabRow();
++// UI council track 3 (2026-11-29):
++// Motion character: 0 snappy, 1 balanced, 2 bouncy.
++VIEWS_EXPORT void SetHelmMotionCharacter(int character);
++VIEWS_EXPORT int GetHelmMotionCharacter();
++// Per-effect switches (bits, see helm_motion::Effect); all on by default.
++VIEWS_EXPORT void SetHelmEffects(int effects);
++VIEWS_EXPORT int GetHelmEffects();
++// Sidebar collapse: 0 slide, 1 fade, 2 instant.
++VIEWS_EXPORT void SetHelmCollapseStyle(int style);
++VIEWS_EXPORT int GetHelmCollapseStyle();
++// Sidebar material: 0 gradient, 1 solid, 2 translucent.
++VIEWS_EXPORT void SetHelmMaterial(int material);
++VIEWS_EXPORT int GetHelmMaterial();
++// Sidebar tab titles: 1 or 2 lines.
++VIEWS_EXPORT void SetHelmTitleLines(int lines);
++VIEWS_EXPORT int GetHelmTitleLines();
++// Increase Contrast for Helm's own chrome.
++VIEWS_EXPORT void SetHelmContrast(bool more);
++VIEWS_EXPORT bool GetHelmContrast();
++// Chrome size in percent: 100, 110 or 125.
++VIEWS_EXPORT void SetHelmUiSize(int percent);
++VIEWS_EXPORT int GetHelmUiSize();
++// Two-finger swipe on a sidebar row: 0 close, 1 archive, 2 pin.
++VIEWS_EXPORT void SetHelmSwipeAction(int action);
++VIEWS_EXPORT int GetHelmSwipeAction();
 +
  }  // namespace views
  
  #endif  // UI_VIEWS_LAYOUT_HELM_CORNER_STYLE_H_
 --- a/ui/views/layout/layout_provider.cc
 +++ b/ui/views/layout/layout_provider.cc
-@@ -192,8 +192,62 @@
+@@ -192,8 +192,119 @@
  
  namespace {
  HelmCornerStyle g_helm_corner_style = HelmCornerStyle::kRound;
@@ -44,7 +69,64 @@
 +int g_helm_motion = 0;
 +int g_helm_favourites = 0;
 +bool g_helm_new_tab_row = true;
++int g_helm_motion_character = 1;
++int g_helm_effects = 0x7F;
++int g_helm_collapse_style = 0;
++int g_helm_material = 0;
++int g_helm_title_lines = 1;
++bool g_helm_contrast = false;
++int g_helm_ui_size = 100;
++int g_helm_swipe_action = 0;
  }  // namespace
+ 
++void SetHelmMotionCharacter(int character) {
++  g_helm_motion_character = std::clamp(character, 0, 2);
++}
++int GetHelmMotionCharacter() {
++  return g_helm_motion_character;
++}
++void SetHelmEffects(int effects) {
++  g_helm_effects = effects & 0x7F;
++}
++int GetHelmEffects() {
++  return g_helm_effects;
++}
++void SetHelmCollapseStyle(int style) {
++  g_helm_collapse_style = std::clamp(style, 0, 2);
++}
++int GetHelmCollapseStyle() {
++  return g_helm_collapse_style;
++}
++void SetHelmMaterial(int material) {
++  g_helm_material = std::clamp(material, 0, 2);
++}
++int GetHelmMaterial() {
++  return g_helm_material;
++}
++void SetHelmTitleLines(int lines) {
++  g_helm_title_lines = std::clamp(lines, 1, 2);
++}
++int GetHelmTitleLines() {
++  return g_helm_title_lines;
++}
++void SetHelmContrast(bool more) {
++  g_helm_contrast = more;
++}
++bool GetHelmContrast() {
++  return g_helm_contrast;
++}
++void SetHelmUiSize(int percent) {
++  g_helm_ui_size = percent >= 125 ? 125 : percent >= 110 ? 110 : 100;
++}
++int GetHelmUiSize() {
++  return g_helm_ui_size;
++}
++void SetHelmSwipeAction(int action) {
++  g_helm_swipe_action = std::clamp(action, 0, 2);
++}
++int GetHelmSwipeAction() {
++  return g_helm_swipe_action;
++}
 +
 +void SetHelmMotion(int motion) {
 +  g_helm_motion = std::clamp(motion, 0, 2);
@@ -69,7 +151,7 @@
 +bool GetHelmNewTabRow() {
 +  return g_helm_new_tab_row;
 +}
- 
++
 +void SetHelmSidebarDensity(int density) {
 +  g_helm_sidebar_density = std::clamp(density, 0, 2);
 +}
