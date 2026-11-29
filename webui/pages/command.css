@@ -83,3 +83,10 @@ body[data-mode="newtab"] #list:not(:empty) { border-top: 1px solid var(--hair); 
   body[data-mode="newtab"][data-pill="true"].enter .bar { transform-origin: 0 0; }
   @keyframes grow { from { opacity: 0; transform: scale(.92); } 40% { opacity: 1; } }
 }
+
+/* LG3: Liquid Glass behind the bar (Look > Material). The page goes clear,
+   with a light wash so text keeps its contrast on any backdrop. */
+:root[data-glass], :root[data-glass] body { background: transparent; }
+:root[data-glass] body { background: color-mix(in srgb, var(--bg) 38%, transparent); }
+:root[data-glass] .item[aria-selected="true"] { background: color-mix(in srgb, var(--text) 12%, transparent); }
+

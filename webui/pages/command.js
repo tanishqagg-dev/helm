@@ -81,6 +81,11 @@ const ACTIONS = [
   { id: 'bookmarks', title: 'Bookmarks', words: 'favourites', icon: 'book' },
   { id: 'extensions', title: 'Extensions', words: 'add-ons plugins', icon: 'puzzle' },
   { id: 'task-manager', title: 'Task manager', words: 'memory cpu processes', icon: 'chart' },
+  // Page filters for the site you're on (V16), saved per site.
+  { id: 'filter:grayscale', title: s => s.filters?.grayscale ? `Stop grayscale on ${s.site}` : `Grayscale ${s.site}`, words: 'filter black white colour color gray grey', icon: 'palette', when: s => !!s.site },
+  { id: 'filter:invert', title: s => s.filters?.invert ? `Stop inverting ${s.site}` : `Invert ${s.site}'s colours`, words: 'filter dark mode invert night', icon: 'palette', when: s => !!s.site },
+  { id: 'filter:contrast', title: s => s.filters?.contrast ? `Normal contrast on ${s.site}` : `More contrast on ${s.site}`, words: 'filter contrast readable', icon: 'palette', when: s => !!s.site },
+  { id: 'filter:clear', title: s => `Clear ${s.site}'s filters`, words: 'filter reset', icon: 'palette', when: s => !!s.site && !!s.filters },
   ...['glow', 'midnight', 'paper', 'ember', 'ocean', 'mono'].map(name => ({
     id: `icon:${name}`, title: `App icon: ${name[0].toUpperCase()}${name.slice(1)}`, words: 'dock icon', icon: 'palette', stay: true,
     when: s => s.icon !== name
@@ -296,6 +301,8 @@ const PLACEHOLDER = {
 async function refresh() {
   try { state = { ...state, ...(await call('helmCmdState')) } } catch {}
   document.body.dataset.mode = state.mode
+  // LG3: on Liquid Glass the page draws no background of its own.
+  document.documentElement.toggleAttribute('data-glass', !!state.glass)
   document.body.dataset.pill = String(!!state.pill)
   input.placeholder = PLACEHOLDER[state.mode] || PLACEHOLDER.command
   input.setAttribute('aria-label', input.placeholder)

@@ -1,0 +1,533 @@
+--- a/chrome/browser/universal_web_contents_observers.cc
++++ b/chrome/browser/universal_web_contents_observers.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/universal_web_contents_observers.h"
+ 
++#include "chrome/browser/helm_site_filters.h"
++
+ #include "components/performance_manager/embedder/performance_manager_registry.h"
+ #include "content/public/browser/web_contents.h"
+ #include "extensions/buildflags/buildflags.h"
+@@ -36,4 +38,7 @@
+           performance_manager::PerformanceManagerRegistry::GetInstance()) {
+     pm_registry->MaybeCreatePageNodeForWebContents(web_contents);
+   }
++
++  // Helm: per-site page filters (helium.helm.site_filters).
++  HelmSiteFilters::MaybeCreateForWebContents(web_contents);
+ }
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1058,6 +1058,8 @@
+     "unexpire_flags.cc",
+     "unexpire_flags.h",
+     "universal_web_contents_observers.cc",
++    "helm_site_filters.cc",
++    "helm_site_filters.h",
+   ]
+ 
+   configs += [ "//build/config:precompiled_headers" ]
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -38,6 +38,7 @@
+ #include "components/omnibox/browser/autocomplete_classifier.h"
+ #include "components/omnibox/browser/autocomplete_match.h"
+ #include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
+ #include "components/search_engines/template_url.h"
+ #include "components/search_engines/template_url_starter_pack_data.h"
+ #include "components/search_engines/template_url_service.h"
+@@ -204,6 +205,8 @@
+   }
+   PrefService* prefs = profile->GetPrefs();
+   state.Set("vertical", prefs->GetInteger(kLayoutPref) == 2);
++  // LG3: the bar sits on Liquid Glass, so its page draws no background.
++  state.Set("glass", prefs->GetInteger("helium.helm.look.material") == 3);
+   state.Set("compact", prefs->GetBoolean(kCompactPref));
+   state.Set("icon", prefs->GetString(kAppIconPref));
+   state.Set("ublock",
+@@ -240,6 +243,23 @@
+                           .Set("keys", std::move(keys)));
+     }
+   }
++  // V16: the site you're on and its page filters.
++  if (BrowserWindowInterface* browser = GetBrowser()) {
++    const GURL url = browser->GetTabStripModel()
++                         ->GetActiveWebContents()
++                         ->GetLastCommittedURL();
++    if (url.SchemeIsHTTPOrHTTPS()) {
++      std::string host = base::ToLowerASCII(url.host());
++      if (base::StartsWith(host, "www.")) {
++        host = host.substr(4);
++      }
++      state.Set("site", host);
++      if (const base::DictValue* filters =
++              prefs->GetDict("helium.helm.site_filters").FindDict(host)) {
++        state.Set("filters", filters->Clone());
++      }
++    }
++  }
+   state.Set("bound", std::move(bound));
+   state.Set("commands", std::move(commands));
+   ResolveJavascriptCallback(args[0], state);
+@@ -422,6 +442,36 @@
+   }
+ 
+   PrefService* prefs = profile->GetPrefs();
++  // UI council track 5, V16: page filters for the site you're on.
++  if (action.starts_with("filter:")) {
++    const GURL url = browser->GetTabStripModel()
++                         ->GetActiveWebContents()
++                         ->GetLastCommittedURL();
++    if (!url.SchemeIsHTTPOrHTTPS()) {
++      reply(false, "Filters work on websites.", false);
++      return;
++    }
++    std::string host = base::ToLowerASCII(url.host());
++    if (base::StartsWith(host, "www.")) {
++      host = host.substr(4);
++    }
++    ScopedDictPrefUpdate update(prefs, "helium.helm.site_filters");
++    const std::string kind = action.substr(7);
++    if (kind == "clear") {
++      update->Remove(host);
++    } else {
++      base::DictValue* site = update->EnsureDict(host);
++      site->Set(kind, !site->FindBool(kind).value_or(false));
++      if (!site->FindBool("grayscale").value_or(false) &&
++          !site->FindBool("invert").value_or(false) &&
++          !site->FindBool("contrast").value_or(false)) {
++        update->Remove(host);
++      }
++    }
++    Close();
++    reply(true, "", true);
++    return;
++  }
+   if (action == "compact") {
+     prefs->SetBoolean(kCompactPref, !prefs->GetBoolean(kCompactPref));
+     reply(true, "", true);
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html
+@@ -100,6 +100,8 @@
+       ${this.renderPlugin_(this.routes_.WEBSITE_CONTENT!) ? html`
+         <settings-appearance-page-index ?in-search-mode="${this.inSearchMode_}">
+         </settings-appearance-page-index>
++        <settings-helm-look-page class="cr-centered-card-container"
++            section="content"></settings-helm-look-page>
+       ` : ''}
+     </div>
+   ` : ''}
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -390,7 +390,14 @@
+ ];
+ 
+ export type LookSection =
+-    'look'|'sidebar'|'toolbar'|'motion'|'newtab'|'keyboard';
++    'look'|'sidebar'|'toolbar'|'motion'|'newtab'|'keyboard'|'content';
++
++export const SITE_FILTERS_PREF = 'helium.helm.site_filters';
++export const SITE_FILTER_KINDS = [
++  {kind: 'grayscale', label: 'Grayscale'},
++  {kind: 'invert', label: 'Invert colours'},
++  {kind: 'contrast', label: 'More contrast'},
++];
+ 
+ const SettingsHelmLookPageElementBase =
+     RouteObserverMixinLit(PrefServiceObserverMixinLit(CrLitElement));
+@@ -412,6 +419,7 @@
+   static override get properties() {
+     return {
+       section: {type: String, reflect: true},
++      siteFilters_: {type: Object},
+       currentRoute_: {type: Object},
+       toolbarSheetOpen_: {type: Boolean},
+       coloursSheetOpen_: {type: Boolean},
+@@ -1467,6 +1475,40 @@
+   // ---- Pages (UI council track 5, ST1) ----
+ 
+   accessor section: LookSection = 'look';
++
++  // V16: {host: {grayscale, invert, contrast}}.
++  protected accessor siteFilters_: Record<string, Record<string, boolean>> =
++      {};
++  protected siteFilterKinds_ = SITE_FILTER_KINDS;
++
++  protected siteFilterHosts_(): string[] {
++    return Object.keys(this.siteFilters_).sort();
++  }
++
++  protected isSiteFilterOn_(host: string, kind: string): boolean {
++    return this.siteFilters_[host]?.[kind] === true;
++  }
++
++  protected onSiteFilterChange_(e: Event) {
++    const box = e.target as HTMLInputElement;
++    const host = box.dataset['host'] || '';
++    const kind = box.dataset['kind'] || '';
++    const sites = {...this.siteFilters_};
++    const site = {...(sites[host] || {}), [kind]: box.checked};
++    if (Object.values(site).some(on => on)) {
++      sites[host] = site;
++    } else {
++      delete sites[host];
++    }
++    this.set_(SITE_FILTERS_PREF, sites);
++  }
++
++  protected onRemoveSiteFilterClick_(e: Event) {
++    const host = (e.currentTarget as HTMLElement).dataset['host'] || '';
++    const sites = {...this.siteFilters_};
++    delete sites[host];
++    this.set_(SITE_FILTERS_PREF, sites);
++  }
+   protected accessor currentRoute_: Route|undefined = undefined;
+   protected accessor toolbarSheetOpen_: boolean = false;
+   protected accessor coloursSheetOpen_: boolean = false;
+@@ -1507,6 +1549,9 @@
+         ];
+       case 'newtab':
+         return [{title: 'New tab page', group: 'newtab.newtab', after: 'ntpLink'}];
++      case 'content':
++        return [{title: 'Page filters', group: 'content.filters',
++                 after: 'siteFilters'}];
+       case 'keyboard':
+         return [
+           {title: 'Keyboard shortcuts', group: 'keyboard.keys',
+@@ -1962,6 +2007,9 @@
+         presets[key] = prefs.getPref(key).value;
+       }
+       this.presetState_ = presets;
++      this.siteFilters_ =
++          (prefs.getPref(SITE_FILTERS_PREF).value || {}) as
++          Record<string, Record<string, boolean>>;
+       // Keep the commands' list in step with the presets shown here.
+       const list = this.allPresets_().slice(0, 8).map(
+           p => ({id: p.id, name: p.name, values: presetValues(p)}));
+@@ -1980,6 +2028,7 @@
+         ...styleKeys,
+         ...toolbarKeys,
+         ...presetKeys,
++        SITE_FILTERS_PREF,
+       ]);
+       for (const key of keys) {
+         this.lookObservers_.push(prefs.addObserver(key, readLook));
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -285,6 +285,26 @@
+           </label>`)}
+       </div>
+     </div>` : ''}
++
++  ${g.after === 'siteFilters' ? html`
++    ${!this.siteFilterHosts_().length ? html`
++      <div class="look-row"><div class="look-label"><span search-hint="grayscale invert contrast filter site dark">No sites yet</span><small>On a site, press ⌘E and choose Grayscale, Invert colours or More contrast. Helm remembers it for that site.</small></div></div>` : ''}
++    ${this.siteFilterHosts_().map(host => html`
++      <div class="look-row">
++        <div class="look-label">${host}</div>
++        <span class="site-filters">
++          ${this.siteFilterKinds_.map(f => html`
++            <label class="effect">
++              <input type="checkbox" data-host="${host}" data-kind="${f.kind}"
++                  .checked="${this.isSiteFilterOn_(host, f.kind)}"
++                  @change="${this.onSiteFilterChange_}">
++              <span>${f.label}</span>
++            </label>`)}
++          <cr-button data-host="${host}" @click="${this.onRemoveSiteFilterClick_}">
++            Remove
++          </cr-button>
++        </span>
++      </div>`)}` : ''}
+ 
+   ${g.after === 'ntpLink' ? html`
+     <cr-link-row class="hr" label="Background, layout, shortcuts and sections"
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.css
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.css
+@@ -545,5 +545,13 @@
+   align-items: center;
+   display: flex;
+   justify-content: space-between;
++}
++
++/* V16: each site's page filters. */
++.site-filters {
++  align-items: center;
++  display: flex;
++  flex-wrap: wrap;
++  gap: 12px;
+ }
+ 
+--- /dev/null
++++ b/chrome/browser/helm_site_filters.h
+@@ -0,0 +1,42 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_HELM_SITE_FILTERS_H_
++#define CHROME_BROWSER_HELM_SITE_FILTERS_H_
++
++#include "components/prefs/pref_change_registrar.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "content/public/browser/web_contents_user_data.h"
++
++// Per-site page filters (UI council track 5, V16): grayscale, inverted
++// colours and more contrast for the sites listed in helium.helm.site_filters
++// ({host: {"grayscale", "invert", "contrast"}}). The filter goes on the page's
++// root element as soon as it exists, and follows changes to the pref.
++class HelmSiteFilters : public content::WebContentsObserver,
++                        public content::WebContentsUserData<HelmSiteFilters> {
++ public:
++  // Attaches to every WebContents of a profile that has the pref.
++  static void MaybeCreateForWebContents(content::WebContents* contents);
++
++  HelmSiteFilters(const HelmSiteFilters&) = delete;
++  HelmSiteFilters& operator=(const HelmSiteFilters&) = delete;
++  ~HelmSiteFilters() override;
++
++  // content::WebContentsObserver:
++  void PrimaryMainDocumentElementAvailable() override;
++
++ private:
++  friend class content::WebContentsUserData<HelmSiteFilters>;
++  explicit HelmSiteFilters(content::WebContents* contents);
++
++  void Apply();
++
++  PrefChangeRegistrar registrar_;
++  // Whether this page has a filter on it now, so clearing it is needed.
++  bool applied_ = false;
++
++  WEB_CONTENTS_USER_DATA_KEY_DECL();
++};
++
++#endif  // CHROME_BROWSER_HELM_SITE_FILTERS_H_
+--- /dev/null
++++ b/chrome/browser/helm_site_filters.cc
+@@ -0,0 +1,103 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/helm_site_filters.h"
++
++#include <string>
++#include <vector>
++
++#include "base/functional/bind.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/values.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/common/chrome_isolated_world_ids.h"
++#include "components/prefs/pref_service.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/web_contents.h"
++#include "url/gurl.h"
++
++namespace {
++
++constexpr char kFiltersPref[] = "helium.helm.site_filters";
++
++// The CSS filter for `url`'s site, or empty.
++std::string FilterFor(const PrefService& prefs, const GURL& url) {
++  if (!url.SchemeIsHTTPOrHTTPS()) {
++    return std::string();
++  }
++  const base::DictValue& sites = prefs.GetDict(kFiltersPref);
++  std::string host = base::ToLowerASCII(url.host());
++  const base::DictValue* site = sites.FindDict(host);
++  if (!site && base::StartsWith(host, "www.")) {
++    site = sites.FindDict(host.substr(4));
++  }
++  if (!site) {
++    return std::string();
++  }
++  std::vector<std::string> parts;
++  if (site->FindBool("grayscale").value_or(false)) {
++    parts.push_back("grayscale(1)");
++  }
++  if (site->FindBool("invert").value_or(false)) {
++    // Inverted, then turned back round the colour wheel so hues stay put.
++    parts.push_back("invert(1) hue-rotate(180deg)");
++  }
++  if (site->FindBool("contrast").value_or(false)) {
++    parts.push_back("contrast(1.35)");
++  }
++  return base::JoinString(parts, " ");
++}
++
++}  // namespace
++
++// static
++void HelmSiteFilters::MaybeCreateForWebContents(
++    content::WebContents* contents) {
++  Profile* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
++  if (!profile || !profile->GetPrefs()->FindPreference(kFiltersPref)) {
++    return;
++  }
++  CreateForWebContents(contents);
++}
++
++HelmSiteFilters::HelmSiteFilters(content::WebContents* contents)
++    : content::WebContentsObserver(contents),
++      content::WebContentsUserData<HelmSiteFilters>(*contents) {
++  registrar_.Init(
++      Profile::FromBrowserContext(contents->GetBrowserContext())->GetPrefs());
++  registrar_.Add(kFiltersPref, base::BindRepeating(&HelmSiteFilters::Apply,
++                                                   base::Unretained(this)));
++}
++
++HelmSiteFilters::~HelmSiteFilters() = default;
++
++void HelmSiteFilters::PrimaryMainDocumentElementAvailable() {
++  applied_ = false;
++  Apply();
++}
++
++void HelmSiteFilters::Apply() {
++  const PrefService& prefs = *Profile::FromBrowserContext(
++                                  web_contents()->GetBrowserContext())
++                                  ->GetPrefs();
++  const std::string filter =
++      FilterFor(prefs, web_contents()->GetLastCommittedURL());
++  if (filter.empty() && !applied_) {
++    return;
++  }
++  applied_ = !filter.empty();
++  // Runs in Chrome's own isolated world: the page's scripts can't see it,
++  // and the style lands on the page's root element.
++  const std::u16string script =
++      filter.empty()
++          ? u"document.documentElement.style.removeProperty('filter')"
++          : base::UTF8ToUTF16(
++                "document.documentElement.style.setProperty('filter', '" +
++                filter + "', 'important')");
++  web_contents()->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
++      script, base::NullCallback(), ISOLATED_WORLD_ID_CHROME_INTERNAL);
++}
++
++WEB_CONTENTS_USER_DATA_KEY_IMPL(HelmSiteFilters);
+--- a/chrome/browser/ui/views/helm/helm_command_bar.h
++++ b/chrome/browser/ui/views/helm/helm_command_bar.h
+@@ -50,9 +50,17 @@
+   // (helmCmdShow), so the new tab card flies out of the sidebar's New Tab
+   // pill then, not when it's created.
+   void OnWidgetVisibilityChanged(views::Widget* widget, bool visible) override;
++  void OnWidgetBoundsChanged(views::Widget* widget,
++                             const gfx::Rect& new_bounds) override;
+   void OnWidgetDestroying(views::Widget* widget) override;
+ 
++  // UI council track 5, LG3: real Regular glass behind the bar or card while
++  // Look > Material is Liquid Glass. Everything between the glass and the
++  // eye turns transparent: the bubble, its WebView, the page.
++  void UpdateGlass(views::Widget* widget);
++
+   std::optional<gfx::Rect> fly_from_;
++  bool glass_ = false;
+   base::ScopedObservation<views::Widget, views::WidgetObserver>
+       widget_observation_{this};
+ 
+--- a/chrome/browser/ui/views/helm/helm_command_bar.cc
++++ b/chrome/browser/ui/views/helm/helm_command_bar.cc
+@@ -12,6 +12,16 @@
+ #include "components/prefs/pref_service.h"
+ #include "chrome/browser/ui/helm/helm_commands.h"
+ #include "chrome/browser/ui/views/animations/helm_widget_fly_in.h"
++#include "chrome/browser/ui/views/animations/helm_system.h"
++#include "chrome/browser/ui/views/bubble/webui_bubble_dialog_view.h"
++#include "content/public/browser/render_widget_host_view.h"
++#include "content/public/browser/web_contents.h"
++#include "ui/color/color_id.h"
++#include "ui/color/color_provider.h"
++#include "ui/color/color_variant.h"
++#include "ui/gfx/color_utils.h"
++#include "ui/views/bubble/bubble_frame_view.h"
++#include "ui/views/controls/webview/webview.h"
+ #include "chrome/browser/ui/views/bubble/webui_bubble_manager.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/webui/helm_command/helm_command_ui.h"
+@@ -96,27 +106,77 @@
+                             : std::clamp(window.height() / 7, 56, 160));
+   bubble_manager_->ShowBubble(gfx::Rect(window.CenterPoint().x(), top, 0, 0),
+                               views::BubbleBorder::TOP_CENTER);
+-  // The card grows out of the sidebar's New Tab pill when it's drawn.
++  // The card grows out of the sidebar's New Tab pill when it's drawn, and
++  // glass follows the bubble's bounds.
+   widget_observation_.Reset();
+   fly_from_ = new_tab ? helm::GetNewTabPillScreenBounds(browser) : std::nullopt;
+-  if (views::Widget* widget = bubble_manager_->GetBubbleWidget();
+-      widget && fly_from_) {
++  if (views::Widget* widget = bubble_manager_->GetBubbleWidget()) {
+     widget_observation_.Observe(widget);
++    glass_ = false;
++    UpdateGlass(widget);
+   }
+ }
+ 
++void HelmCommandBar::UpdateGlass(views::Widget* widget) {
++  views::BubbleDialogDelegate* delegate =
++      widget->widget_delegate()
++          ? widget->widget_delegate()->AsBubbleDialogDelegate()
++          : nullptr;
++  if (!delegate || !widget->client_view() || !widget->GetColorProvider()) {
++    return;
++  }
++  auto* bubble = static_cast<WebUIBubbleDialogView*>(delegate);
++  views::View* const client = widget->client_view();
++  const int radius = static_cast<int>(
++      bubble->GetBubbleFrameView()
++          ? bubble->GetBubbleFrameView()->GetRoundedCorners().upper_left()
++          : 12);
++  const bool glass = helm_system::UpdateGlassBackground(
++      widget, client->ConvertRectToWidget(client->GetLocalBounds()), radius,
++      color_utils::IsDark(
++          widget->GetColorProvider()->GetColor(ui::kColorBubbleBackground)));
++  if (glass == glass_) {
++    return;
++  }
++  glass_ = glass;
++  bubble->SetBackgroundColor(glass
++                                 ? ui::ColorVariant(SK_ColorTRANSPARENT)
++                                 : ui::ColorVariant(ui::kColorBubbleBackground));
++  if (views::WebView* web_view = bubble->web_view()) {
++    if (glass) {
++      web_view->SetBackground(nullptr);
++    }
++    if (content::WebContents* contents = web_view->GetWebContents()) {
++      contents->SetPageBaseBackgroundColor(
++          glass ? std::optional<SkColor>(SK_ColorTRANSPARENT) : std::nullopt);
++      if (content::RenderWidgetHostView* view =
++              contents->GetRenderWidgetHostView()) {
++        view->SetBackgroundColor(glass ? SK_ColorTRANSPARENT : SK_ColorWHITE);
++      }
++    }
++  }
++}
++
++void HelmCommandBar::OnWidgetBoundsChanged(views::Widget* widget,
++                                           const gfx::Rect& new_bounds) {
++  UpdateGlass(widget);
++}
++
+ void HelmCommandBar::OnWidgetVisibilityChanged(views::Widget* widget,
+                                                bool visible) {
++  if (visible) {
++    UpdateGlass(widget);
++  }
+   if (!visible || !fly_from_) {
+     return;
+   }
+   const gfx::Rect from = *fly_from_;
+   fly_from_.reset();
+-  widget_observation_.Reset();
+   helm_motion::FlyWidgetIn(widget, from);
+ }
+ 
+ void HelmCommandBar::OnWidgetDestroying(views::Widget* widget) {
+   fly_from_.reset();
++  glass_ = false;
+   widget_observation_.Reset();
+ }
