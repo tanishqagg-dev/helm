@@ -12,11 +12,17 @@ related: toolbar-buttons
 order: 13
 source: patches/helm/settings/one-page-per-topic.patch
 source: patches/helm/look/track5-prefs.patch
+source: patches/helm/look/council-colour.patch
 ---
 
-Shows the name of each toolbar button **Beside** or **Under** its icon, or keeps **Icons only**.
+Shows the name of each toolbar button beside its icon (Back, Forward, Reload, Home, Split, Share and New Tab), or keeps **Icons only**.
 
 ## Steps
 
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Toolbar & address** in the sidebar.
-2. Under **Toolbar**, next to **Button labels**, pick **Icons only**, **Beside** or **Under**.
+2. Under **Toolbar**, next to **Button labels**, pick **Icons only** or **Beside**.
+
+## Good to know
+
+- The menu and profile buttons keep their own text either way.
+- **Under** shows in the list but isn't drawn yet.

@@ -3,7 +3,7 @@ title: Tabs along the bottom
 kind: setting
 synonyms: tabs at the bottom, bottom tab bar, tab bar at the bottom, tab scroll buttons, scroll buttons when tabs overflow
 origin: helm
-status: shipped
+status: coming-soon
 path: helm://settings/sidebarAndTabs
 menu: Settings > Sidebar & tabs > Layout > Tabs along the bottom
 default: Off
@@ -15,14 +15,8 @@ source: patches/helm/settings/one-page-per-topic.patch
 source: patches/helm/look/track5-prefs.patch
 ---
 
-With tabs on top, move the tab row to the bottom of the window instead.
-
-## Steps
-
-1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
-2. Under **Layout**, turn on **Tabs along the bottom**.
+Putting the tab row along the bottom of the window, with tabs on top, is planned. Its switch doesn't move the tabs yet.
 
 ## Good to know
 
-- These rows only show when tabs aren't in the sidebar. See [[browser-layouts]].
-- **Scroll buttons when tabs overflow**, in the same section, adds arrows to scroll a crowded tab row.
+- **Scroll buttons when tabs overflow**, under **Sidebar & tabs** > **Layout**, adds arrows to scroll a crowded tab row. It shows when tabs are on top. See [[browser-layouts]].

@@ -13,6 +13,7 @@ related: tabs-along-the-bottom, collapse-sidebar, browser-layouts
 order: 5
 source: patches/helm/settings/one-page-per-topic.patch
 source: patches/helm/look/track5-prefs.patch
+source: patches/helm/look/council-look-settings.patch
 ---
 
 Set an exact width for the sidebar, or the narrowest and widest a tab on top can be.
@@ -24,4 +25,5 @@ Set an exact width for the sidebar, or the narrowest and widest a tab on top can
 
 ## Good to know
 
+- **Widest tab** caps how wide a top tab grows. **Narrowest tab** is the least a tab shrinks to before the tab row starts to scroll. Pinned tabs keep their own width.
 - You can also drag the sidebar's edge. **View** > **Reset Sidebar Width** puts it back. See [[collapse-sidebar]].
