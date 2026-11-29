@@ -288,18 +288,19 @@
    base::OneShotTimer leave_timer_;
 --- a/chrome/browser/ui/views/tabs/common/helm_tab_pills.cc
 +++ b/chrome/browser/ui/views/tabs/common/helm_tab_pills.cc
-@@ -8,7 +8,10 @@
+@@ -8,7 +8,11 @@
  
  #include "base/functional/bind.h"
  #include "cc/paint/paint_flags.h"
 +#include "chrome/browser/ui/color/chrome_color_id.h"
  #include "chrome/browser/ui/layout_constants.h"
++#include "chrome/browser/ui/views/animations/helm_system.h"
 +#include "chrome/browser/ui/views/frame/browser_view.h"
 +#include "chrome/browser/ui/views/frame/themed_background.h"
  #include "third_party/skia/include/core/SkRRect.h"
  #include "ui/compositor/compositor.h"
  #include "ui/gfx/animation/animation.h"
-@@ -18,19 +21,22 @@
+@@ -18,19 +22,22 @@
  #include "ui/gfx/color_utils.h"
  #include "ui/gfx/geometry/rect_conversions.h"
  #include "ui/gfx/geometry/skia_conversions.h"
@@ -327,7 +328,7 @@
  // Rows have small gaps between them; leaving one row for the next within
  // this time is a move, not leaving the list.
  constexpr base::TimeDelta kLeaveDelay = base::Milliseconds(45);
-@@ -40,19 +46,81 @@
+@@ -40,19 +47,91 @@
  constexpr base::TimeDelta kSelectionHideDelay = base::Milliseconds(40);
  
  bool RichAnimations() {
@@ -378,6 +379,16 @@
 +  // 4, D): 18% / 85% / 10% selected against 7.5% / 40% / 4% hover.
 +  // Look > Increase Contrast: stronger fills (selected 30%, hover 12%).
 +  const bool more = views::GetHelmContrast();
++  // Look > Accent > System (Apple native): the selection takes the macOS
++  // accent colour while the window is key, and goes neutral when it isn't,
++  // like an AppKit sidebar (UI council track 4, AN1 and X2).
++  const views::Widget* const widget = view->GetWidget();
++  if (selected && views::GetHelmAccent() == 1 && widget &&
++      widget->ShouldPaintAsActive()) {
++    const bool dark_backdrop = color_utils::IsDark(backdrop);
++    return SkColorSetA(helm_system::AccentColor(),
++                       more ? 0x8C : (dark_backdrop ? 0x66 : 0x47));
++  }
 +  if (color_utils::GetRelativeLuminance(backdrop) > 0.75f) {
 +    return SkColorSetA(SK_ColorBLACK, selected ? (more ? 0x2E : 0x1A)
 +                                               : (more ? 0x14 : 0x0A));
@@ -414,7 +425,7 @@
  HelmTabPills::Pill::Pill() = default;
  HelmTabPills::Pill::~Pill() = default;
  
-@@ -77,6 +145,13 @@
+@@ -77,6 +156,13 @@
  
  void HelmTabPills::Pill::SpringTo(const gfx::RectF& rect,
                                    base::TimeTicks now) {
@@ -428,7 +439,7 @@
    if (!placed || !RichAnimations()) {
      SnapTo(rect, now);
      return;
-@@ -114,6 +189,8 @@
+@@ -114,6 +200,8 @@
    StopTicking();
    SetItem(selection_, nullptr);
    SetItem(hover_, nullptr);
@@ -437,7 +448,7 @@
  }
  
  void HelmTabPills::OnHoverChanged(views::View* item, bool hovered) {
-@@ -127,28 +204,51 @@
+@@ -127,29 +215,52 @@
      return;
    }
    leave_timer_.Stop();
@@ -495,16 +506,17 @@
 +  }
 +  hover_.opacity_from = hover_.opacity_to = 0;
 +  hover_.fade_duration = base::TimeDelta();
-+  SetItem(hover_, nullptr);
+   SetItem(hover_, nullptr);
 +}
 +
 +void HelmTabPills::HoverLeft() {
 +  const base::TimeTicks now = base::TimeTicks::Now();
 +  hover_.FadeTo(0, HoverFade(kHoverFadeOut), now);
-   SetItem(hover_, nullptr);
++  SetItem(hover_, nullptr);
    EnsureTicking();
  }
-@@ -180,7 +280,11 @@
+ 
+@@ -180,7 +291,11 @@
    }
    const bool visible = selection_.placed && selection_.opacity_to > 0;
    SetItem(selection_, item);
@@ -517,7 +529,7 @@
    selection_.FadeTo(1, kSelectionFadeIn, now);
    Tick(now);
    EnsureTicking();
-@@ -191,7 +295,6 @@
+@@ -191,7 +306,6 @@
    if (hover_.item == item) {
      leave_timer_.Stop();
      hover_.FadeTo(0, kHoverFadeOut, now);
@@ -525,7 +537,7 @@
      SetItem(hover_, nullptr);
      EnsureTicking();
    }
-@@ -202,7 +305,7 @@
+@@ -202,7 +316,7 @@
  
  void HelmTabPills::OnLayoutChanged() {
    const base::TimeTicks now = base::TimeTicks::Now();
@@ -534,7 +546,7 @@
      if (!pill->item) {
        continue;
      }
-@@ -210,7 +313,7 @@
+@@ -210,7 +324,7 @@
      if (target.IsEmpty()) {
        continue;
      }
@@ -543,7 +555,7 @@
        // At rest the pill is part of its row: it follows the row's own
        // (already animated) movement exactly.
        pill->SnapTo(target, now);
-@@ -234,8 +337,10 @@
+@@ -234,8 +348,10 @@
        GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius);
    // Hover first: on the selected row, the selection covers it.
    for (const auto& [pill, color] :
@@ -556,7 +568,7 @@
      if (pill->painted_opacity <= 0.001 || pill->painted.IsEmpty()) {
        continue;
      }
-@@ -247,6 +352,23 @@
+@@ -247,6 +363,23 @@
          color, static_cast<U8CPU>(SkColorGetA(color) *
                                    std::clamp(pill->painted_opacity, 0.0, 1.0))));
      canvas->DrawRoundRect(pill->painted, radius, flags);
@@ -580,7 +592,7 @@
    }
  }
  
-@@ -268,6 +390,12 @@
+@@ -268,6 +401,12 @@
    if (hover_.item == observed_view) {
      hover_.item = nullptr;
    }
@@ -593,7 +605,7 @@
  }
  
  gfx::RectF HelmTabPills::TargetRect(const views::View* item) const {
-@@ -289,6 +417,7 @@
+@@ -289,6 +428,7 @@
    views::View* const old = pill.item;
    pill.item = item;
    if (old && old != selection_.item && old != hover_.item &&
@@ -601,7 +613,7 @@
        old->HasObserver(this)) {
      old->RemoveObserver(this);
    }
-@@ -311,7 +440,7 @@
+@@ -311,7 +451,7 @@
  }
  
  void HelmTabPills::Tick(base::TimeTicks now) {
@@ -610,7 +622,7 @@
      if (!pill->placed) {
        continue;
      }
-@@ -337,7 +466,7 @@
+@@ -337,7 +477,7 @@
  }
  
  bool HelmTabPills::IsAnimating(base::TimeTicks now) const {
@@ -791,10 +803,11 @@
    SetTextColor(views::Button::STATE_PRESSED, color_id);
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-@@ -4,12 +4,20 @@
+@@ -4,12 +4,21 @@
  
  #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
  
++#include "content/public/browser/helm_scroll_edge.h"
 +#include "chrome/browser/profiles/profile_attributes_storage.h"
 +
 +#include "chrome/browser/profiles/profile_manager.h"
@@ -812,12 +825,90 @@
  #include "base/auto_reset.h"
  #include "base/command_line.h"
  #include "base/containers/fixed_flat_map.h"
-@@ -206,6 +214,25 @@
+@@ -62,6 +71,7 @@
+ #include "chrome/browser/ui/global_error/global_error_service_factory.h"
+ #include "chrome/browser/ui/global_media_controls/media_toolbar_button_controller.h"
+ #include "chrome/browser/ui/helium/helium_layout_state_controller.h"
++#include "chrome/browser/ui/helm/helm_commands.h"
+ #include "chrome/browser/ui/intent_picker_tab_helper.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/omnibox/omnibox_view.h"
+@@ -76,6 +86,7 @@
+ #include "chrome/browser/ui/toolbar/chrome_labs/chrome_labs_utils.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/view_ids.h"
++#include "chrome/browser/ui/views/animations/helm_system.h"
+ #include "chrome/browser/ui/views/bookmarks/bookmark_bubble_view.h"
+ #include "chrome/browser/ui/views/contextual_tasks/contextual_tasks_button.h"
+ #include "chrome/browser/ui/views/contextual_tasks/contextual_tasks_close_tab_button.h"
+@@ -145,6 +156,7 @@
+ #include "components/send_tab_to_self/features.h"
+ #include "components/signin/public/base/signin_buildflags.h"
+ #include "components/strings/grit/components_strings.h"
++#include "components/tabs/public/tab_interface.h"
+ #include "components/vector_icons/vector_icons.h"
+ #include "content/public/browser/render_view_host.h"
+ #include "content/public/browser/web_contents.h"
+@@ -181,6 +193,8 @@
+ #include "ui/views/mouse_watcher_view_host.h"
+ #include "ui/views/vector_icons.h"
+ #include "ui/views/view.h"
++#include "ui/compositor/scoped_layer_animation_settings.h"
++#include "ui/gfx/animation/animation.h"
+ #include "ui/views/view_class_properties.h"
+ #include "ui/views/view_utils.h"
+ #include "ui/views/widget/tooltip_manager.h"
+@@ -206,6 +220,70 @@
  
  namespace {
  
 +// Helm: the toolbar editor's item order (UI council track 3, L1).
 +constexpr char kHelmToolbarOrderPref[] = "helium.helm.look.toolbar_order";
++// Helm: the Share button (UI council track 4, AN6).
++constexpr char kHelmShareButtonPref[] = "helium.helm.look.share_button";
++
++// Helm: shows the macOS share picker for the page (UI council track 4,
++// AN6). Its glyph is Apple's share symbol in every icon style; Chromium has
++// none of its own.
++class HelmShareButton : public ToolbarButton {
++  METADATA_HEADER(HelmShareButton, ToolbarButton)
++
++ public:
++  explicit HelmShareButton(PressedCallback callback)
++      : ToolbarButton(std::move(callback)) {
++    SetTooltipText(u"Share");
++    GetViewAccessibility().SetName(u"Share");
++    SetVisible(false);
++  }
++
++  void UpdateIcon() override {
++    const int size = GetIconSize();
++    for (ButtonState state :
++         {STATE_NORMAL, STATE_HOVERED, STATE_PRESSED, STATE_DISABLED}) {
++      const gfx::ImageSkia image = helm_system::SymbolImage(
++          "square.and.arrow.up", size, GetForegroundColor(state));
++      if (!image.isNull()) {
++        SetImageModel(state, ui::ImageModel::FromImageSkia(image));
++      }
++    }
++  }
++};
++
++BEGIN_METADATA(HelmShareButton)
++END_METADATA
++
++// Helm: whether a tab's page is scrolled off the top, for the toolbar's
++// scroll edge (UI council track 4, O3).
++struct HelmScrollEdgeData : public base::SupportsUserData::Data {
++  bool scrolled = false;
++};
++const int kHelmScrollEdgeKey = 0;
++
++bool HelmTabScrolled(content::WebContents* contents) {
++  const auto* data = static_cast<HelmScrollEdgeData*>(
++      contents ? contents->GetUserData(&kHelmScrollEdgeKey) : nullptr);
++  return data && data->scrolled;
++}
 +
 +// Helm: the profile button follows Settings > "Show profile button" once the
 +// user has set it; until then it stays hidden while this is the only
@@ -838,22 +929,47 @@
  constexpr int kPreferredCompactWidth = 350;
  constexpr int kToolbarFlexOrderOffset = 1000;
  constexpr int kLocationBarFlexOrder = kToolbarFlexOrderOffset + 1;
-@@ -868,6 +895,14 @@
+@@ -601,6 +679,23 @@
+   if (location_bar_view) {
+     location_bar_view_ = AddChildView(std::move(location_bar_view));
+     location_bar_ = location_bar_view_;
++    // Helm: the scroll edge, a hairline along the bottom once the page has
++    // scrolled (UI council track 4, O3).
++    helm_scroll_edge_ = AddChildView(std::make_unique<views::View>());
++    helm_scroll_edge_->SetProperty(views::kViewIgnoredByLayoutKey, true);
++    helm_scroll_edge_->SetBackground(
++        views::CreateSolidBackground(kColorToolbarContentAreaSeparator));
++    helm_scroll_edge_->SetPaintToLayer();
++    helm_scroll_edge_->layer()->SetFillsBoundsOpaquely(false);
++    helm_scroll_edge_->layer()->SetOpacity(0);
++    helm_scroll_edge_->SetCanProcessEventsWithinSubtree(false);
++    content::SetHelmScrollEdgeCallback(&ToolbarView::OnHelmScrollEdge);
++#if BUILDFLAG(IS_MAC)
++    helm_share_button_ = AddChildView(std::make_unique<HelmShareButton>(
++        base::BindRepeating(base::IgnoreResult(&ToolbarView::HelmShowSharePicker),
++                            base::Unretained(browser_.get()))));
++    helm::SetSharePickerHandler(&ToolbarView::HelmShowSharePicker);
++#endif
+   } else {
+     location_bar_ = toolbar_webview_->GetLocationBar();
+   }
+@@ -868,6 +963,15 @@
        base::BindRepeating(&ToolbarView::UpdateToolbarLayout,
                            base::Unretained(this)));
  
-+  if (prefs->FindPreference(kHelmToolbarOrderPref)) {
-+    helm_toolbar_order_registrar_.Init(prefs);
-+    helm_toolbar_order_registrar_.Add(
-+        kHelmToolbarOrderPref,
-+        base::BindRepeating(&ToolbarView::UpdateToolbarLayout,
-+                            base::Unretained(this)));
++  helm_toolbar_order_registrar_.Init(prefs);
++  for (const char* pref : {kHelmToolbarOrderPref, kHelmShareButtonPref}) {
++    if (prefs->FindPreference(pref)) {
++      helm_toolbar_order_registrar_.Add(
++          pref, base::BindRepeating(&ToolbarView::UpdateToolbarLayout,
++                                    base::Unretained(this)));
++    }
 +  }
 +
    show_avatar_button_.Init(
        prefs::kShowAvatarButton, prefs,
        base::BindRepeating(&ToolbarView::OnShowAvatarButtonChanged,
-@@ -878,7 +913,7 @@
+@@ -878,7 +982,7 @@
    if (browser_->GetProfile()->IsRegularProfile() &&
        !base::CommandLine::ForCurrentProcess()->HasSwitch(
            "show-avatar-button")) {
@@ -862,7 +978,15 @@
    }
  
    if (extensions_container_) {
-@@ -1792,10 +1827,19 @@
+@@ -1438,6 +1542,7 @@
+   if (location_bar_) {
+     location_bar_->Update(tab);
+   }
++  SetHelmScrolled(HelmTabScrolled(tab), /*animate=*/false);
+ 
+   if (custom_tab_bar_) {
+     custom_tab_bar_->UpdateContents();
+@@ -1792,10 +1897,19 @@
  
    const bool compact_sidebar =
        display_mode_ == DisplayMode::kNormal && IsCompactSidebar();
@@ -884,7 +1008,7 @@
          corners->SetPrimaryColor(CustomCornersBackground::FrameTheme());
        } else {
          corners->SetPrimaryColor(CustomCornersBackground::ToolbarTheme());
-@@ -1960,7 +2004,9 @@
+@@ -1960,7 +2074,9 @@
    }
    auto* vertical =
        tabs::VerticalTabStripStateController::From(browser_view_->browser());
@@ -895,14 +1019,106 @@
  }
  
  
-@@ -2422,6 +2468,74 @@
+@@ -2173,6 +2289,9 @@
+   }
+ 
+   LayoutCommon();
++  if (helm_scroll_edge_) {
++    helm_scroll_edge_->SetBounds(0, height() - 1, width(), 1);
++  }
+ }
+ 
+ void ToolbarView::LayoutCommon() {
+@@ -2422,6 +2541,157 @@
            .WithOrder(kTabStripFlexOrder));
  
    InvalidateLayout();
 +}
 +
++// static
++void ToolbarView::OnHelmScrollEdge(content::WebContents* contents,
++                                   bool at_top) {
++  auto* data = static_cast<HelmScrollEdgeData*>(
++      contents->GetUserData(&kHelmScrollEdgeKey));
++  if (!data) {
++    auto owned = std::make_unique<HelmScrollEdgeData>();
++    data = owned.get();
++    contents->SetUserData(&kHelmScrollEdgeKey, std::move(owned));
++  }
++  if (data->scrolled == !at_top) {
++    return;
++  }
++  data->scrolled = !at_top;
++  tabs::TabInterface* const tab =
++      tabs::TabInterface::MaybeGetFromContents(contents);
++  if (!tab || !tab->IsActivated() || !tab->GetBrowserWindowInterface()) {
++    return;
++  }
++  BrowserView* const browser_view =
++      BrowserView::GetBrowserViewForBrowser(tab->GetBrowserWindowInterface());
++  if (browser_view && browser_view->toolbar()) {
++    browser_view->toolbar()->SetHelmScrolled(!at_top, /*animate=*/true);
++  }
++}
++
++void ToolbarView::SetHelmScrolled(bool scrolled, bool animate) {
++  if (!helm_scroll_edge_) {
++    return;
++  }
++  // Only where the toolbar meets the page directly: a top toolbar over an
++  // edge-to-edge page. The inset page card has its own edge.
++  PrefService* const prefs = browser_->GetProfile()->GetPrefs();
++  const bool inset_card =
++      prefs->FindPreference(prefs::kHeliumRoundedFrame) &&
++      prefs->GetBoolean(prefs::kHeliumRoundedFrame);
++  const float target =
++      scrolled && !inset_card && !IsCompactSidebar() ? 1.f : 0.f;
++  ui::Layer* const layer = helm_scroll_edge_->layer();
++  if (layer->GetTargetOpacity() == target) {
++    return;
++  }
++  if (!animate || gfx::Animation::PrefersReducedMotion()) {
++    layer->GetAnimator()->StopAnimating();
++    layer->SetOpacity(target);
++    return;
++  }
++  ui::ScopedLayerAnimationSettings fade(layer->GetAnimator());
++  fade.SetTransitionDuration(base::Milliseconds(150));
++  fade.SetTweenType(gfx::Tween::EASE_OUT);
++  layer->SetOpacity(target);
++}
++
++// static
++bool ToolbarView::HelmShowSharePicker(BrowserWindowInterface* browser) {
++  BrowserView* const browser_view =
++      BrowserView::GetBrowserViewForBrowser(browser);
++  content::WebContents* const contents =
++      browser->GetTabStripModel()->GetActiveWebContents();
++  if (!browser_view || !contents || !browser_view->toolbar()) {
++    return false;
++  }
++  // Under the Share button when it's showing, else under the address field.
++  ToolbarView* const toolbar = browser_view->toolbar();
++  views::View* anchor = toolbar->location_bar_view_.get();
++  if (toolbar->helm_share_button_ && toolbar->helm_share_button_->IsDrawn()) {
++    anchor = toolbar->helm_share_button_.get();
++  }
++  if (!anchor || !anchor->GetWidget()) {
++    return false;
++  }
++  helm_system::ShowSharePicker(anchor->GetWidget()->GetNativeView(),
++                               anchor->GetBoundsInScreen(),
++                               contents->GetLastCommittedURL());
++  return true;
++}
++
 +void ToolbarView::ApplyHelmToolbarOrder() {
 +  PrefService* const prefs = browser_->GetProfile()->GetPrefs();
++  if (helm_share_button_) {
++    helm_share_button_->SetVisible(
++        prefs->FindPreference(kHelmShareButtonPref) &&
++        prefs->GetBoolean(kHelmShareButtonPref));
++  }
 +  if (!prefs->FindPreference(kHelmToolbarOrderPref)) {
 +    return;
 +  }
@@ -914,6 +1130,7 @@
 +      {"home", home_.get()},
 +      {"split", split_tabs_.get()},
 +      {"address", location_bar_view_.get()},
++      {"share", helm_share_button_.get()},
 +      {"new_tab", dynamic_new_tab_button_.get()},
 +      {"extensions", extensions_container_.get()},
 +      {"pinned", pinned_toolbar_actions_container_.get()},
@@ -970,7 +1187,7 @@
  }
  
  void ToolbarView::UpdateToolbarLayout() {
-@@ -2441,6 +2555,7 @@
+@@ -2441,6 +2711,7 @@
        ReorderChildView(vertical_tabs_collapse_button_, target_index);
      }
    }
@@ -978,7 +1195,7 @@
  
    const int location_bar_margin =
        GetLayoutConstant(LayoutConstant::kLocationBarMargin);
-@@ -2815,7 +2930,8 @@
+@@ -2815,7 +3086,8 @@
  }
  
  void ToolbarView::OnShowAvatarButtonChanged() {

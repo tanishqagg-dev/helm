@@ -1,6 +1,6 @@
 --- a/chrome/browser/ui/views/animations/helm_motion.h
 +++ b/chrome/browser/ui/views/animations/helm_motion.h
-@@ -6,18 +6,47 @@
+@@ -6,18 +6,56 @@
  
  // Helm's motion tokens (helm/design/prototype/MOTION.md): five springs and
  // four fixed curves. Springs are evaluated analytically, so a retargeted
@@ -24,12 +24,21 @@
 +// Motion. ShouldAnimate(): anything moves or fades at all (not Off).
 +// ShouldTravel(): things may slide, spring and sweep (System only; Subtle
 +// keeps short fades).
++// macOS Reduce motion gives Helm's Subtle: fades stay, nothing moves (UI
++// council track 4, G6). Chromium's own rich animations stop either way.
++inline bool ReduceMotion() {
++  return gfx::Animation::PrefersReducedMotion();
++}
 +inline bool ShouldAnimate() {
-+  return gfx::Animation::ShouldRenderRichAnimation() &&
++  return (gfx::Animation::ShouldRenderRichAnimation() || ReduceMotion()) &&
 +         views::GetHelmMotion() != 2;
 +}
++// Effects that move things (row reflow, sidebar slide, the card's flight).
++inline bool ShouldMove() {
++  return ShouldAnimate() && !ReduceMotion();
++}
 +inline bool ShouldTravel() {
-+  return ShouldAnimate() && views::GetHelmMotion() == 0;
++  return ShouldMove() && views::GetHelmMotion() == 0;
 +}
 +
 +// Look > Effects (`helium.helm.look.effects`): each of Helm's own effects can
@@ -50,7 +59,7 @@
  struct SpringSpec {
    double stiffness;
    double damping;
-@@ -94,6 +123,24 @@
+@@ -94,6 +132,27 @@
    return 1.0 - EvaluateSpring(s, 1.0, 0.0, elapsed.InSecondsF()).displacement;
  }
  
@@ -63,8 +72,11 @@
 +  if (character == 1) {
 +    return base;
 +  }
-+  const double stiffness = base.stiffness * (character == 0 ? 1.6 : 0.9);
-+  const double zeta = character == 0 ? 1.0 : 0.72;
++  // System (Apple native): the same pace, critically damped, so nothing
++  // overshoots (UI council track 4, AN4).
++  const double stiffness =
++      base.stiffness * (character == 0 ? 1.6 : character == 2 ? 0.9 : 1.0);
++  const double zeta = character == 2 ? 0.72 : 1.0;
 +  const double w0 = std::sqrt(stiffness / base.mass);
 +  // Time to within 0.1% of the target.
 +  const double settle_s = zeta >= 1 ? 9.23 / w0 : 6.91 / (zeta * w0);
@@ -75,7 +87,7 @@
  // One retargetable spring-driven value (a coordinate, a width, an opacity).
  // Retargeting mid-flight keeps the current velocity, so fast pointer moves
  // carry momentum instead of restarting from rest.
-@@ -101,6 +148,9 @@
+@@ -101,6 +160,9 @@
   public:
    explicit SpringValue(const SpringSpec& spec) : spec_(spec) {}
  
@@ -121,7 +133,7 @@
 -  if (!widget || from_screen_rect.IsEmpty() || !widget->GetContentsView()) {
 +  // Look > Motion: Off shows the window as it is.
 +  if (!widget || from_screen_rect.IsEmpty() || !widget->GetContentsView() ||
-+      !ShouldAnimate() || !EffectOn(kEffectCardFlight)) {
++      !ShouldMove() || !EffectOn(kEffectCardFlight)) {
      return;
    }
    new FlyIn(widget, from_screen_rect);

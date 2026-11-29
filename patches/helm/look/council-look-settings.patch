@@ -1,6 +1,6 @@
 --- a/ui/views/layout/helm_corner_style.h
 +++ b/ui/views/layout/helm_corner_style.h
-@@ -25,6 +25,56 @@
+@@ -25,6 +25,68 @@
  // Picks the radius for the current style.
  VIEWS_EXPORT int HelmCornerRadius(int round, int standard, int sharp);
  
@@ -8,7 +8,7 @@
 +// `helium.helm.look.*`, set by the location bar as they change; the last
 +// window to report wins).
 +// Sidebar density: 0 compact (28 pt row pitch), 1 standard (32), 2 spacious
-+// (36).
++// (36), 3 system (follows the Sidebar icon size below).
 +VIEWS_EXPORT void SetHelmSidebarDensity(int density);
 +VIEWS_EXPORT int GetHelmSidebarDensity();
 +// Tab close buttons: 0 on the selected and hovered rows, 1 selected only,
@@ -29,7 +29,8 @@
 +VIEWS_EXPORT void SetHelmNewTabRow(bool show);
 +VIEWS_EXPORT bool GetHelmNewTabRow();
 +// UI council track 3 (2026-11-29):
-+// Motion character: 0 snappy, 1 balanced, 2 bouncy.
++// Motion character: 0 snappy, 1 balanced, 2 bouncy, 3 system (no
++// overshoot).
 +VIEWS_EXPORT void SetHelmMotionCharacter(int character);
 +VIEWS_EXPORT int GetHelmMotionCharacter();
 +// Per-effect switches (bits, see helm_motion::Effect); all on by default.
@@ -50,6 +51,17 @@
 +// Chrome size in percent: 100, 110 or 125.
 +VIEWS_EXPORT void SetHelmUiSize(int percent);
 +VIEWS_EXPORT int GetHelmUiSize();
++// UI council track 4 (Apple native, 2026-11-29):
++// Accent: 0 Helm's, 1 the macOS accent colour.
++VIEWS_EXPORT void SetHelmAccent(int accent);
++VIEWS_EXPORT int GetHelmAccent();
++// Icons: 0 Helm's, 1 SF Symbols.
++VIEWS_EXPORT void SetHelmIcons(int icons);
++VIEWS_EXPORT int GetHelmIcons();
++// System Settings > Appearance > Sidebar icon size: 1 small, 2 medium,
++// 3 large (read on macOS; medium elsewhere).
++VIEWS_EXPORT void SetHelmSystemSidebarSize(int size);
++VIEWS_EXPORT int GetHelmSystemSidebarSize();
 +// Two-finger swipe on a sidebar row: 0 close, 1 archive, 2 pin.
 +VIEWS_EXPORT void SetHelmSwipeAction(int action);
 +VIEWS_EXPORT int GetHelmSwipeAction();
@@ -59,7 +71,15 @@
  #endif  // UI_VIEWS_LAYOUT_HELM_CORNER_STYLE_H_
 --- a/ui/views/layout/layout_provider.cc
 +++ b/ui/views/layout/layout_provider.cc
-@@ -192,8 +192,119 @@
+@@ -12,6 +12,7 @@
+ #include "base/logging.h"
+ #include "ui/base/ui_base_features.h"
+ #include "ui/gfx/font_list.h"
++#include "ui/native_theme/native_theme.h"
+ #include "ui/views/controls/focus_ring.h"
+ #include "ui/views/style/typography_provider.h"
+ #include "ui/views/views_delegate.h"
+@@ -192,8 +193,148 @@
  
  namespace {
  HelmCornerStyle g_helm_corner_style = HelmCornerStyle::kRound;
@@ -77,10 +97,32 @@
 +bool g_helm_contrast = false;
 +int g_helm_ui_size = 100;
 +int g_helm_swipe_action = 0;
++int g_helm_accent = 0;
++int g_helm_icons = 0;
++int g_helm_system_sidebar_size = 2;
  }  // namespace
  
++void SetHelmAccent(int accent) {
++  g_helm_accent = std::clamp(accent, 0, 1);
++}
++int GetHelmAccent() {
++  return g_helm_accent;
++}
++void SetHelmIcons(int icons) {
++  g_helm_icons = std::clamp(icons, 0, 1);
++}
++int GetHelmIcons() {
++  return g_helm_icons;
++}
++void SetHelmSystemSidebarSize(int size) {
++  g_helm_system_sidebar_size = std::clamp(size, 1, 3);
++}
++int GetHelmSystemSidebarSize() {
++  return g_helm_system_sidebar_size;
++}
++
 +void SetHelmMotionCharacter(int character) {
-+  g_helm_motion_character = std::clamp(character, 0, 2);
++  g_helm_motion_character = std::clamp(character, 0, 3);
 +}
 +int GetHelmMotionCharacter() {
 +  return g_helm_motion_character;
@@ -101,7 +143,10 @@
 +  g_helm_material = std::clamp(material, 0, 2);
 +}
 +int GetHelmMaterial() {
-+  return g_helm_material;
++  // macOS Reduce transparency makes the sidebar Solid (UI council track 4,
++  // G6).
++  const ui::NativeTheme* const theme = ui::NativeTheme::GetInstanceForNativeUi();
++  return theme && theme->prefers_reduced_transparency() ? 1 : g_helm_material;
 +}
 +void SetHelmTitleLines(int lines) {
 +  g_helm_title_lines = std::clamp(lines, 1, 2);
@@ -113,7 +158,11 @@
 +  g_helm_contrast = more;
 +}
 +bool GetHelmContrast() {
-+  return g_helm_contrast;
++  // macOS Increase contrast turns on Helm's too (UI council track 4, G6).
++  const ui::NativeTheme* const theme = ui::NativeTheme::GetInstanceForNativeUi();
++  return g_helm_contrast ||
++         (theme && theme->preferred_contrast() ==
++                       ui::NativeTheme::PreferredContrast::kMore);
 +}
 +void SetHelmUiSize(int percent) {
 +  g_helm_ui_size = percent >= 125 ? 125 : percent >= 110 ? 110 : 100;
@@ -153,7 +202,7 @@
 +}
 +
 +void SetHelmSidebarDensity(int density) {
-+  g_helm_sidebar_density = std::clamp(density, 0, 2);
++  g_helm_sidebar_density = std::clamp(density, 0, 3);
 +}
 +
 +int GetHelmSidebarDensity() {

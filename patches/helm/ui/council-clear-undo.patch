@@ -1,6 +1,6 @@
 --- a/chrome/browser/ui/views/tabs/common/helm_clear_row.h
 +++ b/chrome/browser/ui/views/tabs/common/helm_clear_row.h
-@@ -4,36 +4,68 @@
+@@ -4,36 +4,73 @@
  #ifndef CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_CLEAR_ROW_H_
  #define CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_CLEAR_ROW_H_
  
@@ -46,6 +46,11 @@
 +  // True while the row offers Undo; it stays visible then even if nothing is
 +  // left to clear.
 +  bool showing_undo() const { return undo_timer_.IsRunning(); }
++
++  // The Clear and Undo commands (IDC_HELM_CLEAR_TODAY, IDC_HELM_UNDO_CLEAR)
++  // run what the row's button does. False when there was nothing to do.
++  bool RunClear();
++  bool RunUndo();
 +  // Drops the Undo offer (the tabs it would restore changed).
 +  void EndUndo();
 +
@@ -76,7 +81,7 @@
  #endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_CLEAR_ROW_H_
 --- a/chrome/browser/ui/views/tabs/common/helm_clear_row.cc
 +++ b/chrome/browser/ui/views/tabs/common/helm_clear_row.cc
-@@ -7,71 +7,214 @@
+@@ -7,71 +7,230 @@
  #include <string>
  #include <utility>
  
@@ -200,13 +205,28 @@
  
 +void HelmClearRow::OnPressed() {
 +  if (showing_undo()) {
-+    EndUndo();
-+    on_undo_.Run();
++    RunUndo();
 +    return;
++  }
++  RunClear();
++}
++
++bool HelmClearRow::RunUndo() {
++  if (!showing_undo()) {
++    return false;
++  }
++  EndUndo();
++  on_undo_.Run();
++  return true;
++}
++
++bool HelmClearRow::RunClear() {
++  if (showing_undo()) {
++    EndUndo();
 +  }
 +  const int closed = on_clear_.Run();
 +  if (closed <= 0) {
-+    return;
++    return false;
 +  }
 +  const std::u16string count = base::NumberToString16(closed);
 +  status_->SetText(closed == 1 ? u"Closed 1 tab"
@@ -223,6 +243,7 @@
 +  ApplyColors();
 +  InvalidateLayout();
 +  SchedulePaint();
++  return true;
 +}
 +
 +void HelmClearRow::EndUndo() {
@@ -319,7 +340,7 @@
    }
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view.h
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.h
-@@ -5,16 +5,24 @@
+@@ -5,16 +5,25 @@
  #ifndef CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TAB_STRIP_VIEW_H_
  #define CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TAB_STRIP_VIEW_H_
  
@@ -338,13 +359,14 @@
  #include "ui/views/widget/widget_observer.h"
 +#include "url/gurl.h"
  
++class BrowserWindowInterface;
 +class HelmClearRow;
  class PrefService;
 +class TabStripModel;
  class TabCollectionNode;
  class PinnedTabContainerView;
  class UnpinnedTabContainerView;
-@@ -159,8 +167,22 @@
+@@ -159,8 +168,26 @@
    int helm_expanded_width_ = 0;
    // Helm: the Arc-style divider with "Clear" between pins and today's tabs
    // (vertical only).
@@ -358,6 +380,10 @@
 +  bool HelmHasClearableTabs() const;
 +  // Closes today's tabs; returns how many closed.
 +  int HelmClearToday();
++  // Helm: IDC_HELM_CLEAR_TODAY / IDC_HELM_UNDO_CLEAR for `browser`'s sidebar
++  // (registered with helm::SetClearTodayHandler).
++  static bool HelmClearCommand(BrowserWindowInterface* browser, bool undo);
++  static TabStripView* FindHelmSidebar(views::View* view);
 +  // Reopens what the last Clear closed.
 +  void HelmUndoClear();
 +  // The newest restore entry before the last Clear, and how many tabs it
@@ -390,16 +416,26 @@
  #include "chrome/browser/ui/tabs/tab_enums.h"
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
  #include "components/tab_groups/tab_group_id.h"
-@@ -189,6 +200,8 @@
+@@ -18,6 +29,7 @@
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
++#include "chrome/browser/ui/helm/helm_commands.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/tabs/horizontal_tab_strip_metrics.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+@@ -189,7 +201,10 @@
    if (orientation_ == TabStripOrientation::kVertical) {
      helm_clear_row_ = AddChildView(std::make_unique<HelmClearRow>(
          base::BindRepeating(&TabStripView::HelmClearToday,
 +                            base::Unretained(this)),
 +        base::BindRepeating(&TabStripView::HelmUndoClear,
                              base::Unretained(this))));
++    helm::SetClearTodayHandler(&TabStripView::HelmClearCommand);
    }
    unpinned_tabs_scroll_view_ = AddChildView(std::make_unique<views::ScrollView>(
-@@ -475,29 +488,132 @@
+       views::ScrollView::ScrollWithLayers::kEnabled));
+@@ -475,31 +490,172 @@
    }
  }
  
@@ -438,6 +474,44 @@
 +  return false;
 +}
 +
++// static
++TabStripView* TabStripView::FindHelmSidebar(views::View* view) {
++  if (auto* strip = views::AsViewClass<TabStripView>(view);
++      strip && strip->helm_clear_row_) {
++    return strip;
++  }
++  for (views::View* child : view->children()) {
++    if (TabStripView* strip = FindHelmSidebar(child)) {
++      return strip;
++    }
++  }
++  return nullptr;
++}
++
++// static
++bool TabStripView::HelmClearCommand(BrowserWindowInterface* browser,
++                                    bool undo) {
++  BrowserView* const browser_view =
++      BrowserView::GetBrowserViewForBrowser(browser);
++  TabStripView* const strip =
++      browser_view ? FindHelmSidebar(browser_view) : nullptr;
++  if (!strip) {
++    return false;
++  }
++  if (!undo) {
++    return strip->helm_clear_row_->RunClear();
++  }
++  if (strip->helm_clear_count_ <= 0) {
++    return false;
++  }
++  // Within the row's Undo window the row resets too; after it, Undo still
++  // reopens what Clear closed.
++  if (!strip->helm_clear_row_->RunUndo()) {
++    strip->HelmUndoClear();
++  }
++  return true;
++}
++
 +int TabStripView::HelmClearToday() {
 +  // Arc's Clear: today's tabs go. The tab you're on stays, so the window is
 +  // never left empty, and so do pins and tabs in folders (groups). The row
@@ -469,11 +543,11 @@
        model->CloseWebContentsAt(i, TabCloseTypes::CLOSE_USER_GESTURE |
                                         TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
 +      ++helm_clear_count_;
-+    }
-+  }
+     }
+   }
 +  return helm_clear_count_;
-+}
-+
+ }
+ 
 +void TabStripView::HelmUndoClear() {
 +  TabStripModel* const model = HelmTabStripModel();
 +  sessions::TabRestoreService* const restore =
@@ -492,12 +566,12 @@
 +    if ((helm_clear_marker_ && entry->id == *helm_clear_marker_) ||
 +        static_cast<int>(cleared.size()) >= helm_clear_count_) {
 +      break;
-     }
++    }
 +    if (entry->type == sessions::tab_restore::Type::TAB) {
 +      const auto& tab = static_cast<const sessions::tab_restore::Tab&>(*entry);
 +      cleared.emplace_back(tab.tabstrip_index, entry->id);
 +    }
-   }
++  }
 +  helm_clear_count_ = 0;
 +  std::set<content::WebContents*> before;
 +  for (int i = 0; i < model->count(); ++i) {
@@ -539,9 +613,11 @@
 +  if (index != TabStripModel::kNoTab) {
 +    model->ActivateTabAt(index);
 +  }
- }
- 
++}
++
  void TabStripView::SetCollapsedState(bool is_collapsed) {
+   if (is_collapsed != is_collapsed_) {
+     is_collapsed_ = is_collapsed;
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
 @@ -5,6 +5,7 @@

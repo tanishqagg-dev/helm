@@ -49,7 +49,7 @@
 +bool HelmCollapseSlides() {
 +  return views::GetHelmCollapseStyle() == 0 &&
 +         helm_motion::EffectOn(helm_motion::kEffectSidebarCollapse) &&
-+         helm_motion::ShouldAnimate();
++         helm_motion::ShouldMove();
 +}
 +}  // namespace
 +
@@ -80,17 +80,100 @@
    constexpr int kPeekShowMs = 320;
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-@@ -3,6 +3,9 @@
+@@ -3,6 +3,10 @@
  // found in the LICENSE file.
  
  #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
 +#include "ui/views/layout/helm_corner_style.h"
 +#include "ui/views/animation/animation_builder.h"
++#include "chrome/browser/profiles/profile.h"
 +#include "chrome/browser/ui/views/animations/helm_motion.h"
  
  #include <algorithm>
  #include <optional>
-@@ -832,6 +835,17 @@
+@@ -25,6 +29,12 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
++#include "build/build_config.h"
++#include "chrome/browser/ui/exclusive_access/exclusive_access_manager.h"
++#include "chrome/browser/ui/exclusive_access/fullscreen_controller.h"
++#if BUILDFLAG(IS_MAC)
++#include "chrome/browser/ui/fullscreen_util_mac.h"
++#endif
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/omnibox/omnibox_tab_helper.h"
+ #include "chrome/browser/ui/tabs/features.h"
+@@ -58,6 +68,7 @@
+ #include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.h"
+ #include "chrome/browser/ui/web_applications/app_browser_controller.h"
+ #include "chrome/grit/generated_resources.h"
++#include "components/prefs/pref_service.h"
+ #include "components/tabs/public/tab_group.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "ui/base/dragdrop/os_exchange_data.h"
+@@ -84,6 +95,12 @@
+ #include "ui/views/view_utils.h"
+ 
+ namespace {
++
++// Helm: the sidebar width per layout (UI council track 4, S1); 0 is the
++// stock width.
++constexpr char kHelmWidthCompactPref[] =
++    "helium.helm.look.sidebar_width_compact";
++constexpr char kHelmWidthFullPref[] = "helium.helm.look.sidebar_width_full";
+ constexpr int kResizeAreaWidth = 5;
+ constexpr int kCollapsedResizeAreaWidth = 2;
+ constexpr int kKeyboardResizeWidth = 50;
+@@ -199,7 +216,36 @@
+       state_controller_->RegisterOnCollapseChanged(base::BindRepeating(
+           &VerticalTabStripRegionView::OnCollapseStateChanged,
+           base::Unretained(this)));
++
++  // Helm: the sidebar keeps a width per layout (compact and full), and
++  // Reset Sidebar Width clears it (UI council track 4, S1).
++  if (PrefService* prefs = browser_view->GetProfile()->GetPrefs();
++      prefs->FindPreference(kHelmWidthFullPref)) {
++    helm_width_registrar_.Init(prefs);
++    helm_width_registrar_.Add(
++        "helium.helm.look.compact",
++        base::BindRepeating(&VerticalTabStripRegionView::ApplyHelmSidebarWidth,
++                            base::Unretained(this), /*reset_when_unset=*/true));
++    for (const char* pref : {kHelmWidthCompactPref, kHelmWidthFullPref}) {
++      helm_width_registrar_.Add(
++          pref, base::BindRepeating(
++                    &VerticalTabStripRegionView::ApplyHelmSidebarWidth,
++                    base::Unretained(this), /*reset_when_unset=*/true));
++    }
++    ApplyHelmSidebarWidth(/*reset_when_unset=*/false);
++  }
+ 
++  // Helm: full screen has its own sidebar visibility (UI council track 4,
++  // S2).
++  if (auto* exclusive_access =
++          ExclusiveAccessManager::From(browser_view->browser())) {
++    helm_fullscreen_subscription_ =
++        exclusive_access->fullscreen_controller()
++            ->RegisterOnFullscreenStateChanged(base::BindRepeating(
++                &VerticalTabStripRegionView::OnHelmFullscreenChanged,
++                base::Unretained(this)));
++  }
++
+   SetProperty(views::kElementIdentifierKey, kTabStripRegionElementId);
+ 
+   GetViewAccessibility().SetRole(ax::mojom::Role::kTabList);
+@@ -772,6 +818,10 @@
+       // to the minimum expanded width, and not to the starting width of the
+       // drag-to-collapse operation.
+       state_controller_->SetUncollapsedWidth(new_state.uncollapsed_width);
++      if (const char* pref = HelmSidebarWidthPref()) {
++        browser_view()->GetProfile()->GetPrefs()->SetInteger(
++            pref, new_state.uncollapsed_width);
++      }
+     }
+   } else if (done_resizing) {
+     // If we are done resizing while in collapsed state, update the target state
+@@ -832,6 +882,17 @@
        collapse ? TabStripAnimations::kCollapse : TabStripAnimations::kExpand;
    BrowserAnimationController::From(browser_view()->browser())
        ->Start(TabStripAnimations::kVerticalTabStrip, motion);
@@ -108,6 +191,64 @@
  }
  
  void VerticalTabStripRegionView::SetOrganizerPanelShowPercent(double percent) {
+@@ -935,6 +996,57 @@
+   InvalidateLayout();
+ }
+ 
++void VerticalTabStripRegionView::OnHelmFullscreenChanged() {
++  PrefService* const prefs = browser_view()->GetProfile()->GetPrefs();
++  constexpr char kPref[] = "helium.helm.look.fullscreen_sidebar";
++  const int mode =
++      prefs->FindPreference(kPref) ? prefs->GetInteger(kPref) : 0;
++  bool fullscreen = browser_view()->IsFullscreen();
++#if BUILDFLAG(IS_MAC)
++  fullscreen = fullscreen &&
++               !fullscreen_utils::IsInContentFullscreen(browser_view()->browser());
++#endif
++  if (fullscreen && mode != 0 && !helm_windowed_collapsed_.has_value()) {
++    // Hidden collapses it, and the layout leaves a collapsed sidebar out
++    // entirely in full screen; Show Sidebar brings it back.
++    helm_windowed_collapsed_ = state_controller_->IsCollapsed();
++    state_controller_->RequestCollapse(mode == 1);
++  } else if (!fullscreen && helm_windowed_collapsed_.has_value()) {
++    state_controller_->RequestCollapse(*helm_windowed_collapsed_);
++    helm_windowed_collapsed_.reset();
++  }
++}
++
++const char* VerticalTabStripRegionView::HelmSidebarWidthPref() const {
++  PrefService* const prefs = browser_view()->GetProfile()->GetPrefs();
++  if (!prefs->FindPreference(kHelmWidthFullPref)) {
++    return nullptr;
++  }
++  return prefs->GetBoolean("helium.helm.look.compact") ? kHelmWidthCompactPref
++                                                       : kHelmWidthFullPref;
++}
++
++void VerticalTabStripRegionView::ApplyHelmSidebarWidth(bool reset_when_unset) {
++  const char* const pref = HelmSidebarWidthPref();
++  if (!pref) {
++    return;
++  }
++  int width = browser_view()->GetProfile()->GetPrefs()->GetInteger(pref);
++  if (width <= 0) {
++    if (!reset_when_unset) {
++      return;
++    }
++    width = GetVerticalTabStripDefaultUncollapsedWidth();
++  }
++  if (target_collapse_state_.uncollapsed_width == width &&
++      state_controller_->GetUncollapsedWidth() == width) {
++    return;
++  }
++  target_collapse_state_.uncollapsed_width = width;
++  state_controller_->SetUncollapsedWidth(width);
++  PreferredSizeChanged();
++}
++
+ void VerticalTabStripRegionView::OnCollapseStateChanged(
+     tabs::VerticalTabStripCollapseState state) {
+   // Apply padding immediately at the start of the animation by including
 --- a/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc
 @@ -34,6 +34,16 @@
@@ -120,7 +261,7 @@
 +}
 +
 +bool HelmRowsMove() {
-+  return helm_motion::ShouldAnimate() &&
++  return helm_motion::ShouldMove() &&
 +         helm_motion::EffectOn(helm_motion::kEffectTabOpenClose);
 +}
 +
@@ -165,21 +306,32 @@
      return;
 --- a/chrome/browser/ui/views/animations/BUILD.gn
 +++ b/chrome/browser/ui/views/animations/BUILD.gn
-@@ -7,6 +7,7 @@
+@@ -7,6 +7,8 @@
  source_set("animations") {
    sources = [
      "common_animation_values.h",
 +    "helm_haptics.h",
++    "helm_system.h",
      "helm_motion.h",
      "helm_widget_fly_in.cc",
      "helm_widget_fly_in.h",
-@@ -27,4 +28,9 @@
+@@ -26,5 +28,18 @@
+     "//ui/gfx/animation",
    ]
  
-   deps = [ "//ui/views" ]
+-  deps = [ "//ui/views" ]
++  deps = [
++    "//skia",
++    "//ui/gfx",
++    "//ui/views",
++    "//url",
++  ]
 +
 +  if (is_mac) {
-+    sources += [ "helm_haptics_mac.mm" ]
++    sources += [
++      "helm_haptics_mac.mm",
++      "helm_system_mac.mm",
++    ]
 +    frameworks = [ "AppKit.framework" ]
 +  }
  }
@@ -230,6 +382,217 @@
 +}
 +
 +}  // namespace helm_haptics
+--- /dev/null
++++ b/chrome/browser/ui/views/animations/helm_system.h
+@@ -0,0 +1,64 @@
++// Copyright 2026 The Helm Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_ANIMATIONS_HELM_SYSTEM_H_
++#define CHROME_BROWSER_UI_VIEWS_ANIMATIONS_HELM_SYSTEM_H_
++
++#include <string>
++#include <string_view>
++
++#include "build/build_config.h"
++#include "third_party/skia/include/core/SkColor.h"
++#include "ui/gfx/geometry/rect.h"
++#include "ui/gfx/image/image_skia.h"
++#include "ui/gfx/native_ui_types.h"
++
++class GURL;
++
++// What Helm reads from macOS for the Apple native style (UI council track 4):
++// the accent colour, the sidebar size, SF Symbols and the share picker.
++// Elsewhere these return neutral values.
++namespace helm_system {
++
++#if BUILDFLAG(IS_MAC)
++// System Settings > Appearance > Accent colour, opaque sRGB.
++SkColor AccentColor();
++// System Settings > Appearance > Sidebar icon size: 1 small, 2 medium,
++// 3 large.
++int SidebarIconSize();
++// Whether scroll bars overlay content (System Settings > Appearance > Show
++// scroll bars: automatic or when scrolling).
++bool OverlayScrollBars();
++// The SF Symbol for one of Chromium's toolbar icons (by the icon's name), or
++// nullptr.
++const char* SymbolForVectorIcon(std::string_view vector_icon_name);
++// `symbol` drawn in `color`, centred in a `size` square at a weight matching
++// 13 pt body text; empty if macOS doesn't have it.
++gfx::ImageSkia SymbolImage(const char* symbol, int size, SkColor color);
++// The macOS share picker for `url`, under `anchor_in_screen`.
++void ShowSharePicker(gfx::NativeView view,
++                     const gfx::Rect& anchor_in_screen,
++                     const GURL& url);
++#else
++inline SkColor AccentColor() {
++  return SkColorSetRGB(0x00, 0x7A, 0xFF);
++}
++inline int SidebarIconSize() {
++  return 2;
++}
++inline bool OverlayScrollBars() {
++  return true;
++}
++inline const char* SymbolForVectorIcon(std::string_view) {
++  return nullptr;
++}
++inline gfx::ImageSkia SymbolImage(const char*, int, SkColor) {
++  return gfx::ImageSkia();
++}
++inline void ShowSharePicker(gfx::NativeView, const gfx::Rect&, const GURL&) {}
++#endif
++
++}  // namespace helm_system
++
++#endif  // CHROME_BROWSER_UI_VIEWS_ANIMATIONS_HELM_SYSTEM_H_
+--- /dev/null
++++ b/chrome/browser/ui/views/animations/helm_system_mac.mm
+@@ -0,0 +1,141 @@
++// Copyright 2026 The Helm Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "chrome/browser/ui/views/animations/helm_system.h"
++
++#import <AppKit/AppKit.h>
++
++#include <array>
++#include <cctype>
++#include <utility>
++
++#include "base/strings/sys_string_conversions.h"
++#include "skia/ext/skia_utils_mac.h"
++#include "ui/gfx/image/image_skia_util_mac.h"
++#include "ui/gfx/mac/coordinate_conversion.h"
++#include "url/gurl.h"
++
++namespace helm_system {
++
++SkColor AccentColor() {
++  NSColor* accent =
++      [NSColor.controlAccentColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
++  if (!accent) {
++    return SkColorSetRGB(0x00, 0x7A, 0xFF);
++  }
++  return SkColorSetRGB(static_cast<U8CPU>(accent.redComponent * 255 + 0.5),
++                       static_cast<U8CPU>(accent.greenComponent * 255 + 0.5),
++                       static_cast<U8CPU>(accent.blueComponent * 255 + 0.5));
++}
++
++int SidebarIconSize() {
++  const NSInteger mode = [NSUserDefaults.standardUserDefaults
++      integerForKey:@"NSTableViewDefaultSizeMode"];
++  return mode >= 1 && mode <= 3 ? static_cast<int>(mode) : 2;
++}
++
++bool OverlayScrollBars() {
++  return NSScroller.preferredScrollerStyle == NSScrollerStyleOverlay;
++}
++
++const char* SymbolForVectorIcon(std::string_view name) {
++  // Chromium's icon names carry a component prefix; match the identifier.
++  static constexpr auto kSymbols = std::to_array<
++      std::pair<std::string_view, const char*>>({
++      {"kBackArrowChromeRefreshOldIcon", "chevron.left"},
++      {"kBackArrowTouchOldIcon", "chevron.left"},
++      {"kArrowBackIcon", "chevron.left"},
++      {"kForwardArrowChromeRefreshOldIcon", "chevron.right"},
++      {"kForwardArrowTouchOldIcon", "chevron.right"},
++      {"kArrowForwardIcon", "chevron.right"},
++      {"kReloadChromeRefreshOldIcon", "arrow.clockwise"},
++      {"kRefreshIcon", "arrow.clockwise"},
++      {"kNavigateStopChromeRefreshOldIcon", "xmark"},
++      {"kNavigateStopTouchOldIcon", "xmark"},
++      {"kNavigateHomeChromeRefreshOldIcon", "house"},
++      {"kNavigateHomeTouchOldIcon", "house"},
++      {"kSidebarLeftIcon", "sidebar.left"},
++      {"kSidebarRightIcon", "sidebar.right"},
++      {"kDynamicNewTabButtonIcon", "plus"},
++      {"kChromeExtensionIcon", "puzzlepiece.extension"},
++      {"kExtensionChromeRefreshOldIcon", "puzzlepiece.extension"},
++      {"kBrowserToolsChromeRefreshOldIcon", "ellipsis.circle"},
++      {"kBrowserToolsTouchOldIcon", "ellipsis.circle"},
++      {"kMoreVertIcon", "ellipsis.circle"},
++      {"kSplitSceneIcon", "rectangle.split.2x1"},
++      {"kSplitSceneOldIcon", "rectangle.split.2x1"},
++      {"kDownloadToolbarButtonChromeRefreshOldIcon", "arrow.down.circle"},
++      {"kDownloadIcon", "arrow.down.circle"},
++  });
++  for (const auto& [suffix, symbol] : kSymbols) {
++    if (name.ends_with(suffix) &&
++        (name.size() == suffix.size() ||
++         !std::isalnum(static_cast<unsigned char>(
++             name[name.size() - suffix.size() - 1])))) {
++      return symbol;
++    }
++  }
++  return nullptr;
++}
++
++gfx::ImageSkia SymbolImage(const char* symbol, int size, SkColor color) {
++  NSImage* image = [NSImage imageWithSystemSymbolName:@(symbol)
++                             accessibilityDescription:nil];
++  if (!image || size <= 0) {
++    return gfx::ImageSkia();
++  }
++  // Toolbar symbols read at about three quarters of the button's icon box,
++  // regular weight, like Safari's.
++  NSImageSymbolConfiguration* config = [NSImageSymbolConfiguration
++      configurationWithPointSize:size * 0.75
++                          weight:NSFontWeightRegular
++                           scale:NSImageSymbolScaleMedium];
++  // One palette colour, so every layer of the symbol takes the icon colour
++  // (hierarchical rendering dims secondary layers).
++  config = [config
++      configurationByApplyingConfiguration:
++          [NSImageSymbolConfiguration configurationWithPaletteColors:@[
++            skia::SkColorToSRGBNSColor(color)
++          ]]];
++  NSImage* tinted = [image imageWithSymbolConfiguration:config];
++  if (!tinted) {
++    return gfx::ImageSkia();
++  }
++  const NSSize box = NSMakeSize(size, size);
++  NSImage* centred = [NSImage
++       imageWithSize:box
++             flipped:NO
++      drawingHandler:^BOOL(NSRect rect) {
++        const NSSize s = tinted.size;
++        [tinted drawInRect:NSMakeRect((box.width - s.width) / 2,
++                                      (box.height - s.height) / 2, s.width,
++                                      s.height)];
++        return YES;
++      }];
++  return gfx::ImageSkiaFromResizedNSImage(centred, box);
++}
++
++void ShowSharePicker(gfx::NativeView native_view,
++                     const gfx::Rect& anchor_in_screen,
++                     const GURL& url) {
++  NSView* view = native_view.GetNativeNSView();
++  if (!view || !view.window || !url.is_valid()) {
++    return;
++  }
++  NSURL* ns_url =
++      [NSURL URLWithString:base::SysUTF8ToNSString(url.spec())];
++  if (!ns_url) {
++    return;
++  }
++  // The picker must outlive this call while it's on screen.
++  static NSSharingServicePicker* picker;
++  picker = [[NSSharingServicePicker alloc] initWithItems:@[ ns_url ]];
++  const NSRect in_window = [view.window
++      convertRectFromScreen:gfx::ScreenRectToNSRect(anchor_in_screen)];
++  [picker showRelativeToRect:[view convertRect:in_window fromView:nil]
++                      ofView:view
++               preferredEdge:NSRectEdgeMaxY];
++}
++
++}  // namespace helm_system
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
 @@ -1441,6 +1441,7 @@
@@ -305,7 +668,7 @@
  #include "components/prefs/pref_member.h"
  #include "ui/base/accelerators/accelerator.h"
  #include "ui/base/interaction/element_identifier.h"
-@@ -183,6 +184,11 @@
+@@ -183,6 +184,20 @@
    // Updates the toolbar for the current browser layout.
    void UpdateToolbarLayout();
  
@@ -314,16 +677,28 @@
 +  // slots they already hold.
 +  void ApplyHelmToolbarOrder();
 +
++  // Helm: the macOS share picker for the active tab, under the Share button
++  // or the address field (IDC_HELM_SHARE; UI council track 4, AN6).
++  static bool HelmShowSharePicker(BrowserWindowInterface* browser);
++
++  // Helm: the scroll edge, a hairline under the toolbar while the page is
++  // scrolled off the top (UI council track 4, O3).
++  static void OnHelmScrollEdge(content::WebContents* contents, bool at_top);
++  void SetHelmScrolled(bool scrolled, bool animate);
++
    // Attaches the tab strip region view when compact layout is enabled.
    void AttachTabStripRegionView(TabStripRegionView* view);
  
-@@ -557,6 +563,9 @@
+@@ -557,6 +572,12 @@
    BooleanPrefMember show_extensions_button_;
  
    BooleanPrefMember show_menu_button_;
 +
-+  // Helm: watches the toolbar editor's order.
++  // Helm: watches the toolbar editor's order and the Share button.
 +  PrefChangeRegistrar helm_toolbar_order_registrar_;
++  // Helm: the Share button (Mac only).
++  raw_ptr<ToolbarButton> helm_share_button_ = nullptr;
++  raw_ptr<views::View> helm_scroll_edge_ = nullptr;
  
    BooleanPrefMember show_media_button_;
  

@@ -1,0 +1,253 @@
+--- /dev/null
++++ b/content/public/browser/helm_scroll_edge.h
+@@ -0,0 +1,23 @@
++// Copyright 2026 The Helm Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef CONTENT_PUBLIC_BROWSER_HELM_SCROLL_EDGE_H_
++#define CONTENT_PUBLIC_BROWSER_HELM_SCROLL_EDGE_H_
++
++#include "content/common/content_export.h"
++
++namespace content {
++
++class WebContents;
++
++// Helm: reports, for a tab's main frame, whether its page is scrolled to the
++// top, each time the renderer's frame metadata changes. The browser draws
++// the toolbar's scroll edge from it (UI council track 4, O3). Kept out of
++// WebContentsObserver so nothing else recompiles.
++using HelmScrollEdgeCallback = void (*)(WebContents* contents, bool at_top);
++CONTENT_EXPORT void SetHelmScrollEdgeCallback(HelmScrollEdgeCallback callback);
++
++}  // namespace content
++
++#endif  // CONTENT_PUBLIC_BROWSER_HELM_SCROLL_EDGE_H_
+--- a/content/browser/renderer_host/render_widget_host_impl.cc
++++ b/content/browser/renderer_host/render_widget_host_impl.cc
+@@ -104,15 +104,18 @@
+ #include "content/public/browser/disallow_activation_reason.h"
+ #include "content/public/browser/global_dom_node_id.h"
+ #include "content/public/browser/gpu_data_manager.h"
++#include "content/public/browser/helm_scroll_edge.h"
+ #include "content/public/browser/keyboard_event_processing_result.h"
+ #include "content/public/browser/peak_gpu_memory_tracker_factory.h"
+ #include "content/public/browser/render_frame_metadata_provider.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "content/public/browser/render_process_host_priority_client.h"
++#include "content/public/browser/render_view_host.h"
+ #include "content/public/browser/render_widget_host_iterator.h"
+ #include "content/public/browser/render_widget_host_observer.h"
+ #include "content/public/browser/storage_partition.h"
+ #include "content/public/browser/tracked_element_observer.h"
++#include "content/public/browser/web_contents.h"
+ #include "content/public/common/content_client.h"
+ #include "content/public/common/content_constants.h"
+ #include "content/public/common/content_features.h"
+@@ -192,8 +195,17 @@
+ using blink::WebMouseWheelEvent;
+ 
+ namespace content {
++
+ namespace {
++// Helm: see helm_scroll_edge.h.
++HelmScrollEdgeCallback g_helm_scroll_edge = nullptr;
++}  // namespace
+ 
++void SetHelmScrollEdgeCallback(HelmScrollEdgeCallback callback) {
++  g_helm_scroll_edge = callback;
++}
++namespace {
++
+ constexpr gfx::Rect kInvalidScreenRect(std::numeric_limits<int>::max(),
+                                        std::numeric_limits<int>::max(),
+                                        0,
+@@ -4428,6 +4440,15 @@
+ 
+   const auto& metadata =
+       render_frame_metadata_provider_.LastRenderFrameMetadata();
++
++  // Helm: the main frame's scroll edge (helm_scroll_edge.h).
++  if (g_helm_scroll_edge && owner_delegate()) {
++    if (RenderViewHost* const rvh = RenderViewHost::From(this)) {
++      if (WebContents* const contents = WebContents::FromRenderViewHost(rvh)) {
++        g_helm_scroll_edge(contents, metadata.is_scroll_offset_at_top);
++      }
++    }
++  }
+ 
+   for (TrackedElementObserver& observer : tracked_element_observers_) {
+     observer.OnTrackedElementRectsChanged(metadata.tracked_element_rects,
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
+@@ -24,6 +24,7 @@
+ #include "chrome/browser/ui/views/tabs/organizer/organizer_panel_host.h"
+ #include "chrome/browser/ui/views/tabs/shared/drop_arrow.h"
+ #include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_expand_on_hover_lock.h"
++#include "components/prefs/pref_change_registrar.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "ui/base/interaction/element_tracker.h"
+ #include "ui/base/metadata/metadata_header_macros.h"
+@@ -264,6 +265,18 @@
+   tabs::VerticalTabStripState target_collapse_state_;
+ 
+   base::CallbackListSubscription collapsed_state_changed_subscription_;
++
++  // Helm: the width pref for the current layout, or null before the browser
++  // chat registers it; and applying it (UI council track 4, S1).
++  const char* HelmSidebarWidthPref() const;
++  void ApplyHelmSidebarWidth(bool reset_when_unset);
++  PrefChangeRegistrar helm_width_registrar_;
++
++  // Helm: full screen's own sidebar visibility (UI council track 4, S2): the
++  // windowed collapse state while full screen has changed it.
++  void OnHelmFullscreenChanged();
++  std::optional<bool> helm_windowed_collapsed_;
++  base::CallbackListSubscription helm_fullscreen_subscription_;
+   base::RepeatingCallback<void(bool)>
+       update_state_controller_collapsed_callback_;
+ 
+--- a/chrome/browser/ui/views/frame/layout/browser_view_layout_delegate_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_layout_delegate_impl.cc
+@@ -32,6 +32,7 @@
+ #if BUILDFLAG(IS_MAC)
+ #include "chrome/browser/ui/fullscreen_util_mac.h"
+ #include "chrome/browser/ui/window_feature_controller/window_feature_controller.h"
++#include "components/prefs/pref_service.h"
+ #endif
+ 
+ BrowserViewLayoutDelegateImpl::BrowserViewLayoutDelegateImpl(
+@@ -72,6 +73,16 @@
+         return TabStripType::kNone;
+       }
+ #endif
++      // Helm: Look > In full screen > Hidden leaves a collapsed sidebar out
++      // entirely; Show Sidebar expands it back (UI council track 4, S2).
++      if (browser_view_->IsFullscreen() && controller->IsCollapsed()) {
++        const PrefService* const prefs =
++            browser_view_->GetProfile()->GetPrefs();
++        constexpr char kPref[] = "helium.helm.look.fullscreen_sidebar";
++        if (prefs->FindPreference(kPref) && prefs->GetInteger(kPref) == 1) {
++          return TabStripType::kNone;
++        }
++      }
+       return TabStripType::kVertical;
+     }
+   }
+--- a/chrome/browser/ui/views/frame/system_menu_model_builder.cc
++++ b/chrome/browser/ui/views/frame/system_menu_model_builder.cc
+@@ -207,6 +207,8 @@
+ 
+     model->AddItemWithStringId(IDC_SHOW_CUSTOMIZE_CHROME_SIDE_PANEL,
+                                IDS_SHOW_CUSTOMIZE_CHROME_SIDE_PANEL);
++    // Helm: the toolbar editor (UI council track 3, AS3).
++    model->AddItem(IDC_HELM_CUSTOMIZE_TOOLBAR, u"Customize Toolbar\u2026");
+   }
+ 
+ #if BUILDFLAG(IS_WIN)
+--- a/chrome/browser/ui/views/tabs/shared/rounded_scroll_bar.cc
++++ b/chrome/browser/ui/views/tabs/shared/rounded_scroll_bar.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/views/tabs/shared/rounded_scroll_bar.h"
++#include "chrome/browser/ui/views/animations/helm_system.h"
+ 
+ #include <memory>
+ 
+@@ -98,6 +99,12 @@
+ }
+ 
+ void RoundedScrollBar::Thumb::StartHideCountdown() {
++  // Helm: System Settings > Appearance > Show scroll bars > Always keeps the
++  // thumb showing (UI council track 4, X1).
++  if (!helm_system::OverlayScrollBars()) {
++    hide_timer_.Stop();
++    return;
++  }
+   hide_timer_.Start(
+       FROM_HERE, ui::GetOverlayScrollbarFadeDelay(),
+       base::BindOnce(&RoundedScrollBar::Thumb::Hide, base::Unretained(this)));
+--- a/chrome/browser/ui/views/toolbar/toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_button.cc
+@@ -25,6 +25,7 @@
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/ui_features.h"
++#include "chrome/browser/ui/views/animations/helm_system.h"
+ #include "chrome/browser/ui/views/chrome_layout_provider.h"
+ #include "chrome/browser/ui/views/chrome_typography.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_ink_drop_util.h"
+@@ -273,6 +274,29 @@
+                                           SkColor pressed_color,
+                                           SkColor disabled_color) {
+   const int icon_size = GetIconSize();
++  // Look > Icons > SF Symbols (Apple native; UI council track 4, AN3).
++  if (const char* symbol = views::GetHelmIcons() == 1 && icon.name
++                               ? helm_system::SymbolForVectorIcon(icon.name)
++                               : nullptr) {
++    const std::pair<ButtonState, SkColor> states[] = {
++        {STATE_NORMAL, normal_color},
++        {STATE_HOVERED, hovered_color},
++        {STATE_PRESSED, pressed_color},
++        {STATE_DISABLED, disabled_color}};
++    bool drawn = true;
++    for (const auto& [state, color] : states) {
++      const gfx::ImageSkia image =
++          helm_system::SymbolImage(symbol, icon_size, color);
++      if (image.isNull()) {
++        drawn = false;
++        break;
++      }
++      SetImageModel(state, ui::ImageModel::FromImageSkia(image));
++    }
++    if (drawn) {
++      return;
++    }
++  }
+   SetImageModel(ButtonState::STATE_NORMAL,
+                 ui::ImageModel::FromVectorIcon(icon, normal_color, icon_size));
+   SetImageModel(ButtonState::STATE_HOVERED,
+--- a/chrome/browser/ui/views/toolbar/browser_app_menu_button.cc
++++ b/chrome/browser/ui/views/toolbar/browser_app_menu_button.cc
+@@ -14,6 +14,7 @@
+ #include "build/branding_buildflags.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/ui_features.h"
++#include "chrome/browser/ui/views/animations/helm_system.h"
+ #include "chrome/browser/ui/views/app_menu/action_app_menu.h"
+ #include "chrome/browser/ui/views/chrome_layout_provider.h"
+ #include "chrome/browser/ui/views/toolbar/app_menu.h"
+@@ -41,6 +42,7 @@
+ #include "ui/views/animation/ink_drop_state.h"
+ #include "ui/views/controls/button/label_button_border.h"
+ #include "ui/views/metrics.h"
++#include "ui/views/layout/helm_corner_style.h"
+ #include "ui/views/view.h"
+ #include "ui/views/view_class_properties.h"
+ 
+@@ -159,6 +161,23 @@
+                                           : kBrowserToolsChromeRefreshOldIcon;
+   const int icon_size = GetIconSize();
+ 
++  // Look > Icons > SF Symbols: the Mac "More" item (UI council track 4, AN3).
++  if (views::GetHelmIcons() == 1) {
++    bool drawn = true;
++    for (auto state : kButtonStates) {
++      const gfx::ImageSkia image = helm_system::SymbolImage(
++          "ellipsis.circle", icon_size, GetForegroundColor(state));
++      if (image.isNull()) {
++        drawn = false;
++        break;
++      }
++      SetImageModel(state, ui::ImageModel::FromImageSkia(image));
++    }
++    if (drawn) {
++      return;
++    }
++  }
++
+   for (auto state : kButtonStates) {
+     SkColor icon_color = GetForegroundColor(state);
+     ui::ImageModel model =

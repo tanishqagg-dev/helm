@@ -58,7 +58,7 @@
    SetProperty(views::kElementIdentifierKey, kTabElementId);
    // Layout manager must be set after child views are created because the
    // vertical layout stores pointers to those children.
-@@ -588,11 +599,44 @@
+@@ -588,11 +599,47 @@
  }
  
  void TabView::Layout(PassKey) {
@@ -67,7 +67,10 @@
 +  if (orientation_ == TabStripOrientation::kVertical) {
 +    // Look > UI size adds a point or two on top of Density.
 +    const int ui_size = views::GetHelmUiSize();
-+    const int delta = views::GetHelmSidebarDensity() - 1 +
++    // System density (Apple native) keeps 13 pt titles at every size (UI
++    // council track 4, AN10).
++    const int density = views::GetHelmSidebarDensity();
++    const int delta = (density == 3 ? 0 : density - 1) +
 +                      (ui_size >= 125 ? 2 : ui_size >= 110 ? 1 : 0);
 +    const gfx::FontList& base = views::Label::GetDefaultFontList();
 +    if (title_->font_list().GetFontSize() != base.GetFontSize() + delta) {
@@ -103,7 +106,7 @@
    }
    alert_indicator_->UpdateAlertIndicatorAnimation();
    // Click-to-mute depends on the tab width and the close button, which can
-@@ -685,6 +729,10 @@
+@@ -685,6 +732,10 @@
    const ui::ListSelectionModel original_selection_model =
        controller->GetSelectionModel();
  
@@ -114,7 +117,7 @@
    if (event.IsOnlyLeftMouseButton() ||
        (event.IsOnlyRightMouseButton() && event.flags() & ui::EF_FROM_TOUCH)) {
      // Changing the selection may cause our bounds to change. If that happens
-@@ -848,7 +896,9 @@
+@@ -848,7 +899,9 @@
      helm_swipe_active_ = false;
      event->SetHandled();
      const float threshold = std::min(96.f, width() * 0.35f);
@@ -125,7 +128,7 @@
        if (close_button_) {
          close_button_->SetVisible(false);
        }
-@@ -856,6 +906,16 @@
+@@ -856,6 +909,16 @@
                                                    CloseTabSource::kFromTouch);
        return;
      }
@@ -142,15 +145,15 @@
      // Not far enough: spring back.
      ui::ScopedLayerAnimationSettings settings(layer()->GetAnimator());
      settings.SetTransitionDuration(base::Milliseconds(220));
-@@ -960,10 +1020,88 @@
+@@ -960,10 +1023,88 @@
    }
  
    tab_styling()->PaintTab(canvas);
 +  PaintHelmFaviconPlate(canvas);
  
    views::View::OnPaint(canvas);
-+}
-+
+ }
+ 
 +void TabView::PaintHelmFaviconPlate(gfx::Canvas* canvas) {
 +  // A favourite whose icon is hard to see on its tile (a dark glyph on a
 +  // dark tile, a white one on a light tile) sits on a small plate of the
@@ -187,8 +190,8 @@
 +      gfx::RectF(center.x() - kPlateSize / 2.f, center.y() - kPlateSize / 2.f,
 +                 kPlateSize, kPlateSize),
 +      kPlateRadius, flags);
- }
- 
++}
++
 +// static
 +std::optional<SkColor> TabView::HelmFaviconTone(const ui::ImageModel& favicon) {
 +  // The favicon's average colour, weighted by coverage. Vector icons are
@@ -231,7 +234,7 @@
  void TabView::AddedToWidget() {
    paint_as_active_subscription_ =
        GetWidget()->RegisterPaintAsActiveChangedCallback(base::BindRepeating(
-@@ -1355,7 +1493,17 @@
+@@ -1355,7 +1496,17 @@
      UpdateAccessibleName();
    }
  
@@ -250,7 +253,7 @@
    icon_->SetActiveState(tab->IsActivated());
    icon_->SetAttention(TabIcon::AttentionType::kBlockedWebContents,
                        !tab->IsActivated() && tab->IsBlocked());
-@@ -1380,8 +1528,15 @@
+@@ -1380,8 +1531,15 @@
      helm_wake_->SetCornerRadius(
          GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius));
    }
@@ -267,7 +270,7 @@
    }
    SetHoverCardDataFrom(tab_data_);
  }
-@@ -1593,12 +1748,39 @@
+@@ -1593,6 +1751,9 @@
      return;
    }
  
@@ -277,16 +280,15 @@
    if (TabHoverCardController* hover_card_controller =
            collection_node_->GetController()->GetHoverCardController()) {
      hover_card_controller->UpdateHoverCard(
-         target, static_cast<TabSlotController::HoverCardUpdateType>(
-                     hover_card_update_type));
-+  }
-+}
-+
+@@ -1601,6 +1762,30 @@
+   }
+ }
+ 
 +void TabView::RefreshHelmHoverCardData() {
 +  SetHoverCardDataFrom(tab_data_);
 +  if (!pinned_ || !parent()) {
 +    return;
-   }
++  }
 +  const auto address = [](const tabs::TabData& data) -> const GURL& {
 +    return data.last_committed_url.is_valid() ? data.last_committed_url
 +                                              : data.visible_url;
@@ -304,9 +306,11 @@
 +      return;
 +    }
 +  }
- }
- 
++}
++
  SkScalar TabView::GetCornerRadius() const {
+   return SkIntToScalar(
+       GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius) +
 --- a/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
 @@ -10,6 +10,8 @@
@@ -970,19 +974,49 @@
  #if BUILDFLAG(IS_CHROMEOS)
  #include "chromeos/constants/chromeos_features.h"
  #endif
-@@ -52,6 +56,34 @@
+@@ -52,8 +56,66 @@
      return std::clamp(local_state->GetInteger("helm.ui.corner_style"), 0, 2);
    }();
    return style == 0 ? sharp : style == 1 ? standard : round;
 +}
 +
-+// Look > Density: 0 compact, 1 standard, 2 spacious.
++// Look > Density: 0 compact, 1 standard, 2 spacious. System (3, Apple
++// native) follows macOS's Sidebar icon size: small is one step under
++// compact (-1, 24 pt pitch), medium compact, large standard (UI council
++// track 4, AN2).
 +int HelmDensity() {
 +#if defined(TOOLKIT_VIEWS)
-+  return views::GetHelmSidebarDensity();
++  const int density = views::GetHelmSidebarDensity();
++  return density == 3 ? views::GetHelmSystemSidebarSize() - 2 : density;
 +#else
 +  return 1;
 +#endif
++}
++
++// A sidebar row (2 pt under the pitch) and a favourite tile for a density.
++int HelmDensityRow() {
++  switch (HelmDensity()) {
++    case -1:
++      return 22;
++    case 0:
++      return 26;
++    case 2:
++      return 34;
++    default:
++      return 30;
++  }
++}
++int HelmDensityTile() {
++  switch (HelmDensity()) {
++    case -1:
++      return 30;
++    case 0:
++      return 34;
++    case 2:
++      return 44;
++    default:
++      return 40;
++  }
 +}
 +
 +// Look > UI size (100/110/125%) applied to a sidebar height.
@@ -992,8 +1026,8 @@
 +#else
 +  return height;
 +#endif
-+}
-+
+ }
+ 
 +// A sidebar row: density and UI size, plus a line for two-line titles.
 +int HelmRowHeight(int density_height) {
 +#if defined(TOOLKIT_VIEWS)
@@ -1002,10 +1036,12 @@
 +#else
 +  return density_height;
 +#endif
- }
- 
++}
++
  }  // namespace
-@@ -215,14 +247,26 @@
+ 
+ int GetLayoutConstant(LayoutConstant constant) {
+@@ -215,14 +277,22 @@
        return HelmCornerRadius(14, 8, 4);
      case LayoutConstant::kVerticalTabHeight:
        // Spacious density matches the height of horizontal tabs.
@@ -1022,11 +1058,7 @@
 +        return std::max(
 +            GetLayoutConstant(LayoutConstant::kLocationBarHeight), 36);
 +      }
-+      {
-+        const int density_height =
-+            HelmDensity() == 0 ? 26 : HelmDensity() == 2 ? 34 : 30;
-+        return HelmRowHeight(density_height);
-+      }
++      return HelmRowHeight(HelmDensityRow());
      case LayoutConstant::kVerticalTabPinnedHeight:
 -      // Helm: pinned tabs are favourite tiles, taller than a row.
 -      return spacious ? 44 : 40;
@@ -1035,7 +1067,7 @@
 +      if (spacious) {
 +        return 44;
 +      }
-+      return HelmScaled(HelmDensity() == 0 ? 34 : HelmDensity() == 2 ? 44 : 40);
++      return HelmScaled(HelmDensityTile());
      case LayoutConstant::kVerticalTabMinWidth:
        return spacious ? 32 : 30;
      case LayoutConstant::kVerticalTabStripHorizontalPadding:
