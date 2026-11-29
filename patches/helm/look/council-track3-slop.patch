@@ -1,0 +1,68 @@
+--- a/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
+@@ -101,6 +101,7 @@
+ #include "content/public/browser/navigation_entry.h"
+ #include "content/public/browser/navigation_handle.h"
+ #include "content/public/browser/web_contents.h"
++#include "content/public/common/url_constants.h"
+ #include "extensions/common/constants.h"
+ #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+ #include "net/base/url_util.h"
+@@ -433,6 +434,21 @@
+   std::optional<std::u16string> maybe_a11y_placeholder_text;
+   omnibox::ComputePlaceholderText(location_bar_view_, placeholder_text,
+                                   maybe_a11y_placeholder_text);
++  // Helm: the new tab page has its own search field, so this one shows no
++  // prompt there; elsewhere it says what it takes, as Safari does (UI council
++  // track 3, Z5). Keyword mode keeps its "Search <site>" prompt, and screen
++  // readers keep Chromium's label.
++  if (!controller()->edit_model()->is_keyword_selected()) {
++    maybe_a11y_placeholder_text =
++        maybe_a11y_placeholder_text.value_or(placeholder_text);
++    content::WebContents* contents =
++        location_bar_view_ ? location_bar_view_->GetWebContents() : nullptr;
++    const GURL url = contents ? contents->GetVisibleURL() : GURL();
++    const bool on_new_tab_page = url.SchemeIs(content::kChromeUIScheme) &&
++                                 url.host() == chrome::kChromeUINewTabHost;
++    placeholder_text =
++        on_new_tab_page ? std::u16string() : u"Search or enter website name";
++  }
+   SetPlaceholderText(placeholder_text);
+   const std::u16string a11y_text =
+       maybe_a11y_placeholder_text.value_or(placeholder_text);
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -2187,11 +2187,14 @@
+ 
+   if (!browser_->GetProfile()->IsIncognitoProfile() &&
+       !browser_->GetProfile()->IsGuestSession()) {
+-    AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_CUSTOMIZE_CHROME_SIDE_PANEL,
+-                                     IDS_SHOW_CUSTOMIZE_CHROME_SIDE_PANEL,
+-                                     features::IsRoundedIconsEnabled()
+-                                         ? kEditIcon
+-                                         : kEditChromeRefreshOldIcon);
++    // Helm: it opens Make Helm yours, so it says where it goes (UI council
++    // track 3, Z14). A C++ string: the .grd text is renamed after patching.
++    AddItemWithIcon(IDC_SHOW_CUSTOMIZE_CHROME_SIDE_PANEL, u"Appearance\u2026",
++                    ui::ImageModel::FromVectorIcon(
++                        features::IsRoundedIconsEnabled()
++                            ? kEditIcon
++                            : kEditChromeRefreshOldIcon,
++                        ui::kColorMenuIcon, kDefaultIconSize));
+   }
+ 
+   AddItemWithStringIdAndVectorIcon(
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -1686,8 +1686,9 @@
+     }
+ 
+     case IDC_SHOW_CUSTOMIZE_CHROME_SIDE_PANEL: {
+-      ShowCustomizeChromeSidePanel(SidePanelOpenTrigger::kAppMenu,
+-                                   CustomizeChromeSection::kAppearance);
++      // Helm: Appearance… opens Make Helm yours (Settings > Appearance),
++      // Helm's own look settings, instead of Chromium's theme side panel.
++      chrome::ShowSettingsSubPage(browser_, chrome::kAppearanceSubPage);
+       break;
+     }
+ 

@@ -185,9 +185,13 @@ function row(item, index) {
   title.className = 't'
   title.textContent = item.title
   li.append(lead, title)
+  // The selected row's quiet hint on the right, in the new tab card: only on
+  // rows that don't simply search, Switch to tab and Open (an address).
+  const label = item.kind === 'tab' ? 'Switch to tab' : item.kind === 'go' && looksLikeUrl(item.text) ? 'Open' : ''
   if (item.sub) {
     const sub = document.createElement('span')
-    sub.className = 's'
+    // When the card's hint says the same (Open), the hint replaces it.
+    sub.className = item.sub === label ? 's same' : 's'
     sub.textContent = item.sub
     li.append(sub)
   }
@@ -201,12 +205,13 @@ function row(item, index) {
     }
     li.append(keys)
   }
-  // The selected row's quiet hint on the right, in the new tab card.
-  const hint = document.createElement('span')
-  hint.className = 'hint'
-  hint.textContent = item.kind === 'tab' ? 'Switch to Tab' : item.kind === 'go' ? 'Open' : 'Run'
-  hint.append(Object.assign(document.createElement('kbd'), { textContent: '↵' }))
-  li.append(hint)
+  if (label) {
+    const hint = document.createElement('span')
+    hint.className = 'hint'
+    hint.textContent = label
+    hint.append(Object.assign(document.createElement('kbd'), { textContent: '↵' }))
+    li.append(hint)
+  }
   li.addEventListener('mousemove', () => select(index))
   li.addEventListener('click', event => run(item, card() ? !event.metaKey : event.metaKey))
   return li

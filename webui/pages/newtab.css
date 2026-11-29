@@ -37,7 +37,6 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 a { color: inherit; text-decoration: none; }
 svg { display: block; }
 h1, h2, p { margin: 0; }
-kbd { font: 500 11px/1 "Geist Mono", ui-monospace, monospace; padding: 3px 5px; border-radius: 5px; background: var(--btn); box-shadow: inset 0 0 0 1px var(--hair); color: var(--dim); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
@@ -144,8 +143,6 @@ body.dragging .dropzone { opacity: 1; }
 .opt:hover .rm, .opt[aria-selected="true"] .rm, .opt .rm:focus-visible { opacity: 1; }
 .opt .rm:hover { background: var(--btn); color: var(--text); }
 .suggest .head { padding: 6px 16px 4px; font-size: 12px; font-weight: 560; color: var(--dim); }
-.suggest .foot { display: flex; gap: 16px; padding: 8px 16px 2px; font-size: 12px; color: var(--faint); }
-.suggest .foot span { display: inline-flex; align-items: center; gap: 6px; }
 
 /* ---- shortcuts: Chromium's 112px tiles ---- */
 /* Six tiles at a 92 pt pitch, 40 pt icons, 12 pt names (UI council). */
@@ -174,7 +171,7 @@ body[data-bg="paper"] .tile .ic { box-shadow: 0 0 0 1px var(--hair), 0 2px 6px -
 .opt .mono { width: 16px; height: 16px; font-size: 9.5px; }
 
 /* ---- corners ---- */
-.customize { position: fixed; right: 18px; bottom: 18px; z-index: 6; height: 36px; padding: 0 14px 0 11px; border-radius: 18px; display: inline-flex; align-items: center; gap: 8px;
+.customize { position: fixed; right: 18px; bottom: 18px; z-index: 6; height: 36px; padding: 0 15px; border-radius: 18px; display: inline-flex; align-items: center; gap: 8px;
   font-size: 13px; font-weight: 560; background: var(--card); backdrop-filter: blur(16px); box-shadow: inset 0 0 0 1px var(--hair); transition: background-color .2s; }
 .customize:hover { background: var(--btn-hover); }
 .customize .ico { width: 16px; height: 16px; }
@@ -206,16 +203,22 @@ dialog.dlg::backdrop { background: rgb(0 0 0 / .45); }
 .panel.on { transform: none; }
 .panel header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
 .panel header h2 { font-size: 16px; font-weight: 620; }
-.panel h3 { margin: 22px 0 10px; font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--dim); text-transform: uppercase; }
+.panel h3 { margin: 22px 0 10px; font-size: 13px; font-weight: 600; color: var(--dim); }
 .swatches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.swatch { display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; color: var(--text-2); text-align: left; }
-.swatch .pv { height: 64px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--hair); transition: box-shadow .2s; }
-.swatch[aria-checked="true"] .pv { box-shadow: inset 0 0 0 2px var(--accent); }
+.swatch { display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; color: var(--text-2); text-align: start; }
+.swatch { position: relative; outline: none; }
+.swatch .pv { height: 64px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--hair); }
+.swatch:focus-visible .pv { outline: 2px solid var(--color-sys-primary, var(--accent)); outline-offset: 2px; }
+/* The chosen swatch: a check in a disc at its top corner. */
+.swatch[aria-checked="true"]::before { content: ""; position: absolute; top: 6px; inset-inline-end: 6px; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--color-sys-primary, var(--accent)); box-shadow: 0 1px 3px rgb(0 0 0 / .3); }
+.swatch[aria-checked="true"]::after { content: ""; position: absolute; top: 10.5px; inset-inline-end: 12px; width: 4px; height: 7.5px;
+  border: solid var(--color-sys-on-primary, #fff); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .pv.pv-aurora { background: radial-gradient(130% 75% at 50% 125%, #ffc21a 0%, #ff2d3a 28%, #7b3bff 52%, transparent 78%), #0b0b0d; }
 .pv.pv-plain { background: #18181b; }
 .pv.pv-paper { background: radial-gradient(130% 70% at 50% 130%, #ffd3a8 0%, #f6b3d8 35%, #c9c4ff 55%, transparent 80%), #f7f5f0; }
 .opts { display: flex; flex-direction: column; gap: 2px; }
-.opts label { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 10px; border-radius: 10px; font-size: 14px; cursor: pointer; }
+.opts label { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 5px 10px; border-radius: 10px; font-size: 14px; cursor: pointer; }
 .opts label:hover { background: var(--row); }
 .opts label small { display: block; font-size: 12px; color: var(--dim); }
 .opts input[type="radio"], .opts input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
@@ -242,13 +245,6 @@ body.settled .tile, body.settled .card { animation: none; }
   *, *::before, *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition-duration: 0s !important; }
 }
 
-/* ---- Helm: app icon picker and sidebar option in Customize ---- */
-.swatches.icons { grid-template-columns: repeat(3, 1fr); }
-.swatches.icons .swatch { align-items: center; text-align: center; }
-.swatches.icons img { width: 56px; height: 56px; border-radius: 14px; object-fit: cover; object-position: center;
-  transform: scale(1.24); clip-path: inset(9.5% round 22%); transition: transform .2s; }
-.swatches.icons .swatch[aria-checked="true"] img { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sidebar-opt { margin-top: 10px; }
 /* Real favicons sit in the same spot as the brand marks. */
 img.fav { width: 24px; height: 24px; border-radius: 4px; }
 
@@ -305,7 +301,7 @@ body.no-labels .tile .name { display: none; }
 body.no-labels .tile { height: 68px; }
 
 /* Layout: Centred (default), Leading, Search only. */
-body[data-layout="leading"] .page { align-items: flex-start; padding-left: max(40px, 9vw); }
+body[data-layout="leading"] .page { align-items: flex-start; padding-inline-start: max(40px, 9vw); }
 body[data-layout="leading"] .tiles { justify-content: flex-start; }
 body[data-layout="leading"] .sections { align-self: flex-start; }
 body[data-layout="minimal"] .logo, body[data-layout="minimal"] .tiles, body[data-layout="minimal"] .sections { display: none; }
@@ -317,7 +313,7 @@ body[data-layout="minimal"] .logo, body[data-layout="minimal"] .tiles, body[data
 /* Sections: Recently closed and Reading list. */
 .sections { display: flex; flex-direction: column; gap: 18px; width: min(552px, 92vw); margin-top: 28px; }
 .sections:not(:has(.sec:not([hidden]))) { display: none; }
-.sec h2 { margin: 0 0 6px 10px; font-size: 12px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--dim); }
+.sec h2 { margin: 0 0 6px 10px; font-size: 13px; font-weight: 600; color: var(--dim); }
 .sec ul { list-style: none; margin: 0; padding: 0; }
 .sec li > :is(a, button) { width: 100%; height: 38px; display: flex; align-items: center; gap: 12px; padding: 0 10px; border-radius: 10px;
   font-size: 14px; color: var(--text); text-align: left; text-decoration: none; }
@@ -344,7 +340,8 @@ body.ink .send { background: var(--btn); }
 .page { transition: padding .45s var(--ease); }
 body.panel-on .page { padding-right: 376px; }
 body.panel-on .box { width: min(640px, calc(100vw - 440px)); }
-.panel { overscroll-behavior: contain; display: flex; flex-direction: column; }
-.panel .reset { position: sticky; bottom: 0; align-self: flex-start; margin-top: auto; flex: none;
-  box-shadow: 0 0 0 14px var(--panel); }
-.panel .reset::before { content: ""; position: absolute; left: -18px; right: -400px; top: -15px; height: 1px; background: var(--hair); }
+.panel { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+.panel header { flex: none; }
+.panel-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -18px; padding: 0 18px 18px; }
+.panel footer { flex: none; margin: 0 -18px; padding: 14px 18px 16px; border-top: 1px solid var(--hair); }
+.panel .reset { margin-top: 0; }

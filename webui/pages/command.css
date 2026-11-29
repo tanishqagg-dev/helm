@@ -71,6 +71,7 @@ body[data-mode="newtab"] .item[aria-selected="true"] {
 }
 body[data-mode="newtab"] .item[aria-selected="true"] .s { display: none; }
 body[data-mode="newtab"] .item[aria-selected="true"] .hint { display: flex; color: inherit; opacity: .7; }
+body[data-mode="newtab"] .item[aria-selected="true"] .s.same { display: none; }
 body[data-mode="newtab"] .item .k { display: none; }
 body[data-mode="newtab"] footer { display: none; }
 body[data-mode="newtab"] #list:not(:empty) { border-top: 1px solid var(--hair); padding-top: 8px; }

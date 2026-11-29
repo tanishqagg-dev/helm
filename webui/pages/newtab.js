@@ -9,7 +9,6 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
 
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
-  const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const store = {
     get: (k, d) => { try { const v = localStorage.getItem('helm-ntp:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -304,6 +303,9 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
 
   // ---- Customize panel ----
   const panel = $('#panel'), customizeBtn = $('.customize');
+  // Layout's "Left" names the edge it lines up on, which is the right one in a
+  // right-to-left language.
+  if (getComputedStyle(document.documentElement).direction === 'rtl') panel.querySelector('[data-v="leading"]').textContent = 'Right';
   // Customise and the search list never overlap: opening the panel closes the
   // suggestions and moves focus in; closing it returns focus to its button.
   function openPanel() { closeSuggest(); syncPanel(); panel.inert = false; panel.classList.add('on'); document.body.classList.add('panel-on'); panel.querySelector('[aria-checked="true"]')?.focus(); }
@@ -563,18 +565,17 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     const q = input.value.trim(), ql = q.toLowerCase();
     if (q && remote.q !== q && !fromRemote) fetchRemote(q);
     const keep = fromRemote ? opts[sel]?.value : undefined;
-    opts = []; let head = '', foot = '';
+    opts = []; let head = '';
     if (!q) {
       if (atts.length) return closeSuggest();
       head = '<div class="head">Recent searches</div>';
       opts = recent.slice(0, 5).map(r => ({ kind: 'recent', lead: ICON.clock, html: esc(r), value: r, removable: true }));
-      foot = `<div class="foot"><span><kbd>${MOD} V</kbd>paste an image</span><span><kbd>Drop</kbd>files to search with them</span></div>`;
     } else {
       // The first row is what Enter does (open the address, or search), then
       // your open tabs, then the rest. Each row says what it does.
       const urlRow = { kind: 'url', lead: favicon(q), html: esc(q.replace(/^https?:\/\//, '')), tag: 'Open', value: q };
       const imgs = atts.filter(a => a.kind === 'image').length;
-      const searchRow = { kind: 'search', lead: ICON.search, html: esc(q), sub: imgs ? 'Google Lens with your image' : `${esc(engineName)}`, tag: 'Search', value: q };
+      const searchRow = { kind: 'search', lead: ICON.search, html: esc(q), sub: imgs ? 'Google Lens with your image' : `${esc(engineName)}`, value: q };
       opts.push(looksLikeUrl(q) && !imgs ? urlRow : searchRow);
       const seenTabs = new Set();
       for (const t of openTabsList.filter(t => ((t.title || '').toLowerCase().includes(ql) || hostOf(t.url).includes(ql)) && !seenTabs.has(t.url) && seenTabs.add(t.url)).slice(0, 3))
@@ -583,17 +584,17 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
       const n = calc(q);
       if (n !== null) opts.push({ kind: 'calc', lead: ICON.calc, html: `<b>${n.toLocaleString()}</b>`, sub: `${esc(q)} =`, tag: 'Copy', value: String(n) });
       for (const r of recent) if (r.toLowerCase().startsWith(ql) && r.toLowerCase() !== ql)
-        opts.push({ kind: 'recent', lead: ICON.clock, html: boldRest(r, q), tag: 'Search', value: r, removable: true });
+        opts.push({ kind: 'recent', lead: ICON.clock, html: boldRest(r, q), value: r, removable: true });
       if (remote.q === q) {
         const shown = new Set([ql, ...recent.map(r => r.toLowerCase())]);
         for (const w of remote.words.slice(0, 4)) if (!shown.has(w.toLowerCase()) && shown.add(w.toLowerCase()))
           opts.push(looksLikeUrl(w)
             ? { kind: 'url', lead: favicon(w), html: esc(w.replace(/^https?:\/\//, '')), tag: 'Open', value: w }
-            : { kind: 'recent', lead: ICON.search, html: boldRest(w, q), tag: 'Search', value: w });
+            : { kind: 'recent', lead: ICON.search, html: boldRest(w, q), value: w });
         for (const h of remote.history.slice(0, 3))
           opts.push({ kind: 'history', lead: favicon(h.url, h.title), html: boldMatch(h.title || hostOf(h.url), q), sub: esc(hostOf(h.url)), tag: 'Open', value: h.url });
       }
-      opts = opts.slice(0, 8);
+      opts = mergeDestinations(opts).slice(0, 8);
     }
     if (!opts.length) return closeSuggest();
     // The highlighted row is what Enter does: the first one.
@@ -601,10 +602,37 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     sel = q ? (kept >= 0 ? kept : 0) : -1;
     suggest.innerHTML = head + opts.map((o, i) => `<div class="opt" role="option" id="opt-${i}" data-i="${i}" aria-selected="${i === sel}">
       <span class="lead">${o.lead}</span><span class="t">${o.html}</span>${o.sub ? `<span class="s">${o.sub}</span>` : '<span class="s"></span>'}
-      ${o.tag ? `<span class="tag">${o.tag}</span>` : ''}${o.removable ? `<button type="button" class="rm" tabindex="-1" data-rm="${i}" aria-label="Remove ${esc(o.value)} from history">${ICON.x}</button>` : ''}</div>`).join('') + foot;
+      ${o.tag ? `<span class="tag">${o.tag}</span>` : ''}${o.removable ? `<button type="button" class="rm" tabindex="-1" data-rm="${i}" aria-label="Remove ${esc(o.value)} from history">${ICON.x}</button>` : ''}</div>`).join('');
     suggest.hidden = false; box.classList.add('open');
     input.setAttribute('aria-expanded', 'true');
     sel >= 0 ? input.setAttribute('aria-activedescendant', `opt-${sel}`) : input.removeAttribute('aria-activedescendant');
+  }
+  // Z18: rows that open the same page (the typed address, a suggestion that
+  // is an address, history) collapse into the first; a tab of that page stays,
+  // since switching to it is a different thing to do. Rows that still read
+  // the same, two pages of one site with one title, show their paths.
+  function destKey(u) {
+    try { const x = new URL(toUrl(u)); return (x.hostname.replace(/^www\./, '') + x.pathname.replace(/\/$/, '') + x.search).toLowerCase(); }
+    catch { return String(u).toLowerCase(); }
+  }
+  function mergeDestinations(list) {
+    // History of a page that's open in a tab goes; Switch to tab does that job.
+    const seen = new Set(list.filter(o => o.kind === 'tab').map(o => destKey(o.value)));
+    const out = list.filter((o, i) => {
+      if (o.kind !== 'url' && o.kind !== 'history') return true;
+      const key = destKey(o.value);
+      if (i === 0) return seen.add(key), true; // what Enter does always stays
+      return !seen.has(key) && seen.add(key);
+    });
+    const look = o => `${o.html}|${o.sub || ''}`;
+    const counts = new Map();
+    for (const o of out) if (o.kind === 'history' || o.kind === 'tab') counts.set(look(o), (counts.get(look(o)) || 0) + 1);
+    for (const o of out) {
+      if ((o.kind === 'history' || o.kind === 'tab') && counts.get(look(o)) > 1) {
+        try { const x = new URL(o.value); o.sub = esc(x.hostname.replace(/^www\./, '') + (x.pathname === '/' && !x.search ? '' : x.pathname) + x.search); } catch {}
+      }
+    }
+    return out;
   }
   function closeSuggest() {
     suggest.hidden = true; box.classList.remove('open'); opts = []; sel = -1;
