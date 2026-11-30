@@ -54,7 +54,7 @@ You can also give a shortcut to commands that have none, for example duplicating
 Every Helm command is on the page:
 
 - **Command bar** (<kbd>⌘E</kbd>) shows, but is locked.
-- These have no keys until you give them some: **Reset sidebar width**, **Share**, **Customize toolbar**, **Toolbar in the sidebar, on or off**, **Clear today's tabs** and **Undo clear**.
+- These have no keys until you give them some: **Reset sidebar width**, **Share**, **Customize toolbar**, **Toolbar in the sidebar, on or off**, **Clear today's tabs**, **Undo clear**, **Open in main window**, **Reading list panel** and **Bookmarks panel**.
 - **Preset:** followed by a name, for each of your first eight presets, so a key can switch your whole look. Slots you haven't filled read **Preset 7** and **Preset 8**. See [[presets]].
 
 ## Shortcut sets, export and import

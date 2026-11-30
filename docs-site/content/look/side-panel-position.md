@@ -1,6 +1,6 @@
 ---
 title: Side panel position
-synonyms: side panel left, side panel right, move side panel, reading list position, bookmarks panel side, customize panel position, panel on the left
+synonyms: reading list panel, bookmarks panel, side panel left, side panel right, move side panel, reading list position, bookmarks panel side, customize panel position, panel on the left
 origin: chromium
 status: shipped
 path: helm://settings/sidebarAndTabs
@@ -12,9 +12,10 @@ order: 15
 source: chrome/browser/resources/settings/appearance_page/appearance_page.html.ts:165
 source: chrome/browser/ui/side_panel/side_panel_prefs.cc:40
 source: helium-chromium/patches/helium/settings/simplify-side-panel-position.patch
+source: patches/helm/tabs/reading-list-and-bookmarks-panels.patch
 ---
 
-The side panel holds things like bookmarks, the reading list and history. This setting picks which edge of the window it opens on.
+The side panel holds your reading list and bookmarks, next to the agent panel. This setting picks which edge of the window it opens on.
 
 ## Steps
 
@@ -23,4 +24,6 @@ The side panel holds things like bookmarks, the reading list and history. This s
 
 ## Good to know
 
+- Open the panels with the **Reading list panel** and **Bookmarks panel** commands: run them from the command bar (<kbd>⌘E</kbd>), or give them keys in **Keyboard & commands** > **Shortcuts**. They have no keys to start with.
+- History opens as its own page, with <kbd>⌘Y</kbd>, not in the side panel.
 - The tab sidebar is separate. To move it, see [[vertical-tabs-on-right]].
