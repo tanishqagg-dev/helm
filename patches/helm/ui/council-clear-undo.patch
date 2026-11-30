@@ -435,7 +435,7 @@
    }
    unpinned_tabs_scroll_view_ = AddChildView(std::make_unique<views::ScrollView>(
        views::ScrollView::ScrollWithLayers::kEnabled));
-@@ -475,31 +490,172 @@
+@@ -475,31 +490,177 @@
    }
  }
  
@@ -465,9 +465,11 @@
 -      const_cast<tabs::TabInterface*>(active)
 -          ->GetBrowserWindowInterface()
 -          ->GetTabStripModel();
++  // In a space (a focused group) its tabs are the clearable ones; otherwise
++  // the ungrouped ones (Helm Spaces, UI council track 6, G1).
++  const std::optional<tab_groups::TabGroupId> space = model->GetFocusedGroup();
 +  for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
-+    if (i != model->active_index() &&
-+        !model->GetTabGroupForTab(i).has_value()) {
++    if (i != model->active_index() && model->GetTabGroupForTab(i) == space) {
 +      return true;
 +    }
 +  }
@@ -534,9 +536,13 @@
 +  helm_clear_count_ = 0;
 +  helm_clear_tabs_.clear();
    const int active_index = model->active_index();
++  // Helm Spaces: in a space (a focused group), Clear closes that space's
++  // tabs; otherwise the ungrouped ones (UI council track 6, G1).
++  const std::optional<tab_groups::TabGroupId> space = model->GetFocusedGroup();
    for (int i = model->count() - 1; i >= model->IndexOfFirstNonPinnedTab();
         --i) {
-     if (i != active_index && !model->GetTabGroupForTab(i).has_value()) {
+-    if (i != active_index && !model->GetTabGroupForTab(i).has_value()) {
++    if (i != active_index && model->GetTabGroupForTab(i) == space) {
 +      // Where it was, so Undo can put it back there.
 +      helm_clear_tabs_.emplace_back(i,
 +                                    model->GetWebContentsAt(i)->GetVisibleURL());

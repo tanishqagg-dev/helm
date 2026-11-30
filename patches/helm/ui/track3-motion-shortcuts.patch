@@ -104,7 +104,12 @@
  #include "chrome/browser/ui/layout_constants.h"
  #include "chrome/browser/ui/omnibox/omnibox_tab_helper.h"
  #include "chrome/browser/ui/tabs/features.h"
-@@ -58,6 +68,7 @@
+@@ -54,10 +64,12 @@
+ #include "chrome/browser/ui/views/tabs/common/unpinned_tab_container_view.h"
+ #include "chrome/browser/ui/views/tabs/organizer/organizer_panel_view.h"
+ #include "chrome/browser/ui/views/tabs/shared/drop_arrow.h"
++#include "chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h"
+ #include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.h"
  #include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.h"
  #include "chrome/browser/ui/web_applications/app_browser_controller.h"
  #include "chrome/grit/generated_resources.h"
@@ -112,7 +117,7 @@
  #include "components/tabs/public/tab_group.h"
  #include "components/tabs/public/tab_interface.h"
  #include "ui/base/dragdrop/os_exchange_data.h"
-@@ -84,6 +95,12 @@
+@@ -84,6 +96,12 @@
  #include "ui/views/view_utils.h"
  
  namespace {
@@ -125,11 +130,22 @@
  constexpr int kResizeAreaWidth = 5;
  constexpr int kCollapsedResizeAreaWidth = 2;
  constexpr int kKeyboardResizeWidth = 50;
-@@ -199,7 +216,36 @@
-       state_controller_->RegisterOnCollapseChanged(base::BindRepeating(
+@@ -181,6 +199,11 @@
+   gemini_button_ =
+       content_area_view_->AddChildView(std::make_unique<views::View>());
+ 
++  // Helm: Spaces, a dot per space at the foot of the sidebar (UI council
++  // track 6, G1).
++  content_area_view_->AddChildView(
++      std::make_unique<HelmSpacesBar>(browser_view->browser()));
++
+   // Views that go into the content area above
+   // --------------
+ 
+@@ -200,6 +223,35 @@
            &VerticalTabStripRegionView::OnCollapseStateChanged,
            base::Unretained(this)));
-+
+ 
 +  // Helm: the sidebar keeps a width per layout (compact and full), and
 +  // Reset Sidebar Width clears it (UI council track 4, S1).
 +  if (PrefService* prefs = browser_view->GetProfile()->GetPrefs();
@@ -147,7 +163,7 @@
 +    }
 +    ApplyHelmSidebarWidth(/*reset_when_unset=*/false);
 +  }
- 
++
 +  // Helm: full screen has its own sidebar visibility (UI council track 4,
 +  // S2).
 +  if (auto* exclusive_access =
@@ -162,7 +178,7 @@
    SetProperty(views::kElementIdentifierKey, kTabStripRegionElementId);
  
    GetViewAccessibility().SetRole(ax::mojom::Role::kTabList);
-@@ -772,6 +818,10 @@
+@@ -772,6 +824,10 @@
        // to the minimum expanded width, and not to the starting width of the
        // drag-to-collapse operation.
        state_controller_->SetUncollapsedWidth(new_state.uncollapsed_width);
@@ -173,7 +189,7 @@
      }
    } else if (done_resizing) {
      // If we are done resizing while in collapsed state, update the target state
-@@ -832,6 +882,17 @@
+@@ -832,6 +888,17 @@
        collapse ? TabStripAnimations::kCollapse : TabStripAnimations::kExpand;
    BrowserAnimationController::From(browser_view()->browser())
        ->Start(TabStripAnimations::kVerticalTabStrip, motion);
@@ -191,10 +207,12 @@
  }
  
  void VerticalTabStripRegionView::SetOrganizerPanelShowPercent(double percent) {
-@@ -935,6 +996,57 @@
-   InvalidateLayout();
- }
+@@ -933,6 +1000,57 @@
  
+   interior_margin_ = gfx::Insets::TLBR(top_padding, 0, padding, 0);
+   InvalidateLayout();
++}
++
 +void VerticalTabStripRegionView::OnHelmFullscreenChanged() {
 +  PrefService* const prefs = browser_view()->GetProfile()->GetPrefs();
 +  constexpr char kPref[] = "helium.helm.look.fullscreen_sidebar";
@@ -244,11 +262,9 @@
 +  target_collapse_state_.uncollapsed_width = width;
 +  state_controller_->SetUncollapsedWidth(width);
 +  PreferredSizeChanged();
-+}
-+
+ }
+ 
  void VerticalTabStripRegionView::OnCollapseStateChanged(
-     tabs::VerticalTabStripCollapseState state) {
-   // Apply padding immediately at the start of the animation by including
 --- a/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc
 @@ -34,6 +34,16 @@

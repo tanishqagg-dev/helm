@@ -27,7 +27,7 @@
        const BrowserView* browser_view,
 --- a/chrome/browser/ui/views/frame/themed_background.cc
 +++ b/chrome/browser/ui/views/frame/themed_background.cc
-@@ -9,22 +9,35 @@
+@@ -9,22 +9,39 @@
  #include <cmath>
  #include <optional>
  
@@ -40,6 +40,8 @@
  #include "chrome/browser/themes/theme_service_factory.h"
  #include "chrome/browser/ui/color/chrome_color_id.h"
 +#include "chrome/browser/ui/color/chrome_color_mixers.h"
++#include "chrome/browser/ui/tabs/tab_group_model.h"
++#include "chrome/browser/ui/tabs/tab_group_theme.h"
 +#include "chrome/browser/ui/tabs/tab_strip_model.h"
 +#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
  #include "chrome/browser/ui/views/frame/browser_view.h"
@@ -48,6 +50,8 @@
  #include "chrome/browser/ui/views/tabs/tab_strip.h"
  #include "chrome/grit/theme_resources.h"
 +#include "components/prefs/pref_service.h"
++#include "components/tab_groups/tab_group_visual_data.h"
++#include "components/tabs/public/tab_group.h"
 +#include "content/public/browser/web_contents.h"
 +#include "content/public/browser/web_contents_observer.h"
 +#include "ui/base/class_property.h"
@@ -63,7 +67,7 @@
  
  namespace {
  
-@@ -132,72 +145,280 @@
+@@ -132,72 +149,315 @@
    }
  }
  
@@ -108,6 +112,15 @@
 +    }
 +  }
 +
++  void OnTabGroupFocusChanged(
++      std::optional<tab_groups::TabGroupId> new_focused_group_id,
++      std::optional<tab_groups::TabGroupId> old_focused_group_id) override {
++    Retarget(/*animate=*/true);
++  }
++  void OnTabGroupChanged(const TabGroupChange& change) override {
++    Retarget(/*animate=*/true);
++  }
++
 +  // content::WebContentsObserver:
 +  void DidChangeThemeColor() override { Retarget(/*animate=*/true); }
 +
@@ -129,8 +142,17 @@
 +  }
 +
 +  void Retarget(bool animate) {
-+    const std::optional<SkColor> page =
-+        web_contents() ? web_contents()->GetThemeColor() : std::nullopt;
++    // The page's colour (Accent from the page), else the space's (Spaces,
++    // UI council track 6, G1), else the chosen colour.
++    PrefService* const prefs = browser_view_->GetProfile()->GetPrefs();
++    std::optional<SkColor> page =
++        prefs->FindPreference(kHelmAccentFromPagePref) &&
++                prefs->GetBoolean(kHelmAccentFromPagePref) && web_contents()
++            ? web_contents()->GetThemeColor()
++            : std::nullopt;
++    if (!page) {
++      page = SpaceColor();
++    }
 +    ThemeService* const theme_service =
 +        ThemeServiceFactory::GetForProfile(browser_view_->GetProfile());
 +    const SkColor fallback =
@@ -153,6 +175,21 @@
 +    }
 +    current_ = from_;
 +    animation_.Start();
++  }
++
++  // The focused group's colour, while a space is focused.
++  std::optional<SkColor> SpaceColor() const {
++    TabStripModel* const model = browser_view_->browser()->GetTabStripModel();
++    const std::optional<tab_groups::TabGroupId> group =
++        model->GetFocusedGroup();
++    const ui::ColorProvider* const colors = browser_view_->GetColorProvider();
++    if (!group || !colors || !model->group_model() ||
++        !model->group_model()->ContainsTabGroup(*group)) {
++      return std::nullopt;
++    }
++    return colors->GetColor(GetTabGroupTabStripColorId(
++        model->group_model()->GetTabGroup(*group)->visual_data()->color(),
++        /*active_frame=*/true));
 +  }
 +
 +  // Every frame-themed view paints the gradient; repaint them all.
@@ -186,9 +223,11 @@
 +// use.
 +std::optional<SkColor> HelmPageSeed(const BrowserView* browser_view) {
 +  PrefService* const prefs = browser_view->GetProfile()->GetPrefs();
-+  if (!prefs->FindPreference(kHelmAccentFromPagePref) ||
-+      !prefs->GetBoolean(kHelmAccentFromPagePref) ||
-+      !browser_view->browser()) {
++  const bool from_page = prefs->FindPreference(kHelmAccentFromPagePref) &&
++                         prefs->GetBoolean(kHelmAccentFromPagePref);
++  if (!browser_view->browser() ||
++      (!from_page &&
++       !browser_view->browser()->GetTabStripModel()->GetFocusedGroup())) {
 +    return std::nullopt;
 +  }
 +  auto* const mutable_view = const_cast<BrowserView*>(browser_view);
@@ -1156,15 +1195,17 @@
  
    if (custom_tab_bar_) {
      custom_tab_bar_->UpdateContents();
-@@ -1792,10 +1900,19 @@
+@@ -1792,14 +1900,23 @@
  
    const bool compact_sidebar =
        display_mode_ == DisplayMode::kNormal && IsCompactSidebar();
 -  // Helm: in the compact sidebar the toolbar shows the sidebar's backdrop.
 +  // Helm: with the sidebar (compact or not) the toolbar shows the sidebar's
 +  // backdrop, so the window reads as one material (UI council round 1: the
-+  // flat toolbar met the sidebar's gradient on a hard seam). Top tabs keep
-+  // the toolbar colour their selected tab joins.
++  // flat toolbar met the sidebar's gradient on a hard seam). Top tabs get
++  // the same single surface: Helm's selected tab is a lighter pill rather
++  // than a tab that joins the toolbar, so a darker toolbar under a lighter
++  // strip read upside down (the owner's screenshot, 2026-11-29).
 +  auto* vertical_tabs =
 +      browser_view_
 +          ? tabs::VerticalTabStripStateController::From(browser_view_->browser())
@@ -1174,10 +1215,16 @@
    if (display_mode_ == DisplayMode::kNormal && background()) {
      if (auto* corners = background()->AsA<CustomCornersBackground>()) {
 -      if (compact_sidebar) {
-+      if (compact_sidebar || sidebar_layout) {
-         corners->SetPrimaryColor(CustomCornersBackground::FrameTheme());
-       } else {
-         corners->SetPrimaryColor(CustomCornersBackground::ToolbarTheme());
+-        corners->SetPrimaryColor(CustomCornersBackground::FrameTheme());
+-      } else {
+-        corners->SetPrimaryColor(CustomCornersBackground::ToolbarTheme());
+-      }
++      corners->SetPrimaryColor(CustomCornersBackground::FrameTheme());
++      // Kept for the layouts that read them below.
++      (void)sidebar_layout;
+     }
+   }
+   if (location_bar_view_ &&
 @@ -1960,7 +2077,9 @@
    }
    auto* vertical =

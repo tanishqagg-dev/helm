@@ -1,0 +1,793 @@
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h
+@@ -0,0 +1,72 @@
++// Copyright 2026 The Helm Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_HELM_SPACES_BAR_H_
++#define CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_HELM_SPACES_BAR_H_
++
++#include <optional>
++#include <vector>
++
++#include "base/memory/raw_ptr.h"
++#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
++#include "components/prefs/pref_change_registrar.h"
++#include "components/tab_groups/tab_group_id.h"
++#include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/views/view.h"
++
++class BrowserWindowInterface;
++class PrefService;
++class TabStripModel;
++
++// Helm: Spaces (UI council track 6, G1, design C). A space is a tab group
++// shown in focus mode, so only its tabs fill the sidebar; favourites
++// (pinned tabs) stay. This row at the foot of the sidebar has a dot per
++// space, in its colour, and "+" for a new one.
++class HelmSpacesBar : public views::View, public TabStripModelObserver {
++  METADATA_HEADER(HelmSpacesBar, views::View)
++
++ public:
++  explicit HelmSpacesBar(BrowserWindowInterface* browser);
++  HelmSpacesBar(const HelmSpacesBar&) = delete;
++  HelmSpacesBar& operator=(const HelmSpacesBar&) = delete;
++  ~HelmSpacesBar() override;
++
++  // Whether Spaces is on (`helium.helm.spaces.enabled`). Before the pref is
++  // registered, a focused group counts as Spaces.
++  static bool IsOn(const PrefService* prefs, const TabStripModel* model);
++  // Spaces in the order their tabs sit in the strip.
++  static std::vector<tab_groups::TabGroupId> SpacesInOrder(
++      const TabStripModel* model);
++  // Focuses the next or previous space, wrapping round; false when there's
++  // none to go to.
++  static bool Rotate(TabStripModel* model, bool forward);
++  // A new space with one new tab, focused.
++  static void NewSpace(BrowserWindowInterface* browser);
++
++ private:
++  void Rebuild();
++  // The space's tabs slide in from the side they're on (UI council track 6,
++  // G1); a crossfade under Reduce motion.
++  void Slide(bool forward);
++
++  // TabStripModelObserver:
++  void OnTabStripModelChanged(
++      TabStripModel* tab_strip_model,
++      const TabStripModelChange& change,
++      const TabStripSelectionChange& selection) override;
++  void OnTabGroupChanged(const TabGroupChange& change) override;
++  void OnTabGroupFocusChanged(
++      std::optional<tab_groups::TabGroupId> new_focused_group_id,
++      std::optional<tab_groups::TabGroupId> old_focused_group_id) override;
++
++  // views::View:
++  void OnThemeChanged() override;
++
++  const raw_ptr<BrowserWindowInterface> browser_;
++  PrefChangeRegistrar prefs_;
++  std::vector<tab_groups::TabGroupId> shown_;
++  std::optional<tab_groups::TabGroupId> shown_focus_;
++};
++
++#endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_HELM_SPACES_BAR_H_
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.cc
+@@ -0,0 +1,333 @@
++// Copyright 2026 The Helm Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h"
++
++#include <algorithm>
++#include <memory>
++#include <string>
++#include <utility>
++
++#include "base/feature_list.h"
++#include "base/functional/bind.h"
++#include "base/i18n/rtl.h"
++#include "base/strings/string_number_conversions.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_tabstrip.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/tabs/tab_group_model.h"
++#include "chrome/browser/ui/tabs/tab_group_theme.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/ui_features.h"
++#include "chrome/browser/ui/views/animations/helm_motion.h"
++#include "chrome/browser/ui/views/tabs/common/tab_strip_view.h"
++#include "components/prefs/pref_service.h"
++#include "components/tabs/public/tab_group.h"
++#include "components/tab_groups/tab_group_visual_data.h"
++#include "components/vector_icons/vector_icons.h"
++#include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/color/color_provider.h"
++#include "ui/compositor/layer.h"
++#include "ui/compositor/layer_animator.h"
++#include "ui/gfx/canvas.h"
++#include "ui/gfx/geometry/transform.h"
++#include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/animation/animation_builder.h"
++#include "ui/views/controls/button/button.h"
++#include "ui/views/controls/button/image_button.h"
++#include "ui/views/controls/button/image_button_factory.h"
++#include "ui/views/controls/scroll_view.h"
++#include "ui/views/layout/box_layout.h"
++#include "ui/views/view_utils.h"
++
++namespace {
++
++constexpr char kSpacesPref[] = "helium.helm.spaces.enabled";
++constexpr int kDotBox = 20;
++
++bool FocusingOn() {
++  return base::FeatureList::IsEnabled(features::kTabGroupsFocusing);
++}
++
++// One space: a dot in its colour, ringed when it's the space you're in.
++class SpaceDot : public views::Button {
++  METADATA_HEADER(SpaceDot, views::Button)
++
++ public:
++  SpaceDot(PressedCallback callback,
++           tab_groups::TabGroupColorId color,
++           bool active,
++           const std::u16string& name)
++      : views::Button(std::move(callback)), color_(color), active_(active) {
++    SetTooltipText(name);
++    GetViewAccessibility().SetName(name);
++    GetViewAccessibility().SetIsSelected(active);
++  }
++
++  gfx::Size CalculatePreferredSize(
++      const views::SizeBounds& available_size) const override {
++    return gfx::Size(kDotBox, kDotBox);
++  }
++
++  void PaintButtonContents(gfx::Canvas* canvas) override {
++    const ui::ColorProvider* const colors = GetColorProvider();
++    if (!colors) {
++      return;
++    }
++    const SkColor color =
++        colors->GetColor(GetTabGroupTabStripColorId(color_, true));
++    const gfx::PointF centre(width() / 2.f, height() / 2.f);
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setColor(color);
++    const bool hovered = GetState() == STATE_HOVERED;
++    canvas->DrawCircle(centre, active_ ? 5.f : (hovered ? 4.5f : 3.5f),
++                       flags);
++    if (active_) {
++      flags.setStyle(cc::PaintFlags::kStroke_Style);
++      flags.setStrokeWidth(1.5f);
++      flags.setColor(SkColorSetA(color, 0x80));
++      canvas->DrawCircle(centre, 8.f, flags);
++    }
++  }
++
++ private:
++  const tab_groups::TabGroupColorId color_;
++  const bool active_;
++};
++
++BEGIN_METADATA(SpaceDot)
++END_METADATA
++
++}  // namespace
++
++HelmSpacesBar::HelmSpacesBar(BrowserWindowInterface* browser)
++    : browser_(browser) {
++  auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
++      views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(4, 6), 2));
++  layout->set_main_axis_alignment(views::BoxLayout::MainAxisAlignment::kCenter);
++  layout->set_cross_axis_alignment(
++      views::BoxLayout::CrossAxisAlignment::kCenter);
++  GetViewAccessibility().SetRole(ax::mojom::Role::kTabList);
++  GetViewAccessibility().SetName(u"Spaces");
++  browser_->GetTabStripModel()->AddObserver(this);
++  PrefService* const prefs = browser_->GetProfile()->GetPrefs();
++  if (prefs->FindPreference(kSpacesPref)) {
++    prefs_.Init(prefs);
++    prefs_.Add(kSpacesPref, base::BindRepeating(&HelmSpacesBar::Rebuild,
++                                                base::Unretained(this)));
++  }
++  Rebuild();
++}
++
++HelmSpacesBar::~HelmSpacesBar() = default;
++
++// static
++bool HelmSpacesBar::IsOn(const PrefService* prefs,
++                         const TabStripModel* model) {
++  if (!FocusingOn()) {
++    return false;
++  }
++  if (prefs && prefs->FindPreference(kSpacesPref)) {
++    return prefs->GetBoolean(kSpacesPref);
++  }
++  return model && model->GetFocusedGroup().has_value();
++}
++
++// static
++std::vector<tab_groups::TabGroupId> HelmSpacesBar::SpacesInOrder(
++    const TabStripModel* model) {
++  std::vector<tab_groups::TabGroupId> order;
++  for (int i = 0; i < model->count(); ++i) {
++    if (const std::optional<tab_groups::TabGroupId> group =
++            model->GetTabGroupForTab(i);
++        group && !std::ranges::contains(order, *group) &&
++        !model->IsEphemeralTabGroup(*group)) {
++      order.push_back(*group);
++    }
++  }
++  return order;
++}
++
++// static
++bool HelmSpacesBar::Rotate(TabStripModel* model, bool forward) {
++  if (!FocusingOn()) {
++    return false;
++  }
++  const std::vector<tab_groups::TabGroupId> order = SpacesInOrder(model);
++  if (order.empty()) {
++    return false;
++  }
++  const std::optional<tab_groups::TabGroupId> focused =
++      model->GetFocusedGroup();
++  size_t next = 0;
++  if (focused) {
++    const auto it = std::ranges::find(order, *focused);
++    if (it != order.end()) {
++      const size_t index = static_cast<size_t>(it - order.begin());
++      next = (index + (forward ? 1 : order.size() - 1)) % order.size();
++    }
++  }
++  if (focused == order[next]) {
++    return false;
++  }
++  model->EnterFocusMode(order[next]);
++  return true;
++}
++
++// static
++void HelmSpacesBar::NewSpace(BrowserWindowInterface* browser) {
++  if (!FocusingOn()) {
++    return;
++  }
++  TabStripModel* const model = browser->GetTabStripModel();
++  chrome::AddTabAt(browser, GURL(), -1, /*foreground=*/true);
++  const int index = model->active_index();
++  if (index < 0) {
++    return;
++  }
++  if (model->GetTabGroupForTab(index).has_value()) {
++    model->RemoveFromGroup({index});
++  }
++  const tab_groups::TabGroupId group = model->AddToNewGroup({index});
++  model->EnterFocusMode(group);
++}
++
++void HelmSpacesBar::Rebuild() {
++  TabStripModel* const model = browser_->GetTabStripModel();
++  const bool on = IsOn(browser_->GetProfile()->GetPrefs(), model);
++  SetVisible(on);
++  if (!on) {
++    RemoveAllChildViews();
++    shown_.clear();
++    shown_focus_.reset();
++    return;
++  }
++  const std::vector<tab_groups::TabGroupId> order = SpacesInOrder(model);
++  const std::optional<tab_groups::TabGroupId> focused =
++      model->GetFocusedGroup();
++  if (order == shown_ && focused == shown_focus_ && !children().empty()) {
++    return;
++  }
++  shown_ = order;
++  shown_focus_ = focused;
++  RemoveAllChildViews();
++  for (size_t i = 0; i < order.size(); ++i) {
++    const tab_groups::TabGroupId group = order[i];
++    const TabGroup* const tab_group = model->group_model()->GetTabGroup(group);
++    const tab_groups::TabGroupVisualData* const visuals =
++        tab_group->visual_data();
++    const std::u16string name =
++        visuals->title().empty()
++            ? u"Space " + base::NumberToString16(i + 1)
++            : visuals->title();
++    AddChildView(std::make_unique<SpaceDot>(
++        base::BindRepeating(
++            [](TabStripModel* model, tab_groups::TabGroupId group) {
++              if (model->group_model()->ContainsTabGroup(group)) {
++                model->EnterFocusMode(group);
++              }
++            },
++            base::Unretained(model), group),
++        visuals->color(), group == focused, name));
++  }
++  auto add = views::CreateVectorImageButtonWithNativeTheme(
++      base::BindRepeating(&HelmSpacesBar::NewSpace,
++                          base::Unretained(browser_.get())),
++      vector_icons::kAdd2Icon, 14);
++  add->SetTooltipText(u"New space");
++  add->GetViewAccessibility().SetName(u"New space");
++  AddChildView(std::move(add));
++  PreferredSizeChanged();
++  SchedulePaint();
++}
++
++void HelmSpacesBar::OnTabStripModelChanged(
++    TabStripModel* tab_strip_model,
++    const TabStripModelChange& change,
++    const TabStripSelectionChange& selection) {
++  if (change.type() != TabStripModelChange::kSelectionOnly) {
++    Rebuild();
++  }
++}
++
++void HelmSpacesBar::OnTabGroupChanged(const TabGroupChange& change) {
++  // Created, renamed, recoloured, moved or closed.
++  shown_.clear();
++  Rebuild();
++}
++
++void HelmSpacesBar::OnTabGroupFocusChanged(
++    std::optional<tab_groups::TabGroupId> new_focused_group_id,
++    std::optional<tab_groups::TabGroupId> old_focused_group_id) {
++  // Slide only between two spaces, not when Spaces turns on or off.
++  if (new_focused_group_id && old_focused_group_id && GetVisible()) {
++    const std::vector<tab_groups::TabGroupId> order =
++        SpacesInOrder(browser_->GetTabStripModel());
++    const auto from = std::ranges::find(order, *old_focused_group_id);
++    const auto to = std::ranges::find(order, *new_focused_group_id);
++    Slide(from == order.end() || to == order.end() || to > from);
++  }
++  Rebuild();
++}
++
++void HelmSpacesBar::Slide(bool forward) {
++  // The tab list sits beside this row in the sidebar's content area; the
++  // favourites above it are global and stay put.
++  TabStripView* strip = nullptr;
++  if (parent()) {
++    for (views::View* sibling : parent()->children()) {
++      if ((strip = views::AsViewClass<TabStripView>(sibling))) {
++        break;
++      }
++    }
++  }
++  views::ScrollView* const list =
++      strip ? strip->unpinned_tabs_scroll_view() : nullptr;
++  if (!list || !helm_motion::ShouldAnimate()) {
++    return;
++  }
++  if (!list->layer()) {
++    list->SetPaintToLayer();
++    list->layer()->SetFillsBoundsOpaquely(false);
++  }
++  ui::Layer* const layer = list->layer();
++  layer->GetAnimator()->StopAnimating();
++  if (!helm_motion::ShouldMove()) {
++    // Reduce motion (or Subtle): a 160 ms crossfade.
++    layer->SetOpacity(0.f);
++    views::AnimationBuilder()
++        .SetPreemptionStrategy(
++            ui::LayerAnimator::IMMEDIATELY_ANIMATE_TO_NEW_TARGET)
++        .Once()
++        .SetDuration(base::Milliseconds(160))
++        .SetOpacity(layer, 1.f, gfx::Tween::EASE_OUT);
++    return;
++  }
++  // From a third of the width on the side it comes from, on the glide
++  // spring's settle time (no overshoot).
++  const int direction = forward != base::i18n::IsRTL() ? 1 : -1;
++  gfx::Transform start;
++  start.Translate(direction * list->width() / 3.f, 0);
++  layer->SetTransform(start);
++  layer->SetOpacity(0.f);
++  const helm_motion::SpringSpec spring =
++      helm_motion::Character(helm_motion::kGlide);
++  views::AnimationBuilder()
++      .SetPreemptionStrategy(
++          ui::LayerAnimator::IMMEDIATELY_ANIMATE_TO_NEW_TARGET)
++      .Once()
++      .SetDuration(base::Milliseconds(spring.settle_ms))
++      .SetTransform(layer, gfx::Transform(), gfx::Tween::EASE_OUT_3)
++      .SetOpacity(layer, 1.f, gfx::Tween::EASE_OUT);
++}
++
++void HelmSpacesBar::OnThemeChanged() {
++  views::View::OnThemeChanged();
++  shown_.clear();
++  Rebuild();
++}
++
++BEGIN_METADATA(HelmSpacesBar)
++END_METADATA
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.cc
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.cc
+@@ -8,10 +8,12 @@
+ 
+ #include "base/feature_list.h"
+ #include "base/i18n/rtl.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
++#include "chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h"
+ #include "ui/events/event.h"
+ 
+ VerticalTabStripFocusSwipeController::VerticalTabStripFocusSwipeController(
+@@ -151,5 +153,12 @@
+     return;
+   }
+ 
+-  region_view_->tab_strip_model()->RotateFocusedGroup(forward);
++  // Helm: with Spaces on, a swipe moves between spaces only, never to the
++  // unfocused strip (UI council track 6, G1).
++  TabStripModel* const model = region_view_->tab_strip_model();
++  if (HelmSpacesBar::IsOn(model->profile()->GetPrefs(), model)) {
++    HelmSpacesBar::Rotate(model, forward);
++    return;
++  }
++  model->RotateFocusedGroup(forward);
+ }
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view.h
+@@ -23,6 +23,10 @@
+ class TabGroupLineView;
+ class TabGroupUnfocusButton;
+ 
++namespace views {
++class LabelButton;
++}  // namespace views
++
+ namespace tabs {
+ class TabGroupDataObserver;
+ }
+@@ -117,6 +121,10 @@
+   TabGroupLineView* group_line() { return group_line_; }
+   const TabGroupLineView* group_line() const { return group_line_; }
+ 
++  // Helm: whether Spaces is on for this window (`helium.helm.spaces.enabled`;
++  // before the pref exists, focus mode counts as Spaces).
++  bool HelmSpacesOn() const;
++
+   // Returns the minimum width for the group in horizontal orientation where all
+   // child tabs have the same size. Below this width, an active tab has a larger
+   // size than inactive tabs before the container scrolls.
+@@ -157,6 +165,12 @@
+   // reacting immediately to visual data updates during animation.
+   bool is_collapsed_ = false;
+ 
++  // Helm: a long folder shows its first tabs and "Show more", like Codex's
++  // sidebar (the owner, 2026-11-29).
++  static constexpr size_t kHelmFolderPreview = 8;
++  bool helm_show_all_ = false;
++  raw_ptr<views::LabelButton> helm_more_ = nullptr;
++
+   const raw_ptr<TabGroupUnfocusButton> unfocus_header_ = nullptr;
+   const raw_ptr<TabGroupHeaderView> group_header_ = nullptr;
+   const raw_ptr<TabGroupLineView> group_line_ = nullptr;
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view.cc
+@@ -4,9 +4,11 @@
+ 
+ #include "chrome/browser/ui/views/tabs/common/tab_group_view.h"
+ 
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/tabs/tab_enums.h"
+ #include "chrome/browser/ui/tabs/tab_group_data.h"
+@@ -31,6 +33,7 @@
+ #include "chrome/browser/ui/views/tabs/horizontal/horizontal_tab_closing_helper.h"
+ #include "chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.h"
+ #include "chrome/browser/ui/views/tabs/shared/tab_strip_types.h"
++#include "components/prefs/pref_service.h"
+ #include "components/tabs/public/tab_collection_storage.h"
+ #include "components/tabs/public/tab_collection_types.h"
+ #include "components/tabs/public/tab_group.h"
+@@ -117,6 +120,24 @@
+           &TabGroupView::ResetCollectionNode, base::Unretained(this)));
+ 
+   if (orientation_ == TabStripOrientation::kVertical) {
++    auto more = std::make_unique<views::LabelButton>(
++        base::BindRepeating(
++            [](TabGroupView* group) {
++              group->helm_show_all_ = !group->helm_show_all_;
++              group->helm_more_->SetText(group->helm_show_all_ ? u"Show less"
++                                                               : u"Show more");
++              group->InvalidateLayout();
++            },
++            base::Unretained(this)),
++        u"Show more");
++    more->SetVisible(false);
++    more->SetTextSubpixelRenderingEnabled(false);
++    more->SetEnabledTextColors(
++        ui::ColorVariant(kColorTabForegroundInactiveFrameInactive));
++    helm_more_ = AddChildView(std::move(more));
++  }
++
++  if (orientation_ == TabStripOrientation::kVertical) {
+     auto* state_controller =
+         collection_node_->GetController()->GetStateController();
+     CHECK(state_controller);
+@@ -343,7 +364,9 @@
+       tab_group_data.visual_data.is_collapsed();
+   tab_group_visual_data_ = tab_group_data.visual_data;
+   if (unfocus_header_) {
+-    unfocus_header_->SetVisible(IsGroupFocused());
++    // Helm Spaces: a space has no unfocused strip to go back to, so no
++    // Unfocus button (UI council track 6, G1).
++    unfocus_header_->SetVisible(IsGroupFocused() && !HelmSpacesOn());
+     unfocus_header_->SetGroupColorData(tab_group_visual_data_.color(),
+                                        is_ephemeral_);
+   }
+@@ -586,6 +609,20 @@
+   collection_node_->GetController()->ShiftGroupDown(group->id());
+ }
+ 
++bool TabGroupView::HelmSpacesOn() const {
++  const views::Widget* const widget = GetWidget();
++  const BrowserView* const browser_view =
++      widget ? BrowserView::GetBrowserViewForNativeWindow(
++                   widget->GetTopLevelWidget()->GetNativeWindow())
++             : nullptr;
++  if (!browser_view) {
++    return false;
++  }
++  const PrefService* const prefs = browser_view->GetProfile()->GetPrefs();
++  constexpr char kSpacesPref[] = "helium.helm.spaces.enabled";
++  return !prefs->FindPreference(kSpacesPref) || prefs->GetBoolean(kSpacesPref);
++}
++
+ bool TabGroupView::IsGroupFocused() const {
+   if (is_ephemeral_) {
+     return true;
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
+@@ -12,10 +12,13 @@
+ #include "chrome/browser/ui/views/tabs/common/tab_group_line_view.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_group_unfocus_button.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_group_view.h"
++#include "chrome/browser/ui/views/tabs/common/tab_view.h"
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/gfx/geometry/size.h"
++#include "ui/views/controls/button/label_button.h"
+ #include "ui/views/layout/proposed_layout.h"
+ #include "ui/views/view.h"
++#include "ui/views/view_utils.h"
+ 
+ namespace {
+ constexpr int kTabVerticalPadding = 2;
+@@ -59,8 +62,13 @@
+         GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding));
+   }
+ 
++  // Helm Spaces: the focused group is the space itself; the dots name it,
++  // so it shows neither an Unfocus bar nor a header (UI council track 6, G1).
++  const bool helm_space =
++      TabGroupView().IsGroupFocused() && TabGroupView().HelmSpacesOn();
++
+   if (TabGroupView().unfocus_header_) {
+-    if (TabGroupView().IsGroupFocused()) {
++    if (TabGroupView().IsGroupFocused() && !helm_space) {
+       gfx::Rect unfocus_bounds;
+       unfocus_bounds.set_x(header_bounds.x());
+       unfocus_bounds.set_y(height);
+@@ -80,19 +88,21 @@
+   }
+ 
+   header_bounds.set_y(height);
+-  header_bounds.set_height(GetGroupHeaderHeight());
++  header_bounds.set_height(helm_space ? 0 : GetGroupHeaderHeight());
+   // If width is bounded, the group header should respect the width constraints
+   // and take up the available width excluding trailing horizontal padding.
+   if (size_bounds.width().is_bounded()) {
+     header_bounds.set_width(size_bounds.width().value() - header_bounds.x());
+   }
+ 
+-  layouts.child_layouts.emplace_back(TabGroupView().group_header_.get(),
+-                                     TabGroupView().group_header_->GetVisible(),
+-                                     header_bounds);
++  layouts.child_layouts.emplace_back(
++      TabGroupView().group_header_.get(),
++      TabGroupView().group_header_->GetVisible() && !helm_space, header_bounds);
+ 
+-  height +=
+-      header_bounds.height() + kGroupHeaderVerticalMargin + kTabVerticalPadding;
++  if (!helm_space) {
++    height += header_bounds.height() + kGroupHeaderVerticalMargin +
++              kTabVerticalPadding;
++  }
+   width = std::max(width, header_bounds.width() + header_bounds.x());
+ 
+   // If the tab strip is not collapsed then the group line is below and left
+@@ -110,9 +120,34 @@
+ 
+   const bool is_focused = TabGroupView().IsGroupFocused();
+ 
++  // Helm: a long folder shows its first tabs and "Show more" (Codex-style);
++  // all of them if the selected tab is further down. Spaces show everything.
++  const bool helm_folder_rows =
++      !is_focused && !TabGroupView().is_collapsed() &&
++      tab_strip_collapse_state ==
++          tabs::VerticalTabStripCollapseState::kExpanded;
++  const bool helm_long =
++      helm_folder_rows && children.size() > TabGroupView::kHelmFolderPreview;
++  bool helm_truncate = helm_long && !TabGroupView().helm_show_all_;
++  if (helm_truncate) {
++    for (size_t i = TabGroupView::kHelmFolderPreview; i < children.size();
++         ++i) {
++      if (const auto* tab = views::AsViewClass<TabView>(children[i]);
++          tab && tab->IsActive()) {
++        helm_truncate = false;
++      }
++    }
++  }
++
+   // Layout children in order. Children will have their preferred height and
+   // fill available width.
++  size_t helm_index = 0;
+   for (auto* child : children) {
++    if (helm_truncate && helm_index++ >= TabGroupView::kHelmFolderPreview) {
++      layouts.child_layouts.emplace_back(child, false,
++                                         gfx::Rect(0, height, 0, 0));
++      continue;
++    }
+     gfx::Rect bounds = gfx::Rect(child->GetPreferredSize(size_bounds));
+ 
+     auto drag_data = TabGroupView().GetVisualDataForDraggedView(*child);
+@@ -126,16 +161,20 @@
+         tabs::VerticalTabStripCollapseState::kExpanded) {
+       child_x =
+           GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding);
+-    } else if (!is_focused) {
+-      child_x = TabGroupView::kTabLeadingPadding;
+     }
++    // Helm: a folder's tabs line up under its icon, unindented, as in
++    // Codex's sidebar (was kTabLeadingPadding when not focused).
+     bounds.set_x(child_x);
+     // If width is bounded, child views should respect the width constraints
+     // and take up the available width excluding trailing horizontal padding.
+     if (size_bounds.width().is_bounded()) {
+       bounds.set_width(size_bounds.width().value() - bounds.x());
+     }
+-    layouts.child_layouts.emplace_back(child, child->GetVisible(), bounds);
++    // Helm: tabs "Show more" hid come back when shown (an open group's tabs
++    // are all visible).
++    layouts.child_layouts.emplace_back(
++        child, TabGroupView().is_collapsed() ? child->GetVisible() : true,
++        bounds);
+     height += bounds.height() + kTabVerticalPadding;
+     width = std::max(width, bounds.width() + bounds.x());
+   }
+@@ -145,12 +184,31 @@
+   if (!children.empty()) {
+     group_line_bounds.set_height(height - group_line_bounds.y());
+   }
+-  const bool show_group_line =
+-      !TabGroupView().IsGroupFocused() && !TabGroupView().is_collapsed();
++  // Helm: folders have no coloured line beside their tabs.
++  const bool show_group_line = false;
+   if (TabGroupView().group_line_) {
+     layouts.child_layouts.emplace_back(TabGroupView().group_line_.get(),
+                                        show_group_line, group_line_bounds);
+   }
++  if (TabGroupView().helm_more_) {
++    const bool show_more =
++        helm_long && (helm_truncate || TabGroupView().helm_show_all_);
++    gfx::Rect more_bounds;
++    if (show_more) {
++      // Under the tab titles, past the favicon column.
++      constexpr int kMoreIndent = 30;
++      const int more_height =
++          GetLayoutConstant(LayoutConstant::kVerticalTabHeight) - 4;
++      height += kTabVerticalPadding;
++      more_bounds = gfx::Rect(
++          kMoreIndent, height,
++          TabGroupView().helm_more_->GetPreferredSize().width(), more_height);
++      height += more_height;
++      width = std::max(width, more_bounds.right());
++    }
++    layouts.child_layouts.emplace_back(TabGroupView().helm_more_.get(),
++                                       show_more, more_bounds);
++  }
+ 
+   // Add extra padding below the group if not collapsed.
+   const bool is_group_collapsed = TabGroupView().IsCollapsed();
+--- a/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
+@@ -205,8 +205,14 @@
+   // Let the collapse icon grow to fill the remaining available space while
+   // keeping the icon trailing aligned.
+   if (collapse_icon_) {
++    // Helm: a folder icon leads the row, where a tab's favicon sits, like
++    // Codex's sidebar (the owner, 2026-11-29); it opens and closes with the
++    // folder.
++    ReorderChildView(collapse_icon_, 0);
++    collapse_icon_->SetProperty(views::kMarginsKey,
++                                gfx::Insets::TLBR(0, 0, 0, 8));
+     collapse_icon_->SetHorizontalAlignment(
+-        views::ImageViewBase::Alignment::kTrailing);
++        views::ImageViewBase::Alignment::kLeading);
+     collapse_icon_->SetProperty(
+         views::kFlexBehaviorKey,
+         views::FlexSpecification(views::MinimumFlexSizeRule::kPreferred,
+@@ -560,7 +566,13 @@
+   if (delegate_->IsValid() && delegate_->GetTabGroup().is_ephemeral()) {
+     OnTabCountChanged();
+   } else {
+-    group_header_label_->SetText(tab_group_visual_data_.title());
++    // Helm: a sidebar folder always has a name, like Codex's ("Folder"
++    // until it's named).
++    group_header_label_->SetText(
++        orientation_ == TabStripOrientation::kVertical &&
++                tab_group_visual_data_.title().empty()
++            ? std::u16string(u"Folder")
++            : tab_group_visual_data_.title());
+   }
+ 
+   SetInteriorMargin(GetHeaderInsets());
+@@ -655,20 +667,20 @@
+   }
+   SkColor background_color = GetBackgroundColor();
+   SkColor foreground_color = GetForegroundColor();
+-  // Helm: in the sidebar a group reads like a folder: a quiet tint of its
+-  // colour with the name in that colour, instead of a saturated bar.
+-  if (orientation_ == TabStripOrientation::kVertical &&
+-      !(delegate_->IsValid() && delegate_->GetTabGroup().is_ephemeral())) {
+-    const SkColor group = background_color;
++  // Helm: in the sidebar a group is a plain folder row, like Codex's: a
++  // folder icon and the name in the sidebar's text colour, no chip (the
++  // owner, 2026-11-29).
++  const bool helm_folder =
++      orientation_ == TabStripOrientation::kVertical &&
++      !(delegate_->IsValid() && delegate_->GetTabGroup().is_ephemeral());
++  if (helm_folder) {
+     const bool frame_active =
+         GetWidget() && GetWidget()->ShouldPaintAsActive();
+-    const SkColor sidebar = GetColorProvider()->GetColor(
+-        frame_active ? ui::kColorFrameActive : ui::kColorFrameInactive);
+-    // Pre-blended, so the label still paints on an opaque background.
+-    background_color =
+-        color_utils::GetResultingPaintColor(SkColorSetA(group, 0x2E), sidebar);
+-    foreground_color =
+-        color_utils::BlendForMinContrast(group, background_color).color;
++    background_color = SK_ColorTRANSPARENT;
++    foreground_color = GetColorProvider()->GetColor(
++        frame_active ? kColorTabForegroundInactiveFrameActive
++                     : kColorTabForegroundInactiveFrameInactive);
++    group_header_label_->SetSubpixelRenderingEnabled(false);
+   }
+ 
+   // Update label.
+@@ -699,10 +711,17 @@
+   }
+ 
+   // Update collapse icon.
+-  if (collapse_icon_) {
++  if (collapse_icon_ && helm_folder) {
+     collapse_icon_->SetVisible(!delegate_->IsGroupFocused());
+     collapse_icon_->SetImage(ui::ImageModel::FromVectorIcon(
+         tab_group_visual_data_.is_collapsed()
++            ? vector_icons::kFolderChromeRefreshOldIcon
++            : vector_icons::kFolderOpenIcon,
++        SkColorSetA(foreground_color, 0xD0), kIconSize));
++  } else if (collapse_icon_) {
++    collapse_icon_->SetVisible(!delegate_->IsGroupFocused());
++    collapse_icon_->SetImage(ui::ImageModel::FromVectorIcon(
++        tab_group_visual_data_.is_collapsed()
+             ? features::IsRoundedIconsEnabled()
+                   ? kKeyboardArrowDownIcon
+                   : kKeyboardArrowDownChromeRefreshOldIcon

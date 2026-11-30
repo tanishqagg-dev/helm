@@ -11,6 +11,16 @@
  
  BASE_FEATURE(kHeliumHidePageActions, base::FEATURE_DISABLED_BY_DEFAULT);
  
+@@ -567,7 +569,8 @@
+ BASE_FEATURE(kAiOverlayDisableNavigationContext,
+              base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+-BASE_FEATURE(kTabGroupsFocusing, base::FEATURE_DISABLED_BY_DEFAULT);
++// Helm: on; Spaces are focused tab groups (UI council track 6, G1).
++BASE_FEATURE(kTabGroupsFocusing, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE_PARAM(bool, kTabGroupsFocusFreezing, &kTabGroupsFocusing, true);
+ 
 --- a/chrome/browser/ui/views/helium/native_frame_materials_mac.h
 +++ b/chrome/browser/ui/views/helium/native_frame_materials_mac.h
 @@ -19,6 +19,18 @@
