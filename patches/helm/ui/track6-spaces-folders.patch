@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,88 @@
 +// Copyright 2026 The Helm Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -16,7 +16,12 @@
 +#include "components/prefs/pref_change_registrar.h"
 +#include "components/tab_groups/tab_group_id.h"
 +#include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/views/context_menu_controller.h"
 +#include "ui/views/view.h"
++
++namespace views {
++class Widget;
++}  // namespace views
 +
 +class BrowserWindowInterface;
 +class PrefService;
@@ -26,7 +31,9 @@
 +// shown in focus mode, so only its tabs fill the sidebar; favourites
 +// (pinned tabs) stay. This row at the foot of the sidebar has a dot per
 +// space, in its colour, and "+" for a new one.
-+class HelmSpacesBar : public views::View, public TabStripModelObserver {
++class HelmSpacesBar : public views::View,
++                      public TabStripModelObserver,
++                      public views::ContextMenuController {
 +  METADATA_HEADER(HelmSpacesBar, views::View)
 +
 + public:
@@ -66,6 +73,15 @@
 +  // views::View:
 +  void OnThemeChanged() override;
 +
++  // views::ContextMenuController: right-click (or the menu key) on a dot
++  // opens Chromium's group editor to rename or recolour the space.
++  void ShowContextMenuForViewImpl(
++      views::View* source,
++      const gfx::Point& point,
++      ui::mojom::MenuSourceType source_type) override;
++
++  std::unique_ptr<views::Widget> editor_;
++
 +  const raw_ptr<BrowserWindowInterface> browser_;
 +  PrefChangeRegistrar prefs_;
 +  std::vector<tab_groups::TabGroupId> shown_;
@@ -75,7 +91,7 @@
 +#endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_HELM_SPACES_BAR_H_
 --- /dev/null
 +++ b/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.cc
-@@ -0,0 +1,333 @@
+@@ -0,0 +1,362 @@
 +// Copyright 2026 The Helm Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -100,11 +116,13 @@
 +#include "chrome/browser/ui/ui_features.h"
 +#include "chrome/browser/ui/views/animations/helm_motion.h"
 +#include "chrome/browser/ui/views/tabs/common/tab_strip_view.h"
++#include "chrome/browser/ui/views/tabs/groups/tab_group_editor_bubble_view.h"
 +#include "components/prefs/pref_service.h"
 +#include "components/tabs/public/tab_group.h"
 +#include "components/tab_groups/tab_group_visual_data.h"
 +#include "components/vector_icons/vector_icons.h"
 +#include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/base/mojom/menu_source_type.mojom.h"
 +#include "ui/color/color_provider.h"
 +#include "ui/compositor/layer.h"
 +#include "ui/compositor/layer_animator.h"
@@ -118,6 +136,7 @@
 +#include "ui/views/controls/scroll_view.h"
 +#include "ui/views/layout/box_layout.h"
 +#include "ui/views/view_utils.h"
++#include "ui/views/widget/widget.h"
 +
 +namespace {
 +
@@ -134,14 +153,20 @@
 +
 + public:
 +  SpaceDot(PressedCallback callback,
++           tab_groups::TabGroupId group,
 +           tab_groups::TabGroupColorId color,
 +           bool active,
 +           const std::u16string& name)
-+      : views::Button(std::move(callback)), color_(color), active_(active) {
-+    SetTooltipText(name);
++      : views::Button(std::move(callback)),
++        group_(group),
++        color_(color),
++        active_(active) {
++    SetTooltipText(name + u"\nRight-click to rename or recolour");
 +    GetViewAccessibility().SetName(name);
 +    GetViewAccessibility().SetIsSelected(active);
 +  }
++
++  const tab_groups::TabGroupId& group() const { return group_; }
 +
 +  gfx::Size CalculatePreferredSize(
 +      const views::SizeBounds& available_size) const override {
@@ -171,6 +196,7 @@
 +  }
 +
 + private:
++  const tab_groups::TabGroupId group_;
 +  const tab_groups::TabGroupColorId color_;
 +  const bool active_;
 +};
@@ -300,7 +326,7 @@
 +        visuals->title().empty()
 +            ? u"Space " + base::NumberToString16(i + 1)
 +            : visuals->title();
-+    AddChildView(std::make_unique<SpaceDot>(
++    SpaceDot* const dot = AddChildView(std::make_unique<SpaceDot>(
 +        base::BindRepeating(
 +            [](TabStripModel* model, tab_groups::TabGroupId group) {
 +              if (model->group_model()->ContainsTabGroup(group)) {
@@ -308,7 +334,8 @@
 +              }
 +            },
 +            base::Unretained(model), group),
-+        visuals->color(), group == focused, name));
++        group, visuals->color(), group == focused, name));
++    dot->set_context_menu_controller(this);
 +  }
 +  auto add = views::CreateVectorImageButtonWithNativeTheme(
 +      base::BindRepeating(&HelmSpacesBar::NewSpace,
@@ -399,6 +426,24 @@
 +      .SetDuration(base::Milliseconds(spring.settle_ms))
 +      .SetTransform(layer, gfx::Transform(), gfx::Tween::EASE_OUT_3)
 +      .SetOpacity(layer, 1.f, gfx::Tween::EASE_OUT);
++}
++
++void HelmSpacesBar::ShowContextMenuForViewImpl(
++    views::View* source,
++    const gfx::Point& point,
++    ui::mojom::MenuSourceType source_type) {
++  const auto* dot = views::AsViewClass<SpaceDot>(source);
++  if (!dot ||
++      !browser_->GetTabStripModel()->group_model()->ContainsTabGroup(
++          dot->group())) {
++    return;
++  }
++  // Anchored on this row with the dot's rect: renaming rebuilds the dots, so
++  // the dot itself may go away while the editor is open.
++  editor_ = TabGroupEditorBubbleView::Show(browser_, dot->group(), this,
++                                           dot->GetBoundsInScreen(),
++                                           /*stop_context_menu_propagation=*/
++                                           true);
 +}
 +
 +void HelmSpacesBar::OnThemeChanged() {
