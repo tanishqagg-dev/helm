@@ -496,6 +496,15 @@ class Browser:
             self.proc = None
 
     # --- CDP helpers
+    def reconnect(self):
+        """New browser-level websocket (the old one can drop during a long idle wait)."""
+        try:
+            self.cdp.close()
+        except Exception:
+            pass
+        self.cdp = CDP(self.version["webSocketDebuggerUrl"])
+        return self.cdp
+
     def pages(self):
         return [t for t in self.cdp.send("Target.getTargets")["targetInfos"] if t["type"] == "page"]
 

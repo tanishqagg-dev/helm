@@ -662,7 +662,11 @@ FROZEN, DISCARDED = 3, 5  # chrome/browser/resource_coordinator/lifecycle_unit_s
 
 def tab_lifecycle(b):
     """chrome://discards read from a background tab, so the visible tab stays visible."""
-    tid = b.cdp.send("Target.createTarget", url="chrome://discards/", background=True)["targetId"]
+    try:
+        tid = b.cdp.send("Target.createTarget", url="chrome://discards/", background=True)["targetId"]
+    except Exception:
+        b.reconnect()   # the websocket can drop during a long idle wait
+        tid = b.cdp.send("Target.createTarget", url="chrome://discards/", background=True)["targetId"]
     s = b.attach(tid)
     try:
         deadline = time.monotonic() + 45   # slow to populate under host load
@@ -759,12 +763,17 @@ def cmd_longmem(args):
                     r["samples"].append({"minute": round(minute, 2), "mb": mem["bytes"] / 2**20,
                                          "counts": mem["counts"], "pressure": mem["pressure"]})
                 log(f"longmem{args.tabs} #{i} min {minute:.0f}: " +
-                    ", ".join(f"{v} {r['samples'][-1]['mb']:.0f} MB" for v, r in runs.items()))
+                    ", ".join(f"{v} {r['samples'][-1]['mb']:.0f} MB "
+                              f"({r['samples'][-1]['counts'].get('renderer', 0)} renderers)" for v, r in runs.items()))
                 if minute >= args.minutes:
                     break
                 time.sleep(args.every * 60)
             for vname, r in runs.items():
-                states = tab_lifecycle(r["b"])
+                try:
+                    states = tab_lifecycle(r["b"])
+                except Exception as e:   # never lose 70 minutes of samples over the readout
+                    log(f"  lifecycle readout failed for {vname}: {e}")
+                    states = None
                 s0 = r["samples"][0]["mb"]
                 s1 = r["samples"][-1]["mb"]
                 res = {"round": i, "tabs": args.tabs, "minutes": args.minutes, "pages": r["info"],
