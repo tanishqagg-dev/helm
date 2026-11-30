@@ -494,7 +494,7 @@
 +#endif  // CHROME_BROWSER_UI_VIEWS_ANIMATIONS_HELM_SYSTEM_H_
 --- /dev/null
 +++ b/chrome/browser/ui/views/animations/helm_system_mac.mm
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,213 @@
 +// Copyright 2026 The Helm Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -690,6 +690,16 @@
 +    glass.cornerRadius = corner_radius;
 +    glass.appearance = [NSAppearance
 +        appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
++    // Popups carry text (LG3: Regular glass behind text). Over a white page
++    // dark glass turned mid-grey and white text fell to 3.9:1 (dimmed text to
++    // 2.2:1), so a frost of the popup's own background sits under the text.
++    // Look > Legibility > More legible (LG5) thickens it.
++    const bool more_legible = views::GetHelmGlassLegibility() == 1;
++    glass.contentView.wantsLayer = YES;
++    glass.contentView.layer.backgroundColor =
++        [NSColor colorWithWhite:dark ? 0.08 : 0.98
++                          alpha:more_legible ? 0.7 : 0.45]
++            .CGColor;
 +    window.opaque = NO;
 +    return true;
 +  }

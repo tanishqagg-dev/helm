@@ -1,0 +1,173 @@
+--- a/chrome/browser/ui/views/omnibox/BUILD.gn
++++ b/chrome/browser/ui/views/omnibox/BUILD.gn
+@@ -147,6 +147,7 @@
+     "//chrome/browser/ui/page_action:icon_type",
+     "//chrome/browser/ui/send_tab_to_self",
+     "//chrome/browser/ui/tab_contents",
++    "//chrome/browser/ui/views/animations",
+     "//chrome/browser/ui/views:layout_provider",
+     "//chrome/browser/ui/views:theme_copying_widget",
+     "//chrome/browser/ui/views/frame:browser_view_header",
+--- a/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.h
++++ b/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.h
+@@ -67,6 +67,7 @@
+   // views::View:
+   void Layout(PassKey) override;
+   void AddedToWidget() override;
++  void OnThemeChanged() override;
+ #if !defined(USE_AURA)
+   void OnMouseMoved(const ui::MouseEvent& event) override;
+   void OnMouseEvent(ui::MouseEvent* event) override;
+@@ -77,6 +78,13 @@
+ 
+   gfx::Insets GetContentInsets();
+ 
++  // Helm: real Liquid Glass behind the results while Look > Material is
++  // Liquid Glass (UI council track 5, LG3). Not behind the field's cutout,
++  // which shows the real field, and not when the list is wider than the field
++  // (round 4: beside the field is the list's own background, never the page).
++  void UpdateHelmGlass();
++  bool helm_glass_ = false;
++
+   raw_ptr<views::View> top_background_ = nullptr;
+   raw_ptr<views::View> contents_host_ = nullptr;
+   raw_ptr<views::View> contents_;
+--- a/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.cc
++++ b/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.cc
+@@ -5,16 +5,19 @@
+ #include "chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.h"
+ 
+ #include <algorithm>
++#include <cmath>
+ #include <memory>
+ #include <utility>
+ 
+ #include "base/functional/bind.h"
++#include "base/functional/callback_helpers.h"
+ #include "base/i18n/rtl.h"
+ #include "base/memory/raw_ptr.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/themes/theme_service.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/layout_constants.h"
++#include "chrome/browser/ui/views/animations/helm_system.h"
+ #include "chrome/browser/ui/views/chrome_layout_provider.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/location_bar/location_bar_view.h"
+@@ -27,8 +30,10 @@
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/base/pointer/touch_ui_controller.h"
+ #include "ui/compositor/layer.h"
++#include "ui/gfx/color_utils.h"
+ #include "ui/gfx/geometry/rounded_corners_f.h"
+ #include "ui/views/bubble/bubble_border.h"
++#include "ui/views/controls/label.h"
+ #include "ui/views/layout/layout_provider.h"
+ #include "ui/views/metadata/view_factory.h"
+ #include "ui/views/view_utils.h"
+@@ -166,8 +171,24 @@
+   // Helm: the field's width, so the cutout can match it exactly.
+   int GetFieldWidth() const { return location_bar_->Bounds().width(); }
+ 
++  // Helm: under glass there's no opaque list colour to blend the field's edge
++  // into, so the ring would draw a dark outline round the field.
++  void SetHelmGlass(bool glass) {
++    if (helm_glass_ == glass) {
++      return;
++    }
++    helm_glass_ = glass;
++    if (GetColorProvider()) {
++      OnThemeChanged();
++    }
++  }
++
+   void OnThemeChanged() override {
+     views::View::OnThemeChanged();
++    if (helm_glass_) {
++      SetBackground(nullptr);
++      return;
++    }
+     const SkColor background_color =
+         GetColorProvider()->GetColor(kColorOmniboxResultsBackground);
+ 
+@@ -223,6 +244,7 @@
+ 
+  private:
+   raw_ptr<const LocationBar> location_bar_;
++  bool helm_glass_ = false;
+ };
+ 
+ BEGIN_METADATA(TopBackgroundView)
+@@ -378,6 +400,10 @@
+ }
+ 
+ void RoundedOmniboxResultsFrame::Layout(PassKey) {
++  // Helm: the glass follows the results' bounds, whichever way Layout exits.
++  base::ScopedClosureRunner update_glass(
++      base::BindOnce(&RoundedOmniboxResultsFrame::UpdateHelmGlass,
++                     base::Unretained(this)));
+   // This is called when the Widget resizes due to results changing. Resizing
+   // the Widget is fast on ChromeOS, but slow on other platforms, and can't be
+   // animated smoothly.
+@@ -447,6 +473,61 @@
+   contents_->SetBoundsRect(results_bounds);
+ }
+ 
++void RoundedOmniboxResultsFrame::OnThemeChanged() {
++  views::View::OnThemeChanged();
++  UpdateHelmGlass();
++}
++
++namespace {
++// Glass shows through: labels can't use subpixel text (it needs an opaque
++// background, and Label DCHECKs without one).
++void DisableSubpixelText(views::View* view) {
++  if (auto* label = views::AsViewClass<views::Label>(view)) {
++    label->SetSubpixelRenderingEnabled(false);
++  }
++  for (views::View* child : view->children()) {
++    DisableSubpixelText(child);
++  }
++}
++}  // namespace
++
++void RoundedOmniboxResultsFrame::UpdateHelmGlass() {
++  views::Widget* const widget = GetWidget();
++  if (!widget || !GetColorProvider() || !contents_host_ ||
++      draw_shadow_in_webui_) {
++    return;
++  }
++  gfx::Rect rect = contents_host_->GetLocalBounds();
++  bool fits = !rect.IsEmpty();
++  if (top_background_->GetVisible()) {
++    // The cutout shows the real field: the glass starts under it, and only
++    // when the list is exactly the field's width.
++    fits = fits && top_background_->width() >= rect.width();
++    rect.Inset(gfx::Insets::TLBR(top_background_->bounds().bottom(), 0, 0, 0));
++  }
++  const gfx::RoundedCornersF radii =
++      contents_host_->layer() ? contents_host_->layer()->rounded_corner_radii()
++                              : gfx::RoundedCornersF();
++  const bool glass =
++      helm_system::UpdateGlassBackground(
++          widget,
++          fits ? contents_host_->ConvertRectToWidget(rect) : gfx::Rect(),
++          std::lround(radii.lower_left()),
++          color_utils::IsDark(
++              GetColorProvider()->GetColor(kColorOmniboxResultsBackground)));
++  if (glass != helm_glass_) {
++    helm_glass_ = glass;
++    contents_host_->SetBackground(
++        glass ? nullptr
++              : views::CreateSolidBackground(kColorOmniboxResultsBackground));
++    static_cast<TopBackgroundView*>(top_background_.get())
++        ->SetHelmGlass(glass);
++  }
++  if (glass) {
++    DisableSubpixelText(contents_host_);
++  }
++}
++
+ void RoundedOmniboxResultsFrame::AddedToWidget() {
+ #if defined(USE_AURA)
+   if (!forward_mouse_events_) {
