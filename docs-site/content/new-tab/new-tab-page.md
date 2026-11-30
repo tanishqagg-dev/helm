@@ -36,7 +36,7 @@ The page slides aside while the panel is open, so you can still see the search b
 |---|---|---|
 | **Background** | Automatic (default), Plain, Aurora, Paper, Your photo | [[new-tab-background]] |
 | **Layout** | Centred (default), Left, Search only; **Show the Helm logo** | [[new-tab-layout]] |
-| **Shortcuts** | Most visited (default), My shortcuts, Hidden; 1 or 2 rows; **Show names** | [[new-tab-shortcuts]] |
+| **Shortcuts** | Most visited (default), My shortcuts, Bookmarks (a folder you pick), Hidden; 1 or 2 rows; **Show names** | [[new-tab-shortcuts]] |
 | **Sections** | **Recently closed** and **Reading list**, both off | [[new-tab-sections]] |
 | **Reset new tab page** | Puts this page back the way it started, with **Undo** | |
 
@@ -47,4 +47,4 @@ The page slides aside while the panel is open, so you can still see the search b
 - The box has a steady ring in your accent colour. With **Ink**, it uses the macOS focus colour.
 - Light or dark follows **Mode** in **Settings** > **Look**, not a setting on this page. See [[light-and-dark]].
 - The app icon and the compact sidebar used to be in this panel. They're in Settings now: **Look** and **Sidebar & tabs**. See [[app-icon]] and [[compact-sidebar]].
-- The panel's choices are also saved in your profile (`helium.helm.ntp.settings`), so a **Work like…** card can set them and every open new tab page follows. Your shortcut tiles and hidden sites stay with the page. See [[presets]].
+- The panel's choices are also saved in your profile (`helium.helm.ntp.settings`), so a **Work like…** card can set them and every open new tab page follows. A card can switch the shortcuts to **Bookmarks**, but the folder stays yours. Your shortcut tiles and hidden sites stay with the page. See [[presets]].

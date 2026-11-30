@@ -59,8 +59,8 @@ To switch to Chrome's, Safari's or Arc's keys in one step, see [[shortcut-sets]]
 ⌘⌃P | Open a new tab in a new folder | - | **New folder**, or **New space** with Spaces on.
 ⌘⌃C | Add a new tab to this folder | - | Only when the tab you're on is in a folder.
 ⌘⌃W | Close this folder | - | Closes every tab in it.
-⌘⌃X | Go to the next folder | -
-⌘⌃Z | Go to the previous folder | -
+⌘⌃X | Go to the next folder | - | With Spaces on, the next space.
+⌘⌃Z | Go to the previous folder | - | With Spaces on, the previous space.
 ⌃1 to ⌃9 | Go to a space | - | Helm only. Only with [[spaces]] on.
 ⌃⌥→ | Go to the next space | - | Helm only. Only with Spaces on.
 ⌃⌥← | Go to the previous space | - | Helm only. Only with Spaces on.
