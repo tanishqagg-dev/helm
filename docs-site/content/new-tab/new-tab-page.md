@@ -15,6 +15,8 @@ source: webui/pages/newtab.js
 source: patches/helm/ntp/native-new-tab-page.patch
 source: patches/helm/ntp/ntp-council-track2.patch
 source: patches/helm/ntp/ntp-owns-focus.patch
+pref: helium.helm.ntp.settings | dictionary | {} | The Customise panel's choices: background, layout, shortcuts, rows, names, logo, sections, dim and blur
+source: patches/helm/look/experience-preset-format.patch
 ---
 
 Helm's new tab page is a search page: the Helm mark, one search box, and a row of shortcuts to sites. It follows the window's light or dark look. The **Customise** button in the bottom right changes everything on it.
@@ -45,4 +47,4 @@ The page slides aside while the panel is open, so you can still see the search b
 - The box has a steady ring in your accent colour. With **Ink**, it uses the macOS focus colour.
 - Light or dark follows **Mode** in **Settings** > **Look**, not a setting on this page. See [[light-and-dark]].
 - The app icon and the compact sidebar used to be in this panel. They're in Settings now: **Look** and **Sidebar & tabs**. See [[app-icon]] and [[compact-sidebar]].
-- Choices in the panel are saved with this page, not in Settings, so **Reset settings** doesn't touch them.
+- The panel's choices are also saved in your profile (`helium.helm.ntp.settings`), so a **Work like…** card can set them and every open new tab page follows. Your shortcut tiles and hidden sites stay with the page. See [[presets]].

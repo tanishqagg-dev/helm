@@ -21,7 +21,7 @@ Arc keeps the tabs, the address bar and the buttons in one sidebar and gives the
 2. Under **Layout**, next to **Tabs**, pick **In the sidebar** (Helm's default).
 3. Check that **Toolbar in the sidebar** is on (it is by default). The address bar and buttons sit in the sidebar, and pages use the full height of the window.
 4. For even less, under **Showing and hiding**, turn on **Hide the sidebar and toolbar until you need them**: the sidebar hides until you move the pointer to the edge of the window.
-5. For Arc's look in one step, try the **Colourful** preset in **Look**. See [[presets]].
+5. To work like Arc in one step, click the **Arc** card under **Look** > **Work like…**. See [[presets]].
 
 ## Good to know
 

@@ -24,4 +24,4 @@ Turns single animations on or off, so you can keep the ones you like and drop th
 ## Good to know
 
 - **Motion** set to **Off**, or **Reduce motion** in macOS, turns them all off whatever this says. See [[motion]].
-- The **Apple native** style turns off the press flash and the address ring's settle. See [[apple-native-style]].
+- For a calm, Mac-like feel, turn off **Press flash** and **Address ring settles on focus**. See [[apple-native-style]].

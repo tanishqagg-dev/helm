@@ -20,6 +20,7 @@ Helm is Chromium with Helium's changes on top, plus Helm's own. This page lists 
 | The sidebar holds the address bar and buttons too, by default. | [[compact-sidebar]] |
 | Arc-style sidebar: New Tab pill at the top, newest tabs first, **Clear**, and swipe to close. | [[vertical-tabs]], [[clear-todays-tabs]] |
 | With a colour picked, the window is a soft gradient of it. | [[accent-colour]] |
+| **Work like…** sets Helm up like Chrome, Arc, Safari or a focus mode in one step, and you can try it before keeping it. | [[presets]] |
 | Helm starts in Graphite, a cool grey-blue, as a soft Tonal theme. Helium starts in plain grey. | [[accent-colour]] |
 | <kbd>⌘T</kbd> opens a search card over the page, like Arc. | [[new-tab-search-card]] |
 | Settings has a page per topic for Helm's look: Look, Sidebar & tabs, Toolbar & address, Motion, New tab page, Keyboard & commands, Website content. | [[customize-helm]] |

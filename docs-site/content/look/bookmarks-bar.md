@@ -6,7 +6,7 @@ status: shipped
 path: helm://settings/toolbarAndAddress
 menu: Settings > Toolbar & address > Bookmarks bar
 default: Only show on New Tab page
-pref: bookmark_bar.visibility_state | integer | 1 | 0 = Always show, 1 = Only show on New Tab page, 2 = Always hide
+pref: bookmark_bar.visibility_state | integer | 1 | 0 = Always, 1 = New tab page, 2 = Never
 related: tab-groups, compact-sidebar, new-tab-page
 order: 14
 source: chrome/browser/resources/settings/appearance_page/appearance_page.html.ts:124
@@ -19,6 +19,7 @@ source: chrome/browser/ui/cocoa/accelerators_cocoa.mm:54
 source: patches/helm/ui/council-ntp-bookmark-bar.patch
 pref: helium.helm.bookmarks.icons_only | boolean | false | true shows bookmarks as icons without names
 source: patches/helm/settings/home-button-and-frameless-pins.patch
+source: patches/helm/look/experience-preset-format.patch
 ---
 
 The bookmarks bar is a row of your bookmarks under the toolbar. You choose whether it shows on every page, only on the new tab page, or never.
@@ -26,7 +27,8 @@ The bookmarks bar is a row of your bookmarks under the toolbar. You choose wheth
 ## Steps
 
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Toolbar & address** in the sidebar.
-2. Under **Bookmarks bar**, turn **Bookmarks bar** on to show it on every page. **Tab groups in the bookmarks bar** shows your groups there too, and **Icons only** drops the bookmarks' names.
+2. Under **Bookmarks bar**, next to **Bookmarks bar**, pick **Always**, **New tab page** or **Never**.
+3. **Tab groups in the bookmarks bar** shows your groups there too, and **Icons only** drops the bookmarks' names. Both hide while the bar is set to **Never**.
 
 ## Good to know
 

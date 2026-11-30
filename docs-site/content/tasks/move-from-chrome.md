@@ -19,6 +19,7 @@ Bring your bookmarks and history over from Chrome or another browser, then make 
 3. Pick the browser and profile to import from, choose what to bring, and click **Import**. See [[import-data]].
 4. Reinstall your extensions from the Chrome Web Store. The button there says **Add to Helm**. See [[install-extensions]].
 5. Make Helm your default browser. See [[default-browser]].
+6. If you'd like Helm to work like Chrome (tabs on top, Chrome's shortcuts, a new tab page on <kbd>⌘T</kbd>), click the **Chrome** card under **Settings** > **Look** > **Work like…**. See [[presets]].
 
 ## Good to know
 
