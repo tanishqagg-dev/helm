@@ -130,19 +130,28 @@
  constexpr int kResizeAreaWidth = 5;
  constexpr int kCollapsedResizeAreaWidth = 2;
  constexpr int kKeyboardResizeWidth = 50;
-@@ -181,6 +199,11 @@
+@@ -181,6 +199,20 @@
    gemini_button_ =
        content_area_view_->AddChildView(std::make_unique<views::View>());
  
 +  // Helm: Spaces, a dot per space at the foot of the sidebar (UI council
-+  // track 6, G1).
-+  content_area_view_->AddChildView(
-+      std::make_unique<HelmSpacesBar>(browser_view->browser()));
++  // track 6, G1). The spacer takes the height the tab list doesn't use, so
++  // the dots stay on the sidebar's bottom row instead of under the last tab.
++  content_area_view_->AddChildView(std::make_unique<views::View>())
++      ->SetProperty(
++          views::kFlexBehaviorKey,
++          views::FlexSpecification(views::MinimumFlexSizeRule::kScaleToZero,
++                                   views::MaximumFlexSizeRule::kUnbounded));
++  content_area_view_
++      ->AddChildView(std::make_unique<HelmSpacesBar>(browser_view->browser()))
++      ->SetProperty(views::kMarginsKey,
++                    gfx::Insets::TLBR(kBottomContainerGap, 0,
++                                      kBottomContainerGap * 3, 0));
 +
    // Views that go into the content area above
    // --------------
  
-@@ -200,6 +223,35 @@
+@@ -200,6 +232,35 @@
            &VerticalTabStripRegionView::OnCollapseStateChanged,
            base::Unretained(this)));
  
@@ -178,7 +187,7 @@
    SetProperty(views::kElementIdentifierKey, kTabStripRegionElementId);
  
    GetViewAccessibility().SetRole(ax::mojom::Role::kTabList);
-@@ -772,6 +824,10 @@
+@@ -772,6 +833,10 @@
        // to the minimum expanded width, and not to the starting width of the
        // drag-to-collapse operation.
        state_controller_->SetUncollapsedWidth(new_state.uncollapsed_width);
@@ -189,7 +198,7 @@
      }
    } else if (done_resizing) {
      // If we are done resizing while in collapsed state, update the target state
-@@ -832,6 +888,17 @@
+@@ -832,6 +897,17 @@
        collapse ? TabStripAnimations::kCollapse : TabStripAnimations::kExpand;
    BrowserAnimationController::From(browser_view()->browser())
        ->Start(TabStripAnimations::kVerticalTabStrip, motion);
@@ -207,12 +216,10 @@
  }
  
  void VerticalTabStripRegionView::SetOrganizerPanelShowPercent(double percent) {
-@@ -933,6 +1000,57 @@
- 
-   interior_margin_ = gfx::Insets::TLBR(top_padding, 0, padding, 0);
+@@ -935,6 +1011,57 @@
    InvalidateLayout();
-+}
-+
+ }
+ 
 +void VerticalTabStripRegionView::OnHelmFullscreenChanged() {
 +  PrefService* const prefs = browser_view()->GetProfile()->GetPrefs();
 +  constexpr char kPref[] = "helium.helm.look.fullscreen_sidebar";
@@ -262,9 +269,11 @@
 +  target_collapse_state_.uncollapsed_width = width;
 +  state_controller_->SetUncollapsedWidth(width);
 +  PreferredSizeChanged();
- }
- 
++}
++
  void VerticalTabStripRegionView::OnCollapseStateChanged(
+     tabs::VerticalTabStripCollapseState state) {
+   // Apply padding immediately at the start of the animation by including
 --- a/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc
 @@ -34,6 +34,16 @@

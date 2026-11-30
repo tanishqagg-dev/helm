@@ -1,0 +1,162 @@
+--- a/chrome/browser/ui/views/location_bar/icon_label_bubble_view.cc
++++ b/chrome/browser/ui/views/location_bar/icon_label_bubble_view.cc
+@@ -21,16 +21,19 @@
+ #include "third_party/skia/include/core/SkRRect.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/base/models/image_model.h"
+ #include "ui/color/color_id.h"
+ #include "ui/compositor/layer.h"
+ #include "ui/compositor/layer_animator.h"
+ #include "ui/compositor/scoped_layer_animation_settings.h"
+ #include "ui/gfx/animation/tween.h"
+ #include "ui/gfx/canvas.h"
++#include "ui/gfx/color_palette.h"
+ #include "ui/gfx/geometry/cubic_bezier.h"
+ #include "ui/gfx/geometry/insets.h"
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/gfx/geometry/skia_conversions.h"
++#include "ui/gfx/image/image_skia_operations.h"
+ #include "ui/gfx/text_constants.h"
+ #include "ui/views/accessibility/ax_virtual_view.h"
+ #include "ui/views/accessibility/view_accessibility.h"
+@@ -585,6 +588,26 @@
+ void IconLabelBubbleView::SetImageModel(const ui::ImageModel& image_model) {
+   CHECK(!image_model.IsEmpty(), base::NotFatalUntil::M162);
+   LabelButton::SetImageModel(STATE_NORMAL, image_model);
++  // Helm: on Mac a button shows its disabled image while its window is
++  // inactive (PlatformStyle::kInactiveWidgetControlsAppearDisabled), which is
++  // how the toolbar's buttons dim. Without a disabled image the address
++  // field's icons (the star, install, content settings) stayed bright beside
++  // them. Dim them by the same 38% the toolbar's disabled colour uses.
++  if (image_model.IsEmpty()) {
++    return;
++  }
++  LabelButton::SetImageModel(
++      STATE_DISABLED,
++      ui::ImageModel::FromImageGenerator(
++          base::BindRepeating(
++              [](const ui::ImageModel& model,
++                 const ui::ColorProvider* provider) {
++                return gfx::ImageSkiaOperations::CreateTransparentImage(
++                    model.Rasterize(provider),
++                    gfx::kDisabledControlAlpha / 255.0);
++              },
++              image_model),
++          image_model.Size()));
+ }
+ 
+ gfx::RoundedCornersF IconLabelBubbleView::GetCornerRadii() const {
+--- a/chrome/browser/ui/views/toolbar/pinned_action_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/pinned_action_toolbar_button.cc
+@@ -44,6 +44,7 @@
+ #include "ui/base/ui_base_features.h"
+ #include "ui/color/color_id.h"
+ #include "ui/gfx/canvas.h"
++#include "ui/gfx/color_utils.h"
+ #include "ui/gfx/geometry/insets.h"
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/controls/button/button.h"
+@@ -157,12 +158,14 @@
+   anchor_higlight_ = AddAnchorHighlight();
+   GetViewAccessibility().SetCheckedState(ax::mojom::CheckedState::kTrue);
+   UpdateStatusIndicator();
++  UpdateIcon();
+ }
+ 
+ void PinnedActionToolbarButton::ResetHighlight() {
+   anchor_higlight_.reset();
+   GetViewAccessibility().SetCheckedState(ax::mojom::CheckedState::kFalse);
+   UpdateStatusIndicator();
++  UpdateIcon();
+ }
+ 
+ bool PinnedActionToolbarButton::IsHighlighted() const {
+@@ -289,10 +292,20 @@
+         GetColorProvider()->GetColor(kColorToolbarActionItemEngaged),
+         GetForegroundColor(ButtonState::STATE_DISABLED));
+   } else {
++    // Helm: while its panel is open the button keeps an "on" fill about as
++    // light as the inactive-window icon grey, so in an inactive window the
++    // icon vanished into it. Halfway between the normal and inactive colours
++    // stays readable on the fill and still reads as inactive.
++    const SkColor disabled_color =
++        IsActive()
++            ? color_utils::AlphaBlend(
++                  GetForegroundColor(ButtonState::STATE_NORMAL),
++                  GetForegroundColor(ButtonState::STATE_DISABLED), 0.5f)
++            : GetForegroundColor(ButtonState::STATE_DISABLED);
+     UpdateIconsWithColors(icon, GetForegroundColor(ButtonState::STATE_NORMAL),
+                           GetForegroundColor(ButtonState::STATE_HOVERED),
+                           GetForegroundColor(ButtonState::STATE_PRESSED),
+-                          GetForegroundColor(ButtonState::STATE_DISABLED));
++                          disabled_color);
+   }
+ }
+ 
+--- a/chrome/browser/ui/views/frame/main_background_region_view.h
++++ b/chrome/browser/ui/views/frame/main_background_region_view.h
+@@ -5,6 +5,7 @@
+ #ifndef CHROME_BROWSER_UI_VIEWS_FRAME_MAIN_BACKGROUND_REGION_VIEW_H_
+ #define CHROME_BROWSER_UI_VIEWS_FRAME_MAIN_BACKGROUND_REGION_VIEW_H_
+ 
++#include "base/memory/raw_ref.h"
+ #include "ui/views/view.h"
+ 
+ class BrowserView;
+@@ -17,6 +18,12 @@
+  public:
+   explicit MainBackgroundRegionView(BrowserView& browser_view);
+   ~MainBackgroundRegionView() override;
++
++  // views::View:
++  void OnPaintBackground(gfx::Canvas* canvas) override;
++
++ private:
++  const raw_ref<BrowserView> browser_view_;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_FRAME_MAIN_BACKGROUND_REGION_VIEW_H_
+--- a/chrome/browser/ui/views/frame/main_background_region_view.cc
++++ b/chrome/browser/ui/views/frame/main_background_region_view.cc
+@@ -4,10 +4,14 @@
+ 
+ #include "chrome/browser/ui/views/frame/main_background_region_view.h"
+ 
++#include <variant>
++
++#include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/frame/custom_corners_background.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ 
+-MainBackgroundRegionView::MainBackgroundRegionView(BrowserView& browser_view) {
++MainBackgroundRegionView::MainBackgroundRegionView(BrowserView& browser_view)
++    : browser_view_(browser_view) {
+   SetCanProcessEventsWithinSubtree(false);
+   SetVisible(false);
+   SetBackground(std::make_unique<CustomCornersBackground>(
+@@ -17,4 +21,24 @@
+ 
+ MainBackgroundRegionView::~MainBackgroundRegionView() = default;
+ 
++// Helm: with the sidebar, the window's gradient runs behind the page and the
++// side panel, as in MultiContentsBackgroundView (UI council round 1, Opus F4).
++// This region only shows while a side panel is open; in the toolbar colour it
++// put the panel on a dark slab beside the sidebar. Top tabs keep the toolbar
++// colour. Native frame materials still paint nothing here.
++void MainBackgroundRegionView::OnPaintBackground(gfx::Canvas* canvas) {
++  auto* const custom = static_cast<CustomCornersBackground*>(background());
++  const bool frame_theme = browser_view_->ShouldDrawVerticalTabStrip();
++  if (custom &&
++      frame_theme != std::holds_alternative<CustomCornersBackground::FrameTheme>(
++                         custom->primary_color().color)) {
++    if (frame_theme) {
++      custom->SetPrimaryColor(CustomCornersBackground::FrameTheme());
++    } else {
++      custom->SetPrimaryColor(CustomCornersBackground::ToolbarTheme());
++    }
++  }
++  views::View::OnPaintBackground(canvas);
++}
++
+ BEGIN_METADATA(MainBackgroundRegionView) END_METADATA

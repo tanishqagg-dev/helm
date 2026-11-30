@@ -11,17 +11,7 @@
  
  BASE_FEATURE(kHeliumHidePageActions, base::FEATURE_DISABLED_BY_DEFAULT);
  
-@@ -386,7 +388,8 @@
-   return base::FeatureList::IsEnabled(kPageActionsElevatedToolbar);
- }
- 
--BASE_FEATURE(kByDateHistoryInSidePanel, base::FEATURE_DISABLED_BY_DEFAULT);
-+// Helm: on, for the History panel (UI council track 6, G9).
-+BASE_FEATURE(kByDateHistoryInSidePanel, base::FEATURE_ENABLED_BY_DEFAULT);
- 
- BASE_FEATURE(kTabsFromOtherDevicesSidePanel, base::FEATURE_DISABLED_BY_DEFAULT);
- 
-@@ -567,7 +570,8 @@
+@@ -567,7 +569,8 @@
  BASE_FEATURE(kAiOverlayDisableNavigationContext,
               base::FEATURE_DISABLED_BY_DEFAULT);
  
@@ -412,7 +402,7 @@
  #endif  // CHROME_BROWSER_UI_COLOR_CHROME_COLOR_MIXERS_H_
 --- a/chrome/browser/ui/color/chrome_color_mixers.cc
 +++ b/chrome/browser/ui/color/chrome_color_mixers.cc
-@@ -24,6 +24,11 @@
+@@ -24,6 +24,12 @@
  #include "chrome/browser/ui/color/product_specifications_color_mixer.h"
  #include "chrome/browser/ui/color/tab_strip_color_mixer.h"
  #include "ui/color/color_provider_utils.h"
@@ -421,10 +411,11 @@
 +#include "ui/color/color_provider_manager.h"
 +#include "ui/color/color_provider.h"
 +#include "ui/color/color_mixer.h"
++#include "ui/color/color_transform.h"
  
  namespace {
  
-@@ -67,6 +72,58 @@
+@@ -67,6 +73,70 @@
  
  }  // namespace
  
@@ -433,6 +424,18 @@
 +HelmCustomColors& HelmCustomColorsStorage() {
 +  static HelmCustomColors colors;
 +  return colors;
++}
++
++// Helm: a toolbar button that's on (an open panel's button, a button whose
++// bubble shows) keeps its ink drop activated, which paints the press ripple.
++// Chrome's ripple was about 24% white, close to the icon's own grey: 2.9:1 in
++// a key window, and in an inactive window the dimmed icon disappeared into it.
++// A 16% tint of the icon colour stays clear of hover and keeps the icon
++// legible.
++void AddHelmToolbarMixer(ui::ColorProvider* provider) {
++  ui::ColorMixer& mixer = provider->AddMixer();
++  mixer[kColorToolbarInkDropRipple] =
++      ui::SetAlpha(kColorToolbarButtonIcon, 0x29);
 +}
 +
 +// Last, so it wins over every other mixer.
@@ -483,7 +486,17 @@
  void AddChromeColorMixers(ui::ColorProvider* provider,
                            const ui::ColorProviderKey& key) {
    static base::NoDestructor<ChromeColorProviderUtilsCallbacks>
-@@ -95,4 +152,6 @@
+@@ -85,6 +155,9 @@
+   AddMaterialSidePanelColorMixer(provider, key);
+   AddMaterialTabStripColorMixer(provider, key);
+ 
++  // Before the native mixer and custom themes, so they still win.
++  AddHelmToolbarMixer(provider);
++
+   // Must be the last one in order to override other mixer colors.
+   AddNativeChromeColorMixer(provider, key);
+ 
+@@ -95,4 +168,6 @@
    if (key.app_controller) {
      key.app_controller->AddColorMixers(provider, key);
    }
