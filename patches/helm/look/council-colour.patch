@@ -1031,7 +1031,15 @@
  #include "base/auto_reset.h"
  #include "base/command_line.h"
  #include "base/containers/fixed_flat_map.h"
-@@ -62,6 +71,7 @@
+@@ -23,6 +32,7 @@
+ #include "base/metrics/user_metrics_action.h"
+ #include "base/notimplemented.h"
+ #include "base/strings/utf_string_conversions.h"
++#include "base/task/sequenced_task_runner.h"
+ #include "base/trace_event/trace_event.h"
+ #include "build/build_config.h"
+ #include "chrome/app/chrome_command_ids.h"
+@@ -62,6 +72,7 @@
  #include "chrome/browser/ui/global_error/global_error_service_factory.h"
  #include "chrome/browser/ui/global_media_controls/media_toolbar_button_controller.h"
  #include "chrome/browser/ui/helium/helium_layout_state_controller.h"
@@ -1039,7 +1047,7 @@
  #include "chrome/browser/ui/intent_picker_tab_helper.h"
  #include "chrome/browser/ui/layout_constants.h"
  #include "chrome/browser/ui/omnibox/omnibox_view.h"
-@@ -76,6 +86,7 @@
+@@ -76,6 +87,7 @@
  #include "chrome/browser/ui/toolbar/chrome_labs/chrome_labs_utils.h"
  #include "chrome/browser/ui/ui_features.h"
  #include "chrome/browser/ui/view_ids.h"
@@ -1047,7 +1055,15 @@
  #include "chrome/browser/ui/views/bookmarks/bookmark_bubble_view.h"
  #include "chrome/browser/ui/views/contextual_tasks/contextual_tasks_button.h"
  #include "chrome/browser/ui/views/contextual_tasks/contextual_tasks_close_tab_button.h"
-@@ -145,6 +156,7 @@
+@@ -106,6 +118,7 @@
+ #include "chrome/browser/ui/views/tabs/glic/glic_and_actor_buttons_container.h"
+ #include "chrome/browser/ui/views/tabs/tab_strip.h"
+ #include "chrome/browser/ui/views/tabs/tab_strip_controller.h"
++#include "chrome/browser/ui/views/tabs/vertical/helm_tab_overview.h"
+ #include "chrome/browser/ui/views/toolbar/app_menu.h"
+ #include "chrome/browser/ui/views/toolbar/app_menu_control.h"
+ #include "chrome/browser/ui/views/toolbar/avatar_toolbar_button_interface.h"
+@@ -145,6 +158,7 @@
  #include "components/send_tab_to_self/features.h"
  #include "components/signin/public/base/signin_buildflags.h"
  #include "components/strings/grit/components_strings.h"
@@ -1055,20 +1071,20 @@
  #include "components/vector_icons/vector_icons.h"
  #include "content/public/browser/render_view_host.h"
  #include "content/public/browser/web_contents.h"
-@@ -181,6 +193,8 @@
+@@ -181,6 +195,9 @@
  #include "ui/views/mouse_watcher_view_host.h"
  #include "ui/views/vector_icons.h"
  #include "ui/views/view.h"
 +#include "ui/compositor/scoped_layer_animation_settings.h"
 +#include "ui/gfx/animation/animation.h"
++#include "ui/views/controls/button/md_text_button.h"
  #include "ui/views/view_class_properties.h"
  #include "ui/views/view_utils.h"
  #include "ui/views/widget/tooltip_manager.h"
-@@ -205,6 +219,72 @@
-                              ActionItemEngagedIndicatorStyle::kUnderline)
+@@ -206,6 +223,72 @@
  
  namespace {
-+
+ 
 +// Helm: the toolbar editor's item order (UI council track 3, L1).
 +constexpr char kHelmToolbarOrderPref[] = "helium.helm.look.toolbar_order";
 +// Helm: the Share button (UI council track 4, AN6).
@@ -1134,10 +1150,34 @@
 +                 ->GetProfileAttributesStorage()
 +                 .GetNumberOfProfiles() > 1;
 +}
- 
++
  constexpr int kPreferredCompactWidth = 350;
  constexpr int kToolbarFlexOrderOffset = 1000;
-@@ -601,6 +681,23 @@
+ constexpr int kLocationBarFlexOrder = kToolbarFlexOrderOffset + 1;
+@@ -496,6 +579,22 @@
+     pinned_toolbar_actions_container_ = AddChildView(
+         std::make_unique<PinnedToolbarActionsContainer>(browser_view_, this));
+     pinned_toolbar_actions_ = pinned_toolbar_actions_container_;
++    // Helm: a quick window (a link from another app, track 6 G3) offers to
++    // move its page into the main window. Shown once the window is known to
++    // be one (helm::IsQuickWindow), in Update().
++    auto open_in_main = std::make_unique<views::MdTextButton>(
++        base::BindRepeating(
++            [](BrowserWindowInterface* browser) {
++              chrome::ExecuteCommand(browser, IDC_HELM_OPEN_IN_MAIN_WINDOW);
++            },
++            base::Unretained(browser_.get())),
++        u"Open in Helm");
++    open_in_main->SetStyle(ui::ButtonStyle::kTonal);
++    open_in_main->SetTooltipText(u"Move this page into your main window");
++    open_in_main->SetProperty(views::kMarginsKey,
++                              gfx::Insets::TLBR(0, 6, 0, 6));
++    open_in_main->SetVisible(false);
++    helm_open_in_main_ = AddChildView(std::move(open_in_main));
+     SetBackground(views::CreateSolidBackground(kColorLocationBarBackground));
+     SetLayoutManager(std::make_unique<views::FlexLayout>())
+         ->SetOrientation(views::LayoutOrientation::kHorizontal)
+@@ -601,6 +700,43 @@
    if (location_bar_view) {
      location_bar_view_ = AddChildView(std::move(location_bar_view));
      location_bar_ = location_bar_view_;
@@ -1158,13 +1198,34 @@
 +                            base::Unretained(browser_.get()))));
 +    helm::SetSharePickerHandler(&ToolbarView::HelmShowSharePicker);
 +#endif
++    // Helm: ⇧⌘\ shows every tab as a grid (UI council track 6, G2).
++    helm::SetTabOverviewHandler(&HelmTabOverview::Toggle);
++    // For screenshots without a keyboard: --helm-show-tab-overview opens it
++    // once the first window is up.
++    static bool helm_overview_switch_used = false;
++    if (!helm_overview_switch_used &&
++        base::CommandLine::ForCurrentProcess()->HasSwitch(
++            "helm-show-tab-overview")) {
++      helm_overview_switch_used = true;
++      base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
++          FROM_HERE,
++          base::BindOnce(
++              [](base::WeakPtr<BrowserView> view) {
++                if (view) {
++                  HelmTabOverview::ShowInactiveForTesting(view->browser());
++                }
++              },
++              browser_view_->GetAsWeakPtr()),
++          base::Seconds(4));
++    }
    } else {
      location_bar_ = toolbar_webview_->GetLocationBar();
    }
-@@ -868,6 +965,16 @@
+@@ -867,6 +1003,16 @@
+       prefs::kShowDynamicNewTabButton, prefs,
        base::BindRepeating(&ToolbarView::UpdateToolbarLayout,
                            base::Unretained(this)));
- 
++
 +  helm_toolbar_order_registrar_.Init(prefs);
 +  for (const char* pref : {kHelmToolbarOrderPref, kHelmShareButtonPref,
 +                           kHelmButtonLabelsPref}) {
@@ -1174,11 +1235,10 @@
 +                                    base::Unretained(this)));
 +    }
 +  }
-+
+ 
    show_avatar_button_.Init(
        prefs::kShowAvatarButton, prefs,
-       base::BindRepeating(&ToolbarView::OnShowAvatarButtonChanged,
-@@ -878,7 +985,7 @@
+@@ -878,7 +1024,7 @@
    if (browser_->GetProfile()->IsRegularProfile() &&
        !base::CommandLine::ForCurrentProcess()->HasSwitch(
            "show-avatar-button")) {
@@ -1187,15 +1247,19 @@
    }
  
    if (extensions_container_) {
-@@ -1438,6 +1545,7 @@
+@@ -1438,6 +1584,11 @@
    if (location_bar_) {
      location_bar_->Update(tab);
    }
 +  SetHelmScrolled(HelmTabScrolled(tab), /*animate=*/false);
++  if (helm_open_in_main_) {
++    helm_open_in_main_->SetVisible(
++        helm::IsQuickWindow(browser_->GetSessionID().id()));
++  }
  
    if (custom_tab_bar_) {
      custom_tab_bar_->UpdateContents();
-@@ -1792,14 +1900,23 @@
+@@ -1792,14 +1943,23 @@
  
    const bool compact_sidebar =
        display_mode_ == DisplayMode::kNormal && IsCompactSidebar();
@@ -1225,7 +1289,7 @@
      }
    }
    if (location_bar_view_ &&
-@@ -1960,7 +2077,9 @@
+@@ -1960,7 +2120,9 @@
    }
    auto* vertical =
        tabs::VerticalTabStripStateController::From(browser_view_->browser());
@@ -1236,7 +1300,7 @@
  }
  
  
-@@ -2173,6 +2292,9 @@
+@@ -2173,6 +2335,9 @@
    }
  
    LayoutCommon();
@@ -1246,7 +1310,7 @@
  }
  
  void ToolbarView::LayoutCommon() {
-@@ -2422,8 +2544,182 @@
+@@ -2422,8 +2587,182 @@
            .WithOrder(kTabStripFlexOrder));
  
    InvalidateLayout();
@@ -1429,7 +1493,7 @@
  void ToolbarView::UpdateToolbarLayout() {
    if (!location_bar_) {
      return;
-@@ -2441,6 +2737,7 @@
+@@ -2441,6 +2780,7 @@
        ReorderChildView(vertical_tabs_collapse_button_, target_index);
      }
    }
@@ -1437,7 +1501,7 @@
  
    const int location_bar_margin =
        GetLayoutConstant(LayoutConstant::kLocationBarMargin);
-@@ -2815,7 +3112,8 @@
+@@ -2815,7 +3155,8 @@
  }
  
  void ToolbarView::OnShowAvatarButtonChanged() {

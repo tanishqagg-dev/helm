@@ -1,3 +1,21 @@
+--- a/chrome/browser/ui/views/tabs/vertical/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/vertical/BUILD.gn
+@@ -8,6 +8,7 @@
+ source_set("vertical") {
+   sources = [
+     "helm_spaces_bar.h",
++    "helm_tab_overview.h",
+     "top_container_button.h",
+     "vertical_new_tab_button.h",
+     "vertical_tab_strip_bottom_container.h",
+@@ -40,6 +41,7 @@
+ source_set("impl") {
+   sources = [
+     "helm_spaces_bar.cc",
++    "helm_tab_overview.cc",
+     "top_container_button.cc",
+     "vertical_new_tab_button.cc",
+     "vertical_tab_strip_bottom_container.cc",
 --- /dev/null
 +++ b/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h
 @@ -0,0 +1,88 @@
@@ -938,3 +956,441 @@
              ? features::IsRoundedIconsEnabled()
                    ? kKeyboardArrowDownIcon
                    : kKeyboardArrowDownChromeRefreshOldIcon
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/vertical/helm_tab_overview.h
+@@ -0,0 +1,24 @@
++// Copyright 2026 The Helm Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_HELM_TAB_OVERVIEW_H_
++#define CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_HELM_TAB_OVERVIEW_H_
++
++class BrowserWindowInterface;
++
++// Helm: the tab overview (UI council track 6, G2), Safari's ⇧⌘\. A grid of
++// the window's tabs over the window, each its thumbnail (or favicon) and
++// title. Arrows move, Return or a click switches, Esc closes. With Spaces on
++// it shows the favourites and the current space's tabs.
++class HelmTabOverview {
++ public:
++  // Opens the overview, or closes it if it's open. False only when this
++  // window can't show one (then IDC_HELM_TAB_OVERVIEW falls back to Tab
++  // search).
++  static bool Toggle(BrowserWindowInterface* browser);
++  // Opens it without taking focus (for screenshots of a background window).
++  static void ShowInactiveForTesting(BrowserWindowInterface* browser);
++};
++
++#endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_HELM_TAB_OVERVIEW_H_
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/vertical/helm_tab_overview.cc
+@@ -0,0 +1,408 @@
++// Copyright 2026 The Helm Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "chrome/browser/ui/views/tabs/vertical/helm_tab_overview.h"
++
++#include <algorithm>
++#include <map>
++#include <memory>
++#include <utility>
++#include <vector>
++
++#include "base/functional/bind.h"
++#include "base/memory/raw_ptr.h"
++#include "base/no_destructor.h"
++#include "base/strings/utf_string_conversions.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/tab_ui_helper.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/thumbnails/thumbnail_image.h"
++#include "chrome/browser/ui/thumbnails/thumbnail_tab_helper.h"
++#include "chrome/browser/ui/views/animations/helm_motion.h"
++#include "chrome/browser/ui/views/animations/helm_system.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/web_contents.h"
++#include "skia/ext/image_operations.h"
++#include "third_party/skia/include/core/SkPath.h"
++#include "third_party/skia/include/core/SkPathBuilder.h"
++#include "third_party/skia/include/core/SkRRect.h"
++#include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/color/color_provider.h"
++#include "ui/compositor/layer.h"
++#include "ui/events/keycodes/keyboard_codes.h"
++#include "ui/gfx/canvas.h"
++#include "ui/gfx/color_utils.h"
++#include "ui/gfx/geometry/rect_f.h"
++#include "ui/gfx/geometry/skia_conversions.h"
++#include "ui/gfx/image/image_skia.h"
++#include "ui/gfx/image/image_skia_operations.h"
++#include "ui/gfx/text_elider.h"
++#include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/animation/animation_builder.h"
++#include "ui/views/controls/button/button.h"
++#include "ui/views/controls/scroll_view.h"
++#include "ui/views/layout/helm_corner_style.h"
++#include "ui/views/style/typography.h"
++#include "ui/views/style/typography_provider.h"
++#include "ui/views/widget/widget.h"
++#include "ui/views/widget/widget_delegate.h"
++#include "ui/views/widget/widget_observer.h"
++
++namespace {
++
++constexpr int kCardWidth = 232;
++constexpr int kThumbHeight = 145;
++constexpr int kTitleHeight = 30;
++constexpr int kGap = 18;
++constexpr int kMargin = 36;
++
++// The open overview per window, so the shortcut toggles it.
++std::map<const BrowserWindowInterface*, views::Widget*>& OpenOverviews() {
++  static base::NoDestructor<
++      std::map<const BrowserWindowInterface*, views::Widget*>>
++      open;
++  return *open;
++}
++
++
++// One tab: its thumbnail (or its favicon on a plain plate) and its title.
++class OverviewCard : public views::Button {
++  METADATA_HEADER(OverviewCard, views::Button)
++
++ public:
++  OverviewCard(PressedCallback callback, tabs::TabInterface* tab)
++      : views::Button(std::move(callback)) {
++    content::WebContents* const contents = tab->GetContents();
++    // The tab's own title, which a restored tab keeps before it loads; else
++    // the site.
++    TabUIHelper* const helper = TabUIHelper::From(tab);
++    title_ = helper ? std::u16string(helper->GetTitle()) : contents->GetTitle();
++    if (title_.empty()) {
++      title_ = base::UTF8ToUTF16(contents->GetVisibleURL().host());
++    }
++    if (helper) {
++      favicon_ = helper->GetFavicon();
++    }
++    SetTooltipText(title_);
++    GetViewAccessibility().SetName(title_);
++    if (ThumbnailTabHelper* thumbnails = ThumbnailTabHelper::From(tab)) {
++      if (scoped_refptr<ThumbnailImage> image = thumbnails->thumbnail()) {
++        subscription_ = image->Subscribe();
++        subscription_->SetSizeHint(gfx::Size(kCardWidth, kThumbHeight));
++        subscription_->SetUncompressedImageCallback(base::BindRepeating(
++            &OverviewCard::SetThumbnail, base::Unretained(this)));
++        image->RequestThumbnailImage();
++      }
++    }
++  }
++
++  void SetSelected(bool selected) {
++    if (selected_ != selected) {
++      selected_ = selected;
++      SchedulePaint();
++    }
++  }
++
++  gfx::Size CalculatePreferredSize(
++      const views::SizeBounds& available_size) const override {
++    return gfx::Size(kCardWidth, kThumbHeight + kTitleHeight);
++  }
++
++  void PaintButtonContents(gfx::Canvas* canvas) override {
++    const ui::ColorProvider* const colors = GetColorProvider();
++    if (!colors) {
++      return;
++    }
++    const float radius = views::HelmCornerRadius(12, 8, 4);
++    const gfx::RectF thumb(0, 0, width(), kThumbHeight);
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setColor(colors->GetColor(ui::kColorSysSurface3));
++    canvas->DrawRoundRect(thumb, radius, flags);
++    if (!thumbnail_.isNull()) {
++      canvas->Save();
++      canvas->ClipPath(
++          SkPathBuilder()
++              .addRRect(SkRRect::MakeRectXY(gfx::RectFToSkRect(thumb), radius,
++                                            radius))
++              .detach(),
++          true);
++      canvas->DrawImageInt(
++          thumbnail_, 0, 0, thumbnail_.width(), thumbnail_.height(), 0, 0,
++          width(), std::min(kThumbHeight,
++                            thumbnail_.height() * width() /
++                                std::max(1, thumbnail_.width())),
++          true);
++      canvas->Restore();
++    } else if (!favicon_.IsEmpty()) {
++      const gfx::ImageSkia icon = favicon_.Rasterize(colors);
++      canvas->DrawImageInt(
++          gfx::ImageSkiaOperations::CreateResizedImage(
++              icon, skia::ImageOperations::RESIZE_BEST, gfx::Size(32, 32)),
++          (width() - 32) / 2, (kThumbHeight - 32) / 2);
++    }
++    // Selected: an accent ring; hovered: a lighter edge.
++    const bool hovered = GetState() == STATE_HOVERED;
++    if (selected_ || hovered) {
++      cc::PaintFlags ring;
++      ring.setAntiAlias(true);
++      ring.setStyle(cc::PaintFlags::kStroke_Style);
++      ring.setStrokeWidth(selected_ ? 3 : 1.5f);
++      ring.setColor(selected_ ? colors->GetColor(ui::kColorFocusableBorderFocused)
++                              : SkColorSetA(SK_ColorWHITE, 0x66));
++      gfx::RectF ring_rect = thumb;
++      ring_rect.Inset(selected_ ? 1.5f : 0.75f);
++      canvas->DrawRoundRect(ring_rect, radius, ring);
++    }
++    canvas->DrawStringRectWithFlags(
++        title_,
++        views::TypographyProvider::Get().GetFont(views::style::CONTEXT_LABEL,
++                                                 views::style::STYLE_PRIMARY),
++        SK_ColorWHITE,
++        gfx::Rect(4, kThumbHeight + 6, width() - 8, kTitleHeight - 6),
++        gfx::Canvas::TEXT_ALIGN_CENTER | gfx::Canvas::NO_SUBPIXEL_RENDERING);
++  }
++
++ private:
++  void SetThumbnail(gfx::ImageSkia image) {
++    thumbnail_ = std::move(image);
++    SchedulePaint();
++  }
++
++  std::u16string title_;
++  ui::ImageModel favicon_;
++  gfx::ImageSkia thumbnail_;
++  std::unique_ptr<ThumbnailImage::Subscription> subscription_;
++  bool selected_ = false;
++};
++
++BEGIN_METADATA(OverviewCard)
++END_METADATA
++
++// The overview: a dimmed (or glass) backdrop with a scrolling grid of cards.
++class OverviewView : public views::View, public views::WidgetObserver {
++  METADATA_HEADER(OverviewView, views::View)
++
++ public:
++  explicit OverviewView(BrowserWindowInterface* browser) : browser_(browser) {
++    SetFocusBehavior(FocusBehavior::ALWAYS);
++    GetViewAccessibility().SetRole(ax::mojom::Role::kListBox);
++    GetViewAccessibility().SetName(u"Tab overview");
++    scroll_ = AddChildView(std::make_unique<views::ScrollView>());
++    scroll_->SetBackgroundColor(std::nullopt);
++    scroll_->SetHorizontalScrollBarMode(
++        views::ScrollView::ScrollBarMode::kDisabled);
++    grid_ = scroll_->SetContents(std::make_unique<views::View>());
++
++    TabStripModel* const model = browser_->GetTabStripModel();
++    const std::optional<tab_groups::TabGroupId> space =
++        model->GetFocusedGroup();
++    for (int i = 0; i < model->count(); ++i) {
++      // In a space: the favourites and that space's tabs.
++      if (space && !model->IsTabPinned(i) &&
++          model->GetTabGroupForTab(i) != space) {
++        continue;
++      }
++      tabs::TabInterface* const tab = model->GetTabAtIndex(i);
++      OverviewCard* const card = grid_->AddChildView(
++          std::make_unique<OverviewCard>(
++              base::BindRepeating(&OverviewView::Activate,
++                                  base::Unretained(this), i),
++              tab));
++      cards_.push_back(card);
++      indices_.push_back(i);
++      if (i == model->active_index()) {
++        selected_ = cards_.size() - 1;
++      }
++    }
++    if (!cards_.empty()) {
++      cards_[selected_]->SetSelected(true);
++    }
++  }
++
++  void ObserveWidget(views::Widget* widget) { observation_ = widget; }
++
++  // views::View:
++  void Layout(PassKey) override {
++    scroll_->SetBoundsRect(GetLocalBounds());
++    const int usable = std::max(kCardWidth, width() - 2 * kMargin);
++    columns_ = std::max(1, (usable + kGap) / (kCardWidth + kGap));
++    const int row_width = columns_ * kCardWidth + (columns_ - 1) * kGap;
++    const int left = (width() - row_width) / 2;
++    const int card_height = kThumbHeight + kTitleHeight;
++    for (size_t i = 0; i < cards_.size(); ++i) {
++      const int col = static_cast<int>(i) % columns_;
++      const int row = static_cast<int>(i) / columns_;
++      cards_[i]->SetBounds(left + col * (kCardWidth + kGap),
++                           kMargin + row * (card_height + kGap), kCardWidth,
++                           card_height);
++    }
++    const int rows =
++        (static_cast<int>(cards_.size()) + columns_ - 1) / columns_;
++    grid_->SetSize(gfx::Size(width(), 2 * kMargin + rows * card_height +
++                                          std::max(0, rows - 1) * kGap));
++    if (!cards_.empty()) {
++      cards_[selected_]->ScrollViewToVisible();
++    }
++  }
++
++  void OnPaintBackground(gfx::Canvas* canvas) override {
++    // Over Liquid Glass the window's glass shows through; otherwise a dim.
++    if (!glass_) {
++      canvas->DrawColor(SkColorSetA(SK_ColorBLACK, 0xE8));
++    }
++  }
++
++  bool OnKeyPressed(const ui::KeyEvent& event) override {
++    if (cards_.empty()) {
++      return false;
++    }
++    size_t next = selected_;
++    switch (event.key_code()) {
++      case ui::VKEY_ESCAPE:
++        Close();
++        return true;
++      case ui::VKEY_RETURN:
++      case ui::VKEY_SPACE:
++        Activate(indices_[selected_]);
++        return true;
++      case ui::VKEY_LEFT:
++        next = selected_ > 0 ? selected_ - 1 : 0;
++        break;
++      case ui::VKEY_RIGHT:
++        next = std::min(cards_.size() - 1, selected_ + 1);
++        break;
++      case ui::VKEY_UP:
++        next = selected_ >= static_cast<size_t>(columns_)
++                   ? selected_ - columns_
++                   : selected_;
++        break;
++      case ui::VKEY_DOWN:
++        next = std::min(cards_.size() - 1, selected_ + columns_);
++        break;
++      default:
++        return false;
++    }
++    if (next != selected_) {
++      cards_[selected_]->SetSelected(false);
++      selected_ = next;
++      cards_[selected_]->SetSelected(true);
++      cards_[selected_]->ScrollViewToVisible();
++    }
++    return true;
++  }
++
++  void set_glass(bool glass) { glass_ = glass; }
++
++ private:
++  // views::WidgetObserver: clicking away closes it.
++  void OnWidgetActivationChanged(views::Widget* widget, bool active) override {
++    if (!active) {
++      Close();
++    }
++  }
++  void OnWidgetDestroying(views::Widget* widget) override {
++    observation_ = nullptr;
++    auto& open = OpenOverviews();
++    if (auto it = open.find(browser_); it != open.end() && it->second == widget) {
++      open.erase(it);
++    }
++    widget->RemoveObserver(this);
++  }
++
++  void Activate(int index) {
++    TabStripModel* const model = browser_->GetTabStripModel();
++    if (index >= 0 && index < model->count()) {
++      model->ActivateTabAt(index);
++    }
++    Close();
++  }
++
++  void Close() {
++    if (views::Widget* widget = GetWidget(); widget && !widget->IsClosed()) {
++      widget->Close();
++    }
++  }
++
++  const raw_ptr<BrowserWindowInterface> browser_;
++  raw_ptr<views::ScrollView> scroll_ = nullptr;
++  raw_ptr<views::View> grid_ = nullptr;
++  std::vector<raw_ptr<OverviewCard>> cards_;
++  std::vector<int> indices_;
++  size_t selected_ = 0;
++  int columns_ = 1;
++  bool glass_ = false;
++  raw_ptr<views::Widget> observation_ = nullptr;
++};
++
++BEGIN_METADATA(OverviewView)
++END_METADATA
++
++}  // namespace
++
++namespace {
++bool g_show_inactive = false;
++}  // namespace
++
++// static
++void HelmTabOverview::ShowInactiveForTesting(BrowserWindowInterface* browser) {
++  g_show_inactive = true;
++  Toggle(browser);
++  g_show_inactive = false;
++}
++
++// static
++bool HelmTabOverview::Toggle(BrowserWindowInterface* browser) {
++  BrowserView* const browser_view =
++      BrowserView::GetBrowserViewForBrowser(browser);
++  if (!browser_view || !browser_view->GetWidget()) {
++    return false;
++  }
++  if (auto it = OpenOverviews().find(browser); it != OpenOverviews().end()) {
++    it->second->Close();
++    return true;
++  }
++
++  views::Widget::InitParams params(
++      views::Widget::InitParams::NATIVE_WIDGET_OWNS_WIDGET,
++      views::Widget::InitParams::TYPE_WINDOW_FRAMELESS);
++  params.parent = browser_view->GetWidget()->GetNativeView();
++  params.opacity = views::Widget::InitParams::WindowOpacity::kTranslucent;
++  params.activatable = views::Widget::InitParams::Activatable::kYes;
++  params.bounds = browser_view->GetBoundsInScreen();
++  params.name = "HelmTabOverview";
++  auto* const widget = new views::Widget();
++  widget->Init(std::move(params));
++  auto overview = std::make_unique<OverviewView>(browser);
++  OverviewView* const view = overview.get();
++  widget->SetContentsView(std::move(overview));
++  widget->AddObserver(view);
++  view->ObserveWidget(widget);
++  OpenOverviews()[browser] = widget;
++  // Real Liquid Glass behind it when Material is Liquid Glass (track 5).
++  view->set_glass(helm_system::UpdateGlassBackground(
++      widget, gfx::Rect(widget->GetWindowBoundsInScreen().size()),
++      views::HelmCornerRadius(16, 10, 4), /*dark=*/true));
++  if (g_show_inactive) {
++    widget->ShowInactive();
++  } else {
++    widget->Show();
++    view->RequestFocus();
++  }
++  // A short fade in (none with Motion off).
++  if (helm_motion::ShouldAnimate() && view->layer() == nullptr) {
++    view->SetPaintToLayer();
++    view->layer()->SetFillsBoundsOpaquely(false);
++  }
++  if (helm_motion::ShouldAnimate()) {
++    view->layer()->SetOpacity(0.f);
++    views::AnimationBuilder()
++        .Once()
++        .SetDuration(base::Milliseconds(140))
++        .SetOpacity(view->layer(), 1.f, gfx::Tween::EASE_OUT);
++  }
++  return true;
++}
