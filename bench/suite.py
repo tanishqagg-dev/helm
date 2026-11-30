@@ -654,7 +654,8 @@ DISCARDS_INFO = r"""(async () => {
   const {infos} = await tab.discardsDetailsProvider_.getTabDiscardsInfo();
   return infos.map(i => ({url: i.tabUrl?.url || i.tabUrl, state: i.state, visibility: i.visibility,
     canFreeze: i.canFreeze, cannotFreezeReasons: i.cannotFreezeReasons,
-    discardCount: i.discardCount, lastActiveSeconds: i.lastActiveSeconds}));
+    discardCount: i.discardCount, lastActiveSeconds: i.lastActiveSeconds,
+    canDiscard: i.canDiscard, cannotDiscardReasons: i.cannotDiscardReasons}));
 })()"""
 FROZEN, DISCARDED = 3, 5  # chrome/browser/resource_coordinator/lifecycle_unit_state.mojom
 
@@ -719,6 +720,14 @@ def cmd_longidle(args):
                 f"{m['late_memory_mb']:.0f} MB, states {[t.get('state') for t in (states or [])]}, load {h['load'][0]}")
 
 
+def detach_all(b, tabs):
+    for _, session, _ in tabs:
+        try:
+            b.cdp.send("Target.detachFromTarget", sessionId=session, timeout=10)
+        except (RuntimeError, TimeoutError):
+            pass
+
+
 def cmd_longmem(args):
     """N replayed tabs, each visited once, then left alone for --minutes. Every variant runs
     at the same time (memory isn't CPU-bound), so they see the same host conditions.
@@ -738,6 +747,9 @@ def cmd_longmem(args):
             for vname, r in runs.items():
                 tabs, info = load_tabs(r["b"], urls)
                 tab_switches(r["b"], tabs, len(tabs))
+                # Chrome never discards a tab with a DevTools session attached ("Tab is
+                # currently using DevTools"), so let go of every tab before the wait.
+                detach_all(r["b"], tabs)
                 r.update(info=info, t_last=time.monotonic(), samples=[])
             t_start = time.monotonic()
             while True:
