@@ -1,0 +1,44 @@
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -462,6 +462,16 @@
+               bwi,
+               CreateToggleSidePanelActionCallback(
+                   SidePanelEntryKey(SidePanelEntryId::kBookmarks), bwi)))
++          .Build());
++  // Helm (UI council track 6, G9): the Reading list panel is back on the
++  // right with bookmarks and history. Its side panel header needs this
++  // action; without it, opening the panel crashed.
++  root_action_item_->AddChild(
++      SidePanelAction(SidePanelEntryId::kReadingList, IDS_READ_LATER_TITLE,
++                      IDS_READ_LATER_TITLE,
++                      features::IsRoundedIconsEnabled() ? kListAltIcon
++                                                        : kReadingListOldIcon,
++                      kActionSidePanelShowReadingList, bwi, true)
+           .Build());
+   if (profile->IsRegularProfile() &&
+       base::FeatureList::IsEnabled(features::kTabsFromOtherDevicesSidePanel)) {
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
+@@ -370,6 +370,12 @@
+       return HelmLabel(u"Open in main window");
+     case IDC_HELM_TAB_OVERVIEW:
+       return HelmLabel(u"Show all tabs");
++    // G9: the panels on the right, next to the agent panel. (History's
++    // needs Journeys, which Helium keeps off.)
++    case IDC_READING_LIST_MENU_SHOW_UI:
++      return HelmLabel(u"Reading list panel");
++    case IDC_SHOW_BOOKMARK_SIDE_PANEL:
++      return HelmLabel(u"Bookmarks panel");
+     case IDC_HELM_APPLY_PRESET_1:
+     case IDC_HELM_APPLY_PRESET_2:
+     case IDC_HELM_APPLY_PRESET_3:
+@@ -440,7 +446,8 @@
+         IDC_HELM_SPACE_6, IDC_HELM_SPACE_7, IDC_HELM_SPACE_8,
+         IDC_HELM_SPACE_9, IDC_HELM_SPACE_NEXT, IDC_HELM_SPACE_PREVIOUS,
+         IDC_HELM_NEW_SPACE, IDC_HELM_OPEN_IN_MAIN_WINDOW,
+-        IDC_HELM_TAB_OVERVIEW}) {
++        IDC_HELM_TAB_OVERVIEW, IDC_READING_LIST_MENU_SHOW_UI,
++        IDC_SHOW_BOOKMARK_SIDE_PANEL}) {
+     commands.push_back(command_id);
+   }
+   return commands;
