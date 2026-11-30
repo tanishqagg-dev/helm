@@ -129,6 +129,8 @@ def meta(vname, b=None):
          "prefs": v.get("prefs"), "app_version": hb.app_version(hb.BROWSERS[v["browser"]])}
     if b is not None and getattr(b, "version", None):
         m["product"] = b.version.get("Browser")
+    if b is not None and getattr(b, "cdp", None):
+        m["cdp_reconnects"] = b.cdp.reconnects
     return m
 
 
@@ -584,7 +586,7 @@ def tab_switches(b, tabs, count):
         def run_probe():
             try:
                 armed.set()
-                res["v"] = b.cdp.js(s, SWITCH_PROBE, await_promise=True, timeout=20)
+                res["v"] = b.cdp.js(s, SWITCH_PROBE, await_promise=True, timeout=20, retry=False)
             except Exception as e:  # frozen/discarded tabs may not answer
                 res["e"] = str(e)
         th = threading.Thread(target=run_probe)
@@ -727,7 +729,7 @@ def cmd_longidle(args):
 def detach_all(b, tabs):
     for _, session, _ in tabs:
         try:
-            b.cdp.send("Target.detachFromTarget", sessionId=session, timeout=10)
+            b.cdp.send("Target.detachFromTarget", sessionId=b.cdp.alias.get(session, session), timeout=10)
         except (RuntimeError, TimeoutError):
             pass
 

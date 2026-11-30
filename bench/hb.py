@@ -245,25 +245,54 @@ class CDP:
     """One browser-level websocket; page sessions use flatten mode (sessionId)."""
 
     def __init__(self, url, timeout=30):
-        self.ws = websocket.create_connection(url, timeout=timeout, suppress_origin=True,
-                                              enable_multithread=True)
-        self.ws.settimeout(None)  # the reader blocks; quiet periods are not errors
+        self.url = url
         self.next_id = 0
         self.pending = {}
         self.events = queue.Queue()
         self.lock = threading.Lock()
+        self.attached = {}    # original sessionId -> targetId (re-attached after a reconnect)
+        self.alias = {}       # original sessionId -> current sessionId
+        self.reconnects = 0
+        self._connect(timeout)
+
+    def _connect(self, timeout=30):
+        self.ws = websocket.create_connection(self.url, timeout=timeout, suppress_origin=True,
+                                              enable_multithread=True)
+        self.ws.settimeout(None)  # the reader blocks; quiet periods are not errors
         self.closed = False
-        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader = threading.Thread(target=self._read, args=(self.ws,), daemon=True)
         self.reader.start()
 
-    def _read(self):
-        while not self.closed:
+    def _reconnect(self):
+        """Something on this Mac drops browser DevTools websockets every few seconds to a
+        minute (since 2026-11-30; plain loopback TCP is unaffected). Reconnect and re-attach
+        every tab session we still hold, keeping the caller's original session ids."""
+        with self.lock:
+            if not self.closed:
+                return
             try:
-                raw = self.ws.recv()
+                self.ws.close(timeout=0)
             except Exception:
-                self.closed = True
-                for slot in list(self.pending.values()):
-                    slot.put({"error": {"message": "websocket closed"}})
+                pass
+            self._connect()
+            self.reconnects += 1
+        for orig, target in list(self.attached.items()):
+            try:
+                new = self._send_raw("Target.attachToTarget", None, 30,
+                                     targetId=target, flatten=True)["sessionId"]
+                self.alias[orig] = new
+            except Exception:
+                self.attached.pop(orig, None)
+
+    def _read(self, ws):
+        while not self.closed and ws is self.ws:
+            try:
+                raw = ws.recv()
+            except Exception:
+                if ws is self.ws:
+                    self.closed = True
+                    for slot in list(self.pending.values()):
+                        slot.put({"error": {"message": "websocket closed"}})
                 return
             if not raw:
                 continue
@@ -281,7 +310,7 @@ class CDP:
         except Exception:
             pass
 
-    def send(self, method, session=None, timeout=60, **params):
+    def _send_raw(self, method, session, timeout, **params):
         with self.lock:
             self.next_id += 1
             mid = self.next_id
@@ -290,14 +319,41 @@ class CDP:
             msg = {"id": mid, "method": method, "params": params}
             if session:
                 msg["sessionId"] = session
-            self.ws.send(json.dumps(msg))
+            try:
+                self.ws.send(json.dumps(msg))
+            except Exception:
+                self.pending.pop(mid, None)
+                self.closed = True
+                raise ConnectionError("websocket closed")
         try:
             reply = slot.get(timeout=timeout)
         except queue.Empty:
             raise TimeoutError(f"{method} timed out")
         if "error" in reply:
+            if reply["error"].get("message") == "websocket closed":
+                raise ConnectionError("websocket closed")
             raise RuntimeError(f"{method}: {reply['error'].get('message')}")
         return reply.get("result", {})
+
+    def send(self, method, session=None, timeout=60, retry=True, **params):
+        """retry=False for calls whose timing matters: a dropped socket then raises
+        ConnectionError instead of silently re-running the call later."""
+        for attempt in range(3):
+            if self.closed:
+                self._reconnect()
+            try:
+                result = self._send_raw(method, self.alias.get(session, session), timeout, **params)
+            except ConnectionError:
+                if not retry or attempt == 2:
+                    raise
+                continue
+            if method == "Target.attachToTarget" and "sessionId" in result:
+                self.attached[result["sessionId"]] = params.get("targetId")
+            if method == "Target.detachFromTarget":
+                orig = next((o for o, cur in self.alias.items() if cur == params.get("sessionId")),
+                            params.get("sessionId"))
+                self.attached.pop(orig, None)
+            return result
 
     def drain(self):
         out = []
@@ -323,8 +379,8 @@ class CDP:
             if keep is not None:
                 keep.append(ev)
 
-    def js(self, session, expression, await_promise=False, timeout=60):
-        r = self.send("Runtime.evaluate", session=session, timeout=timeout,
+    def js(self, session, expression, await_promise=False, timeout=60, retry=True):
+        r = self.send("Runtime.evaluate", session=session, timeout=timeout, retry=retry,
                       expression=expression, returnByValue=True, awaitPromise=await_promise)
         if "exceptionDetails" in r:
             d = r["exceptionDetails"]
@@ -468,7 +524,7 @@ class Browser:
             return
         try:
             self.owned()
-            if self.proc.poll() is None and self.cdp and not self.cdp.closed:
+            if self.proc.poll() is None and self.cdp:
                 try:
                     self.cdp.send("Browser.close", timeout=5)
                 except Exception:
@@ -497,12 +553,9 @@ class Browser:
 
     # --- CDP helpers
     def reconnect(self):
-        """New browser-level websocket (the old one can drop during a long idle wait)."""
-        try:
-            self.cdp.close()
-        except Exception:
-            pass
-        self.cdp = CDP(self.version["webSocketDebuggerUrl"])
+        """Force a reconnect (sessions are re-attached by the CDP client)."""
+        self.cdp.closed = True
+        self.cdp._reconnect()
         return self.cdp
 
     def pages(self):
