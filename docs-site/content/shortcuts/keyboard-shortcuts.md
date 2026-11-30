@@ -56,11 +56,14 @@ To switch to Chrome's, Safari's or Arc's keys in one step, see [[shortcut-sets]]
 ⌘⌥N | Open a new tab beside this one in split view | Tabs > Add Tab to New Split View
 ⌘S | Collapse or expand the tab sidebar | - | Helium only. Works in the Vertical layout, Helm's default, while **Use ⌘+S to toggle vertical tabs in Vertical layout** is on. Otherwise ⌘S saves the page. See [[collapse-sidebar]] and [[save-page]].
 ⌘⇧L | Pin or unpin the top bar in Frameless mode | - | Helium only. Does nothing when Frameless mode is off. In Chrome, ⌘⇧L collapses vertical tabs.
-⌘⌃P | Open a new tab in a new tab group | -
-⌘⌃C | Add a new tab to the current tab group | - | Only when the tab you're on is in a group.
-⌘⌃W | Close the current tab group | - | Closes every tab in the group.
-⌘⌃X | Go to the next tab group | -
-⌘⌃Z | Go to the previous tab group | -
+⌘⌃P | Open a new tab in a new folder | - | **New folder**, or **New space** with Spaces on.
+⌘⌃C | Add a new tab to this folder | - | Only when the tab you're on is in a folder.
+⌘⌃W | Close this folder | - | Closes every tab in it.
+⌘⌃X | Go to the next folder | -
+⌘⌃Z | Go to the previous folder | -
+⌃1 to ⌃9 | Go to a space | - | Helm only. Only with [[spaces]] on.
+⌃⌥→ | Go to the next space | - | Helm only. Only with Spaces on.
+⌃⌥← | Go to the previous space | - | Helm only. Only with Spaces on.
 ⌘⌃F | Enter or exit full screen | View > Enter Full Screen | The View menu also lists the same keys with fn.
 ⌘M | Minimize the window | Window > Minimize
 ⌘⇧M | Open the profile menu | -

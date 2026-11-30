@@ -234,7 +234,7 @@
    "name": "helium.helm.look.style",
    "type": "integer",
    "default": "0",
-   "values": "0 = Helm, 1 = Apple native. No longer has a row in Settings.",
+   "values": "0 = Helm, 1 = Apple native. Set by the Apple native card.",
    "scope": "profile",
    "page": "pages/apple-native-style.html",
    "title": "Apple native look",
@@ -1575,6 +1575,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.tabs.peek_offsite",
+   "type": "boolean",
+   "default": "false",
+   "values": "true opens links to other sites from a pinned tab in Preview Link",
+   "scope": "profile",
+   "page": "pages/pinned-tabs.html",
+   "title": "Pinned tabs",
+   "settings_path": "helm://settings/sidebarAndTabs",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "net.network_prediction_options",
    "type": "integer",
    "default": "2",
@@ -1981,6 +1993,18 @@
    "settings_path": "helm://settings/performance",
    "status": "shipped",
    "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.spaces.enabled",
+   "type": "boolean",
+   "default": "false",
+   "values": "true turns your folders into spaces",
+   "scope": "profile",
+   "page": "pages/spaces.html",
+   "title": "Spaces",
+   "settings_path": "helm://settings/sidebarAndTabs",
+   "status": "shipped",
+   "agents_can_set": false
   },
   {
    "name": "browser.enable_spellchecking",

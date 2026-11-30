@@ -23,6 +23,7 @@ Closes tabs you haven't looked at for a while: after **12 hours**, **1 day** or 
 
 ## Good to know
 
+- With [[spaces]] on, it only archives tabs in the space you're in.
 - Archived tabs are in **History** > **Recently closed**.
 - These always stay open: pinned tabs and favourites, tabs in a group or split view, the tab you're on, and tabs playing sound, sharing your screen or camera, in picture-in-picture, or with unsaved changes.
 - To close today's tabs right now, see [[clear-todays-tabs]].

@@ -24,5 +24,6 @@ In the sidebar, a thin line with **Clear** at its end sits above today's tabs. C
 
 ## Good to know
 
+- With [[spaces]] on, **Clear** only closes tabs in the space you're in.
 - **Clear** only shows when it would close something and the sidebar is wide enough to read it. In the narrow icon rail, the line is a short divider.
 - Tab groups count as folders, so their tabs stay. See [[tab-groups]].

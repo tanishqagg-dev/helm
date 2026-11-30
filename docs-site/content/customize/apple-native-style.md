@@ -5,31 +5,38 @@ synonyms: apple native, mac native, look like a mac app, native mac style, syste
 origin: helm
 status: shipped
 path: helm://settings/appearance
-menu: Settings > Look
+menu: Settings > Look > Work like… > Apple native
 default: Off
-pref: helium.helm.look.style | integer | 0 | 0 = Helm, 1 = Apple native. No longer has a row in Settings.
+pref: helium.helm.look.style | integer | 0 | 0 = Helm, 1 = Apple native. Set by the Apple native card.
 related: presets, sidebar-material, controls-accent, icons, mac-menu-wording, customize-helm
 order: 1
 source: patches/helm/look/work-like-presets.patch
 source: patches/helm/settings/one-page-per-topic.patch
 source: patches/helm/look/apple-native-presets-toolbar.patch
+source: patches/helm/tabs/peek-from-pins-and-spaces-switch.patch
 ---
 
-Helm no longer has a one-step Apple native look: there's no **Style** row, and the Apple native preset is gone. You can still set each piece of it yourself.
+The **Apple native** card makes Helm look like a built-in Mac app in one step. It changes the look only: your layout, tabs and shortcuts stay as they are.
 
-## Set it piece by piece
+## Steps
 
-| Setting | Pick | Page |
-|---|---|---|
-| **Look** > **Material** > **Sidebar material** | System material | [[sidebar-material]] |
-| **Look** > **Colour** > **Controls and selection** | macOS accent | [[controls-accent]] |
-| **Look** > **Shape** > **Icons** | SF Symbols | [[icons]] |
-| **Sidebar & tabs** > **Tab rows** > **Density** | System | [[tab-density]] |
-| **Motion** > **Motion character** | System | [[motion-character]] |
-| **Toolbar & address** > **Address field** > **Address ring** | System | [[address-ring]] |
-| **Keyboard & commands** > **Menus** > **Mac menu wording** | On | [[mac-menu-wording]] |
-| The toolbar editor | Turn on **Share** | [[toolbar-buttons]] |
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Look** in the sidebar.
+2. Under **Work like…**, click **Apple native**, then **Keep**.
+
+## What it changes
+
+| Setting | Becomes |
+|---|---|
+| [[sidebar-material]] | Liquid Glass (System material before macOS 26) |
+| [[controls-accent]] | Your Mac's accent colour |
+| [[icons]] | SF Symbols |
+| [[tab-density]] and [[motion-character]] | System |
+| [[mac-menu-wording]] | On |
+| Toolbar | A Share button is added. See [[toolbar-buttons]]. |
+| [[address-ring]] | System |
+| [[effects]] | The press flash and the ring's settle are off |
 
 ## Good to know
 
-- To keep the combination, save it as your own preset with **Save current look**. See [[presets]].
+- Every setting it changes stays editable. You can also set them one by one in **Look**, **Sidebar & tabs**, **Motion** and **Keyboard & commands**.
+- **Undo** and the **Before Apple native** preset take you back. See [[presets]].

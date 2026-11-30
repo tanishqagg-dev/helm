@@ -17,9 +17,10 @@ order: 0
 source: patches/helm/look/work-like-presets.patch
 source: patches/helm/look/experience-preset-format.patch
 source: patches/helm/look/apple-native-presets-toolbar.patch
+source: patches/helm/tabs/peek-from-pins-and-spaces-switch.patch
 ---
 
-**Work like…** makes Helm behave like the browser you're used to, in one step: Helm, Chrome, Arc, Safari or Focus. Each card changes how tabs, new tabs, the toolbar and the keyboard work, and you see the result before you keep it.
+**Work like…** makes Helm behave like the browser you're used to, in one step: Helm, Chrome, Arc, Safari, Focus or Apple native. Each card changes how tabs, new tabs, the toolbar and the keyboard work, and you see the result before you keep it.
 
 ## Try a card
 
@@ -34,9 +35,10 @@ source: patches/helm/look/apple-native-presets-toolbar.patch
 |---|---|
 | **Helm** | Sidebar with the toolbar inside, search card, Helm shortcuts. <kbd>⌘T</kbd> opens a search card, tabs live in the sidebar with favourites on top, and <kbd>⌘E</kbd> finds any tab or command. |
 | **Chrome** | Top tabs, new tab page, Chrome shortcuts. <kbd>⌘T</kbd> opens a new tab page, tabs move to the top, closing a tab selects the one to its right, and <kbd>⌘E</kbd> is free (the command bar is off). |
-| **Arc** | Sidebar with favourites, search card, Arc shortcuts. New tabs go to the top of the sidebar, <kbd>⌃Tab</kbd> goes to the tab you used last, and <kbd>⌘D</kbd> pins the tab. |
+| **Arc** | Sidebar with favourites, search card, Arc shortcuts. New tabs go to the top of the sidebar, <kbd>⌃Tab</kbd> goes to the tab you used last, <kbd>⌘D</kbd> pins the tab, and links to other sites from pinned tabs open in a preview. |
 | **Safari** | One row of tabs, Liquid Glass, Safari shortcuts. <kbd>⌘T</kbd> opens your start page with your shortcuts, tabs and the address field share one row, <kbd>⇧⌘\</kbd> shows all your tabs, and Share sits in the toolbar. |
 | **Focus** | Only the page: the sidebar and toolbar hide until you need them. <kbd>⌘T</kbd> opens a page with only a search field, and nothing moves on screen. |
+| **Apple native** | The Mac's material, accent, symbols and menu wording. Liquid Glass (System material before macOS 26), your Mac's accent colour, SF Symbols, Mac menu wording and a Share button. Your layout, tabs and shortcuts stay. See [[apple-native-style]]. |
 
 Each card also says what Helm doesn't have yet: Chrome's side panel for the reading list, bookmarks and history; Arc's Spaces and Little Arc; Safari's exact compact tab bar and tab overview.
 

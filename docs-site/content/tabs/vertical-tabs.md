@@ -8,7 +8,7 @@ menu: Settings > Sidebar & tabs > Layout > Tabs > In the sidebar
 default: Vertical
 helm: Helm starts with vertical tabs. Helium and Chrome put tabs on top.
 pref: helium.browser.layout | integer | 2 | 0 = Classic, 1 = Compact, 2 = Vertical, 3 = Dynamic
-related: clear-todays-tabs, compact-sidebar, browser-layouts, compact-sidebar, vertical-tabs-on-right, collapse-sidebar, expand-tabs-on-hover
+related: spaces, clear-todays-tabs, compact-sidebar, browser-layouts, compact-sidebar, vertical-tabs-on-right, collapse-sidebar, expand-tabs-on-hover
 order: 1
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts:14
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.ts
