@@ -1,7 +1,7 @@
 ---
 title: Spaces
 kind: setting
-synonyms: spaces, arc spaces, workspaces, separate sets of tabs, work and personal tabs, switch space, space dots, profiles of tabs, tab workspaces, ctrl 1
+synonyms: rename space, space colour, spaces, arc spaces, workspaces, separate sets of tabs, work and personal tabs, switch space, space dots, profiles of tabs, tab workspaces, ctrl 1
 origin: helm
 status: shipped
 path: helm://settings/sidebarAndTabs
@@ -32,6 +32,10 @@ Tabs that aren't in a folder go into a new space.
 - Press <kbd>⌃1</kbd> to <kbd>⌃9</kbd> to go to a space, or <kbd>⌃⌥→</kbd> and <kbd>⌃⌥←</kbd> for the next and previous one.
 
 The window takes the space's colour as you switch.
+
+## Rename or recolour a space
+
+Right-click its dot at the foot of the sidebar, then type a name and pick a colour.
 
 ## Good to know
 
