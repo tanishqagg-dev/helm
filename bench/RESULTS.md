@@ -70,6 +70,35 @@ startup win.
 Idle with 10 tabs (Wikipedia in front): renderers 6.4% CPU, GPU process 4.9% CPU with
 114 wakeups/s, everything else under 0.3%.
 
+## First release-grade Helm vs Helium: launch and first run (2026-11-29)
+
+Helm: local `out/Release` (official + PGO + ThinLTO, `--thinlto-jobs=4`) from the shared tree.
+Framework 248.4 MB against Helium's 248.2 MB. It's ad-hoc signed, without hardened runtime.
+Helium is 0.22.4.1, Helm is on Helium 0.22.5.1, and both are Chromium 158.0.8127.88.
+
+What the comparison found and got fixed:
+
+| finding | numbers | status |
+|---|---|---|
+| New tab page started WebGL (glow) at launch | launch-window GPU 1.46 s vs Helium 0.21 s; +20% memory at 15 s | fixed by the browser chat (f5e8892): still poster until you interact. Memory at 15 s now +2 to 3% |
+| Helm Core's service worker starts at launch | 16 MB, about 60 ms CPU, on alternate launches of the same profile (1 and 3, not 2) | `onStartup`/`onInstalled` removed; the alternation is reported to the browser chat |
+| uBlock first run waited on downloading 3 AdGuard annoyance lists | allReadyAfter 10.2 s vs Helium 1.1 s (fresh profile, services consent unset in both) | lists now bundled in uBO's assets (browser chat). Re-measured below |
+
+`firstrun` (campaign `firstrun`): fresh profile, first launch, release builds, n = 4, interleaved:
+
+| metric | Helium | Helm | difference |
+|---|---|---|---|
+| uBlock ready to filter (its own `allReadyAfter`) | 3.85 s | 5.69 s | **+48% [+26, +87], p = 0.03, worse** |
+| uBlock CPU, first 30 s | 5.2 s | 7.0 s | +34%, worse |
+| all CPU, first 30 s | 9.2 s | 14.3 s | +56%, worse (GPU process 0.67 → 4.0 s) |
+
+The remaining first-run gap is compiling 2.5 MB more filters, plus Helm's launch-window GPU work. On
+relaunch, once uBlock's compiled cache exists, it's 320 ms against 273 ms. From 7 to 27 s after a
+warm launch the two are level: new tab page 1.6 to 1.9% CPU in both, about:blank about 0.9% in both. So
+Helm has no lasting idle cost, only launch-window work. The harness fix behind the
+relaunch numbers: templates now wait until uBlock has written its compiled cache (it does that
+53 s after the last list change). Before that, every Helm run recompiled all filters (+0.85 s CPU).
+
 ## Candidate 1: Chrome's field-trial performance features (`finch_bundles.py`)
 
 Helium builds with `disable_fieldtrial_testing_config=true` and has no variations seed, so none

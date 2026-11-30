@@ -1,0 +1,77 @@
+{
+ "round": 3,
+ "ublock_ready": "3104 ms",
+ "host_before": {
+  "load": [
+   12.94,
+   15.69,
+   13.38
+  ],
+  "pressure": 1,
+  "t": 1795935729.210387,
+  "locked": false,
+  "display_asleep": false
+ },
+ "host_after": {
+  "load": [
+   9.6,
+   14.62,
+   13.07
+  ],
+  "pressure": 1,
+  "t": 1795935759.301174,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "procs": [
+  {
+   "kind": "browser",
+   "cpu_ns": 2024924875.0,
+   "footprint": 69486224
+  },
+  {
+   "kind": "gpu",
+   "cpu_ns": 575085375.0,
+   "footprint": 125453680
+  },
+  {
+   "kind": "utility:NetworkService",
+   "cpu_ns": 125382958.33333333,
+   "footprint": 11486384
+  },
+  {
+   "kind": "utility:StorageService",
+   "cpu_ns": 69048875.0,
+   "footprint": 6767600
+  },
+  {
+   "kind": "renderer",
+   "cpu_ns": 442859083.3333333,
+   "footprint": 51349016
+  },
+  {
+   "kind": "renderer",
+   "cpu_ns": 97622708.33333333,
+   "footprint": 12567824
+  },
+  {
+   "kind": "extension",
+   "cpu_ns": 4280182958.333333,
+   "footprint": 99944176
+  }
+ ],
+ "variant": "helium",
+ "browser": "helium",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.4.1",
+ "product": "Chrome/158.0.8127.88",
+ "metrics": {
+  "ublock_ready_ms": 3104.0,
+  "ublock_cpu_30s_ms": 4280.182958333333,
+  "cpu_30s_ms": 7615.106833333334
+ },
+ "tag": "firstrun"
+}

@@ -280,26 +280,111 @@ def memory_snapshot(b, samples=3, gap=2.0):
 
 
 # --- template ----------------------------------------------------------------------------
+UBO_STATE = r"""(async () => {
+  const ub = globalThis.µBlock;
+  const keys = Object.keys(await chrome.storage.local.get(null));
+  return {ready: ub && ub.supportStats ? ub.supportStats.allReadyAfter : null,
+          selfie: keys.includes('cache/selfie/staticNetFilteringEngine')};
+})()"""
+
+
+def ublock_state(b):
+    for t in b.cdp.send("Target.getTargets")["targetInfos"]:
+        if t["type"] == "background_page" and "blockjmkbacgjkknlgpkjjiijinjdanf" in t["url"]:
+            try:
+                return b.cdp.js(b.attach(t["targetId"]), UBO_STATE, await_promise=True, timeout=15)
+            except (RuntimeError, TimeoutError) as e:
+                return {"error": str(e)}
+    return None
+
+
 def cmd_template(args):
+    """A warmed profile per browser, so runs measure a returning user, not first-run work.
+
+    uBlock Origin compiles its lists on first run and writes a compiled cache ("selfie")
+    53 s after the last list change. A list it has to download on first run (Helm adds
+    three AdGuard annoyance lists) pushes that past a short warm-up, and every later launch
+    would then recompile everything (about 0.85 s of CPU). So launch 1 waits until the
+    selfie exists, and launch 2 must start from it."""
     for vname in args.variants:
         v = variant(vname)
         tpl = template_dir(v["browser"])
         if tpl.exists():
             shutil.rmtree(tpl)
         hb.write_profile(tpl)
-        for i, wait in enumerate((args.settle, 25)):
-            log(f"template {v['browser']}: launch {i + 1}, settling {wait}s")
-            with hb.Browser(v["browser"], tpl, switches=BENCH_SWITCHES,
-                            log_name=f"template-{v['browser']}-{i}.log") as b:
-                time.sleep(wait)
-                if i == 0:
-                    log("  pages:", [(p["url"], p["title"]) for p in b.pages()])
+        log(f"template {v['browser']}: launch 1, at least {args.settle}s and until uBlock's selfie exists")
+        with hb.Browser(v["browser"], tpl, switches=BENCH_SWITCHES,
+                        log_name=f"template-{v['browser']}-0.log") as b:
+            t0 = time.monotonic()
+            time.sleep(args.settle)
+            log("  pages:", [(p["url"], p["title"]) for p in b.pages()])
+            while True:
+                st = ublock_state(b)
+                if st is None or (st or {}).get("selfie") or time.monotonic() - t0 > args.selfie_timeout:
+                    break
+                time.sleep(10)
+            log(f"  uBlock after {time.monotonic() - t0:.0f}s: {st}")
+        log(f"template {v['browser']}: launch 2, 25s")
+        with hb.Browser(v["browser"], tpl, switches=BENCH_SWITCHES,
+                        log_name=f"template-{v['browser']}-1.log") as b:
+            time.sleep(25)
+            st = ublock_state(b)
+            log(f"  uBlock on relaunch: {st}")
+            if st and "selfie" not in str(st.get("ready")):
+                log("  WARNING: uBlock did not start from its selfie")
         for lock in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
             try:
                 (tpl / lock).unlink()
             except OSError:
                 pass
         log(f"template ready: {tpl}")
+
+
+def cmd_firstrun(args):
+    """A brand-new profile (only onboarding marked done, Helium services consent left at its
+    default), first launch: when uBlock is ready to filter (its own supportStats.allReadyAfter;
+    it holds network requests until then) and what uBlock's process spends in the first 30 s."""
+    for i, vname in rounds(args.variants, args.runs, args.seed):
+        h = gate_noscreen(args)
+        profile = hb.PROFILES / f"run-{vname}-fr{i}"
+        shutil.rmtree(profile, ignore_errors=True)
+        v = variant(vname)
+        hb.write_profile(profile, v.get("prefs"), v.get("local_state"))
+        b = launch(vname, profile, tag=f"fr{i}")
+        b.start(poll_delay=3)
+        try:
+            ready, t0 = None, time.monotonic()
+            while time.monotonic() - t0 < 60:
+                st = ublock_state(b) or {}
+                if st.get("ready") and st["ready"] != "?":
+                    ready = st["ready"]
+                    break
+                time.sleep(1)
+            time.sleep(max(0, 30 - (time.time() - b.t_launch)))
+            procs = b.owned()
+            ext = sorted((p for p in procs if p["kind"] == "extension"), key=lambda p: -p["cpu_ns"])
+            ms = float(ready.split()[0]) if ready else None
+            r = {"round": i, "ublock_ready": ready, "host_before": h, "host_after": host(),
+                 "procs": [{k: p[k] for k in ("kind", "cpu_ns", "footprint")} for p in procs],
+                 **meta(vname, b)}
+            r["metrics"] = {"ublock_ready_ms": ms,
+                            "ublock_cpu_30s_ms": ext[0]["cpu_ns"] / 1e6 if ext else None,
+                            "cpu_30s_ms": sum(p["cpu_ns"] for p in procs) / 1e6}
+        finally:
+            b.stop()
+            cleanup_profile(profile)
+        save("firstrun", vname, r)
+        log(f"firstrun {vname} #{i}: uBlock ready {ready}, uBlock CPU {r['metrics']['ublock_cpu_30s_ms']:.0f} ms, "
+            f"all CPU {r['metrics']['cpu_30s_ms']:.0f} ms, load {h['load'][0]}")
+
+
+def gate_noscreen(args):
+    """Like gate(), for benchmarks that don't need painting (screen state is still recorded)."""
+    if args.wait_build:
+        t0 = time.monotonic()
+        while build_running() and time.monotonic() - t0 < args.wait_build:
+            time.sleep(20)
+    return hb.wait_quiet(args.max_load, timeout=args.max_wait, log=log)
 
 
 # --- startup --------------------------------------------------------------------------------
@@ -908,12 +993,14 @@ def main():
     t = sub.add_parser("template")
     t.add_argument("variants", nargs="+")
     t.add_argument("--settle", type=int, default=90)
+    t.add_argument("--selfie-timeout", type=int, default=600)
     r = sub.add_parser("record")
     r.add_argument("--variant", default="helium")
     r.add_argument("--passes", type=int, default=2)
     r.add_argument("--force", action="store_true")
     r.add_argument("--only", nargs="+", help="site names to record")
     r.add_argument("--archive", help="output archive (default: the main one)")
+    common(sub.add_parser("firstrun"), runs=4)
     s = common(sub.add_parser("startup"), runs=15)
     s.add_argument("--mode", choices=["warm", "cold"], default="warm")
     s.add_argument("--gap", type=float, default=2)
