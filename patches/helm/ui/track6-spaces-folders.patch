@@ -485,7 +485,13 @@
  }
 --- a/chrome/browser/ui/views/tabs/common/tab_group_view.h
 +++ b/chrome/browser/ui/views/tabs/common/tab_group_view.h
-@@ -23,6 +23,10 @@
+@@ -18,11 +18,16 @@
+ #include "ui/views/layout/layout_manager_base.h"
+ #include "ui/views/view.h"
+ 
++class GURL;
+ class TabCollectionNode;
+ class TabGroupHeaderView;
  class TabGroupLineView;
  class TabGroupUnfocusButton;
  
@@ -496,18 +502,21 @@
  namespace tabs {
  class TabGroupDataObserver;
  }
-@@ -117,6 +121,10 @@
+@@ -117,6 +122,13 @@
    TabGroupLineView* group_line() { return group_line_; }
    const TabGroupLineView* group_line() const { return group_line_; }
  
 +  // Helm: whether Spaces is on for this window (`helium.helm.spaces.enabled`;
 +  // before the pref exists, focus mode counts as Spaces).
 +  bool HelmSpacesOn() const;
++  // Helm Spaces: whether `url` is pinned in this space
++  // (`helium.helm.spaces.pins`, keyed by the group's token).
++  bool HelmIsPinnedHere(const GURL& url) const;
 +
    // Returns the minimum width for the group in horizontal orientation where all
    // child tabs have the same size. Below this width, an active tab has a larger
    // size than inactive tabs before the container scrolls.
-@@ -157,6 +165,12 @@
+@@ -157,6 +169,14 @@
    // reacting immediately to visual data updates during animation.
    bool is_collapsed_ = false;
  
@@ -516,16 +525,19 @@
 +  static constexpr size_t kHelmFolderPreview = 8;
 +  bool helm_show_all_ = false;
 +  raw_ptr<views::LabelButton> helm_more_ = nullptr;
++  // Helm Spaces: the line between a space's pinned tabs and the rest.
++  raw_ptr<views::View> helm_pin_divider_ = nullptr;
 +
    const raw_ptr<TabGroupUnfocusButton> unfocus_header_ = nullptr;
    const raw_ptr<TabGroupHeaderView> group_header_ = nullptr;
    const raw_ptr<TabGroupLineView> group_line_ = nullptr;
 --- a/chrome/browser/ui/views/tabs/common/tab_group_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_group_view.cc
-@@ -4,9 +4,11 @@
+@@ -4,9 +4,12 @@
  
  #include "chrome/browser/ui/views/tabs/common/tab_group_view.h"
  
++#include "base/values.h"
 +#include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/ui/browser_commands.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
@@ -534,7 +546,7 @@
  #include "chrome/browser/ui/layout_constants.h"
  #include "chrome/browser/ui/tabs/tab_enums.h"
  #include "chrome/browser/ui/tabs/tab_group_data.h"
-@@ -31,6 +33,7 @@
+@@ -31,6 +34,7 @@
  #include "chrome/browser/ui/views/tabs/horizontal/horizontal_tab_closing_helper.h"
  #include "chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.h"
  #include "chrome/browser/ui/views/tabs/shared/tab_strip_types.h"
@@ -542,10 +554,28 @@
  #include "components/tabs/public/tab_collection_storage.h"
  #include "components/tabs/public/tab_collection_types.h"
  #include "components/tabs/public/tab_group.h"
-@@ -117,6 +120,24 @@
-           &TabGroupView::ResetCollectionNode, base::Unretained(this)));
+@@ -39,6 +43,7 @@
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/base/models/list_selection_model.h"
+ #include "ui/gfx/geometry/rect.h"
++#include "ui/views/background.h"
+ #include "ui/views/controls/button/label_button.h"
+ #include "ui/views/controls/scroll_view.h"
+ #include "ui/views/layout/delegating_layout_manager.h"
+@@ -47,6 +52,7 @@
+ #include "ui/views/view_class_properties.h"
+ #include "ui/views/view_utils.h"
+ #include "ui/views/widget/widget.h"
++#include "url/gurl.h"
  
-   if (orientation_ == TabStripOrientation::kVertical) {
+ namespace {
+ 
+@@ -115,7 +121,32 @@
+   node_destroyed_subscription_ =
+       collection_node_->RegisterWillDestroyCallback(base::BindOnce(
+           &TabGroupView::ResetCollectionNode, base::Unretained(this)));
++
++  if (orientation_ == TabStripOrientation::kVertical) {
 +    auto more = std::make_unique<views::LabelButton>(
 +        base::BindRepeating(
 +            [](TabGroupView* group) {
@@ -561,13 +591,19 @@
 +    more->SetEnabledTextColors(
 +        ui::ColorVariant(kColorTabForegroundInactiveFrameInactive));
 +    helm_more_ = AddChildView(std::move(more));
+ 
++    auto divider = std::make_unique<views::View>();
++    divider->SetBackground(
++        views::CreateSolidBackground(kColorTabDividerFrameActive));
++    divider->SetVisible(false);
++    divider->SetCanProcessEventsWithinSubtree(false);
++    helm_pin_divider_ = AddChildView(std::move(divider));
 +  }
 +
-+  if (orientation_ == TabStripOrientation::kVertical) {
+   if (orientation_ == TabStripOrientation::kVertical) {
      auto* state_controller =
          collection_node_->GetController()->GetStateController();
-     CHECK(state_controller);
-@@ -343,7 +364,9 @@
+@@ -343,7 +374,9 @@
        tab_group_data.visual_data.is_collapsed();
    tab_group_visual_data_ = tab_group_data.visual_data;
    if (unfocus_header_) {
@@ -578,7 +614,7 @@
      unfocus_header_->SetGroupColorData(tab_group_visual_data_.color(),
                                         is_ephemeral_);
    }
-@@ -586,6 +609,20 @@
+@@ -586,6 +619,52 @@
    collection_node_->GetController()->ShiftGroupDown(group->id());
  }
  
@@ -596,12 +632,44 @@
 +  return !prefs->FindPreference(kSpacesPref) || prefs->GetBoolean(kSpacesPref);
 +}
 +
++bool TabGroupView::HelmIsPinnedHere(const GURL& url) const {
++  if (!url.is_valid() || !collection_node_) {
++    return false;
++  }
++  const views::Widget* const widget = GetWidget();
++  const BrowserView* const browser_view =
++      widget ? BrowserView::GetBrowserViewForNativeWindow(
++                   widget->GetTopLevelWidget()->GetNativeWindow())
++             : nullptr;
++  if (!browser_view) {
++    return false;
++  }
++  const PrefService* const prefs = browser_view->GetProfile()->GetPrefs();
++  constexpr char kPinsPref[] = "helium.helm.spaces.pins";
++  if (!prefs->FindPreference(kPinsPref)) {
++    return false;
++  }
++  const base::ListValue* const pins = prefs->GetDict(kPinsPref).FindList(
++      GetTabGroup().id().token().ToString());
++  if (!pins) {
++    return false;
++  }
++  for (const base::Value& pin : *pins) {
++    const std::string* const pinned_url =
++        pin.is_dict() ? pin.GetDict().FindString("url") : nullptr;
++    if (pinned_url && GURL(*pinned_url) == url) {
++      return true;
++    }
++  }
++  return false;
++}
++
  bool TabGroupView::IsGroupFocused() const {
    if (is_ephemeral_) {
      return true;
 --- a/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
-@@ -12,10 +12,13 @@
+@@ -12,10 +12,14 @@
  #include "chrome/browser/ui/views/tabs/common/tab_group_line_view.h"
  #include "chrome/browser/ui/views/tabs/common/tab_group_unfocus_button.h"
  #include "chrome/browser/ui/views/tabs/common/tab_group_view.h"
@@ -612,10 +680,11 @@
  #include "ui/views/layout/proposed_layout.h"
  #include "ui/views/view.h"
 +#include "ui/views/view_utils.h"
++#include "url/gurl.h"
  
  namespace {
  constexpr int kTabVerticalPadding = 2;
-@@ -59,8 +62,13 @@
+@@ -59,8 +63,13 @@
          GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding));
    }
  
@@ -630,7 +699,7 @@
        gfx::Rect unfocus_bounds;
        unfocus_bounds.set_x(header_bounds.x());
        unfocus_bounds.set_y(height);
-@@ -80,19 +88,21 @@
+@@ -80,19 +89,21 @@
    }
  
    header_bounds.set_y(height);
@@ -658,7 +727,7 @@
    width = std::max(width, header_bounds.width() + header_bounds.x());
  
    // If the tab strip is not collapsed then the group line is below and left
-@@ -110,9 +120,34 @@
+@@ -110,9 +121,62 @@
  
    const bool is_focused = TabGroupView().IsGroupFocused();
  
@@ -683,6 +752,22 @@
 +
    // Layout children in order. Children will have their preferred height and
    // fill available width.
++  // Helm Spaces: a space's pinned tabs lead its list, then a divider, then
++  // the rest (Arc's Pinned over Today; UI council track 6, G1).
++  auto helm_pinned = [this](const views::View* child) {
++    const auto* tab = views::AsViewClass<TabView>(child);
++    if (!tab) {
++      return false;
++    }
++    const GURL& url = tab->data().last_committed_url.is_valid()
++                          ? tab->data().last_committed_url
++                          : tab->data().visible_url;
++    return TabGroupView().HelmIsPinnedHere(url);
++  };
++  bool helm_pin_run =
++      helm_space && !children.empty() && helm_pinned(children[0]);
++  gfx::Rect helm_divider_bounds;
++
 +  size_t helm_index = 0;
    for (auto* child : children) {
 +    if (helm_truncate && helm_index++ >= TabGroupView::kHelmFolderPreview) {
@@ -690,10 +775,22 @@
 +                                         gfx::Rect(0, height, 0, 0));
 +      continue;
 +    }
++    if (helm_pin_run && !helm_pinned(child)) {
++      // The divider: inset like the Clear row's, with room either side.
++      constexpr int kDividerGap = 6;
++      height += kDividerGap;
++      const int divider_width = size_bounds.width().is_bounded()
++                                    ? size_bounds.width().value() - 20
++                                    : 0;
++      helm_divider_bounds =
++          gfx::Rect(10, height, std::max(0, divider_width), 1);
++      height += 1 + kDividerGap;
++      helm_pin_run = false;
++    }
      gfx::Rect bounds = gfx::Rect(child->GetPreferredSize(size_bounds));
  
      auto drag_data = TabGroupView().GetVisualDataForDraggedView(*child);
-@@ -126,16 +161,20 @@
+@@ -126,16 +190,20 @@
          tabs::VerticalTabStripCollapseState::kExpanded) {
        child_x =
            GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding);
@@ -717,7 +814,7 @@
      height += bounds.height() + kTabVerticalPadding;
      width = std::max(width, bounds.width() + bounds.x());
    }
-@@ -145,12 +184,31 @@
+@@ -145,12 +213,36 @@
    if (!children.empty()) {
      group_line_bounds.set_height(height - group_line_bounds.y());
    }
@@ -729,6 +826,11 @@
      layouts.child_layouts.emplace_back(TabGroupView().group_line_.get(),
                                         show_group_line, group_line_bounds);
    }
++  if (TabGroupView().helm_pin_divider_) {
++    layouts.child_layouts.emplace_back(TabGroupView().helm_pin_divider_.get(),
++                                       !helm_divider_bounds.IsEmpty(),
++                                       helm_divider_bounds);
++  }
 +  if (TabGroupView().helm_more_) {
 +    const bool show_more =
 +        helm_long && (helm_truncate || TabGroupView().helm_show_all_);

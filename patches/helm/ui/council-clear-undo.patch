@@ -416,7 +416,12 @@
  #include "chrome/browser/ui/tabs/tab_enums.h"
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
  #include "components/tab_groups/tab_group_id.h"
-@@ -18,6 +29,7 @@
+@@ -14,10 +25,12 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/scoped_multi_source_observation.h"
++#include "base/values.h"
+ #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/ui/browser_element_identifiers.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
  #include "chrome/browser/ui/color/chrome_color_id.h"
@@ -424,7 +429,15 @@
  #include "chrome/browser/ui/layout_constants.h"
  #include "chrome/browser/ui/tabs/horizontal_tab_strip_metrics.h"
  #include "chrome/browser/ui/tabs/tab_group_model.h"
-@@ -189,7 +201,10 @@
+@@ -49,6 +62,7 @@
+ #include "ui/views/view.h"
+ #include "ui/views/view_class_properties.h"
+ #include "ui/views/view_utils.h"
++#include "url/gurl.h"
+ 
+ class TabStripView::TargetViewsTracker : public views::ViewObserver {
+  public:
+@@ -189,7 +203,10 @@
    if (orientation_ == TabStripOrientation::kVertical) {
      helm_clear_row_ = AddChildView(std::make_unique<HelmClearRow>(
          base::BindRepeating(&TabStripView::HelmClearToday,
@@ -435,7 +448,7 @@
    }
    unpinned_tabs_scroll_view_ = AddChildView(std::make_unique<views::ScrollView>(
        views::ScrollView::ScrollWithLayers::kEnabled));
-@@ -475,31 +490,177 @@
+@@ -475,28 +492,210 @@
    }
  }
  
@@ -456,20 +469,55 @@
 +                : nullptr;
 +}
 +
-+bool TabStripView::HelmHasClearableTabs() const {
-+  TabStripModel* const model = HelmTabStripModel();
-+  if (!model) {
++namespace {
++// Helm Spaces: whether the tab at `index` is pinned in `space`
++// (`helium.helm.spaces.pins`); Clear leaves those (UI council track 6, G1).
++bool HelmPinnedInSpace(TabStripModel* model,
++                       int index,
++                       const std::optional<tab_groups::TabGroupId>& space) {
++  if (!space) {
 +    return false;
    }
 -  TabStripModel* const model =
 -      const_cast<tabs::TabInterface*>(active)
 -          ->GetBrowserWindowInterface()
 -          ->GetTabStripModel();
++  const PrefService* const prefs = model->profile()->GetPrefs();
++  constexpr char kPinsPref[] = "helium.helm.spaces.pins";
++  if (!prefs->FindPreference(kPinsPref)) {
++    return false;
++  }
++  const base::ListValue* const pins =
++      prefs->GetDict(kPinsPref).FindList(space->token().ToString());
++  if (!pins) {
++    return false;
++  }
++  content::WebContents* const contents = model->GetWebContentsAt(index);
++  const GURL url = contents->GetLastCommittedURL().is_valid()
++                       ? contents->GetLastCommittedURL()
++                       : contents->GetVisibleURL();
++  for (const base::Value& pin : *pins) {
++    const std::string* const pinned_url =
++        pin.is_dict() ? pin.GetDict().FindString("url") : nullptr;
++    if (pinned_url && GURL(*pinned_url) == url) {
++      return true;
++    }
++  }
++  return false;
++}
++}  // namespace
++
++bool TabStripView::HelmHasClearableTabs() const {
++  TabStripModel* const model = HelmTabStripModel();
++  if (!model) {
++    return false;
++  }
 +  // In a space (a focused group) its tabs are the clearable ones; otherwise
 +  // the ungrouped ones (Helm Spaces, UI council track 6, G1).
 +  const std::optional<tab_groups::TabGroupId> space = model->GetFocusedGroup();
 +  for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
-+    if (i != model->active_index() && model->GetTabGroupForTab(i) == space) {
++    if (i != model->active_index() && model->GetTabGroupForTab(i) == space &&
++        !HelmPinnedInSpace(model, i, space)) {
 +      return true;
 +    }
 +  }
@@ -542,18 +590,19 @@
    for (int i = model->count() - 1; i >= model->IndexOfFirstNonPinnedTab();
         --i) {
 -    if (i != active_index && !model->GetTabGroupForTab(i).has_value()) {
-+    if (i != active_index && model->GetTabGroupForTab(i) == space) {
++    if (i != active_index && model->GetTabGroupForTab(i) == space &&
++        !HelmPinnedInSpace(model, i, space)) {
 +      // Where it was, so Undo can put it back there.
 +      helm_clear_tabs_.emplace_back(i,
 +                                    model->GetWebContentsAt(i)->GetVisibleURL());
        model->CloseWebContentsAt(i, TabCloseTypes::CLOSE_USER_GESTURE |
                                         TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
 +      ++helm_clear_count_;
-     }
-   }
++    }
++  }
 +  return helm_clear_count_;
- }
- 
++}
++
 +void TabStripView::HelmUndoClear() {
 +  TabStripModel* const model = HelmTabStripModel();
 +  sessions::TabRestoreService* const restore =
@@ -605,7 +654,7 @@
 +                           });
 +    if (it == restored.end()) {
 +      continue;
-+    }
+     }
 +    const int from = model->GetIndexOfWebContents(*it);
 +    const int to = std::min(original_index, model->count() - 1);
 +    if (from != TabStripModel::kNoTab && from != to) {
@@ -618,12 +667,9 @@
 +  const int index = model->GetIndexOfWebContents(keep);
 +  if (index != TabStripModel::kNoTab) {
 +    model->ActivateTabAt(index);
-+  }
-+}
-+
- void TabStripView::SetCollapsedState(bool is_collapsed) {
-   if (is_collapsed != is_collapsed_) {
-     is_collapsed_ = is_collapsed;
+   }
+ }
+ 
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
 @@ -5,6 +5,7 @@
