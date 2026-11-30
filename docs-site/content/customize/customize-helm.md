@@ -25,7 +25,7 @@ Helm's own look settings are spread over a few pages in Settings, one per topic.
 | **Toolbar & address** | Toolbar, Home button, Address field, Command bar and new tabs, Bookmarks bar | [[toolbar-buttons]], [[button-labels]], [[home-button]], [[address-field-display]], [[address-ring]], [[address-bar-options]], [[address-bar-url]], [[command-bar]], [[new-tab-search-card]], [[bookmarks-bar]] |
 | **Motion** | Motion, Effects | [[motion]], [[motion-character]], [[sidebar-collapse-style]], [[effects]] |
 | **New tab page** | New tab page | [[new-tab-background]], [[new-tab-page]] |
-| **Keyboard & commands** | Keyboard shortcuts, Menus | [[change-keyboard-shortcuts]], [[copy-link-shortcut]], [[save-page]], [[shift-right-click]], [[mac-menu-wording]] |
+| **Keyboard & commands** | Keyboard shortcuts, Menus | [[change-keyboard-shortcuts]], [[copy-link-shortcut]], [[save-page]], [[shift-right-click]], [[mac-menu-wording]], [[right-click-menus]] |
 | **Website content** | Font size, fonts, page zoom | [[font-size]], [[fonts]], [[page-zoom]] |
 
 **Increase contrast** is on the **Accessibility** page. See [[increase-contrast]].

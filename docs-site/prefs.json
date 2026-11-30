@@ -1707,6 +1707,30 @@
    "agents_can_set": false
   },
   {
+   "name": "helium.helm.menus.tab_hidden",
+   "type": "list",
+   "default": "[]",
+   "values": "Tab menu items to hide, by name (new_tab, reload, duplicate, pin, mute, folders, split, move_window, copy_url, read_later, send, close_others, discard, pinned_url)",
+   "scope": "profile",
+   "page": "pages/right-click-menus.html",
+   "title": "Trim the right-click menus",
+   "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
+   "name": "helium.helm.menus.page_hidden",
+   "type": "list",
+   "default": "[]",
+   "values": "Page menu items to hide, by name (navigation, save_page, print, cast, translate, qr_code, send_to_devices, reading_mode, view_source, inspect, open_link_tab, open_link_window, open_link_private, open_link_profile, split_link, preview_link, save_link, copy_link_text, read_later_link, image, search_image, search_selection, emoji)",
+   "scope": "profile",
+   "page": "pages/right-click-menus.html",
+   "title": "Trim the right-click menus",
+   "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "helium.helm.look.corner_radius",
    "type": "integer",
    "default": "-1",
