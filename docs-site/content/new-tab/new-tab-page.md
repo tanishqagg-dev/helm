@@ -5,6 +5,7 @@ synonyms: new tab, ntp, start page, home page, speed dial, blank tab, google sty
 origin: helm
 status: shipped
 path: helm://newtab
+path: helm://settings/newTabPage
 menu: New tab page > Customise (bottom right)
 default: Helm's search page, with your most visited sites, following the window's light or dark look
 helm: Helm draws its own new tab page, in the shape of google.com. There's no AI on it.
@@ -17,6 +18,7 @@ source: patches/helm/ntp/ntp-council-track2.patch
 source: patches/helm/ntp/ntp-owns-focus.patch
 pref: helium.helm.ntp.settings | dictionary | {} | The Customise panel's choices: background, layout, shortcuts, rows, names, logo, sections, dim and blur
 source: patches/helm/look/experience-preset-format.patch
+source: patches/helm/settings/new-tab-page-options.patch
 ---
 
 Helm's new tab page is a search page: the Helm mark, one search box, and a row of shortcuts to sites. It follows the window's light or dark look. The **Customise** button in the bottom right changes everything on it.
@@ -42,7 +44,8 @@ The page slides aside while the panel is open, so you can still see the search b
 
 ## Good to know
 
-- **Settings** > **New tab page** has a link that opens this panel, and the **Moving glow** switch.
+- **Settings** > **New tab page** has the same options (all but the photo and your own shortcuts), the **Moving glow** switch, and a link that opens this panel. Changes there show on open new tab pages straight away.
+- **Reset the new tab page** in Settings puts the options back to Helm's, with **Undo** for 10 seconds. Your shortcuts and photo stay.
 - When a new tab page opens, the cursor is in its search box, not the address bar. Press <kbd>⌘L</kbd> to jump to the address bar, or <kbd>/</kbd> to come back to the box.
 - The box has a steady ring in your accent colour. With **Ink**, it uses the macOS focus colour.
 - Light or dark follows **Mode** in **Settings** > **Look**, not a setting on this page. See [[light-and-dark]].

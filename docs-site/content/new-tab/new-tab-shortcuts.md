@@ -5,6 +5,7 @@ synonyms: bookmarks on new tab, favourites folder on new tab, start page from bo
 origin: helm
 status: shipped
 path: helm://newtab
+path: helm://settings/newTabPage
 menu: New tab page > Customise > Shortcuts
 default: Most visited, 1 row, names shown
 related: new-tab-page, new-tab-layout
@@ -13,6 +14,7 @@ source: webui/pages/newtab.js
 source: webui/pages/newtab.html
 source: patches/helm/ntp/ntp-council-track2.patch
 source: patches/helm/ntp/start-page-from-a-bookmarks-folder.patch
+source: patches/helm/settings/new-tab-page-options.patch
 ---
 
 The row of site tiles under the search box. It shows your most visited sites, a list you make yourself, a bookmarks folder, or nothing.
@@ -42,6 +44,13 @@ The tiles are the folder's sites, in the folder's order. To change them, edit th
 ## Hide a most visited site
 
 With **Most visited**, the **⋯** button has **Don't show on this page**. The notice that follows has **Undo** and **Show all**.
+
+## Or in Settings
+
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **New tab page** in the sidebar.
+2. Next to **Shortcuts**, pick **Most visited**, **Mine**, **Bookmarks** or **Hidden**, and set **Rows of shortcuts** to **1** or **2**. Under **Show**, tick or untick **Shortcut names**.
+
+Choosing the bookmarks folder and editing your own shortcuts happen on the page itself: the link at the bottom of Settings opens its **Customise** panel.
 
 ## Good to know
 

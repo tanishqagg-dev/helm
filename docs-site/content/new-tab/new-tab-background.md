@@ -5,6 +5,7 @@ synonyms: new tab wallpaper, new tab colour, background image, aurora, glow back
 origin: helm
 status: shipped
 path: helm://newtab
+path: helm://settings/newTabPage
 menu: New tab page > Customise > Background
 default: Automatic: Aurora in dark mode, Paper in light mode
 related: new-tab-page, light-and-dark, accent-colour
@@ -17,6 +18,7 @@ source: patches/helm/ntp/ntp-council-track2.patch
 source: patches/helm/ntp/ntp-council-round2.patch
 pref: helium.helm.look.ntp_glow | boolean | true | false stops the glow and makes Automatic use Plain
 source: patches/helm/settings/one-page-per-topic.patch
+source: patches/helm/settings/new-tab-page-options.patch
 ---
 
 The new tab page has five backgrounds: **Automatic**, **Plain**, **Aurora** (the moving Helm glow), **Paper** (a warm light page) and **Your photo**.
@@ -26,6 +28,11 @@ The new tab page has five backgrounds: **Automatic**, **Plain**, **Aurora** (the
 1. Open the new tab page and click **Customise** in the bottom right.
 2. Under **Background**, click **Automatic**, **Plain**, **Aurora**, **Paper** or **Your photo**.
 3. For **Your photo**, pick a picture from your Mac. Then set **Dim** (0 to 60%) and blur (**No blur**, **Soft** or **Strong**) so the page stays readable. **Change photo** and **Remove** show while your photo is the background.
+
+## Or in Settings
+
+1. Press <kbd>⌘,</kbd> to open **Settings**, then click **New tab page** in the sidebar.
+2. Next to **Background**, pick **Automatic**, **Plain**, **Paper** or **Aurora**. A photo background is only in the page's own **Customise** panel.
 
 ## Good to know
 
