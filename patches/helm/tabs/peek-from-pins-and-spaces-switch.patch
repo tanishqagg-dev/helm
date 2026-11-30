@@ -1,0 +1,513 @@
+--- a/chrome/browser/ui/tabs/helium_pins_util.h
++++ b/chrome/browser/ui/tabs/helium_pins_util.h
+@@ -9,6 +9,7 @@
+ #include <vector>
+ 
+ #include "components/tabs/public/tab_interface.h"
++#include "ui/gfx/geometry/rect.h"
+ 
+ class BrowserWindowInterface;
+ class GURL;
+@@ -66,6 +67,21 @@
+ // another app.
+ bool IsOutsidePin(tabs::TabInterface* tab, const GURL& url);
+ 
++// Helm (UI council track 6, G8, Arc's peek): whether the profile showing
++// `contents` opens other sites from its pins in Preview Link
++// (helium.helm.tabs.peek_offsite, which the Arc preset turns on). Then a page
++// on the pin's own site stays in the pin, and another site opens in a
++// preview window instead of a new tab.
++bool PeeksOffSiteFromPins(content::WebContents* contents);
++
++// Whether url is a web page, or the source view of one, on another site
++// (registrable domain) than the pinned URL of the persistent pin tab.
++bool IsOffSiteFromPin(tabs::TabInterface* tab, const GURL& url);
++
++// Preview Link's window for a link from tab: 80% of tab's window, centred
++// over it. Empty when tab isn't in a window.
++gfx::Rect PeekBounds(tabs::TabInterface* tab);
++
+ // Handles the user closing tab_handles in browser: persistent pins and
+ // their split partners are hibernated instead. When the active tab goes away,
+ // a loaded tab takes its place. If none is left, hibernating the last loaded
+--- a/chrome/browser/ui/tabs/helium_pins_util.cc
++++ b/chrome/browser/ui/tabs/helium_pins_util.cc
+@@ -41,6 +41,8 @@
+ #include "content/public/common/url_constants.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
++#include "chrome/browser/ui/browser_window.h"
++#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+ 
+ namespace helium_pins {
+ 
+@@ -328,6 +330,39 @@
+               .IsSameOriginWith(page_url);
+ }
+ 
++bool PeeksOffSiteFromPins(content::WebContents* contents) {
++  Profile* profile =
++      contents ? Profile::FromBrowserContext(contents->GetBrowserContext())
++               : nullptr;
++  const PrefService::Preference* pref =
++      profile ? profile->GetPrefs()->FindPreference(
++                    "helium.helm.tabs.peek_offsite")
++              : nullptr;
++  return pref && pref->GetValue()->GetIfBool().value_or(false);
++}
++
++bool IsOffSiteFromPin(tabs::TabInterface* tab, const GURL& url) {
++  HeliumPinsTabController* const controller = GetPersistentPinController(tab);
++  const GURL page_url = GetPageUrl(url);
++  return controller && controller->pinned_url().is_valid() &&
++         page_url.SchemeIsHTTPOrHTTPS() &&
++         !net::registry_controlled_domains::SameDomainOrHost(
++             GetPageUrl(controller->pinned_url()), page_url,
++             net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
++}
++
++gfx::Rect PeekBounds(tabs::TabInterface* tab) {
++  BrowserWindowInterface* browser =
++      tab ? tab->GetBrowserWindowInterface() : nullptr;
++  if (!browser || !browser->GetWindow()) {
++    return gfx::Rect();
++  }
++  gfx::Rect bounds = browser->GetWindow()->GetBounds();
++  bounds.ClampToCenteredSize(
++      gfx::Size(bounds.width() * 4 / 5, bounds.height() * 4 / 5));
++  return bounds;
++}
++
+ std::vector<tabs::TabHandle> HandleUserClosingTabs(
+     BrowserWindowInterface* browser,
+     std::vector<tabs::TabHandle> tab_handles) {
+--- a/chrome/browser/ui/tabs/helium_pins_navigation_throttle.cc
++++ b/chrome/browser/ui/tabs/helium_pins_navigation_throttle.cc
+@@ -10,6 +10,9 @@
+ #include "base/functional/bind.h"
+ #include "base/location.h"
+ #include "base/task/sequenced_task_runner.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/navigator/browser_navigator.h"
++#include "chrome/browser/ui/navigator/browser_navigator_params.h"
+ #include "chrome/browser/ui/tabs/helium_pins_tab_controller.h"
+ #include "chrome/browser/ui/tabs/helium_pins_util.h"
+ #include "components/tabs/public/tab_interface.h"
+@@ -20,6 +23,10 @@
+ #include "content/public/browser/reload_type.h"
+ #include "content/public/browser/restore_type.h"
+ #include "content/public/browser/web_contents.h"
++#include "content/public/common/referrer.h"
++#include "third_party/blink/public/mojom/loader/referrer.mojom.h"
++#include "ui/base/page_transition_types.h"
++#include "ui/gfx/geometry/rect.h"
+ #include "ui/base/window_open_disposition.h"
+ #include "url/gurl.h"
+ 
+@@ -133,6 +140,29 @@
+     return PROCEED;
+   }
+ 
++  // Helm (track 6, G8): with Arc's peek on, the pin's own site stays in it
++  // and another site opens in Preview Link.
++  if (PeeksOffSiteFromPins(handle.GetWebContents())) {
++    if (!IsOffSiteFromPin(&controller->tab(), handle.GetURL())) {
++      return PROCEED;
++    }
++    NavigateParams peek(
++        Profile::FromBrowserContext(handle.GetWebContents()->GetBrowserContext()),
++        GetPinnableUrlForNavigation(handle), ui::PAGE_TRANSITION_LINK);
++    peek.disposition = WindowOpenDisposition::kNewPopup;
++    peek.initiator_origin = handle.GetInitiatorOrigin();
++    peek.referrer = content::Referrer(handle.GetReferrer());
++    peek.source_contents = handle.GetWebContents();
++    if (const gfx::Rect bounds = PeekBounds(&controller->tab());
++        !bounds.IsEmpty()) {
++      peek.window_features.bounds = bounds;
++      peek.window_features.has_x = peek.window_features.has_y = true;
++      peek.window_features.has_width = peek.window_features.has_height = true;
++    }
++    Navigate(&peek);
++    return CANCEL_AND_IGNORE;
++  }
++
+   // Keep the request's referrer, initiator and user gesture, and the source
+   // view of view-source: URLs.
+   content::OpenURLParams params =
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -55,6 +55,7 @@
+ #include "chrome/browser/ui/views/frame/contents_web_view.h"
+ #include "chrome/browser/ui/views/status_bubble_views.h"
+ #include "chrome/browser/ui/web_applications/app_browser_controller.h"
++#include "chrome/browser/ui/tabs/helium_pins_util.h"
+ #include "chrome/browser/web_applications/web_app_provider.h"
+ #include "chrome/browser/web_applications/web_app_registrar.h"
+ #include "chrome/browser/web_applications/web_app_tab_helper.h"
+@@ -721,6 +722,24 @@
+     }
+   }
+ 
++  // Helm (UI council track 6, G8): with Arc's peek on, a link a pinned tab
++  // opens on another site goes to Preview Link instead of a foreground tab.
++  blink::mojom::WindowFeatures features = window_features;
++  if (source && user_gesture &&
++      disposition == WindowOpenDisposition::kNewForegroundTab &&
++      helium_pins::PeeksOffSiteFromPins(source)) {
++    tabs::TabInterface* pin = tabs::TabInterface::MaybeGetFromContents(source);
++    if (pin && helium_pins::IsOffSiteFromPin(pin, target_url)) {
++      disposition = WindowOpenDisposition::kNewPopup;
++      if (const gfx::Rect bounds = helium_pins::PeekBounds(pin);
++          !bounds.IsEmpty()) {
++        features.bounds = bounds;
++        features.has_x = features.has_y = true;
++        features.has_width = features.has_height = true;
++      }
++    }
++  }
++
+   FullscreenController* fullscreen_controller =
+       exclusive_access_manager_->fullscreen_controller();
+ #if BUILDFLAG(IS_MAC)
+@@ -769,7 +788,7 @@
+     // (crbug.com/40221919)
+     auto web_contents_creation_callback = base::BindOnce(
+         &chrome::AddWebContents, &*browser_, source, std::move(new_contents),
+-        target_url, disposition, window_features, window_action, user_gesture);
++        target_url, disposition, features, window_action, user_gesture);
+     fullscreen_controller->RunOrDeferUntilTransitionIsComplete(base::BindOnce(
+         base::IgnoreResult(std::move(web_contents_creation_callback))));
+     return nullptr;
+@@ -786,7 +805,7 @@
+   }
+ 
+   return chrome::AddWebContents(&*browser_, source, std::move(new_contents),
+-                                target_url, disposition, window_features,
++                                target_url, disposition, features,
+                                 window_action, user_gesture);
+ }
+ 
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -296,6 +296,9 @@
+   // When the archive's current interval began: a new or shorter one counts
+   // from then, so tabs already old aren't archived at once (rule 15).
+   registry->RegisterTimePref("helium.helm.tabs.archive_since", base::Time());
++  // Arc's peek (track 6, G8): links from pinned tabs to other sites open in
++  // Preview Link; the pin's own site stays in the pin.
++  registry->RegisterBooleanPref("helium.helm.tabs.peek_offsite", false);
+   // Settings reopens at the pane you last used (AST4).
+   registry->RegisterStringPref("helium.helm.settings.last_pane", "");
+   // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -306,7 +306,8 @@
+   }
+   for (const char* key :
+        {"helium.helm.look.accent_from_page", "helium.helm.look.tab_bar_bottom",
+-        "helium.helm.bookmarks.icons_only", "helium.helm.spaces.enabled"}) {
++        "helium.helm.bookmarks.icons_only", "helium.helm.spaces.enabled",
++        "helium.helm.tabs.peek_offsite"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kBoolean;
+   }
+   for (const char* key :
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -138,7 +138,7 @@
+     'tab_scroll_buttons.pinned_to_tabstrip',
+     'browser.hovercard.image_previews_enabled',
+     'browser.hovercard.memory_usage_enabled', 'helium.helm.features.auto_pip',
+-    'helium.helm.spaces.enabled',
++    'helium.helm.spaces.enabled', 'helium.helm.tabs.peek_offsite',
+   ],
+   toolbar: [
+     'helium.helm.look.address_display', 'helium.helm.look.address_ring',
+@@ -248,6 +248,51 @@
+       value;
+ }
+ 
++// UI council track 4 (helm/design/council.nosync/track4-consensus.md): a
++// style sets these prefs in one step. Each stays editable; once one differs,
++// the Style row says "(modified)". Apple native also turns the new tab page's
++// Automatic background into Plain (newtab.js reads the style).
++export const STYLES: Array<{name: string, about: string,
++                            values: Record<string, number|boolean>}> = [
++  {
++    name: 'Helm',
++    about: 'Helm\'s own colour, motion and icons',
++    values: {
++      'helium.helm.look.material': 0,
++      'helium.browser.native_frame_materials': false,
++      'helium.helm.look.accent': 0,
++      'helium.helm.look.icons': 0,
++      'helium.helm.look.density': 1,
++      'helium.helm.look.motion_character': 1,
++      'helium.helm.look.share_button': false,
++      'helium.helm.look.mac_menus': false,
++      'helium.helm.look.ui_size': 100,
++      'helium.helm.look.title_lines': 1,
++      'helium.helm.look.address_ring': 0,
++      'helium.helm.look.effects': 0x7F,
++    },
++  },
++  {
++    name: 'Apple native',
++    about: 'The system material, accent, symbols, sizes and menu wording',
++    values: {
++      'helium.helm.look.material': 3,
++      'helium.browser.native_frame_materials': true,
++      'helium.helm.look.accent': 1,
++      'helium.helm.look.icons': 1,
++      'helium.helm.look.density': 3,
++      'helium.helm.look.motion_character': 3,
++      'helium.helm.look.share_button': true,
++      'helium.helm.look.mac_menus': true,
++      'helium.helm.look.ui_size': 100,
++      'helium.helm.look.title_lines': 1,
++      // The system focus colour with no settle, and no press flash.
++      'helium.helm.look.address_ring': 2,
++      'helium.helm.look.effects': 0x73,
++    },
++  },
++];
++
+ // UI council track 6: "Work like…". Each makes Helm work like a browser
+ // (helm/design/council.nosync/track6-spec.md, merged by majority), then
+ // look like it. Light, dark or automatic stays yours (track 3), and so does
+@@ -371,6 +416,7 @@
+     'helium.helm.look.favourites': 0, 'helium.helm.look.close_buttons': 0,
+     'helium.helm.look.title_lines': 1,
+     'helium.browser.mru_tab_cycling': true,
++    'helium.helm.tabs.peek_offsite': true,
+     'helium.helm.look.address_display': 0, 'helium.helm.look.address_ring': 1,
+     'helium.helm.look.toolbar_order': [],
+     'helium.browser.show_back_button': true,
+@@ -489,6 +535,22 @@
+       'Point at the window\'s edge to show the sidebar.',
+       '⌘T opens a page with only a search field.',
+       'Nothing moves on screen.',
++    ],
++  }),
++  // Track 4, N2 (kept a preset in track 5): the Mac's look on whatever
++  // layout you use. Not a browser, so it changes no behaviour.
++  builtin('apple', 'Apple native', {
++    'helium.helm.look.style': 1,
++    'helium.helm.look.tint': 0,
++    'helium.helm.look.glass_style': 0, 'helium.helm.look.glass_tint': 0,
++    ...STYLES[1].values,
++  }, {
++    about: 'The Mac\'s material, accent, symbols and menu wording',
++    lines: [
++      'Liquid Glass (System material before macOS 26), your Mac\'s accent ' +
++          'colour and SF Symbols.',
++      'Mac menu wording and a Share button.',
++      'Your layout, tabs and shortcuts stay as they are.',
+     ],
+   }),
+ ];
+@@ -554,50 +616,6 @@
+    note: 'Helm\'s menu stays in the menu bar and on right-click'},
+ ];
+ 
+-// UI council track 4 (helm/design/council.nosync/track4-consensus.md): a
+-// style sets these prefs in one step. Each stays editable; once one differs,
+-// the Style row says "(modified)". Apple native also turns the new tab page's
+-// Automatic background into Plain (newtab.js reads the style).
+-export const STYLES: Array<{name: string, about: string,
+-                            values: Record<string, number|boolean>}> = [
+-  {
+-    name: 'Helm',
+-    about: 'Helm\'s own colour, motion and icons',
+-    values: {
+-      'helium.helm.look.material': 0,
+-      'helium.browser.native_frame_materials': false,
+-      'helium.helm.look.accent': 0,
+-      'helium.helm.look.icons': 0,
+-      'helium.helm.look.density': 1,
+-      'helium.helm.look.motion_character': 1,
+-      'helium.helm.look.share_button': false,
+-      'helium.helm.look.mac_menus': false,
+-      'helium.helm.look.ui_size': 100,
+-      'helium.helm.look.title_lines': 1,
+-      'helium.helm.look.address_ring': 0,
+-      'helium.helm.look.effects': 0x7F,
+-    },
+-  },
+-  {
+-    name: 'Apple native',
+-    about: 'The system material, accent, symbols, sizes and menu wording',
+-    values: {
+-      'helium.helm.look.material': 3,
+-      'helium.browser.native_frame_materials': true,
+-      'helium.helm.look.accent': 1,
+-      'helium.helm.look.icons': 1,
+-      'helium.helm.look.density': 3,
+-      'helium.helm.look.motion_character': 3,
+-      'helium.helm.look.share_button': true,
+-      'helium.helm.look.mac_menus': true,
+-      'helium.helm.look.ui_size': 100,
+-      'helium.helm.look.title_lines': 1,
+-      // The system focus colour with no settle, and no press flash.
+-      'helium.helm.look.address_ring': 2,
+-      'helium.helm.look.effects': 0x73,
+-    },
+-  },
+-];
+ 
+ // The UI council's settings (helm/design/council.nosync/round1-consensus.md):
+ // one segmented row each, read by views.
+@@ -924,8 +942,9 @@
+   // Your own shortcuts, while the Keyboard group is left out for them.
+   protected keyboardNote_(): string {
+     const own = this.presetState_['helium.browser.custom_accelerators'];
++    const keyboard = this.findPreset_(this.pendingPreset_)?.groups.keyboard;
+     if (!isOwnKeys(own) || this.pendingGroups_.includes('keyboard') ||
+-        !this.findPreset_(this.pendingPreset_)?.groups.keyboard) {
++        !keyboard || !('helium.browser.custom_accelerators' in keyboard)) {
+       return '';
+     }
+     const count = Object.keys(own as object).length;
+@@ -1016,7 +1035,8 @@
+     this.tryBefore_ = this.snapshot_(Object.keys(presetValues(preset)));
+     // Your own shortcuts aren't replaced unless you tick Keyboard (rule 7).
+     const ownKeys =
+-        isOwnKeys(this.presetState_['helium.browser.custom_accelerators']);
++        isOwnKeys(this.presetState_['helium.browser.custom_accelerators']) &&
++        'helium.browser.custom_accelerators' in (preset.groups.keyboard || {});
+     this.pendingGroups_ = PRESET_GROUPS.map(g => g.id).filter(
+         g => this.changesIn_(preset, g) > 0 && !(g === 'keyboard' && ownKeys));
+     this.set_(PRESET_TRIAL_PREF, {id, before: this.tryBefore_});
+@@ -1446,40 +1466,10 @@
+       }
+     }
+   }
+-
+-  protected styles_ = STYLES;
+ 
+   protected currentStyle_(): number {
+     const style = Number(this.styleValues_[STYLE_PREF] ?? 0);
+     return STYLES[style] ? style : 0;
+-  }
+-
+-  protected isStyle_(index: number): boolean {
+-    return this.currentStyle_() === index;
+-  }
+-
+-  protected styleModified_(): boolean {
+-    const values = STYLES[this.currentStyle_()].values;
+-    return Object.entries(values).some(
+-        ([key, value]) => key in this.styleValues_ &&
+-            this.styleValues_[key] !== value);
+-  }
+-
+-  protected styleNote_(): string {
+-    const style = STYLES[this.currentStyle_()];
+-    return this.styleModified_() ? `${style.name} (modified)` : style.about;
+-  }
+-
+-  protected onStyleClick_(e: Event) {
+-    const index = Number((e.currentTarget as HTMLElement).dataset['value']);
+-    const style = STYLES[index];
+-    if (!style) {
+-      return;
+-    }
+-    this.set_(STYLE_PREF, index);
+-    for (const [key, value] of Object.entries(style.values)) {
+-      this.set_(key, value);
+-    }
+   }
+ 
+   protected lookRows_: LookRow[] = [
+@@ -2021,6 +2011,12 @@
+     {pref: 'helium.helm.look.accent_from_page', group: 'look.colour',
+      label: 'Colour from the page',
+      sub: 'The accent follows the site you\'re on'},
++    {pref: 'helium.helm.spaces.enabled', group: 'sidebar.layout',
++     label: 'Spaces',
++     sub: 'Your folders become spaces, each with its own tabs, and one ' +
++         'shows at a time. Switch with the dots at the foot of the ' +
++         'sidebar, a two-finger swipe or ⌃1 to ⌃9',
++     when: v => v['helium.browser.layout'] === 2},
+     {pref: 'helium.helm.look.compact', group: 'sidebar.layout',
+      label: 'Toolbar in the sidebar',
+      sub: 'The address field and buttons sit at the top of the sidebar, ' +
+@@ -2042,6 +2038,10 @@
+      label: 'Pin new tab groups'},
+     {pref: 'browser.split_view_drag_and_drop_enabled',
+      group: 'sidebar.behaviour', label: 'Drag a tab to a page\'s edge to split'},
++    {pref: 'helium.helm.tabs.peek_offsite', group: 'sidebar.behaviour',
++     label: 'Preview other sites from pinned tabs',
++     sub: 'A link to another site opens in Preview Link; the pinned ' +
++         'site\'s own pages stay in its tab'},
+     {pref: 'vertical_tabs.expand_on_hover', group: 'sidebar.showing',
+      label: 'Peek at the sidebar from the edge',
+      sub: 'When the sidebar is hidden, rest the pointer at the window\'s ' +
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
+@@ -32,6 +32,13 @@
+              std::to_underlying(HeliumLayoutType::kVertical);
+ }
+ 
++// Spaces (UI council track 6, G1): tab groups are spaces then.
++bool HelmSpacesOn(const PrefService* prefs) {
++  const PrefService::Preference* pref =
++      prefs ? prefs->FindPreference("helium.helm.spaces.enabled") : nullptr;
++  return pref && pref->GetValue()->GetIfBool().value_or(false);
++}
++
+ bool ShouldUseCopyPageUrlLabel(const PrefService* prefs) {
+   return prefs && prefs->GetBoolean(prefs::kCopyPageUrlShortcut);
+ }
+@@ -185,16 +192,20 @@
+       return Label(IDS_SHORTCUT_COMMAND_MOVE_TAB_NEXT);
+     case IDC_MOVE_TAB_PREVIOUS:
+       return Label(IDS_SHORTCUT_COMMAND_MOVE_TAB_PREVIOUS);
++    // Helm: tab groups are folders, or spaces while Spaces is on.
+     case IDC_ADD_NEW_TAB_TO_GROUP:
+-      return Label(IDS_TAB_GROUP_HEADER_CXMENU_NEW_TAB_IN_GROUP);
++      return HelmLabel(HelmSpacesOn(prefs) ? u"New tab in this space"
++                                           : u"New tab in this folder");
+     case IDC_CREATE_NEW_TAB_GROUP:
+-      return Label(IDS_NEW_TAB_GROUP);
++      return HelmLabel(HelmSpacesOn(prefs) ? u"New space" : u"New folder");
+     case IDC_FOCUS_NEXT_TAB_GROUP:
+-      return Label(IDS_SHORTCUT_COMMAND_FOCUS_NEXT_TAB_GROUP);
++      return HelmLabel(HelmSpacesOn(prefs) ? u"Next space" : u"Next folder");
+     case IDC_FOCUS_PREV_TAB_GROUP:
+-      return Label(IDS_SHORTCUT_COMMAND_FOCUS_PREVIOUS_TAB_GROUP);
++      return HelmLabel(HelmSpacesOn(prefs) ? u"Previous space"
++                                           : u"Previous folder");
+     case IDC_CLOSE_TAB_GROUP:
+-      return Label(IDS_SHORTCUT_COMMAND_CLOSE_TAB_GROUP);
++      return HelmLabel(HelmSpacesOn(prefs) ? u"Close space"
++                                           : u"Close folder");
+     case IDC_TAB_SEARCH:
+       return Label(IDS_TAB_SEARCH_MENU);
+     case IDC_BOOKMARK_THIS_TAB:
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -1698,6 +1698,12 @@
+                                     TabGroupShortcut::kCloseTabGroup);
+       break;
+     case IDC_CREATE_NEW_TAB_GROUP:
++      // Helm: in Spaces, Chromium's version would leave focus mode; a new
++      // group is a new space.
++      if (HelmSpacesOn(browser_)) {
++        HelmSpaceCommand(browser_, IDC_HELM_NEW_SPACE);
++        break;
++      }
+       CreateNewTabGroup(browser_);
+       base::UmaHistogramEnumeration("TabGroups.Shortcuts",
+                                     TabGroupShortcut::kCreateNewTabGroup);
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.cc
+@@ -125,6 +125,9 @@
+   // Keyboard writes whole shortcut sets and imports to the pref directly.
+   pref_change_registrar_.Add("helium.helm.look.preset_commands",
+                              on_label_pref_changed);
++  // Tab group commands say "folder", or "space" while Spaces is on.
++  pref_change_registrar_.Add("helium.helm.spaces.enabled",
++                             on_label_pref_changed);
+   pref_change_registrar_.Add(
+       prefs::kCustomAccelerators,
+       base::BindRepeating(&BrowserShortcutService::OnAcceleratorsPrefChanged,
