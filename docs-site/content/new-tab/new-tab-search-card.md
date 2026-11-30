@@ -34,5 +34,6 @@ The selected row fills with your accent colour. Rows that go to a tab you have o
 
 ## Good to know
 
+- The same `>`, `@` and `?` prefixes work here as in the command bar. See [[command-bar]].
 - Incognito windows and app windows always open an ordinary new tab.
 - The card is the [[command-bar]] in its new tab form, so Helm's actions show up in it too.

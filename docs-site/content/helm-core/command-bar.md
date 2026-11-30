@@ -1,7 +1,7 @@
 ---
 title: Command bar
 kind: feature
-synonyms: command palette, cmd e, ⌘E, quick actions, search open tabs, find a tab, switch tab by name, spotlight for tabs, raycast, arc command bar, launcher, helm bar, run a command
+synonyms: search only actions, search only tabs, command bar prefix, command palette, cmd e, ⌘E, quick actions, search open tabs, find a tab, switch tab by name, spotlight for tabs, raycast, arc command bar, launcher, helm bar, run a command
 origin: helm
 status: shipped
 menu: Settings > Toolbar & address > Command bar and new tabs > Command bar
@@ -16,6 +16,7 @@ source: webui/pages/command.html
 source: patches/helm/core/free-cmd-e-cmd-j.patch
 source: patches/helm/keyboard/every-command-sets-import.patch
 source: patches/helm/search/site-search-aliases.patch
+source: patches/helm/command/sources-and-group-by-site.patch
 ---
 
 Press ⌘E in any Helm window to open the command bar near the top of the window. One box opens addresses, searches the web, finds your tabs and runs Helm's actions.
@@ -30,8 +31,20 @@ Press ⌘E in any Helm window to open the command bar near the top of the window
 ## What's in it
 
 - **Go**: what you typed, read the way the address bar reads it. An address opens; anything else searches with your default search engine.
-- **Tabs**: the tabs in this window that match. <kbd>⏎</kbd> switches to the tab.
+- **Tabs**: the tabs in this window that match. <kbd>⏎</kbd> switches to the tab. A tab whose title or site is exactly what you typed comes first, above **Go**.
 - **Actions**: Helm's actions and Chromium's commands. With nothing typed, the bar lists **Suggested** actions.
+
+### Search one source
+
+Start what you type with a symbol to search one kind of thing:
+
+| Start with | Shows |
+|---|---|
+| `>` | Actions only |
+| `@` | Your open tabs only |
+| `?` | A web search for the rest, even if it looks like an address (`?example.com` searches for it) |
+
+The line under the field says which one is on, such as "Actions only · delete > for everything".
 
 ### Helm's actions
 
@@ -41,6 +54,7 @@ Press ⌘E in any Helm window to open the command bar near the top of the window
 | **Hide an item on this page** | Opens uBlock Origin's picker. What you pick stays hidden. See [[hide-distractions]]. |
 | **Remove an item until reload** | Opens uBlock Origin's zapper. Removed items come back when you reload. |
 | **Agent panel** | Opens the [[agent-panel]] (<kbd>⌘J</kbd>). |
+| **Group tabs by site** | Puts loose tabs into a folder per site. See [[group-tabs-by-site]]. |
 | **Tabs on top** or **Vertical tabs** | Switches the layout. See [[browser-layouts]]. |
 | **Compact sidebar** or **Normal sidebar** | Only with vertical tabs. See [[compact-sidebar]]. |
 | **Make Helm yours** | Opens **Look** in Settings. See [[customize-helm]]. |
