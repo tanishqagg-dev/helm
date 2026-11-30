@@ -1,0 +1,386 @@
+--- a/chrome/browser/ui/tabs/tab_menu_model.cc
++++ b/chrome/browser/ui/tabs/tab_menu_model.cc
+@@ -310,6 +310,65 @@
+ // Native right-click tab context menus on macOS use Title Case (`_MAC` string
+ // variants) to follow Apple Human Interface Guidelines (HIG), while other
+ // platforms use sentence case.
++namespace {
++
++// Helm (UI council track 3, SO4): tab menu items hidden in Settings by name
++// (helium.helm.menus.tab_hidden). Close tab can't be hidden.
++std::vector<int> HelmTabMenuCommands(std::string_view key) {
++  static constexpr struct {
++    std::string_view key;
++    int commands[3];
++  } kItems[] = {
++      {"new_tab", {TabStripModel::CommandNewTabToRight}},
++      {"reload", {TabStripModel::CommandReload}},
++      {"duplicate", {TabStripModel::CommandDuplicate}},
++      {"pin", {TabStripModel::CommandTogglePinned}},
++      {"mute",
++       {TabStripModel::CommandToggleSiteMuted,
++        TabStripModel::CommandToggleTabMuted}},
++      {"folders",
++       {TabStripModel::CommandAddToNewGroup,
++        TabStripModel::CommandAddToExistingGroup,
++        TabStripModel::CommandRemoveFromGroup}},
++      {"split",
++       {TabStripModel::CommandAddToSplit,
++        TabStripModel::CommandSwapWithActiveSplit,
++        TabStripModel::CommandArrangeSplit}},
++      {"move_window",
++       {TabStripModel::CommandMoveToExistingWindow,
++        TabStripModel::CommandMoveTabsToNewWindow}},
++      {"copy_url", {TabStripModel::CommandCopyURL}},
++      {"read_later", {TabStripModel::CommandAddToReadLater}},
++      {"send", {TabStripModel::CommandSendTabToSelf}},
++      {"close_others",
++       {TabStripModel::CommandCloseOtherTabs,
++        TabStripModel::CommandCloseTabsToRight}},
++      {"discard", {TabStripModel::CommandDiscard}},
++      {"pinned_url",
++       {TabStripModel::CommandReturnToPinnedUrl,
++        TabStripModel::CommandUseCurrentUrlAsPinnedUrl}},
++  };
++  for (const auto& item : kItems) {
++    if (item.key == key) {
++      std::vector<int> commands;
++      for (int command : item.commands) {
++        commands.push_back(command);
++      }
++      // Unused slots are 0, which is CommandNewTabToRight: only its own
++      // entry lists it first.
++      if (key != "new_tab") {
++        std::erase(commands, TabStripModel::CommandNewTabToRight);
++      } else {
++        commands.resize(1);
++      }
++      return commands;
++    }
++  }
++  return {};
++}
++
++}  // namespace
++
+ void TabMenuModel::Build(int index) {
+   std::vector<int> indices;
+   if (tab_strip_->IsTabSelected(index)) {
+@@ -775,6 +834,35 @@
+                tab_strip_->IsContextMenuCommandEnabled(
+                    index,
+                    TabStripModel::CommandCloseTabsToRight));
++
++  // Helm (SO4): the items hidden in Settings, then stray separators.
++  base::flat_set<int> hidden;
++  if (Profile* profile = tab_strip_->profile()) {
++    for (const base::Value& key :
++         profile->GetPrefs()->GetList("helium.helm.menus.tab_hidden")) {
++      if (key.is_string()) {
++        for (int command : HelmTabMenuCommands(key.GetString())) {
++          hidden.insert(command);
++        }
++      }
++    }
++  }
++  if (!hidden.empty()) {
++    for (size_t i = GetItemCount(); i-- > 0;) {
++      if (GetTypeAt(i) != TYPE_SEPARATOR &&
++          hidden.contains(GetCommandIdAt(i))) {
++        RemoveItemAt(i);
++      }
++    }
++    for (size_t i = GetItemCount(); i-- > 0;) {
++      const bool doubled = i + 1 < GetItemCount() &&
++                           GetTypeAt(i + 1) == TYPE_SEPARATOR;
++      if (GetTypeAt(i) == TYPE_SEPARATOR &&
++          (i == 0 || i + 1 == GetItemCount() || doubled)) {
++        RemoveItemAt(i);
++      }
++    }
++  }
+ }
+ 
+ DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(TabMenuModel,
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -36,6 +36,7 @@
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/system/sys_info.h"
++#include "base/containers/flat_set.h"
+ #include "build/branding_buildflags.h"
+ #include "build/build_config.h"
+ #include "chrome/app/chrome_command_ids.h"
+@@ -1307,8 +1308,85 @@
+   return browser &&
+          (browser->GetType() == BrowserWindowInterface::TYPE_APP ||
+           browser->GetType() == BrowserWindowInterface::TYPE_APP_POPUP);
++}
++
++namespace {
++
++// Helm (UI council track 3, SO4): Settings > Keyboard & commands > Menus
++// hides page menu items by name (helium.helm.menus.page_hidden), so a
++// renumbered command doesn't hide the wrong one.
++std::vector<int> HelmPageMenuCommands(std::string_view key) {
++  static constexpr struct {
++    std::string_view key;
++    int commands[4];
++  } kItems[] = {
++      {"navigation", {IDC_BACK, IDC_FORWARD, IDC_RELOAD}},
++      {"save_page", {IDC_SAVE_PAGE}},
++      {"print", {IDC_PRINT}},
++      {"cast", {IDC_ROUTE_MEDIA}},
++      {"translate", {IDC_CONTENT_CONTEXT_TRANSLATE}},
++      {"qr_code", {IDC_CONTENT_CONTEXT_GENERATE_QR_CODE}},
++      {"send_to_devices", {IDC_SEND_TAB_TO_SELF}},
++      {"reading_mode", {IDC_CONTENT_CONTEXT_OPEN_IN_READING_MODE}},
++      {"view_source", {IDC_VIEW_SOURCE}},
++      {"inspect", {IDC_CONTENT_CONTEXT_INSPECTELEMENT}},
++      {"open_link_tab", {IDC_CONTENT_CONTEXT_OPENLINKNEWTAB}},
++      {"open_link_window", {IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW}},
++      {"open_link_private", {IDC_CONTENT_CONTEXT_OPENLINKOFFTHERECORD}},
++      {"open_link_profile", {IDC_CONTENT_CONTEXT_OPENLINKINPROFILE}},
++      {"split_link", {IDC_CONTENT_CONTEXT_OPENLINKSPLITVIEW}},
++      {"preview_link", {IDC_CONTENT_CONTEXT_HELM_PREVIEWLINK}},
++      {"save_link", {IDC_CONTENT_CONTEXT_SAVELINKAS}},
++      {"copy_link_text", {IDC_CONTENT_CONTEXT_COPYLINKTEXT}},
++      {"read_later_link", {IDC_CONTENT_CONTEXT_ADD_LINK_TO_READING_LIST}},
++      {"image",
++       {IDC_CONTENT_CONTEXT_OPENIMAGENEWTAB, IDC_CONTENT_CONTEXT_SAVEIMAGEAS,
++        IDC_CONTENT_CONTEXT_COPYIMAGELOCATION}},
++      {"search_image",
++       {IDC_CONTENT_CONTEXT_SEARCHWEBFORIMAGE,
++        IDC_CONTENT_CONTEXT_SEARCHLENSFORIMAGE,
++        IDC_CONTENT_CONTEXT_LENS_REGION_SEARCH}},
++      {"search_selection", {IDC_CONTENT_CONTEXT_SEARCHWEBFOR}},
++      {"emoji", {IDC_CONTENT_CONTEXT_EMOJI}},
++  };
++  for (const auto& item : kItems) {
++    if (item.key == key) {
++      std::vector<int> commands;
++      for (int command : item.commands) {
++        if (command) {
++          commands.push_back(command);
++        }
++      }
++      return commands;
++    }
++  }
++  return {};
+ }
+ 
++// Removes `hidden` items, then any separator left first, last or doubled.
++void HelmRemoveMenuItems(ui::SimpleMenuModel& model,
++                         const base::flat_set<int>& hidden) {
++  for (size_t i = model.GetItemCount(); i-- > 0;) {
++    if (model.GetTypeAt(i) != ui::MenuModel::TYPE_SEPARATOR &&
++        hidden.contains(model.GetCommandIdAt(i))) {
++      model.RemoveItemAt(i);
++    }
++  }
++  for (size_t i = model.GetItemCount(); i-- > 0;) {
++    const bool separator =
++        model.GetTypeAt(i) == ui::MenuModel::TYPE_SEPARATOR;
++    const bool edge = i == 0 || i + 1 == model.GetItemCount();
++    const bool doubled =
++        i + 1 < model.GetItemCount() &&
++        model.GetTypeAt(i + 1) == ui::MenuModel::TYPE_SEPARATOR;
++    if (separator && (edge || doubled)) {
++      model.RemoveItemAt(i);
++    }
++  }
++}
++
++}  // namespace
++
+ void RenderViewContextMenu::InitMenu() {
+   RenderViewContextMenuBase::InitMenu();
+ 
+@@ -1606,7 +1684,21 @@
+     if (!use_simplified_menu_for_text_selection &&
+         !took_simplified_page_items_path) {
+       AppendReadAnythingItem();
++    }
++  }
++
++  // Helm (SO4): the items hidden in Settings.
++  base::flat_set<int> hidden;
++  for (const base::Value& key :
++       GetProfile()->GetPrefs()->GetList("helium.helm.menus.page_hidden")) {
++    if (key.is_string()) {
++      for (int command : HelmPageMenuCommands(key.GetString())) {
++        hidden.insert(command);
++      }
+     }
++  }
++  if (!hidden.empty()) {
++    HelmRemoveMenuItems(menu_model_, hidden);
+   }
+ }
+ 
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -677,6 +677,52 @@
+   'helium.helm.look.sidebar_width_full', 'helium.helm.look.tab_min_width',
+   'helium.helm.look.tab_max_width', 'helium.browser.zen_mode',
+   'browser.show_home_button',
++];
++
++// SO4 (UI council track 3): menu items you can hide, by the names the
++// browser knows them by (tab_menu_model.cc, render_view_context_menu.cc).
++const TAB_MENU_PREF = 'helium.helm.menus.tab_hidden';
++const PAGE_MENU_PREF = 'helium.helm.menus.page_hidden';
++const TAB_MENU_ITEMS = [
++  {key: 'new_tab', label: 'New tab below'},
++  {key: 'reload', label: 'Reload'},
++  {key: 'duplicate', label: 'Duplicate'},
++  {key: 'pin', label: 'Pin or unpin'},
++  {key: 'mute', label: 'Mute site'},
++  {key: 'folders', label: 'Folders and spaces'},
++  {key: 'split', label: 'Split view'},
++  {key: 'move_window', label: 'Move to another window'},
++  {key: 'copy_url', label: 'Copy link'},
++  {key: 'read_later', label: 'Add to reading list'},
++  {key: 'send', label: 'Send to your devices'},
++  {key: 'close_others', label: 'Close other tabs, and tabs below'},
++  {key: 'discard', label: 'Free up memory'},
++  {key: 'pinned_url', label: 'Pinned tab address'},
++];
++const PAGE_MENU_ITEMS = [
++  {key: 'navigation', label: 'Back, forward and reload'},
++  {key: 'save_page', label: 'Save page as'},
++  {key: 'print', label: 'Print'},
++  {key: 'cast', label: 'Cast'},
++  {key: 'translate', label: 'Translate'},
++  {key: 'qr_code', label: 'QR code for this page'},
++  {key: 'send_to_devices', label: 'Send to your devices'},
++  {key: 'reading_mode', label: 'Open in reading mode'},
++  {key: 'view_source', label: 'View page source'},
++  {key: 'inspect', label: 'Inspect'},
++  {key: 'open_link_tab', label: 'Open link in new tab'},
++  {key: 'open_link_window', label: 'Open link in new window'},
++  {key: 'open_link_private', label: 'Open link in private window'},
++  {key: 'open_link_profile', label: 'Open link as another profile'},
++  {key: 'split_link', label: 'Open link in split view'},
++  {key: 'preview_link', label: 'Preview link'},
++  {key: 'save_link', label: 'Save link as'},
++  {key: 'copy_link_text', label: 'Copy link text'},
++  {key: 'read_later_link', label: 'Add link to reading list'},
++  {key: 'image', label: 'Image: open, save, copy address'},
++  {key: 'search_image', label: 'Search for an image'},
++  {key: 'search_selection', label: 'Search for the selection'},
++  {key: 'emoji', label: 'Emoji and symbols'},
+ ];
+ 
+ // The Home button's address, shown when it doesn't open the new tab page.
+@@ -723,6 +769,7 @@
+       section: {type: String, reflect: true},
+       siteFilters_: {type: Object},
+       homeUrl_: {type: String},
++      menusHidden_: {type: Object},
+       currentRoute_: {type: Object},
+       toolbarSheetOpen_: {type: Boolean},
+       coloursSheetOpen_: {type: Boolean},
+@@ -1871,6 +1918,10 @@
+   accessor section: LookSection = 'look';
+ 
+   // V16: {host: {grayscale, invert, contrast}}.
++  protected accessor menusHidden_: {tab: string[], page: string[]} =
++      {tab: [], page: []};
++  protected tabMenuItems_ = TAB_MENU_ITEMS;
++  protected pageMenuItems_ = PAGE_MENU_ITEMS;
+   protected accessor homeUrl_: string = '';
+   protected accessor siteFilters_: Record<string, Record<string, boolean>> =
+       {};
+@@ -1955,7 +2006,7 @@
+         return [
+           {title: 'Keyboard shortcuts', group: 'keyboard.keys',
+            before: 'shortcutsLink'},
+-          {title: 'Menus', group: 'keyboard.menus'},
++          {title: 'Menus', group: 'keyboard.menus', after: 'menuItems'},
+         ];
+       default:
+         return [
+@@ -2160,6 +2211,25 @@
+   protected widthOf_(pref: string): string {
+     const value = this.lookValues_[pref] || 0;
+     return value ? String(value) : '';
++  }
++
++  // SO4: ticked items show in their menu.
++  protected isMenuItemShown_(menu: string, key: string): boolean {
++    return !(menu === 'tab' ? this.menusHidden_.tab : this.menusHidden_.page)
++                .includes(key);
++  }
++
++  protected onMenuItemChange_(e: Event) {
++    const box = e.target as HTMLInputElement;
++    const tab = box.dataset['menu'] === 'tab';
++    const key = box.dataset['key'] || '';
++    const hidden =
++        (tab ? this.menusHidden_.tab : this.menusHidden_.page)
++            .filter(k => k !== key);
++    if (!box.checked) {
++      hidden.push(key);
++    }
++    this.set_(tab ? TAB_MENU_PREF : PAGE_MENU_PREF, hidden);
+   }
+ 
+   // The Home button's own list, while the toolbar shows it.
+@@ -2446,6 +2516,10 @@
+       }
+       this.presetState_ = presets;
+       this.homeUrl_ = prefs.getPref<string>(HOME_PAGE_PREF).value || '';
++      this.menusHidden_ = {
++        tab: prefs.getPref<string[]>(TAB_MENU_PREF).value || [],
++        page: prefs.getPref<string[]>(PAGE_MENU_PREF).value || [],
++      };
+       this.siteFilters_ =
+           (prefs.getPref(SITE_FILTERS_PREF).value || {}) as
+           Record<string, Record<string, boolean>>;
+@@ -2478,6 +2552,8 @@
+         ...presetKeys,
+         SITE_FILTERS_PREF,
+         HOME_PAGE_PREF,
++        TAB_MENU_PREF,
++        PAGE_MENU_PREF,
+       ]);
+       for (const key of keys) {
+         this.lookObservers_.push(prefs.addObserver(key, readLook));
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -291,6 +291,32 @@
+               @change="${this.onWidthChange_}">
+         </span>
+       </div>`}` : ''}
++
++  ${g.after === 'menuItems' ? html`
++    <div class="look-row column">
++      <div class="look-label">Tab menu<small>Untick what you never use. Close tab always stays.</small></div>
++      <div class="effects">
++        ${this.tabMenuItems_.map(item => html`
++          <label class="effect">
++            <input type="checkbox" data-menu="tab" data-key="${item.key}"
++                .checked="${this.isMenuItemShown_('tab', item.key)}"
++                @change="${this.onMenuItemChange_}">
++            <span>${item.label}</span>
++          </label>`)}
++      </div>
++    </div>
++    <div class="look-row column">
++      <div class="look-label"><span search-hint="context menu right click page link image">Page menu</span><small>On a page, a link, an image or selected text</small></div>
++      <div class="effects">
++        ${this.pageMenuItems_.map(item => html`
++          <label class="effect">
++            <input type="checkbox" data-menu="page" data-key="${item.key}"
++                .checked="${this.isMenuItemShown_('page', item.key)}"
++                @change="${this.onMenuItemChange_}">
++            <span>${item.label}</span>
++          </label>`)}
++      </div>
++    </div>` : ''}
+ 
+   ${g.after === 'homeUrl' && this.showsHomeUrl_() ? html`
+     <div class="look-row">
