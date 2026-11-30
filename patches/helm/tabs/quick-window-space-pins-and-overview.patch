@@ -1,0 +1,938 @@
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -328,6 +328,10 @@
+ #define IDC_HELM_SPACE_NEXT 40739
+ #define IDC_HELM_SPACE_PREVIOUS 40740
+ #define IDC_HELM_NEW_SPACE 40741
++// A quick window's page (UI council track 6, G3) moves into the main window.
++#define IDC_HELM_OPEN_IN_MAIN_WINDOW 40742
++// The tab overview (UI council track 6, G2): a grid of the window's tabs.
++#define IDC_HELM_TAB_OVERVIEW 40743
+ 
+ // Spell-check
+ #define IDC_SPELLCHECK_SUGGESTION_0     41000
+--- a/chrome/browser/app_controller_mac.mm
++++ b/chrome/browser/app_controller_mac.mm
+@@ -110,6 +110,9 @@
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/color_provider_browser_helper.h"
+ #include "chrome/browser/ui/webui/util/webui_util_desktop.h"
++#include "chrome/browser/ui/helm/helm_commands.h"
++#include "chrome/browser/ui/navigator/browser_navigator.h"
++#include "chrome/browser/ui/navigator/browser_navigator_params.h"
+ #include "chrome/browser/web_applications/web_app_helpers.h"
+ #include "chrome/common/channel_info.h"
+ #include "chrome/common/chrome_features.h"
+@@ -2677,6 +2680,27 @@
+     return;
+   }
+   [AppController.sharedController setLastProfile:profile];
++}
++
++// Helm (UI council track 6, G3, like Little Arc): a web page from another
++// app opens in a quick window of its own, centred over the main window.
++void OpenHelmQuickWindow(Profile* profile,
++                         BrowserWindowInterface* main,
++                         const GURL& url) {
++  NavigateParams nav(profile, url, ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
++  nav.disposition = WindowOpenDisposition::kNewPopup;
++  nav.window_action = NavigateParams::WindowAction::kShowWindow;
++  if (main->GetWindow()) {
++    gfx::Rect bounds = main->GetWindow()->GetBounds();
++    bounds.ClampToCenteredSize(gfx::Size(960, 680));
++    nav.window_features.bounds = bounds;
++    nav.window_features.has_x = nav.window_features.has_y = true;
++    nav.window_features.has_width = nav.window_features.has_height = true;
++  }
++  Navigate(&nav);
++  if (nav.browser) {
++    helm::MarkQuickWindow(nav.browser->GetSessionID().id());
++  }
+ }
+ 
+ void OpenStartupTabsInBrowserWithProfile(const StartupTabs& tabs,
+@@ -2688,6 +2712,30 @@
+     profile = ProfileManager::MaybeForceOffTheRecordMode(
+         profile->GetOriginalProfile());
+   }
++  // Helm: with quick windows on and Helm already open, web pages go to quick
++  // windows; anything else opens as usual.
++  if (!profile->IsOffTheRecord() &&
++      profile->GetPrefs()->GetBoolean("helium.helm.tabs.quick_window")) {
++    if (BrowserWindowInterface* main =
++            ProfileBrowserCollection::GetForProfile(profile)
++                ->FindTabbedBrowser()) {
++      StartupTabs rest;
++      for (const auto& tab : tabs) {
++        if (tab.url.SchemeIsHTTPOrHTTPS()) {
++          OpenHelmQuickWindow(profile, main, tab.url);
++        } else {
++          rest.push_back(tab);
++        }
++      }
++      if (rest.empty()) {
++        return;
++      }
++      if (rest.size() != tabs.size()) {
++        OpenStartupTabsInBrowserWithProfile(rest, profile);
++        return;
++      }
++    }
++  }
+   // Use FindTabbedBrowser() to ensure URLs open in a normal tabbed browser
+   // window, not in PWA/app windows which cannot accept new tabs.
+   BrowserWindowInterface* browser =
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -212,6 +212,8 @@
+ #if BUILDFLAG(ENABLE_DICE_SUPPORT)
+ #include "chrome/browser/signin/account_preview_data_service_factory.h"
+ #include "chrome/browser/ui/signin/signin_view_controller.h"
++#include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
++#include "chrome/browser/ui/browser_window/public/create_browser_window.h"
+ #endif  // BUILDFLAG(ENABLE_DICE_SUPPORT)
+ 
+ static_assert(BUILDFLAG(ENABLE_EXTENSIONS));
+@@ -901,8 +903,28 @@
+                            id - IDC_HELM_APPLY_PRESET_1)) {
+         chrome::ShowSettingsSubPage(
+             browser_, std::string(chrome::kAppearanceSubPage) + "#presets");
++      }
++      break;
++    case IDC_HELM_TAB_OVERVIEW:
++      // G2: the grid of tabs; without it (no handler yet), Tab search.
++      if (!helm::ShowTabOverview(browser_)) {
++        ExecuteCommand(IDC_TAB_SEARCH);
++      }
++      break;
++    case IDC_HELM_OPEN_IN_MAIN_WINDOW: {
++      // G3: the quick window's page joins the main window as a tab; the
++      // quick window closes with it.
++      BrowserWindowInterface* main =
++          ProfileBrowserCollection::GetForProfile(profile())
++              ->FindTabbedBrowser();
++      if (!main) {
++        main = CreateBrowserWindow(BrowserWindowCreateParams(profile(), true));
+       }
++      MoveTabsToExistingWindow(browser_, main,
++                               {browser_->GetTabStripModel()->active_index()});
++      main->GetWindow()->Show();
+       break;
++    }
+     case IDC_HELM_SPACE_1:
+     case IDC_HELM_SPACE_2:
+     case IDC_HELM_SPACE_3:
+@@ -2396,6 +2418,8 @@
+   command_updater_->UpdateCommandEnabled(IDC_TAB_SEARCH,
+                                          enable_tab_search_commands);
+   command_updater_->UpdateCommandEnabled(IDC_HELM_COMMAND_BAR,
++                                         enable_tab_search_commands);
++  command_updater_->UpdateCommandEnabled(IDC_HELM_TAB_OVERVIEW,
+                                          enable_tab_search_commands);
+   for (int command :
+        {IDC_HELM_RESET_SIDEBAR_WIDTH, IDC_HELM_SHARE,
+@@ -2408,6 +2432,12 @@
+     command_updater_->UpdateCommandEnabled(command,
+                                            enable_tab_search_commands);
+   }
++  // Open in Main Window: popups a site or another app opened, not Helm's
++  // own trusted ones (Settings).
++  command_updater_->UpdateCommandEnabled(
++      IDC_HELM_OPEN_IN_MAIN_WINDOW,
++      browser_->GetType() == BrowserWindowInterface::Type::TYPE_POPUP &&
++          !WindowFeatureController::From(browser_)->IsTrustedSource());
+   // Spaces' commands only while Spaces is on, so ⌃1 and the rest reach the
+   // page otherwise.
+   for (int command = IDC_HELM_SPACE_1; command <= IDC_HELM_NEW_SPACE;
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
+@@ -366,6 +366,10 @@
+       return HelmLabel(u"Previous space");
+     case IDC_HELM_NEW_SPACE:
+       return HelmLabel(u"New space");
++    case IDC_HELM_OPEN_IN_MAIN_WINDOW:
++      return HelmLabel(u"Open in main window");
++    case IDC_HELM_TAB_OVERVIEW:
++      return HelmLabel(u"Show all tabs");
+     case IDC_HELM_APPLY_PRESET_1:
+     case IDC_HELM_APPLY_PRESET_2:
+     case IDC_HELM_APPLY_PRESET_3:
+@@ -435,7 +439,8 @@
+         IDC_HELM_SPACE_3, IDC_HELM_SPACE_4, IDC_HELM_SPACE_5,
+         IDC_HELM_SPACE_6, IDC_HELM_SPACE_7, IDC_HELM_SPACE_8,
+         IDC_HELM_SPACE_9, IDC_HELM_SPACE_NEXT, IDC_HELM_SPACE_PREVIOUS,
+-        IDC_HELM_NEW_SPACE}) {
++        IDC_HELM_NEW_SPACE, IDC_HELM_OPEN_IN_MAIN_WINDOW,
++        IDC_HELM_TAB_OVERVIEW}) {
+     commands.push_back(command_id);
+   }
+   return commands;
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -140,6 +140,10 @@
+               Item(IDS_OPEN_LOCATION_MAC)
+                   .command_id(IDC_FOCUS_LOCATION)
+                   .remove_if(is_pwa),
++              // Helm: titled below.
++              Item(IDS_OPEN_LOCATION_MAC)
++                  .command_id(IDC_HELM_OPEN_IN_MAIN_WINDOW)
++                  .remove_if(is_pwa),
+               Item().is_separator(),
+               Item(IDS_CLOSE_WINDOW_MAC)
+                   .tag(IDC_CLOSE_WINDOW)
+@@ -169,6 +173,9 @@
+           .Build();
+   // clang-format on
+ 
++  // Helm (track 6, G3): a quick window's page into the main window.
++  [item.submenu itemWithTag:IDC_HELM_OPEN_IN_MAIN_WINDOW].title =
++      @"Open in Main Window";
+   return item;
+ }
+ 
+--- a/chrome/browser/ui/helm/helm_commands.h
++++ b/chrome/browser/ui/helm/helm_commands.h
+@@ -7,6 +7,7 @@
+ 
+ #include <optional>
+ #include <string_view>
++#include <cstdint>
+ 
+ #include "ui/gfx/geometry/rect.h"
+ 
+@@ -86,6 +87,20 @@
+ void SetClearTodayHandler(ClearTodayHandler handler);
+ bool ClearToday(BrowserWindowInterface* browser, bool undo);
+ 
++// The tab overview (UI council track 6, G2, Safari's ⇧⌘\): views own the
++// grid and register the handler; it returns false when it didn't show.
++using TabOverviewHandler = bool (*)(BrowserWindowInterface* browser);
++void SetTabOverviewHandler(TabOverviewHandler handler);
++bool ShowTabOverview(BrowserWindowInterface* browser);
++
++// Quick windows (UI council track 6, G3, like Little Arc): with
++// helium.helm.tabs.quick_window, a link from another app opens in a small
++// window of its own, which File > Open in Main Window
++// (IDC_HELM_OPEN_IN_MAIN_WINDOW) moves into the main window. Known by the
++// window's session id, which is never reused in a run.
++void MarkQuickWindow(int32_t session_id);
++bool IsQuickWindow(int32_t session_id);
++
+ // Experience presets (UI council track 6): whether a preset may set the pref
+ // `name`. Presets change how Helm works and looks (layout, new tabs and
+ // startup, tabs, the address field and toolbar, keyboard and menus, look,
+--- a/chrome/browser/ui/helm/helm_commands.cc
++++ b/chrome/browser/ui/helm/helm_commands.cc
+@@ -123,6 +123,33 @@
+   return g_clear_today && browser && g_clear_today(browser, undo);
+ }
+ 
++namespace {
++TabOverviewHandler g_tab_overview = nullptr;
++}  // namespace
++
++void SetTabOverviewHandler(TabOverviewHandler handler) {
++  g_tab_overview = handler;
++}
++
++bool ShowTabOverview(BrowserWindowInterface* browser) {
++  return g_tab_overview && browser && g_tab_overview(browser);
++}
++
++namespace {
++base::flat_set<int32_t>& QuickWindows() {
++  static base::NoDestructor<base::flat_set<int32_t>> windows;
++  return *windows;
++}
++}  // namespace
++
++void MarkQuickWindow(int32_t session_id) {
++  QuickWindows().insert(session_id);
++}
++
++bool IsQuickWindow(int32_t session_id) {
++  return QuickWindows().contains(session_id);
++}
++
+ bool MayPresetSet(std::string_view name) {
+   // Whole families: Helm's look, tab and new tab page prefs, its menus, the
+   // theme and the tab hover cards. Not the presets' own prefs.
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -299,6 +299,9 @@
+   // Arc's peek (track 6, G8): links from pinned tabs to other sites open in
+   // Preview Link; the pin's own site stays in the pin.
+   registry->RegisterBooleanPref("helium.helm.tabs.peek_offsite", false);
++  // Quick windows (track 6, G3): links from other apps open in a small
++  // window of their own while Helm is open.
++  registry->RegisterBooleanPref("helium.helm.tabs.quick_window", false);
+   // Settings reopens at the pane you last used (AST4).
+   registry->RegisterStringPref("helium.helm.settings.last_pane", "");
+   // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -307,12 +307,12 @@
+   for (const char* key :
+        {"helium.helm.look.accent_from_page", "helium.helm.look.tab_bar_bottom",
+         "helium.helm.bookmarks.icons_only", "helium.helm.spaces.enabled",
+-        "helium.helm.tabs.peek_offsite"}) {
++        "helium.helm.tabs.peek_offsite", "helium.helm.tabs.quick_window"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kBoolean;
+   }
+   for (const char* key :
+        {"helium.helm.look.custom_colors", "helium.helm.site_filters",
+-        "helium.helm.ntp.settings"}) {
++        "helium.helm.ntp.settings", "helium.helm.spaces.pins"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kDictionary;
+   }
+   for (const char* key :
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -139,6 +139,7 @@
+     'browser.hovercard.image_previews_enabled',
+     'browser.hovercard.memory_usage_enabled', 'helium.helm.features.auto_pip',
+     'helium.helm.spaces.enabled', 'helium.helm.tabs.peek_offsite',
++    'helium.helm.tabs.quick_window',
+   ],
+   toolbar: [
+     'helium.helm.look.address_display', 'helium.helm.look.address_ring',
+@@ -217,7 +218,6 @@
+ const KEYS_HELM = {};
+ const KEYS_CHROME = {'40710': {removed: ['Meta+KeyE']}};
+ const KEYS_SAFARI = {
+-  '52500': {added: ['Shift+Meta+Backslash']},
+   '40303': {added: ['Shift+Meta+KeyR']},
+   '33007': {removed: ['Shift+Meta+KeyR']},
+ };
+@@ -417,6 +417,8 @@
+     'helium.helm.look.title_lines': 1,
+     'helium.browser.mru_tab_cycling': true,
+     'helium.helm.tabs.peek_offsite': true,
++    'helium.helm.tabs.quick_window': true,
++    'helium.helm.spaces.enabled': true,
+     'helium.helm.look.address_display': 0, 'helium.helm.look.address_ring': 1,
+     'helium.helm.look.toolbar_order': [],
+     'helium.browser.show_back_button': true,
+@@ -445,11 +447,10 @@
+     about: 'Sidebar with favourites, search card, Arc shortcuts',
+     lines: [
+       '⌘T opens a search card over the page.',
+-      'New tabs go to the top of the sidebar.',
+-      '⌃Tab goes to the tab you used last.',
++      'Your folders become spaces; ⌃1 to ⌃9 switch between them.',
++      'Links from other apps open in a quick window.',
+       '⌘D pins the tab.',
+     ],
+-    lacks: 'Not in Helm yet: Spaces and Little Arc.',
+     optIns: [{
+       pref: 'helium.helm.tabs.auto_archive_hours',
+       value: 12,
+@@ -464,8 +465,10 @@
+     'helium.helm.look.new_tab_card': false,
+     'helium.helm.tabs.new_tab_position': 0,
+     'helium.helm.look.new_tab_row': false,
++    // Shortcuts from the Favourites folder (G5, council 2/3): a switcher's
++    // imported Favourites show with no setup.
+     'helium.helm.ntp.settings': {
+-      bg: 'plain', layout: 'centred', mode: 'mine', labels: true,
++      bg: 'plain', layout: 'centred', mode: 'folder', folder: '', labels: true,
+       closed: false, reading: false,
+     },
+     'helium.helm.tabs.select_after_close': 1,
+@@ -505,7 +508,7 @@
+   }, {
+     about: 'One row of tabs, Liquid Glass, Safari shortcuts',
+     lines: [
+-      '⌘T opens your start page, with your shortcuts.',
++      '⌘T opens your start page, with your Favourites.',
+       'Tabs and the address field share one row.',
+       '⇧⌘\\ shows all your tabs.',
+       'Share sits in the toolbar.',
+@@ -2038,6 +2041,10 @@
+      label: 'Pin new tab groups'},
+     {pref: 'browser.split_view_drag_and_drop_enabled',
+      group: 'sidebar.behaviour', label: 'Drag a tab to a page\'s edge to split'},
++    {pref: 'helium.helm.tabs.quick_window', group: 'sidebar.behaviour',
++     label: 'Open links from other apps in a quick window',
++     sub: 'A small window of its own. File > Open in Main Window moves ' +
++         'the page into a tab'},
+     {pref: 'helium.helm.tabs.peek_offsite', group: 'sidebar.behaviour',
+      label: 'Preview other sites from pinned tabs',
+      sub: 'A link to another site opens in Preview Link; the pinned ' +
+--- a/chrome/browser/global_keyboard_shortcuts_mac.mm
++++ b/chrome/browser/global_keyboard_shortcuts_mac.mm
+@@ -116,6 +116,8 @@
+     // ---    -----  -----  ------ --------               -------
+       // Helm: the command bar.
+       {true,  false, false, false, kVK_ANSI_E,            IDC_HELM_COMMAND_BAR},
++      // Helm: the tab overview, Safari's ⇧⌘\.
++      {true,  true,  false, false, kVK_ANSI_Backslash,    IDC_HELM_TAB_OVERVIEW},
+       // Helm: Spaces, ⌃1 to ⌃9 and ⌃⌥← / ⌃⌥→ (only while Spaces is on;
+       // otherwise the keys go to the page).
+       {false, false, true,  false, kVK_ANSI_1,            IDC_HELM_SPACE_1},
+--- a/chrome/browser/resources/settings/system_page/browser_shortcuts_page.ts
++++ b/chrome/browser/resources/settings/system_page/browser_shortcuts_page.ts
+@@ -56,11 +56,9 @@
+     id: 'safari',
+     name: 'Safari',
+     changes: [
+-      '⇧⌘\\ shows all your tabs (Tab search).',
+       '⇧⌘R opens Reading mode instead of a hard reload.',
+     ],
+     accelerators: {
+-      '52500': {added: ['Shift+Meta+Backslash']},
+       '40303': {added: ['Shift+Meta+KeyR']},
+       '33007': {removed: ['Shift+Meta+KeyR']},
+     },
+--- a/chrome/browser/ui/omnibox/chrome_omnibox_client.cc
++++ b/chrome/browser/ui/omnibox/chrome_omnibox_client.cc
+@@ -115,6 +115,7 @@
+ #include "content/public/browser/render_widget_host_view.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_observer.h"
++#include "content/public/common/url_constants.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/constants.h"
+ #include "net/traffic_annotation/network_traffic_annotation.h"
+@@ -495,6 +496,20 @@
+       omnibox_controller ? omnibox_controller->edit_model() : nullptr;
+   bool in_progress = edit_model && edit_model->user_input_in_progress();
+ 
++  // Helm: with Look > Address field on Site, Helm's own pages show their
++  // name ("Settings - Sidebar & tabs") until you click in, not a bare
++  // helm://settings with its path cut.
++  if (!in_progress && edit_model &&
++      edit_model->focus_state() == OMNIBOX_FOCUS_NONE &&
++      GetPrefs()->GetInteger("helium.helm.look.address_display") == 0 &&
++      !GetPrefs()->GetBoolean(omnibox::kPreventUrlElisionsInOmnibox)) {
++    content::WebContents* contents = location_bar_->GetWebContents();
++    if (contents &&
++        contents->GetVisibleURL().SchemeIs(content::kChromeUIScheme) &&
++        !contents->GetTitle().empty()) {
++      return contents->GetTitle();
++    }
++  }
+   if (ShouldUseMinimalLocationBar() && !in_progress) {
+     return location_bar_->GetLocationBarModel()->GetURLForDisplay(
+         /*trim_after_host_name=*/true);
+--- a/components/tabs/public/tab_context_menu_command.h
++++ b/components/tabs/public/tab_context_menu_command.h
+@@ -47,6 +47,9 @@
+   CommandToggleTabMuted,
+   CommandReturnToPinnedUrl,
+   CommandUseCurrentUrlAsPinnedUrl,
++  // Helm (UI council track 6, G1): a space's own Pinned section.
++  CommandHelmPinToSpace,
++  CommandHelmUnpinFromSpace,
+ };
+ // LINT.ThenChange(//tools/metrics/histograms/metadata/tab/histograms.xml:TabContextMenuCommand)
+ 
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -106,6 +106,7 @@
+ #include "components/omnibox/common/composebox_features.h"
+ #include "components/performance_manager/public/performance_manager.h"
+ #include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
+ #include "components/reading_list/core/reading_list_model.h"
+ #include "components/sessions/core/session_id.h"
+ #include "components/split_tabs/split_tab_id.h"
+@@ -3060,6 +3061,11 @@
+       return helium_pins::CanUseCurrentUrlAsPinnedUrl(
+           GetTabAtIndex(context_index));
+ 
++    case CommandHelmPinToSpace:
++    case CommandHelmUnpinFromSpace:
++      return HelmSpacesOn(profile_) &&
++             GetTabGroupForTab(context_index).has_value();
++
+     case CommandGoBack:
+       CHECK(delegate()->IsForWebApp(), base::NotFatalUntil::M162);
+       return delegate()->CanGoBack(GetWebContentsAt(context_index));
+@@ -3287,7 +3293,37 @@
+ 
+     case CommandUseCurrentUrlAsPinnedUrl:
+       helium_pins::UseCurrentUrlAsPinnedUrl(GetTabAtIndex(context_index));
++      break;
++
++    // Helm (Spaces, track 6 G1): a space's Pinned section is a list of
++    // {url, title} per group token, in pin order. Pinned tabs are ordinary
++    // tabs; helm_spaces.cc keeps them first and brings closed ones back.
++    case CommandHelmPinToSpace:
++    case CommandHelmUnpinFromSpace: {
++      const std::optional<tab_groups::TabGroupId> space =
++          GetTabGroupForTab(context_index);
++      if (!space.has_value() || !HelmSpacesOn(profile_)) {
++        break;
++      }
++      content::WebContents* contents = GetWebContentsAt(context_index);
++      const GURL url = contents->GetLastCommittedURL().is_valid()
++                           ? contents->GetLastCommittedURL()
++                           : contents->GetVisibleURL();
++      ScopedDictPrefUpdate update(profile_->GetPrefs(),
++                                  "helium.helm.spaces.pins");
++      base::ListValue* pins = update->EnsureList(space->token().ToString());
++      pins->EraseIf([&url](const base::Value& pin) {
++        const std::string* pinned =
++            pin.is_dict() ? pin.GetDict().FindString("url") : nullptr;
++        return pinned && *pinned == url.spec();
++      });
++      if (command_id == CommandHelmPinToSpace) {
++        pins->Append(base::DictValue()
++                         .Set("url", url.spec())
++                         .Set("title", contents->GetTitle()));
++      }
+       break;
++    }
+ 
+     case CommandToggleTabMuted: {
+       const bool mute = WillContextMenuMuteTabs(context_index);
+@@ -5234,6 +5270,11 @@
+                                       bool is_ephemeral) {
+   if (!group_model_) {
+     return;
++  }
++
++  // Helm (Spaces): "Move to a new space" keeps you in the space you're in.
++  if (HelmSpacesOn(profile_)) {
++    MaybeExitFocusModeForUpdate(indices);
+   }
+ 
+   // Verify that the group id is not being used by any existing group. Group ids
+@@ -5323,6 +5364,11 @@
+     return;
+   }
+ 
++  // Helm (Spaces): "Move to space" keeps you in the space you're in.
++  if (HelmSpacesOn(profile_) && GetFocusedGroup() != group) {
++    MaybeExitFocusModeForUpdate(indices);
++  }
++
+   const TabGroup* group_object = group_model_->GetTabGroup(group);
+ 
+   tabs::TabInterface* first_tab_in_group = group_object->GetFirstTab();
+@@ -6671,6 +6717,36 @@
+   }
+ 
+   const TabGroup* group = group_model_->GetTabGroup(*focused_group);
++  // Helm (Spaces): moving the active tab to another space leaves you in
++  // this one, on the next tab that stays (or the one before it).
++  if (HelmSpacesOn(profile_) && active_tab_in_update &&
++      focused_tabs_in_update < group->tab_count()) {
++    const gfx::Range range = group->ListTabs();
++    std::optional<int> stay;
++    for (size_t i = range.start(); i < range.end(); ++i) {
++      const int index = static_cast<int>(i);
++      if (std::ranges::contains(indices, index)) {
++        continue;
++      }
++      stay = index;
++      if (index > active_index()) {
++        break;
++      }
++    }
++    if (stay.has_value()) {
++      tabs::TabInterface* tab = GetTabAtIndex(*stay);
++      tabs::TabStripModelSelectionState selection = selection_model_;
++      for (tabs::TabInterface* selected : selection_model_.selected_tabs()) {
++        selection.RemoveTabFromSelection(selected);
++      }
++      selection.AddTabToSelection(tab);
++      selection.SetActiveTab(tab);
++      selection.SetAnchorTab(tab);
++      SetSelection(selection, TabStripModelObserver::CHANGE_REASON_NONE,
++                   /*triggered_by_other_operation=*/true);
++      return;
++    }
++  }
+   if (focused_tabs_in_update == group->tab_count()) {
+     ExitFocusMode(TabGroupFocusExitReason::kGroupUngrouped);
+   } else if (active_tab_in_update) {
+--- a/chrome/browser/ui/tabs/tab_menu_model.cc
++++ b/chrome/browser/ui/tabs/tab_menu_model.cc
+@@ -24,6 +24,8 @@
+ #include "chrome/browser/glic/public/service/glic_instance_coordinator.h"
+ #include "chrome/browser/glic/resources/grit/glic_browser_resources.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "base/values.h"
++#include "components/prefs/pref_service.h"
+ #include "chrome/browser/send_tab_to_self/send_tab_to_self_util.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+@@ -329,6 +331,13 @@
+     tab_handles.push_back(tab->GetHandle());
+   }
+ 
++  // Helm (UI council track 6, G1): with Spaces on, groups are spaces.
++  Profile* const helm_profile = tab_strip_->profile();
++  const bool helm_spaces =
++      helm_profile && !helm_profile->IsOffTheRecord() &&
++      helm_profile->GetPrefs()->GetBoolean("helium.helm.spaces.enabled") &&
++      base::FeatureList::IsEnabled(features::kTabGroupsFocusing);
++
+   auto* controller = tabs::VerticalTabStripStateController::From(
+       tab_strip_->delegate()->GetBrowserWindowInterface());
+   bool showing_vertical_tabs =
+@@ -412,7 +421,7 @@
+     SetElementIdentifierAt(GetItemCount() - 1, kArrangeSplitTabsMenuItem);
+   }
+ 
+-  if (tab_strip_->SupportsTabGroups() &&
++  if (!helm_spaces && tab_strip_->SupportsTabGroups() &&
+       base::FeatureList::IsEnabled(features::kTabGroupsFocusing) &&
+       std::ranges::none_of(
+           indices, [&](int idx) { return tab_strip_->IsTabPinned(idx); })) {
+@@ -463,8 +472,9 @@
+         std::make_unique<ExistingTabGroupSubMenuModel>(
+             delegate(), tab_menu_model_delegate_, tab_strip_, index);
+     AddSubMenu(TabStripModel::CommandAddToExistingGroup,
+-               l10n_util::GetPluralStringFUTF16(IDS_TAB_CXMENU_ADD_TAB_TO_GROUP,
+-                                                num_tabs),
++               helm_spaces ? std::u16string(u"Move to space")
++                           : l10n_util::GetPluralStringFUTF16(
++                                 IDS_TAB_CXMENU_ADD_TAB_TO_GROUP, num_tabs),
+                add_to_existing_group_submenu_.get());
+     if (features::IsMenuSimplificationEnabled()) {
+       SetIconForCommandId(
+@@ -477,8 +487,9 @@
+     }
+   } else {
+     AddItem(TabStripModel::CommandAddToNewGroup,
+-            l10n_util::GetPluralStringFUTF16(
+-                IDS_TAB_CXMENU_ADD_TAB_TO_NEW_GROUP, num_tabs));
++            helm_spaces ? std::u16string(u"Move to a new space")
++                        : l10n_util::GetPluralStringFUTF16(
++                              IDS_TAB_CXMENU_ADD_TAB_TO_NEW_GROUP, num_tabs));
+     SetElementIdentifierAt(GetItemCount() - 1, kAddToNewGroupItemIdentifier);
+     if (features::IsMenuSimplificationEnabled()) {
+       SetIconForCommandId(
+@@ -488,13 +499,42 @@
+                   ? kGridViewIcon
+                   : kSavedTabGroupBarEverythingOldIcon,
+               ui::kColorMenuIcon, ui::SimpleMenuModel::kDefaultIconSize));
++    }
++  }
++
++  // Helm: in Spaces a tab always has a space, so there's no "Remove from
++  // group"; instead a space's own Pinned section.
++  if (helm_spaces && num_tabs == 1 &&
++      tab_strip_->GetTabGroupForTab(index).has_value()) {
++    const tab_groups::TabGroupId space = *tab_strip_->GetTabGroupForTab(index);
++    content::WebContents* contents = tab_strip_->GetWebContentsAt(index);
++    const GURL url = contents->GetLastCommittedURL().is_valid()
++                         ? contents->GetLastCommittedURL()
++                         : contents->GetVisibleURL();
++    bool pinned = false;
++    if (const base::ListValue* pins =
++            helm_profile->GetPrefs()
++                ->GetDict("helium.helm.spaces.pins")
++                .FindList(space.token().ToString())) {
++      for (const base::Value& pin : *pins) {
++        const std::string* pinned_url =
++            pin.is_dict() ? pin.GetDict().FindString("url") : nullptr;
++        pinned = pinned || (pinned_url && *pinned_url == url.spec());
++      }
++    }
++    if (pinned) {
++      AddItem(TabStripModel::CommandHelmUnpinFromSpace,
++              u"Unpin from this space");
++    } else {
++      AddItem(TabStripModel::CommandHelmPinToSpace, u"Pin to this space");
+     }
+   }
+ 
+   for (const auto& selection : indices) {
+     std::optional<tab_groups::TabGroupId> group =
+         tab_strip_->GetTabGroupForTab(selection);
+-    if (group.has_value() && !tab_strip_->IsEphemeralTabGroup(group.value())) {
++    if (!helm_spaces && group.has_value() &&
++        !tab_strip_->IsEphemeralTabGroup(group.value())) {
+       AddItemWithStringId(TabStripModel::CommandRemoveFromGroup,
+                           IDS_TAB_CXMENU_REMOVE_TAB_FROM_GROUP);
+       break;
+--- a/chrome/browser/ui/tabs/existing_tab_group_sub_menu_model.cc
++++ b/chrome/browser/ui/tabs/existing_tab_group_sub_menu_model.cc
+@@ -27,6 +27,8 @@
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/tabs/groups/tab_group_accessibility.h"
+ #include "chrome/grit/generated_resources.h"
++#include "chrome/browser/profiles/profile.h"
++#include "components/prefs/pref_service.h"
+ #include "components/tab_groups/tab_group_color.h"
+ #include "components/tab_groups/tab_group_id.h"
+ #include "components/tab_groups/tab_group_visual_data.h"
+@@ -99,6 +101,13 @@
+ 
+ 
+   Build(IDS_TAB_CXMENU_SUBMENU_NEW_GROUP, menu_item_infos);
++  // Helm (track 6, G1): with Spaces on, the submenu is "Move to space".
++  Profile* profile = model->profile();
++  if (profile && !profile->IsOffTheRecord() &&
++      profile->GetPrefs()->GetBoolean("helium.helm.spaces.enabled") &&
++      GetItemCount() > 0) {
++    SetLabel(0, u"New space");
++  }
+ }
+ 
+ ExistingTabGroupSubMenuModel::~ExistingTabGroupSubMenuModel() = default;
+--- a/chrome/browser/ui/helm/helm_spaces.h
++++ b/chrome/browser/ui/helm/helm_spaces.h
+@@ -6,6 +6,7 @@
+ #define CHROME_BROWSER_UI_HELM_HELM_SPACES_H_
+ 
+ class Profile;
++class TabStripModel;
+ 
+ namespace helm {
+ 
+@@ -18,6 +19,12 @@
+ // profile keeps one.
+ void EnsureSpaces(Profile* profile);
+ 
++// A window's space upkeep while Spaces is on: each space's Pinned section
++// (helium.helm.spaces.pins) stays first in the space, and pinned pages you
++// closed come back as background tabs when the space is shown again; and the
++// window never stays outside a space. Watches `model` until it's destroyed.
++void WatchSpaces(TabStripModel* model, Profile* profile);
++
+ }  // namespace helm
+ 
+ #endif  // CHROME_BROWSER_UI_HELM_HELM_SPACES_H_
+--- a/chrome/browser/ui/helm/helm_spaces.cc
++++ b/chrome/browser/ui/helm/helm_spaces.cc
+@@ -9,6 +9,14 @@
+ #include <vector>
+ 
+ #include "base/feature_list.h"
++#include "url/gurl.h"
++#include "ui/gfx/range/range.h"
++#include "content/public/browser/web_contents.h"
++#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
++#include "chrome/browser/ui/tabs/tab_strip_model_delegate.h"
++#include "base/values.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/memory/weak_ptr.h"
+ #include "base/functional/bind.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/strings/strcat.h"
+@@ -32,8 +40,136 @@
+ namespace {
+ 
+ constexpr char kEnabledPref[] = "helium.helm.spaces.enabled";
++constexpr char kPinsPref[] = "helium.helm.spaces.pins";
+ const char kSpacesKey = 0;
+ 
++bool SpacesOn(Profile* profile) {
++  return profile && !profile->IsOffTheRecord() &&
++         profile->GetPrefs()->GetBoolean(kEnabledPref) &&
++         base::FeatureList::IsEnabled(features::kTabGroupsFocusing);
++}
++
++GURL PageOf(tabs::TabInterface* tab) {
++  content::WebContents* contents = tab->GetContents();
++  return contents->GetLastCommittedURL().is_valid()
++             ? contents->GetLastCommittedURL()
++             : contents->GetVisibleURL();
++}
++
++// The space's pinned pages lead it, in pin order. With `restore`, a pinned
++// page with no tab comes back as a background tab in its place.
++void SyncPins(TabStripModel* model,
++              PrefService* prefs,
++              const tab_groups::TabGroupId& space,
++              bool restore) {
++  TabGroupModel* groups = model->group_model();
++  if (!groups || !groups->ContainsTabGroup(space)) {
++    return;
++  }
++  const base::ListValue* pins =
++      prefs->GetDict(kPinsPref).FindList(space.token().ToString());
++  if (!pins) {
++    return;
++  }
++  int place = 0;
++  for (const base::Value& pin : *pins) {
++    const std::string* spec =
++        pin.is_dict() ? pin.GetDict().FindString("url") : nullptr;
++    const GURL url = spec ? GURL(*spec) : GURL();
++    if (!url.is_valid() || !groups->ContainsTabGroup(space)) {
++      continue;
++    }
++    const gfx::Range range = groups->GetTabGroup(space)->ListTabs();
++    const int target = static_cast<int>(range.start()) + place;
++    int found = -1;
++    for (int i = target; i < static_cast<int>(range.end()); ++i) {
++      if (PageOf(model->GetTabAtIndex(i)) == url) {
++        found = i;
++        break;
++      }
++    }
++    if (found < 0) {
++      if (!restore) {
++        continue;
++      }
++      model->delegate()->AddTabAt(url, target, /*foreground=*/false, space);
++    } else if (found != target) {
++      model->MoveWebContentsAt(found, target, /*select_after_move=*/false,
++                               space);
++    }
++    ++place;
++  }
++}
++
++class SpaceWatcher : public TabStripModelObserver {
++ public:
++  SpaceWatcher(TabStripModel* model, Profile* profile)
++      : model_(model), profile_(profile) {
++    model->AddObserver(this);
++  }
++
++  // TabStripModelObserver:
++  void OnTabGroupFocusChanged(
++      std::optional<tab_groups::TabGroupId> new_focused_group_id,
++      std::optional<tab_groups::TabGroupId> old_focused_group_id) override {
++    if (SpacesOn(profile_)) {
++      Post(/*restore=*/true);
++    }
++  }
++
++  void OnTabStripModelChanged(
++      TabStripModel* tab_strip_model,
++      const TabStripModelChange& change,
++      const TabStripSelectionChange& selection) override {
++    if (change.type() == TabStripModelChange::kMoved && SpacesOn(profile_)) {
++      Post(/*restore=*/false);
++    }
++  }
++
++  void OnTabStripModelDestroyed(TabStripModel* tab_strip_model) override {
++    delete this;
++  }
++
++ private:
++  // Never inside the model's own notifications.
++  void Post(bool restore) {
++    if (pending_) {
++      restore_ = restore_ || restore;
++      return;
++    }
++    pending_ = true;
++    restore_ = restore;
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE,
++        base::BindOnce(&SpaceWatcher::Run, weak_factory_.GetWeakPtr()));
++  }
++
++  void Run() {
++    pending_ = false;
++    if (!SpacesOn(profile_) || model_->empty()) {
++      return;
++    }
++    std::optional<tab_groups::TabGroupId> space = model_->GetFocusedGroup();
++    // Outside any space (a Chromium path left focus mode): back into the
++    // active tab's space.
++    if (!space.has_value()) {
++      tabs::TabInterface* active = model_->GetActiveTab();
++      if (active && active->GetGroup().has_value() &&
++          !model_->IsEphemeralTabGroup(*active->GetGroup())) {
++        model_->EnterFocusMode(*active->GetGroup());
++      }
++      return;
++    }
++    SyncPins(model_, profile_->GetPrefs(), *space, restore_);
++  }
++
++  const raw_ptr<TabStripModel> model_;
++  const raw_ptr<Profile> profile_;
++  bool pending_ = false;
++  bool restore_ = false;
++  base::WeakPtrFactory<SpaceWatcher> weak_factory_{this};
++};
++
+ // Tabs outside a group go into a new space; then the window shows the active
+ // tab's space, or the first one.
+ void GatherIntoSpaces(TabStripModel* model) {
+@@ -71,6 +207,8 @@
+     registrar_.Init(profile->GetPrefs());
+     registrar_.Add(kEnabledPref, base::BindRepeating(&Spaces::OnChanged,
+                                                      base::Unretained(this)));
++    registrar_.Add(kPinsPref, base::BindRepeating(&Spaces::OnPinsChanged,
++                                                  base::Unretained(this)));
+   }
+ 
+  private:
+@@ -90,12 +228,38 @@
+         });
+   }
+ 
++  // Pinning or unpinning puts each window's focused space in pin order.
++  void OnPinsChanged() {
++    if (!SpacesOn(profile_)) {
++      return;
++    }
++    PrefService* prefs = profile_->GetPrefs();
++    ProfileBrowserCollection::GetForProfile(profile_)->ForEach(
++        [prefs](BrowserWindowInterface* browser) {
++          if (browser->GetType() == BrowserWindowInterface::TYPE_NORMAL) {
++            TabStripModel* model = browser->GetTabStripModel();
++            if (const std::optional<tab_groups::TabGroupId> space =
++                    model->GetFocusedGroup()) {
++              SyncPins(model, prefs, *space, /*restore=*/false);
++            }
++          }
++          return true;
++        });
++  }
++
+   raw_ptr<Profile> profile_;
+   PrefChangeRegistrar registrar_;
+ };
+ 
+ }  // namespace
+ 
++void WatchSpaces(TabStripModel* model, Profile* profile) {
++  if (model && profile && !profile->IsOffTheRecord() &&
++      base::FeatureList::IsEnabled(features::kTabGroupsFocusing)) {
++    new SpaceWatcher(model, profile);  // Deletes itself with the model.
++  }
++}
++
+ void EnsureSpaces(Profile* profile) {
+   if (!profile || profile->IsOffTheRecord() ||
+       !base::FeatureList::IsEnabled(features::kTabGroupsFocusing) ||
+--- a/chrome/browser/ui/browser.cc
++++ b/chrome/browser/ui/browser.cc
+@@ -341,6 +341,7 @@
+     helm::EnsureTabArchiver(profile_);
+     helm::EnsureAppearancePresets(profile_);
+     helm::EnsureSpaces(profile_);
++    helm::WatchSpaces(tab_strip_model_.get(), profile_);
+   }
+ 
+   if (profile_->IsGuestSession()) {
+--- a/chrome/browser/ui/browser_ui_controller/browser_ui_controller.cc
++++ b/chrome/browser/ui/browser_ui_controller/browser_ui_controller.cc
+@@ -29,6 +29,7 @@
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/invalidate_type.h"
+ #include "content/public/browser/web_contents.h"
++#include "content/public/common/url_constants.h"
+ #include "ui/base/page_transition_types.h"
+ 
+ namespace {
+@@ -123,6 +124,15 @@
+   tabs::TabInterface* tab = tabs::TabInterface::MaybeGetFromContents(source);
+   if (!tab || tab->GetBrowserWindowInterface() != &*browser_) {
+     return;
++  }
++
++  // Helm: Helm's own pages show their name in the address field (Site
++  // mode), and the name arrives after the address; show it when it does.
++  if ((changed_flags & content::INVALIDATE_TYPE_TITLE) &&
++      !(changed_flags & content::INVALIDATE_TYPE_URL) &&
++      source == tab_strip_model_->GetActiveWebContents() &&
++      source->GetVisibleURL().SchemeIs(content::kChromeUIScheme)) {
++    UpdateToolbar(false);
+   }
+ 
+   // Do some synchronous updates.
