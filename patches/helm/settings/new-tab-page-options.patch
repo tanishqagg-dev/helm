@@ -1,0 +1,169 @@
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -679,6 +679,34 @@
+   'browser.show_home_button',
+ ];
+ 
++// The new tab page's Customise options (helium.helm.ntp.settings), shown in
++// Settings too now that they're a pref. The page fills in what's missing
++// with these.
++const NTP_PREF = 'helium.helm.ntp.settings';
++const NTP_DEFAULTS: Record<string, unknown> = {
++  bg: 'auto', mode: 'most', rows: 1, labels: true, logo: true, closed: false,
++  reading: false, layout: 'centred', dim: 25, blur: 0, folder: '',
++};
++const NTP_CHOICES = [
++  {key: 'bg', label: 'Background', hint: 'new tab background aurora paper',
++   choices: [{value: 'auto', label: 'Automatic'}, {value: 'plain', label: 'Plain'},
++             {value: 'paper', label: 'Paper'}, {value: 'aurora', label: 'Aurora'}]},
++  {key: 'layout', label: 'Layout', hint: 'new tab search only centred',
++   choices: [{value: 'centred', label: 'Centred'}, {value: 'leading', label: 'Left'},
++             {value: 'minimal', label: 'Search only'}]},
++  {key: 'mode', label: 'Shortcuts', hint: 'new tab most visited favourites',
++   choices: [{value: 'most', label: 'Most visited'}, {value: 'mine', label: 'Mine'},
++             {value: 'folder', label: 'Bookmarks'}, {value: 'hidden', label: 'Hidden'}]},
++  {key: 'rows', label: 'Rows of shortcuts', hint: 'new tab shortcuts rows',
++   choices: [{value: '1', label: '1'}, {value: '2', label: '2'}]},
++];
++const NTP_SHOWS = [
++  {key: 'labels', label: 'Shortcut names'},
++  {key: 'logo', label: 'Helm logo'},
++  {key: 'closed', label: 'Recently closed'},
++  {key: 'reading', label: 'Reading list'},
++];
++
+ // SO4 (UI council track 3): menu items you can hide, by the names the
+ // browser knows them by (tab_menu_model.cc, render_view_context_menu.cc).
+ const TAB_MENU_PREF = 'helium.helm.menus.tab_hidden';
+@@ -770,6 +798,8 @@
+       siteFilters_: {type: Object},
+       homeUrl_: {type: String},
+       menusHidden_: {type: Object},
++      ntpOptions_: {type: Object},
++      ntpUndo_: {type: Object},
+       currentRoute_: {type: Object},
+       toolbarSheetOpen_: {type: Boolean},
+       coloursSheetOpen_: {type: Boolean},
+@@ -1918,6 +1948,11 @@
+   accessor section: LookSection = 'look';
+ 
+   // V16: {host: {grayscale, invert, contrast}}.
++  protected accessor ntpOptions_: Record<string, unknown> = {};
++  protected accessor ntpUndo_: Record<string, unknown>|null = null;
++  private ntpUndoTimer_ = 0;
++  protected ntpChoices_ = NTP_CHOICES;
++  protected ntpShows_ = NTP_SHOWS;
+   protected accessor menusHidden_: {tab: string[], page: string[]} =
+       {tab: [], page: []};
+   protected tabMenuItems_ = TAB_MENU_ITEMS;
+@@ -2213,6 +2248,49 @@
+     return value ? String(value) : '';
+   }
+ 
++  // The new tab page's options: a choice, a shown thing, reset with Undo.
++  protected isNtp_(key: string, value: string): boolean {
++    return String(this.ntpOptions_[key]) === value;
++  }
++
++  protected isNtpShown_(key: string): boolean {
++    return this.ntpOptions_[key] === true;
++  }
++
++  protected isNtpFolder_(): boolean {
++    return this.ntpOptions_['mode'] === 'folder';
++  }
++
++  private setNtp_(changes: Record<string, unknown>) {
++    this.set_(NTP_PREF, {...this.ntpOptions_, ...changes});
++  }
++
++  protected onNtpChoiceClick_(e: Event) {
++    const button = e.currentTarget as HTMLElement;
++    const key = button.dataset['key'] || '';
++    const value = button.dataset['value'] || '';
++    this.setNtp_({[key]: key === 'rows' ? Number(value) : value});
++  }
++
++  protected onNtpShowChange_(e: Event) {
++    const box = e.target as HTMLInputElement;
++    this.setNtp_({[box.dataset['key'] || '']: box.checked});
++  }
++
++  protected onNtpResetClick_() {
++    this.ntpUndo_ = {...this.ntpOptions_};
++    this.set_(NTP_PREF, {...NTP_DEFAULTS});
++    clearTimeout(this.ntpUndoTimer_);
++    this.ntpUndoTimer_ = setTimeout(() => this.ntpUndo_ = null, 10000);
++  }
++
++  protected onNtpUndoClick_() {
++    if (this.ntpUndo_) {
++      this.set_(NTP_PREF, this.ntpUndo_);
++    }
++    this.ntpUndo_ = null;
++  }
++
+   // SO4: ticked items show in their menu.
+   protected isMenuItemShown_(menu: string, key: string): boolean {
+     return !(menu === 'tab' ? this.menusHidden_.tab : this.menusHidden_.page)
+@@ -2516,6 +2594,10 @@
+       }
+       this.presetState_ = presets;
+       this.homeUrl_ = prefs.getPref<string>(HOME_PAGE_PREF).value || '';
++      this.ntpOptions_ = {
++        ...NTP_DEFAULTS,
++        ...(prefs.getPref<Record<string, unknown>>(NTP_PREF).value || {}),
++      };
+       this.menusHidden_ = {
+         tab: prefs.getPref<string[]>(TAB_MENU_PREF).value || [],
+         page: prefs.getPref<string[]>(PAGE_MENU_PREF).value || [],
+@@ -2554,6 +2636,7 @@
+         HOME_PAGE_PREF,
+         TAB_MENU_PREF,
+         PAGE_MENU_PREF,
++        NTP_PREF,
+       ]);
+       for (const key of keys) {
+         this.lookObservers_.push(prefs.addObserver(key, readLook));
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -361,8 +361,37 @@
+       </div>`)}` : ''}
+ 
+   ${g.after === 'ntpLink' ? html`
+-    <cr-link-row class="hr" label="Background, layout, shortcuts and sections"
+-        sub-label="They're in Customise on the new tab page itself"
++    ${this.ntpChoices_.map(row => html`
++      <div class="look-row">
++        <div class="look-label"><span search-hint="${row.hint}">${row.label}</span></div>
++        <div class="segmented" role="radiogroup" aria-label="${row.label}">
++          ${row.choices.map(c => html`
++            <button role="radio" aria-checked="${this.isNtp_(row.key, c.value)}"
++                data-key="${row.key}" data-value="${c.value}"
++                @click="${this.onNtpChoiceClick_}">${c.label}</button>`)}
++        </div>
++      </div>`)}
++    <div class="look-row column">
++      <div class="look-label">Show</div>
++      <div class="effects">
++        ${this.ntpShows_.map(item => html`
++          <label class="effect">
++            <input type="checkbox" data-key="${item.key}"
++                .checked="${this.isNtpShown_(item.key)}"
++                @change="${this.onNtpShowChange_}">
++            <span>${item.label}</span>
++          </label>`)}
++      </div>
++    </div>
++    <div class="look-row">
++      <div class="look-label">Reset the new tab page<small>Its options here go back to Helm's. Your shortcuts and photo stay.</small></div>
++      ${this.ntpUndo_ ? html`
++        <cr-button @click="${this.onNtpUndoClick_}">Undo</cr-button>` : html`
++        <cr-button @click="${this.onNtpResetClick_}">Reset</cr-button>`}
++    </div>
++    <cr-link-row class="hr"
++        label="${this.isNtpFolder_() ? 'Choose the bookmarks folder, a photo and your shortcuts' : 'A photo background and your own shortcuts'}"
++        sub-label="In Customise on the new tab page itself"
+         @click="${this.onOpenNewTabPageClick_}" external>
+     </cr-link-row>` : ''}
+ </settings-section>`)}
