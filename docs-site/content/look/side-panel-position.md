@@ -14,7 +14,7 @@ source: chrome/browser/ui/side_panel/side_panel_prefs.cc:40
 source: helium-chromium/patches/helium/settings/simplify-side-panel-position.patch
 ---
 
-The side panel holds things like bookmarks and the reading list. This setting picks which edge of the window it opens on.
+The side panel holds things like bookmarks, the reading list and history. This setting picks which edge of the window it opens on.
 
 ## Steps
 

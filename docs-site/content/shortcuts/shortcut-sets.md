@@ -11,6 +11,7 @@ pref: helium.browser.custom_accelerators | dictionary | {} | The shortcuts you c
 related: change-keyboard-shortcuts, keyboard-shortcuts, presets
 order: 3
 source: patches/helm/keyboard/every-command-sets-import.patch
+source: patches/helm/tabs/quick-window-space-pins-and-overview.patch
 ---
 
 Switch Helm's shortcuts to match the browser your fingers know: **Helm**, **Chrome**, **Safari** or **Arc**. Then export your shortcuts to a file, or import someone else's.
@@ -27,7 +28,7 @@ Switch Helm's shortcuts to match the browser your fingers know: **Helm**, **Chro
 |---|---|
 | **Helm** | Helm's own shortcuts, with <kbd>⌘E</kbd> for the command bar |
 | **Chrome** | <kbd>⌘E</kbd> no longer opens the command bar, as in Chrome |
-| **Safari** | <kbd>⇧⌘\</kbd> shows all your tabs (tab search), and <kbd>⇧⌘R</kbd> opens Reading mode instead of a hard reload |
+| **Safari** | <kbd>⇧⌘R</kbd> opens Reading mode instead of a hard reload. (<kbd>⇧⌘\</kbd> already shows all your tabs in every set.) |
 | **Arc** | <kbd>⌘D</kbd> pins or unpins the tab instead of bookmarking it |
 
 Once you change any shortcut yourself, the set reads **Custom**.

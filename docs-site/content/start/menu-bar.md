@@ -47,6 +47,7 @@ The menus are **Helm**, **File**, **Edit**, **View**, **Tabs**, **History**, **B
 
 | Item | Keys | Notes |
 |---|---|---|
+| **Open in Main Window** | | Helm only. In a quick window, moves the page into a tab of your main window. See [[quick-window]]. |
 | **New Tab** | <kbd>⌘T</kbd> | |
 | **New Window** | <kbd>⌘N</kbd> | |
 | **New Incognito Window** | <kbd>⌘⇧N</kbd> | |

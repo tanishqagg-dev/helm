@@ -1695,6 +1695,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.tabs.quick_window",
+   "type": "boolean",
+   "default": "false",
+   "values": "true opens links from other apps in a quick window while Helm has a window open",
+   "scope": "profile",
+   "page": "pages/quick-window.html",
+   "title": "Quick window for links from other apps",
+   "settings_path": "helm://settings/sidebarAndTabs",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "helium.helm.look.corner_radius",
    "type": "integer",
    "default": "-1",
