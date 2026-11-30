@@ -1,0 +1,247 @@
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -1675,6 +1675,14 @@
+ 
+     // Tab group commands.
+     case IDC_FOCUS_NEXT_TAB_GROUP:
++      // Helm: in Spaces, next and previous go round the spaces only;
++      // Chromium's also stop at all tabs, outside focus mode.
++      if (HelmSpacesOn(browser_)) {
++        HelmSpaceCommand(browser_, base::i18n::IsRTL()
++                                       ? IDC_HELM_SPACE_PREVIOUS
++                                       : IDC_HELM_SPACE_NEXT);
++        break;
++      }
+       if (base::i18n::IsRTL()) {
+         FocusPreviousTabGroup(browser_);
+       } else {
+@@ -1684,6 +1692,12 @@
+                                     TabGroupShortcut::kFocusNextTabGroup);
+       break;
+     case IDC_FOCUS_PREV_TAB_GROUP:
++      if (HelmSpacesOn(browser_)) {
++        HelmSpaceCommand(browser_, base::i18n::IsRTL()
++                                       ? IDC_HELM_SPACE_NEXT
++                                       : IDC_HELM_SPACE_PREVIOUS);
++        break;
++      }
+       if (base::i18n::IsRTL()) {
+         FocusNextTabGroup(browser_);
+       } else {
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -239,6 +239,25 @@
+           !chrome::IsCommandEnabled(GetBrowser(), command.command_id)) {
+         continue;
+       }
++      // In Spaces, Chromium's new, next and previous folder keys run Helm's
++      // New, Next and Previous space, which are listed already; and only
++      // the spaces this window has get a Go to space N.
++      if (profile->GetPrefs()->GetBoolean("helium.helm.spaces.enabled")) {
++        if (command.command_id == IDC_FOCUS_NEXT_TAB_GROUP ||
++            command.command_id == IDC_FOCUS_PREV_TAB_GROUP ||
++            command.command_id == IDC_CREATE_NEW_TAB_GROUP) {
++          continue;
++        }
++        const TabGroupModel* groups =
++            GetBrowser() ? GetBrowser()->GetTabStripModel()->group_model()
++                         : nullptr;
++        if (groups && command.command_id >= IDC_HELM_SPACE_1 &&
++            command.command_id <= IDC_HELM_SPACE_9 &&
++            static_cast<size_t>(command.command_id - IDC_HELM_SPACE_1) >=
++                groups->ListTabGroups().size()) {
++          continue;
++        }
++      }
+       commands.Append(base::DictValue()
+                           .Set("id", command.command_id)
+                           .Set("name", command.name)
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
+@@ -11,6 +11,11 @@
+ #include <utility>
+ 
+ #include "base/functional/bind.h"
++#include "ui/base/models/tree_node_iterator.h"
++#include "components/bookmarks/browser/bookmark_utils.h"
++#include "components/bookmarks/browser/bookmark_node.h"
++#include "chrome/browser/bookmarks/bookmark_model_factory.h"
++#include "base/strings/string_number_conversions.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/time/time.h"
+@@ -169,6 +174,14 @@
+   web_ui()->RegisterMessageCallback(
+       "helmNtpReadingList",
+       base::BindRepeating(&HelmNewTabHandler::HandleReadingList,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpBookmarkFolders",
++      base::BindRepeating(&HelmNewTabHandler::HandleBookmarkFolders,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpFolderSites",
++      base::BindRepeating(&HelmNewTabHandler::HandleFolderSites,
+                           base::Unretained(this)));
+ 
+ }
+@@ -177,6 +190,11 @@
+   if (template_url_service_ && !engine_observation_.IsObserving()) {
+     engine_observation_.Observe(template_url_service_.get());
+   }
++  if (bookmarks::BookmarkModel* model =
++          BookmarkModelFactory::GetForBrowserContext(profile_);
++      model && !bookmarks_observation_.IsObserving()) {
++    bookmarks_observation_.Observe(model);
++  }
+   if (pref_registrar_.IsEmpty()) {
+     pref_registrar_.Init(profile_->GetPrefs());
+     for (const auto& pref : kHelmNtpPrefs) {
+@@ -189,6 +207,7 @@
+ 
+ void HelmNewTabHandler::OnJavascriptDisallowed() {
+   engine_observation_.Reset();
++  bookmarks_observation_.Reset();
+   pref_registrar_.Reset();
+   suggest_loader_.reset();
+   suggest_callback_id_.clear();
+@@ -407,6 +426,86 @@
+   ResolveJavascriptCallback(args[0], base::Value(ok));
+ }
+ 
++void HelmNewTabHandler::BookmarkModelChanged() {
++  if (IsJavascriptAllowed()) {
++    FireWebUIListener("bookmarks-changed");
++  }
++}
++
++void HelmNewTabHandler::HandleBookmarkFolders(const base::ListValue& args) {
++  AllowJavascript();
++  base::ListValue folders;
++  bookmarks::BookmarkModel* model =
++      BookmarkModelFactory::GetForBrowserContext(profile_);
++  if (model && model->loaded()) {
++    ui::TreeNodeIterator<const bookmarks::BookmarkNode> it(
++        model->root_node());
++    while (it.has_next()) {
++      const bookmarks::BookmarkNode* node = it.Next();
++      if (!node->is_folder() || !node->IsVisible()) {
++        continue;
++      }
++      int depth = 0;
++      for (const bookmarks::BookmarkNode* up = node->parent();
++           up && up != model->root_node(); up = up->parent()) {
++        ++depth;
++      }
++      folders.Append(base::DictValue()
++                         .Set("id", base::NumberToString(node->id()))
++                         .Set("title", node->GetTitle())
++                         .Set("depth", depth));
++    }
++  }
++  ResolveJavascriptCallback(args[0], folders);
++}
++
++void HelmNewTabHandler::HandleFolderSites(const base::ListValue& args) {
++  AllowJavascript();
++  base::DictValue result;
++  bookmarks::BookmarkModel* model =
++      BookmarkModelFactory::GetForBrowserContext(profile_);
++  if (!model || !model->loaded()) {
++    ResolveJavascriptCallback(args[0], result);
++    return;
++  }
++  // The folder asked for, else Safari's "Favourites" if there's one (either
++  // spelling), else the bookmarks bar.
++  const bookmarks::BookmarkNode* folder = nullptr;
++  int64_t id = 0;
++  if (args.size() > 1 && args[1].is_string() &&
++      base::StringToInt64(args[1].GetString(), &id)) {
++    folder = bookmarks::GetBookmarkNodeByID(model, id);
++  }
++  if (!folder || !folder->is_folder()) {
++    folder = nullptr;
++    ui::TreeNodeIterator<const bookmarks::BookmarkNode> it(
++        model->root_node());
++    while (!folder && it.has_next()) {
++      const bookmarks::BookmarkNode* node = it.Next();
++      const std::u16string title = base::ToLowerASCII(node->GetTitle());
++      if (node->is_folder() &&
++          (title == u"favourites" || title == u"favorites")) {
++        folder = node;
++      }
++    }
++  }
++  if (!folder) {
++    folder = model->bookmark_bar_node();
++  }
++  base::ListValue sites;
++  for (const auto& child : folder->children()) {
++    if (child->is_url() && sites.size() < 24) {
++      sites.Append(base::DictValue()
++                       .Set("url", child->url().spec())
++                       .Set("title", child->GetTitle()));
++    }
++  }
++  result.Set("id", base::NumberToString(folder->id()));
++  result.Set("title", folder->GetTitle());
++  result.Set("sites", std::move(sites));
++  ResolveJavascriptCallback(args[0], result);
++}
++
+ void HelmNewTabHandler::OnPrefChanged() {
+   if (IsJavascriptAllowed()) {
+     FireWebUIListener("prefs-changed");
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h
+@@ -14,6 +14,8 @@
+ #include "base/scoped_observation.h"
+ #include "base/task/cancelable_task_tracker.h"
+ #include "base/values.h"
++#include "components/bookmarks/browser/base_bookmark_model_observer.h"
++#include "components/bookmarks/browser/bookmark_model.h"
+ #include "components/history/core/browser/history_types.h"
+ #include "components/prefs/pref_change_registrar.h"
+ #include "components/search_engines/template_url_service.h"
+@@ -30,7 +32,8 @@
+ // the search engine and its suggestions, searching, a few Helm prefs and
+ // opening tabs. The page (webui/new-tab/host.js) calls these with chrome.send.
+ class HelmNewTabHandler : public content::WebUIMessageHandler,
+-                          public TemplateURLServiceObserver {
++                          public TemplateURLServiceObserver,
++                          public bookmarks::BaseBookmarkModelObserver {
+  public:
+   explicit HelmNewTabHandler(Profile* profile);
+   HelmNewTabHandler(const HelmNewTabHandler&) = delete;
+@@ -46,6 +49,10 @@
+   void OnTemplateURLServiceChanged() override;
+   void OnTemplateURLServiceShuttingDown() override;
+ 
++  // bookmarks::BaseBookmarkModelObserver: the start page's bookmarks folder
++  // follows edits.
++  void BookmarkModelChanged() override;
++
+  private:
+   void HandleListen(const base::ListValue& args);
+   void HandleTopSites(const base::ListValue& args);
+@@ -66,6 +73,10 @@
+   void HandleRestore(const base::ListValue& args);
+   // The Reading list section: unread items.
+   void HandleReadingList(const base::ListValue& args);
++  // Shortcuts from a bookmarks folder (UI council track 6, G5): every
++  // folder for the picker, and one folder's sites in its order.
++  void HandleBookmarkFolders(const base::ListValue& args);
++  void HandleFolderSites(const base::ListValue& args);
+ 
+   void OnHistory(std::string callback_id, history::QueryResults results);
+ 
+@@ -87,6 +98,9 @@
+   std::unique_ptr<network::SimpleURLLoader> suggest_loader_;
+   std::string suggest_callback_id_;
+ 
++  base::ScopedObservation<bookmarks::BookmarkModel,
++                          bookmarks::BaseBookmarkModelObserver>
++      bookmarks_observation_{this};
+   base::WeakPtrFactory<HelmNewTabHandler> weak_factory_{this};
+ };
+ 

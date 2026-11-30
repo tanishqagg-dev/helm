@@ -284,7 +284,9 @@ body[data-scheme="light"][data-bg="aurora"] .aurora { opacity: .5; mix-blend-mod
 .seg button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px var(--shadow), inset 0 0 0 1px var(--hair); }
 .panel .seg + .opts, .panel .opts + .seg, .tile-opts > * + * { margin-top: 8px; }
 .tile-opts { margin-top: 8px; }
-.tile-opts[hidden], .photo-tune[hidden], .hint[hidden] { display: none; }
+.tile-opts[hidden], .photo-tune[hidden], .hint[hidden], .folder-only[hidden] { display: none; }
+.folder-pick { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 10px; font-size: 14px; }
+.folder-pick select { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: none; border-radius: 8px; background: var(--row); color: inherit; font: inherit; }
 .photo-tune { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .range { display: flex; align-items: center; gap: 12px; padding: 0 10px; font-size: 14px; }
 .range input { flex: 1; accent-color: var(--color-sys-primary, var(--accent)); }

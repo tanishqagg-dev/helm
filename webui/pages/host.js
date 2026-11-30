@@ -55,6 +55,13 @@ export const suggest = text => call('helmNtpSuggest', String(text))
 export const getPrefs = names => call('helmNtpGetPrefs', names)
 export const setPref = (name, value) => call('helmNtpSetPref', name, value)
 
+// Shortcuts from a bookmarks folder: every folder ([{ id, title, depth }]),
+// and one folder's sites in its order ({ id, title, sites: [{ url, title }] });
+// no id means Favourites (or Favorites) if there's one, else the bookmarks
+// bar. "bookmarks-changed" fires on edits.
+export const bookmarkFolders = () => call('helmNtpBookmarkFolders')
+export const folderSites = id => call('helmNtpFolderSites', String(id || ''))
+
 // History, newest first; with text, the pages matching it: [{ url, title, time }].
 export const history = (text = '', max = 20) => call('helmNtpHistory', String(text), max)
 

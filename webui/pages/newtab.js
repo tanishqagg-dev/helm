@@ -79,7 +79,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // The page follows the window's light or dark appearance. "Automatic" is
   // Aurora in dark and Paper in light; Aurora and Plain take the window colour.
   const scheme = () => (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-  const DEFAULTS = { bg: 'auto', mode: 'most', rows: 1, labels: true, logo: true, closed: false, reading: false, layout: 'centred', dim: 25, blur: 0 };
+  const DEFAULTS = { bg: 'auto', mode: 'most', rows: 1, labels: true, logo: true, closed: false, reading: false, layout: 'centred', dim: 25, blur: 0, folder: '' };
   let settings = { ...DEFAULTS, ...store.get('settings', {}) };
   // Older pages saved no background for "follow the system", and hid
   // shortcuts with a separate switch.
@@ -100,10 +100,13 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // Only the options go there: shortcuts and hidden sites stay on this page.
   const SETTINGS_PREF = 'helium.helm.ntp.settings';
   const optionsOf = s => Object.fromEntries(Object.keys(DEFAULTS).map(k => [k, s[k]]));
-  let prefTimer = 0;
+  // While this page's own change is on its way, the pref still holds the
+  // old options; reading them back then would undo the change.
+  let prefTimer = 0, prefPending = false;
   const savePref = () => {
     clearTimeout(prefTimer);
-    prefTimer = setTimeout(() => host.setPref(SETTINGS_PREF, optionsOf(settings)).catch(() => {}), 300);
+    prefPending = true;
+    prefTimer = setTimeout(() => host.setPref(SETTINGS_PREF, optionsOf(settings)).catch(() => {}).finally(() => { prefPending = false; }), 300);
   };
   const save = () => { store.set('settings', settings); store.set('shortcuts', shortcuts); store.set('hidden', hidden); savePref(); };
   // ---- what a most-visited tile is: one per site, never a search page,
@@ -188,7 +191,18 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
 
   // ---- shortcuts ----
   const tiles = $('.tiles');
-  const list = () => (settings.mode === 'mine' ? shortcuts : settings.mode === 'most' ? mostVisited : []);
+  // Shortcuts from a bookmarks folder (UI council track 6, G5, like Safari's
+  // Favourites): its sites in its order, read-only here.
+  let folderSites = [];
+  async function loadFolder() {
+    try {
+      const r = await host.folderSites(settings.folder);
+      folderSites = (r?.sites || []).map(s => ({ url: s.url, name: s.title || hostOf(s.url), full: s.title }));
+    } catch { folderSites = []; }
+    if (settings.mode === 'folder') renderTiles();
+  }
+  host.on('bookmarks-changed', () => { if (settings.mode === 'folder') loadFolder(); });
+  const list = () => (settings.mode === 'mine' ? shortcuts : settings.mode === 'most' ? mostVisited : settings.mode === 'folder' ? folderSites : []);
   function renderTiles() {
     const mine = settings.mode === 'mine', room = settings.rows * PER_ROW;
     const items = list().slice(0, room);
@@ -197,7 +211,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     tiles.innerHTML = items.map((s, i) => `
       <div class="tile" style="--i:${i}" data-i="${i}"${mine ? ' draggable="true"' : ''}>
         <a class="hit" href="${esc(s.url)}" data-i="${i}"${mine ? ' draggable="false"' : ''} title="${esc(s.full || s.name)}\n${esc(hostOf(s.url))}"><span class="ic">${favicon(s.url, s.name)}</span><span class="name">${esc(s.name)}</span></a>
-        <button type="button" class="more" data-i="${i}" aria-label="More actions for ${esc(s.name)}" aria-haspopup="menu" aria-expanded="false">${ICON.dots}</button>
+        ${settings.mode === 'folder' ? '' : `<button type="button" class="more" data-i="${i}" aria-label="More actions for ${esc(s.name)}" aria-haspopup="menu" aria-expanded="false">${ICON.dots}</button>`}
       </div>`).join('') + (canAdd ? `
       <div class="tile add" style="--i:${items.length}"><button type="button" class="hit" data-add><span class="ic">${ICON.plus}</span><span class="name">Add shortcut</span></button></div>` : '');
   }
@@ -327,6 +341,15 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   function closePanel() { if (!panel.classList.contains('on')) return; panel.classList.remove('on'); document.body.classList.remove('panel-on'); panel.inert = true; customizeBtn.focus(); }
   customizeBtn.addEventListener('click', () => panel.classList.contains('on') ? closePanel() : openPanel());
   panel.querySelector('[data-close]').addEventListener('click', closePanel);
+  // The folder picker: every bookmarks folder, indented by depth.
+  async function fillFolders() {
+    const select = panel.querySelector('select[name="folder"]');
+    let folders = [];
+    try { folders = await host.bookmarkFolders(); } catch {}
+    select.innerHTML = '<option value="">Automatic: Favourites, or the bookmarks bar</option>' +
+      folders.map(f => `<option value="${esc(f.id)}">${'\u2003'.repeat(f.depth)}${esc(f.title || 'Untitled folder')}</option>`).join('');
+    select.value = folders.some(f => f.id === settings.folder) ? settings.folder : '';
+  }
   function syncPanel() {
     panel.querySelectorAll('.swatch[data-bg]').forEach(s => s.setAttribute('aria-checked', String(s.dataset.bg === settings.bg)));
     panel.querySelector('.photo-acts').hidden = !(hasPhoto && settings.bg === 'photo');
@@ -337,6 +360,8 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
       b.setAttribute('aria-checked', String(String(settings[seg.dataset.key]) === b.dataset.v))));
     panel.querySelector('.tile-opts').hidden = settings.mode === 'hidden';
     panel.querySelector('.mine-only').hidden = settings.mode !== 'mine';
+    panel.querySelector('.folder-only').hidden = settings.mode !== 'folder';
+    if (settings.mode === 'folder') fillFolders();
     for (const name of ['logo', 'labels', 'closed', 'reading']) panel.querySelector(`input[name="${name}"]`).checked = settings[name];
   }
   panel.addEventListener('click', e => {
@@ -348,6 +373,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
       const key = seg.parentElement.dataset.key, v = seg.dataset.v;
       settings[key] = key === 'rows' || key === 'blur' ? Number(v) : v;
       save(); applyLook(); renderTiles(); loadSections(); syncPanel();
+      if (key === 'mode' && v === 'folder') loadFolder();
     }
     const photoAct = e.target.closest('[data-photo]')?.dataset.photo;
     if (photoAct === 'change') photoPicker.click();
@@ -372,6 +398,10 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     if (['logo', 'labels', 'closed', 'reading'].includes(t.name)) {
       settings[t.name] = t.checked;
       save(); applyLook(); loadSections();
+    }
+    if (t.name === 'folder') {
+      settings.folder = t.value;
+      save(); loadFolder();
     }
   });
   // Show or hide the logo and names, the layout, and the photo's dim and blur.
@@ -471,12 +501,15 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
       // A preset or Settings changed the options: follow them. Before the
       // pref has anything, it starts from this page's own copy.
       const shared = prefs[SETTINGS_PREF];
-      if (shared && typeof shared === 'object' && Object.keys(shared).length) {
+      if (prefPending) {
+        // This page's own change wins; the pref is about to hold it.
+      } else if (shared && typeof shared === 'object' && Object.keys(shared).length) {
         const next = { ...settings, ...optionsOf({ ...DEFAULTS, ...shared }) };
         if (JSON.stringify(optionsOf(next)) !== JSON.stringify(optionsOf(settings))) {
           settings = next;
           store.set('settings', settings);
           applyBg(); applyLook(); renderTiles(); loadSections();
+          if (settings.mode === 'folder') loadFolder();
         }
       } else if (Object.keys(store.get('settings', {})).length) {
         savePref();
@@ -825,6 +858,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     applyBg(); update(); syncPanel();
   }
   applyLook(); loadMostVisited(); loadHelmPrefs(); loadSections(); refreshTabs();
+  if (settings.mode === 'folder') loadFolder();
   // Coming back to an old new tab: refresh what may have changed.
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadMostVisited(); });
   setTimeout(() => document.body.classList.add('settled'), 1600);

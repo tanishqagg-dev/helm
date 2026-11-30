@@ -78,7 +78,7 @@
   <div class="opts"><label><input type="checkbox" name="logo"><span>Show the Helm logo</span></label></div>
   <h3>Shortcuts</h3>
   <div class="seg" role="radiogroup" aria-label="Shortcuts" data-key="mode">
-    <button type="button" role="radio" data-v="most">Most visited</button><button type="button" role="radio" data-v="mine">My shortcuts</button><button type="button" role="radio" data-v="hidden">Hidden</button>
+    <button type="button" role="radio" data-v="most">Most visited</button><button type="button" role="radio" data-v="mine">My shortcuts</button><button type="button" role="radio" data-v="folder">Bookmarks</button><button type="button" role="radio" data-v="hidden">Hidden</button>
   </div>
   <div class="tile-opts">
     <div class="seg" role="radiogroup" aria-label="Rows of shortcuts" data-key="rows">
@@ -86,6 +86,10 @@
     </div>
     <div class="opts"><label><input type="checkbox" name="labels"><span>Show names</span></label></div>
     <p class="hint mine-only">Drag shortcuts to reorder them, or select one and press ⌥ and an arrow key.</p>
+    <div class="folder-only">
+      <label class="folder-pick"><span>Folder</span><select name="folder" aria-label="Bookmarks folder"></select></label>
+      <p class="hint">Sites in this folder, in its order. Change them in Bookmarks.</p>
+    </div>
   </div>
   <h3>Sections</h3>
   <div class="opts">
