@@ -81,6 +81,11 @@ const ACTIONS = [
   { id: 'bookmarks', title: 'Bookmarks', words: 'favourites', icon: 'book' },
   { id: 'extensions', title: 'Extensions', words: 'add-ons plugins', icon: 'puzzle' },
   { id: 'task-manager', title: 'Task manager', words: 'memory cpu processes', icon: 'chart' },
+  // SO3: one folder per site for the loose tabs; the row previews them.
+  { id: 'group:site', title: 'Group tabs by site', words: 'folders folder organise organize tidy sort sites',
+    sub: s => (s.siteGroups || []).map(g => `${g.site} (${g.count})`).join(' · '), icon: 'sidebar',
+    when: s => !s.spaces && (s.siteGroups || []).length > 0 },
+  { id: 'group:undo', title: 'Undo grouping by site', words: 'folders ungroup', icon: 'undo', when: s => !!s.groupUndo },
   // Page filters for the site you're on (V16), saved per site.
   { id: 'filter:grayscale', title: s => s.filters?.grayscale ? `Stop grayscale on ${s.site}` : `Grayscale ${s.site}`, words: 'filter black white colour color gray grey', icon: 'palette', when: s => !!s.site },
   { id: 'filter:invert', title: s => s.filters?.invert ? `Stop inverting ${s.site}` : `Invert ${s.site}'s colours`, words: 'filter dark mode invert night', icon: 'palette', when: s => !!s.site },
@@ -127,10 +132,24 @@ const titleOf = action => typeof action.title === 'function' ? action.title(stat
 const keysOf = action => action.live ? action.keys
   : action.id in (state.bound || {}) ? state.bound[action.id].slice(0, 1) : action.keys
 
+// SO1 (UI council track 5): one source at a time. ">" lists only actions,
+// "@" only tabs and "?" only searches what follows; otherwise every source,
+// with an exact match on top.
+const SOURCES = { '>': 'actions', '@': 'tabs', '?': 'search' }
+const SOURCE_NAMES = { actions: 'Actions only', tabs: 'Tabs only', search: 'Search only' }
+
 function groups() {
-  const q = input.value.trim()
+  let q = input.value.trim()
+  const prefix = /^([>@?])\s*/.exec(q)
+  const only = prefix ? SOURCES[prefix[1]] : ''
+  if (prefix) q = q.slice(prefix[0].length)
   const out = []
-  if (q) {
+  if (only === 'search') {
+    // A leading "?" is the omnibox's own "search this, even if it looks
+    // like an address".
+    return q ? [['Search', [{ kind: 'go', text: `?${q}`, title: q, sub: `${state.engine} Search`, lead: ICON.search }]]] : []
+  }
+  if (q && !only) {
     // "yt cats" searches the site whose keyword is "yt" (SO3); the row says
     // which site before you press Enter.
     const m = /^(\S+)\s+(.+)$/.exec(q)
@@ -146,7 +165,8 @@ function groups() {
       points: score(q, tab.title || '', `${hostOf(tab.url)} ${hostOf(tab.url).split('.').join(' ')}`) }))
     .filter(tab => tab.points > 0)
     .sort((a, b) => b.points - a.points)
-    .slice(0, q ? 5 : 4)
+    .slice(0, only === 'tabs' ? 12 : q ? 5 : 4)
+  if (only === 'tabs') return tabs.length ? [['Tabs', tabs]] : []
   // The new tab card starts with just your open tabs; actions show once you type.
   if (card() && !q) return tabs.length ? [['Tabs', tabs]] : []
   // Every command Settings > Keyboard lists (S7), with the shortcuts it has
@@ -157,13 +177,17 @@ function groups() {
     .filter(command => !titles.has(command.name.toLowerCase()))
     .map(command => ({ id: `cmd:${command.id}`, title: command.name, words: 'command', icon: 'gear', keys: command.keys, live: true }))
   const actions = [...own, ...listed]
-    .map(action => ({ kind: 'action', action, title: titleOf(action), sub: action.sub || '', keys: keysOf(action), lead: ICON[action.icon] || ICON.gear,
+    .map(action => ({ kind: 'action', action, title: titleOf(action), sub: typeof action.sub === 'function' ? action.sub(state) : action.sub || '', keys: keysOf(action), lead: ICON[action.icon] || ICON.gear,
       points: score(q, titleOf(action), action.words) }))
     .filter(item => item.points > 0)
     .sort((a, b) => b.points - a.points)
-    .slice(0, q ? 8 : 6)
-  // A strong action match goes above the Go row.
+    .slice(0, only === 'actions' ? 12 : q ? 8 : 6)
+  if (only === 'actions') return actions.length ? [['Actions', actions]] : []
+  // Exact matches stay predictable: a tab whose title or site is exactly what
+  // you typed comes first, then a strong action match, then the Go row.
+  const exactTab = q && tabs[0] && (tabs[0].title.toLowerCase() === q.toLowerCase() || tabs[0].sub === q.toLowerCase())
   if (q && actions[0]?.points >= 80) out.unshift(['Actions', actions.splice(0, 1)])
+  if (exactTab) out.unshift(['Tabs', tabs.splice(0, 1)])
   if (tabs.length) out.push(['Tabs', tabs])
   if (actions.length) out.push([q ? 'Actions' : 'Suggested', actions])
   return out
@@ -171,6 +195,11 @@ function groups() {
 
 function render() {
   const all = groups()
+  // Which source a prefix picked, or nothing.
+  const prefix = /^([>@?])/.exec(input.value.trim())
+  if (prefix) say(`${SOURCE_NAMES[SOURCES[prefix[1]]]} · delete ${prefix[1]} for everything`)
+  else if (status.dataset.tone === 'source') say('')
+  if (prefix) status.dataset.tone = 'source'
   shown = all.flatMap(([, items]) => items)
   selected = Math.min(selected, Math.max(0, shown.length - 1))
   list.replaceChildren()

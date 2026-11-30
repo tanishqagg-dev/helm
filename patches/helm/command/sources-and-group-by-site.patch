@@ -1,0 +1,185 @@
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "chrome/browser/ui/webui/helm_command/helm_command_handler.h"
+ 
++#include <map>
+ #include <algorithm>
+ #include <iterator>
+ #include <string_view>
+@@ -52,9 +53,71 @@
+ #include "extensions/common/event_args.h"
+ #include "third_party/metrics_proto/omnibox_event.pb.h"
+ #include "ui/base/window_open_disposition.h"
++#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
++#include "components/tab_groups/tab_group_visual_data.h"
++#include "base/no_destructor.h"
++#include "base/strings/strcat.h"
+ 
+ namespace {
+ 
++// SO3 (UI council track 5): group loose tabs by site on demand. A tab's site
++// is its registrable domain (docs.google.com and mail.google.com are both
++// google.com), or its host when it has none.
++std::string HelmSiteOf(tabs::TabInterface* tab) {
++  const GURL url = tab->GetContents()->GetLastCommittedURL();
++  if (!url.SchemeIsHTTPOrHTTPS()) {
++    return std::string();
++  }
++  const std::string domain =
++      net::registry_controlled_domains::GetDomainAndRegistry(
++          url, net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
++  return domain.empty() ? std::string(url.host()) : domain;
++}
++
++// Sites with two or more loose (unpinned, ungrouped) tabs, most tabs first.
++std::vector<std::pair<std::string, std::vector<tabs::TabHandle>>>
++HelmSiteGroups(TabStripModel* model) {
++  std::map<std::string, std::vector<tabs::TabHandle>> sites;
++  for (int i = 0; i < model->count(); ++i) {
++    tabs::TabInterface* tab = model->GetTabAtIndex(i);
++    if (tab->IsPinned() || tab->GetGroup().has_value() || tab->IsSplit()) {
++      continue;
++    }
++    if (const std::string site = HelmSiteOf(tab); !site.empty()) {
++      sites[site].push_back(tab->GetHandle());
++    }
++  }
++  std::vector<std::pair<std::string, std::vector<tabs::TabHandle>>> groups;
++  for (auto& [site, handles] : sites) {
++    if (handles.size() >= 2) {
++      groups.emplace_back(site, std::move(handles));
++    }
++  }
++  std::ranges::stable_sort(groups, [](const auto& a, const auto& b) {
++    return a.second.size() > b.second.size();
++  });
++  return groups;
++}
++
++// What Undo puts back, per window, for 30 seconds: the tab order before and
++// the folders made.
++struct HelmSiteGroupUndo {
++  std::vector<tabs::TabHandle> order;
++  std::vector<tab_groups::TabGroupId> groups;
++  base::TimeTicks when;
++};
++
++std::map<int32_t, HelmSiteGroupUndo>& HelmSiteGroupUndos() {
++  static base::NoDestructor<std::map<int32_t, HelmSiteGroupUndo>> undos;
++  return *undos;
++}
++
++bool HelmCanUndoSiteGroups(BrowserWindowInterface* browser) {
++  auto it = HelmSiteGroupUndos().find(browser->GetSessionID().id());
++  return it != HelmSiteGroupUndos().end() &&
++         base::TimeTicks::Now() - it->second.when < base::Seconds(30);
++}
++
+ constexpr char kLayoutPref[] = "helium.browser.layout";
+ constexpr char kCompactPref[] = "helium.helm.look.compact";
+ constexpr char kAppIconPref[] = "helium.helm.look.app_icon";
+@@ -279,8 +342,19 @@
+               prefs->GetDict("helium.helm.site_filters").FindDict(host)) {
+         state.Set("filters", filters->Clone());
+       }
++    }
++    // SO3: the folders "Group tabs by site" would make, as its preview.
++    base::ListValue site_groups;
++    for (const auto& [site, handles] :
++         HelmSiteGroups(browser->GetTabStripModel())) {
++      site_groups.Append(base::DictValue()
++                             .Set("site", site)
++                             .Set("count", static_cast<int>(handles.size())));
+     }
++    state.Set("siteGroups", std::move(site_groups));
++    state.Set("groupUndo", HelmCanUndoSiteGroups(browser));
+   }
++  state.Set("spaces", prefs->GetBoolean("helium.helm.spaces.enabled"));
+   state.Set("bound", std::move(bound));
+   state.Set("commands", std::move(commands));
+   ResolveJavascriptCallback(args[0], state);
+@@ -483,6 +557,82 @@
+   }
+ 
+   PrefService* prefs = profile->GetPrefs();
++  // SO3: one folder per site for the loose tabs, and its Undo.
++  if (action == "group:site") {
++    TabStripModel* model = browser->GetTabStripModel();
++    const auto groups = HelmSiteGroups(model);
++    if (groups.empty() || prefs->GetBoolean("helium.helm.spaces.enabled") ||
++        !model->SupportsTabGroups()) {
++      reply(false, "No site has two loose tabs to group.", false);
++      return;
++    }
++    HelmSiteGroupUndo undo;
++    for (int i = 0; i < model->count(); ++i) {
++      undo.order.push_back(model->GetTabAtIndex(i)->GetHandle());
++    }
++    for (const auto& [site, handles] : groups) {
++      std::vector<int> indices;
++      for (const tabs::TabHandle& handle : handles) {
++        if (tabs::TabInterface* tab = handle.Get()) {
++          indices.push_back(model->GetIndexOfTab(tab));
++        }
++      }
++      std::ranges::sort(indices);
++      const tab_groups::TabGroupId group = model->AddToNewGroup(indices);
++      model->ChangeTabGroupVisuals(
++          group, tab_groups::TabGroupVisualData(
++                     base::UTF8ToUTF16(site),
++                     model->group_model()->GetTabGroup(group)->visual_data()
++                         ->color()));
++      undo.groups.push_back(group);
++    }
++    undo.when = base::TimeTicks::Now();
++    const size_t made = undo.groups.size();
++    HelmSiteGroupUndos()[browser->GetSessionID().id()] = std::move(undo);
++    reply(true,
++          made == 1 ? "Made 1 folder."
++                    : base::StrCat({"Made ", base::NumberToString(made),
++                                    " folders."}),
++          true);
++    return;
++  }
++  if (action == "group:undo") {
++    auto it = HelmSiteGroupUndos().find(browser->GetSessionID().id());
++    if (!HelmCanUndoSiteGroups(browser) ||
++        it == HelmSiteGroupUndos().end()) {
++      reply(false, "Nothing to undo.", false);
++      return;
++    }
++    TabStripModel* model = browser->GetTabStripModel();
++    for (const tab_groups::TabGroupId& group : it->second.groups) {
++      if (!model->group_model()->ContainsTabGroup(group)) {
++        continue;
++      }
++      const gfx::Range range =
++          model->group_model()->GetTabGroup(group)->ListTabs();
++      std::vector<int> indices;
++      for (size_t i = range.start(); i < range.end(); ++i) {
++        indices.push_back(static_cast<int>(i));
++      }
++      model->RemoveFromGroup(indices);
++    }
++    // Back in the order they had, for the tabs that are still here.
++    int place = 0;
++    for (const tabs::TabHandle& handle : it->second.order) {
++      tabs::TabInterface* tab = handle.Get();
++      if (!tab) {
++        continue;
++      }
++      const int index = model->GetIndexOfTab(tab);
++      if (index != TabStripModel::kNoTab && index != place) {
++        model->MoveWebContentsAt(index, place, /*select_after_move=*/false);
++      }
++      ++place;
++    }
++    HelmSiteGroupUndos().erase(it);
++    reply(true, "", true);
++    return;
++  }
+   // UI council track 5, V16: page filters for the site you're on.
+   if (action.starts_with("filter:")) {
+     const GURL url = browser->GetTabStripModel()
