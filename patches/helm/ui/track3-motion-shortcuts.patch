@@ -785,19 +785,21 @@
    // Attaches the tab strip region view when compact layout is enabled.
    void AttachTabStripRegionView(TabStripRegionView* view);
  
-@@ -557,6 +572,12 @@
-   BooleanPrefMember show_extensions_button_;
+@@ -558,6 +573,14 @@
  
    BooleanPrefMember show_menu_button_;
-+
+ 
 +  // Helm: watches the toolbar editor's order and the Share button.
 +  PrefChangeRegistrar helm_toolbar_order_registrar_;
 +  // Helm: the Share button (Mac only).
 +  raw_ptr<ToolbarButton> helm_share_button_ = nullptr;
 +  raw_ptr<views::View> helm_scroll_edge_ = nullptr;
- 
++  // Helm: "Open in Helm" in a quick window's toolbar.
++  raw_ptr<views::View> helm_open_in_main_ = nullptr;
++
    BooleanPrefMember show_media_button_;
  
+   BooleanPrefMember location_bar_is_centered_;
 --- a/chrome/browser/ui/views/tabs/hovercard/hover_card_anchor_target.h
 +++ b/chrome/browser/ui/views/tabs/hovercard/hover_card_anchor_target.h
 @@ -15,6 +15,7 @@
