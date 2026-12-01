@@ -84,7 +84,24 @@ colours.
   opt-in extension proxy and filter-list updates. Run Helm's own or turn the
   default off. Helium's infrastructure isn't ours to lean on at scale.
 - The onboarding page is still Helium's (`components/helium_onboarding`).
-- Get an update feed and a Developer ID for signing and notarisation.
+- Sign with a Developer ID and notarise. This is also a speed item. The speed
+  chat measured macOS's checks on an ad-hoc signature at about 80 ms more
+  before Chromium even starts (Helium signed: 26 ms; the same Helium
+  ad-hoc: 109 ms; Helm today: 82 ms). That makes up most of Helm's
+  startup gap: against ad-hoc Helium, Helm already starts about 5%
+  faster. The workflow is ready (it's Helium's). It needs an Apple
+  Developer Program membership and these repository secrets:
+  - `PROD_MACOS_CERTIFICATE`: the Developer ID Application certificate as
+    a base64 .p12;
+  - `PROD_MACOS_CERTIFICATE_PWD` and `PROD_MACOS_CERTIFICATE_NAME`
+    ("Developer ID Application: Name (TEAMID)");
+  - `PROD_MACOS_CI_KEYCHAIN_PWD`: any password for the CI keychain;
+  - `PROD_MACOS_NOTARIZATION_APPLE_ID`, `PROD_MACOS_NOTARIZATION_TEAM_ID`
+    and `PROD_MACOS_NOTARIZATION_PWD` (an app-specific password);
+  - optionally `PROD_MACOS_SPECIAL_ENTITLEMENTS_PROFILE_B64`.
+  Only the Sparkle keys are set so far.
+- Point Sparkle at an update feed. The signing keys are set:
+  `HELM_SPARKLE_ED_PRIVATE_KEY_PEM` and `PROD_MACOS_SPARKLE_ED_PUB_KEY`.
 - Language packs as downloads instead of English-only.
 
 ## Credits and license
