@@ -6,9 +6,10 @@ origin: helm
 status: shipped
 path: helm://settings/performance
 menu: Settings > Performance
-related: memory-saver, energy-saver
+related: memory-saver, energy-saver, how-helm-stays-fast
 order: 7
 source: patches/helm/memory/memory-saver-default-1h.patch
+source: bench/RESULTS.md
 ---
 
 Helm already puts background tabs to sleep after an hour. You can make it sleep them sooner, and see which tabs use the most.
@@ -22,5 +23,5 @@ Helm already puts background tabs to sleep after an hour. You can make it sleep 
 
 ## Good to know
 
-- Helm measured 36% less memory (1.9 GB down to 1.2 GB) with 7 of 9 background tabs asleep.
+- With 30 tabs left alone for 70 minutes, Helm used 882 MB and Helium 3,600 MB. See [[how-helm-stays-fast]].
 - On battery, [[energy-saver]] also cuts background work.

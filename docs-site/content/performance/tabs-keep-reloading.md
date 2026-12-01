@@ -14,6 +14,7 @@ related: memory-saver, keep-sites-active, sleeping-tab-icons
 order: 3
 source: chrome/browser/resources/settings/performance_page/memory_page.html.ts
 source: patches/helm/memory/memory-saver-default-1h.patch
+source: bench/RESULTS.md
 source: chrome/browser/performance_manager/policies/discard_eligibility_policy.cc:431
 ---
 
@@ -42,3 +43,4 @@ A tab you haven't looked at for an hour goes to sleep to save memory. When you c
 - Memory Saver doesn't put a tab to sleep after you've typed into a form on it, so unsent text is safe.
 - Sleeping tabs show a grey icon. See [[sleeping-tab-icons]].
 - Pinned tabs never sleep. See [[pinned-tabs]].
+- A sleeping tab took about 0.7 seconds to load again in Helm's tests. See [[how-helm-stays-fast]].
