@@ -179,15 +179,17 @@ under-counted the old long intro):
 `ntpfix3`, interleaved: FCP 88.6 vs 125 ms (**−29%**), load event 59.7 vs 88.5 ms (**−33%**), first new
 tab after launch 100 vs 154 ms (**−35%**), idle power on the new tab page −11%, all real. Memory with
 only the new tab page open: +16%, worse. GPU in the first 10 s after launch: 1.93 s (ntpfix) → 1.12 s
-(ntpfix2) → 0.86 s (Helium 0.48 s). The roughly 230 ms per new tab that's left is the static page,
-mostly the full-window glow image. A quarter-resolution poster scaled up by CSS is a cheap next step.
+(ntpfix2) → 0.86 s (Helium 0.48 s). The roughly 230 ms per new tab that's left is the static page.
+About 80 ms of it is compositing the full-window glow layer (a large masked quad). The image itself is
+already small: glow-poster.png and the tint are 384×112, scaled up by CSS. Since paint time is ahead
+of Helium, it stays as it is (browser chat, b1e1e19 sets the intro to 360 ms on the motion tokens).
 
 ### Against the brief: where 50% was and wasn't possible
 
 - **Reached: memory with tabs left open past an hour, −76% with 30 tabs.** That comes from Helm's own
   Memory Saver setting, not from any engine change.
 - **New tab:** paints 29% sooner, loads 33% sooner, first new tab 35% sooner (all real). Its GPU
-  cost fell 65% after the intro fix but is still above Helium's (static glow image).
+  cost fell 65% after the intro fix but is still above Helium's (compositing the full-window glow layer).
 - **Not reachable with the same engine:** Speedometer, JetStream, page load, tab switch, and memory or
   idle with tabs that aren't yet an hour old. All are within ±2 to 4%, which is what the same Chromium
   158 with the same PGO profile predicts.
