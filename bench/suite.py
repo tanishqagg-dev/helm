@@ -329,18 +329,19 @@ def cmd_template(args):
         # Relaunch until uBlock provably starts from its selfie. Helm's bundled lists
         # invalidate the selfie once more on the first relaunch; a session that stays up
         # past uBlock's 53 s selfie delay rewrites it, and later launches are steady.
-        for n in range(2, 7):
+        for n in range(2, 8):
             with hb.Browser(v["browser"], tpl, switches=BENCH_SWITCHES,
                             log_name=f"template-{v['browser']}-{n}.log") as b:
-                time.sleep(25)
-                st = ublock_state(b)
-                from_selfie = bool(st) and "selfie" in str(st.get("ready"))
-                log(f"  launch {n}: uBlock {st}")
-                if from_selfie:
+                time.sleep(20)
+                st = ublock_state(b) or {}
+                time.sleep(50)   # past uBlock's 53 s selfie delay, so a rewrite completes
+                end = ublock_state(b) or {}
+                ok = "selfie" in str(st.get("ready")) and end.get("selfie")
+                log(f"  launch {n}: uBlock ready {st.get('ready')}, selfie at end {end.get('selfie')}")
+                if ok:
                     break
-                time.sleep(45)   # past the selfie delay, so it gets rewritten
         else:
-            log("  WARNING: uBlock never started from its selfie")
+            log("  WARNING: uBlock never settled on its selfie")
         for lock in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
             try:
                 (tpl / lock).unlink()
