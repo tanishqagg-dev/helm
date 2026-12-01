@@ -297,5 +297,49 @@
   "browser": "helm-ram",
   "reduced_motion": true,
   "note": "glowcost: new tab page with prefers-reduced-motion emulated (no breathe loop, no intro; the glow still wakes on pointer moves)"
+ },
+ "helm-ram+nomask": {
+  "browser": "helm-ram",
+  "inject_css": ".aurora canvas { -webkit-mask-image: none !important; mask-image: none !important; }",
+  "note": "glowcost: aurora canvas without its radial mask"
+ },
+ "helm-ram+nobreathe": {
+  "browser": "helm-ram",
+  "inject_css": ".aurora { animation: none !important; }",
+  "note": "glowcost: aurora without the breathe/intro animation"
+ },
+ "helm-ram+nomask-nobreathe": {
+  "browser": "helm-ram",
+  "inject_css": ".aurora canvas { -webkit-mask-image: none !important; mask-image: none !important; } .aurora { animation: none !important; }",
+  "note": "glowcost: no mask and no breathe"
+ },
+ "helm-ram+solid": {
+  "browser": "helm-ram",
+  "settings_prefs": {
+   "helium.helm.look.material": 1
+  },
+  "note": "GPU gap: solid window material (default 0, gradient)"
+ },
+ "helm-ram+noframemat": {
+  "browser": "helm-ram",
+  "settings_prefs": {
+   "helium.browser.native_frame_materials": false
+  },
+  "note": "GPU gap: no native frame materials"
+ },
+ "helm-ram+nomotion": {
+  "browser": "helm-ram",
+  "settings_prefs": {
+   "helium.helm.look.motion": 2,
+   "helium.helm.look.effects": 0
+  },
+  "note": "GPU gap: Helm's view motion off and effects 0"
+ },
+ "helm-ram+tabstop": {
+  "browser": "helm-ram",
+  "settings_prefs": {
+   "helium.browser.layout": 0
+  },
+  "note": "GPU gap: tabs on top instead of the sidebar (default 2)"
  }
 }

@@ -834,6 +834,12 @@ def cmd_longmem(args):
                 runs[vname] = {"b": b, "profile": profile}
             time.sleep(8)
             for vname, r in runs.items():
+                v = variant(vname)
+                if v.get("settings_prefs") or v.get("settings_merge"):
+                    r["settings"] = apply_settings_prefs(r["b"], v.get("settings_prefs"), v.get("settings_merge"))
+                    log(f"  {vname}: settings {r['settings']}")
+                    time.sleep(5)
+            for vname, r in runs.items():
                 if args.open == "handoff":   # no DevTools host on the measured tabs (see above)
                     open_by_handoff(r["b"], urls)
                     time.sleep(15)
@@ -885,7 +891,8 @@ def cmd_longmem(args):
                 res = {"round": i, "tabs": args.tabs, "minutes": args.minutes, "pages": r["info"],
                        "samples": r["samples"], "lifecycle": states, "host_before": h,
                        "host_after": host(), "concurrent_with": [v for v in runs if v != vname],
-                       "open": args.open, "process_map": r.get("process_map"), **meta(vname, r["b"])}
+                       "open": args.open, "process_map": r.get("process_map"), "settings": r.get("settings"),
+                       **meta(vname, r["b"])}
                 res["metrics"] = {
                     "start_memory_mb": s0, "end_memory_mb": s1,
                     "discarded_tabs": sum(1 for t in (states or []) if t.get("state") == DISCARDED),
@@ -1505,7 +1512,11 @@ def cmd_glowcost(args):
                 b.cdp.send("Page.reload", session=s_)
                 wait_ready(b, s_, 20)
                 time.sleep(args.settle)
-            page_state = b.cdp.js(s_, "({bg: document.body.dataset.bg || null, "
+            if v.get("inject_css"):   # after navigation, like the ntpfix2 CSS experiments
+                b.cdp.js(s_, "(() => { const st = document.createElement('style'); st.id = 'helm-bench-css';"
+                             f" st.textContent = {json.dumps(v['inject_css'])}; document.head.append(st); return 1; }})()")
+                time.sleep(3)
+            page_state = b.cdp.js(s_, "({bg: document.body.dataset.bg || null, css: !!document.getElementById('helm-bench-css'), "
                                       "reduced: matchMedia('(prefers-reduced-motion: reduce)').matches})")
             gl_q = "(() => { const c = document.querySelector('canvas'); return c ? {gl: c.dataset.gl ?? null, w: c.width, h: c.height} : null; })()"
             before = gpu_mb(b)
