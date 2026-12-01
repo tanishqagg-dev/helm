@@ -164,12 +164,30 @@ About 500 ms is the glow's 1.8 s intro (`aurora-in`). Animating any full-window 
 composite the whole window every frame (about 216 frames at 120 Hz), whatever the effects are. The
 fix is duration or area, which is a design call (sent to the browser chat).
 
+### New tab with a 0.35 s glow intro (campaign `ntpfix3`, 2b3a7b8, 2026-12-01 15:01)
+
+`aurora-in` went from 1.8 s (with a 0.2 s delay) to 0.35 s. GPU process CPU per new tab, counted over
+2.5 s after load so the whole animation is in the window (the `newtab` benchmark's 0.6 s window
+under-counted the old long intro):
+
+| | before (1.8 s intro) | after (0.35 s intro) |
+|---|---|---|
+| Helm, as shipped | 754 ms | **264 ms (−65%)** |
+| Helm, all animations off | 212 ms | 291 ms (same, within noise: animations no longer cost anything) |
+| Helium | 29 ms | 32 ms |
+
+`ntpfix3`, interleaved: FCP 88.6 vs 125 ms (**−29%**), load event 59.7 vs 88.5 ms (**−33%**), first new
+tab after launch 100 vs 154 ms (**−35%**), idle power on the new tab page −11%, all real. Memory with
+only the new tab page open: +16%, worse. GPU in the first 10 s after launch: 1.93 s (ntpfix) → 1.12 s
+(ntpfix2) → 0.86 s (Helium 0.48 s). The roughly 230 ms per new tab that's left is the static page,
+mostly the full-window glow image. A quarter-resolution poster scaled up by CSS is a cheap next step.
+
 ### Against the brief: where 50% was and wasn't possible
 
 - **Reached: memory with tabs left open past an hour, −76% with 30 tabs.** That comes from Helm's own
   Memory Saver setting, not from any engine change.
-- **New tab:** load event −39% and first new tab −32% are real, but its CPU cost is higher (fix in
-  progress).
+- **New tab:** paints 29% sooner, loads 33% sooner, first new tab 35% sooner (all real). Its GPU
+  cost fell 65% after the intro fix but is still above Helium's (static glow image).
 - **Not reachable with the same engine:** Speedometer, JetStream, page load, tab switch, and memory or
   idle with tabs that aren't yet an hour old. All are within ±2 to 4%, which is what the same Chromium
   158 with the same PGO profile predicts.
