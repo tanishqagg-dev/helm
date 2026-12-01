@@ -109,7 +109,9 @@ how local and CI Helm builds are signed, measured against Helium and Helm (12 wa
 | cold start → new tab painted | 690 ms | 779 ms (**+12.9%**) | 742 ms |
 | CPU, first 10 s | 1.56 s | 1.56 s | 2.28 s |
 
-Against ad-hoc Helium, Helm already starts 5% faster. The remaining gap to the real Helium is the
+Against ad-hoc Helium, Helm's startup paint is level: −4.9% warm (CI [−17, +12], p = 0.47) and
+−4.7% cold (CI [−29, +3], p = 0.22), both noise. Its CPU in the first 10 s is +47% (the new tab
+page's GPU work, fixed since; see below). So the startup-paint gap to the real Helium is the
 signing: Developer ID plus notarization (listed in the README under "Before a public release").
 The extra CPU is separate: it's the new tab page's GPU work (next section).
 
