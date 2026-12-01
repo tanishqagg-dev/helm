@@ -1,0 +1,112 @@
+{
+ "metrics": {
+  "to_window_paint": 3592.0,
+  "to_tab_paint": 3675.0,
+  "to_tab_fcp": 3696.0,
+  "cpu_first_10s_ms": 2026.8200833333333,
+  "energy_first_10s_j": 5.317965511,
+  "footprint_10s_mb": 352.2140884399414,
+  "processes_10s": 8
+ },
+ "histograms": {
+  "Startup.LoadTime.ProcessCreateToApplicationStart": 3062.0,
+  "Startup.BrowserMessageLoopStartTime": 457.0,
+  "Startup.BrowserWindowDisplay": 457.0,
+  "Startup.BrowserWindow.FirstPaint": 530.0,
+  "Startup.FirstWebContents.MainNavigationStart": 437.0,
+  "Startup.FirstWebContents.MainNavigationFinished": 529.0,
+  "Startup.FirstWebContents.NonEmptyPaint3": 613.0,
+  "Startup.FirstWebContents.FirstContentfulPaint": 634.0,
+  "Startup.FirstWebContents.FinishReason": 0.0,
+  "Startup.Temperature": 0.0,
+  "Startup.BrowserMessageLoopStartHardFaultCount": 5146.0,
+  "Startup.BrowserMessageLoopFirstIdle": 539.0,
+  "Startup.CreateFirstProfile": 106.0,
+  "Startup.StartupBrowserCreator.LaunchBrowser": 126.0,
+  "Startup.BrowserMainRunnerImplInitializeLongTime": 302.0
+ },
+ "pages": [
+  [
+   "chrome://newtab/",
+   "New Tab"
+  ]
+ ],
+ "app_resident_before_launch": 0,
+ "procs": [
+  {
+   "kind": "browser",
+   "cpu_ns": 688854125.0,
+   "footprint": 94521216
+  },
+  {
+   "kind": "gpu",
+   "cpu_ns": 769402166.6666666,
+   "footprint": 96650560
+  },
+  {
+   "kind": "utility:NetworkService",
+   "cpu_ns": 43824916.666666664,
+   "footprint": 8651904
+  },
+  {
+   "kind": "utility:StorageService",
+   "cpu_ns": 26718458.333333332,
+   "footprint": 6816800
+  },
+  {
+   "kind": "renderer",
+   "cpu_ns": 41903666.666666664,
+   "footprint": 15271352
+  },
+  {
+   "kind": "renderer",
+   "cpu_ns": 210277833.3333333,
+   "footprint": 26969504
+  },
+  {
+   "kind": "extension",
+   "cpu_ns": 52189625.0,
+   "footprint": 17237432
+  },
+  {
+   "kind": "extension",
+   "cpu_ns": 193649291.66666666,
+   "footprint": 103204472
+  }
+ ],
+ "variant": "helm",
+ "browser": "helm",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.5.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "mode": "cold",
+ "round": 5,
+ "host_before": {
+  "load": [
+   7.4,
+   12.89,
+   16.2
+  ],
+  "pressure": 2,
+  "t": 1796084063.694722,
+  "locked": false,
+  "display_asleep": false
+ },
+ "host_after": {
+  "load": [
+   29.61,
+   17.31,
+   17.73
+  ],
+  "pressure": 2,
+  "t": 1796084074.1163461,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "warmup": false,
+ "tag": "final"
+}

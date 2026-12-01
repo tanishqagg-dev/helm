@@ -1,0 +1,100 @@
+{
+ "round": 2,
+ "result": {
+  "scores": [
+   45.65014276658887,
+   60.78683774085723,
+   61.338756258652616,
+   60.17256186957845,
+   61.071684635471755,
+   60.78039225127402,
+   60.81034119207073,
+   62.237552086901225,
+   62.09679106402873,
+   60.45939773884442
+  ],
+  "mean": 59.54044576042681,
+  "suites": {
+   "TodoMVC-JavaScript-ES5": 24.25999998450279,
+   "TodoMVC-JavaScript-ES6-Webpack-Complex-DOM": 18.710000002384184,
+   "TodoMVC-WebComponents": 7.850000029802322,
+   "TodoMVC-React-Complex-DOM": 15.650000023841859,
+   "TodoMVC-React-Redux": 16.459999996423722,
+   "TodoMVC-Backbone": 12.969999998807907,
+   "TodoMVC-Angular-Complex-DOM": 15.15,
+   "TodoMVC-Vue": 10.359999978542328,
+   "TodoMVC-jQuery": 61.78000000715256,
+   "TodoMVC-Preact-Complex-DOM": 5.8199999868869785,
+   "TodoMVC-Svelte-Complex-DOM": 6.179999971389771,
+   "TodoMVC-Lit-Complex-DOM": 7.649999976158142,
+   "NewsSite-Next": 33.399999988079074,
+   "NewsSite-Nuxt": 27.60000001192093,
+   "Editor-CodeMirror": 11.64000000357628,
+   "Editor-TipTap": 33.33999999761581,
+   "Charts-observable-plot": 22.65,
+   "Charts-chartjs": 22.39000000357628,
+   "React-Stockcharts-SVG": 37.48999999165535,
+   "Perf-Dashboard": 19.810000002384186,
+   "Iteration-0-Total": 27.799999988079072,
+   "Iteration-1-Total": 20.079999989271165,
+   "Iteration-2-Total": 19.78000000715256,
+   "Iteration-3-Total": 19.97999999523163,
+   "Iteration-4-Total": 19.875000005960466,
+   "Iteration-5-Total": 19.875000002980233,
+   "Iteration-6-Total": 19.670000007748605,
+   "Iteration-7-Total": 19.329999992251395,
+   "Iteration-8-Total": 19.385000002384185,
+   "Iteration-9-Total": 19.80499998629093,
+   "Geomean": 16.926127663747728,
+   "Score": 59.540445760426806
+  }
+ },
+ "elapsed_s": 20.039325624999947,
+ "cpu_ms": {
+  "browser": 3306.200458333333,
+  "gpu": 1913.8673333333334,
+  "utility": 1400.9120833333332,
+  "renderer": 14530.801625,
+  "extension": 792.4929166666666
+ },
+ "load_during": [
+  7.66796875,
+  7.54541015625
+ ],
+ "host_before": {
+  "load": [
+   4.99,
+   4.97,
+   5.0
+  ],
+  "pressure": 2,
+  "t": 1796091569.304468,
+  "locked": false,
+  "display_asleep": false
+ },
+ "host_after": {
+  "load": [
+   7.55,
+   5.64,
+   5.24
+  ],
+  "pressure": 2,
+  "t": 1796091599.147161,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "variant": "helm",
+ "browser": "helm",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.5.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "metrics": {
+  "score": 59.54044576042681,
+  "load_mean": 7.606689453125
+ },
+ "tag": "final"
+}

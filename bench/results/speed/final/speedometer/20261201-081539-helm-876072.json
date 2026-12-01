@@ -1,0 +1,65 @@
+{
+ "round": 3,
+ "result": {
+  "scores": [
+   46.75748314395937,
+   60.63435972799731,
+   61.09058704808427,
+   60.557448076226834,
+   60.73909937932958,
+   61.06621978579496,
+   61.4689950260335,
+   61.307093133167626
+  ],
+  "mean": 59.20266066507418,
+  "suites": {}
+ },
+ "elapsed_s": 20.037317874999644,
+ "cpu_ms": {
+  "browser": 2979.809375,
+  "gpu": 1712.65325,
+  "utility": 1265.95125,
+  "renderer": 13177.625708333333,
+  "extension": 712.1909583333335
+ },
+ "load_during": [
+  5.19482421875,
+  5.0908203125
+ ],
+ "host_before": {
+  "load": [
+   4.8,
+   4.77,
+   4.94
+  ],
+  "pressure": 2,
+  "t": 1796093109.5769799,
+  "locked": false,
+  "display_asleep": false
+ },
+ "host_after": {
+  "load": [
+   5.09,
+   4.86,
+   4.97
+  ],
+  "pressure": 2,
+  "t": 1796093138.9828851,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "variant": "helm",
+ "browser": "helm",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.5.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "metrics": {
+  "score": 59.20266066507418,
+  "load_mean": 5.142822265625
+ },
+ "tag": "final"
+}

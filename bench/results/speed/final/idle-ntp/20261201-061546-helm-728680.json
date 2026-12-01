@@ -1,0 +1,125 @@
+{
+ "round": 3,
+ "pages": [
+  [
+   "chrome://newtab/",
+   "New Tab"
+  ]
+ ],
+ "idle": {
+  "seconds": 120,
+  "total": {
+   "cpu_ms": 4455.5621249999995,
+   "interrupt_wakeups": 4023,
+   "idle_wakeups": 22,
+   "energy_j": 3.9458198499999995
+  },
+  "rate": {
+   "cpu_pct": 3.7129684374999994,
+   "wakeups_per_s": 33.708333333333336,
+   "power_mw": 32.88183208333333
+  },
+  "by_kind": {
+   "browser": {
+    "cpu_ms": 297.17225,
+    "interrupt_wakeups": 298,
+    "idle_wakeups": 1,
+    "energy_j": 0.302257723
+   },
+   "gpu": {
+    "cpu_ms": 3032.530666666667,
+    "interrupt_wakeups": 2268,
+    "idle_wakeups": 15,
+    "energy_j": 2.76733468
+   },
+   "utility:NetworkService": {
+    "cpu_ms": 52.09491666666667,
+    "interrupt_wakeups": 365,
+    "idle_wakeups": 0,
+    "energy_j": 0.020528749
+   },
+   "utility:StorageService": {
+    "cpu_ms": 7.251249999999996,
+    "interrupt_wakeups": 48,
+    "idle_wakeups": 0,
+    "energy_j": 0.004754389
+   },
+   "renderer": {
+    "cpu_ms": 996.9312499999999,
+    "interrupt_wakeups": 965,
+    "idle_wakeups": 5,
+    "energy_j": 0.790449129
+   },
+   "extension": {
+    "cpu_ms": 69.58179166666666,
+    "interrupt_wakeups": 79,
+    "idle_wakeups": 1,
+    "energy_j": 0.06049518
+   }
+  }
+ },
+ "memory": {
+  "bytes": 467166592,
+  "by_kind": {
+   "browser": 90638040,
+   "gpu": 244991248,
+   "utility:NetworkService": 8651952,
+   "utility:StorageService": 6636552,
+   "renderer": 47598256,
+   "extension": 68650544
+  },
+  "counts": {
+   "browser": 1,
+   "gpu": 1,
+   "utility:NetworkService": 1,
+   "utility:StorageService": 1,
+   "renderer": 2,
+   "extension": 1
+  },
+  "pressure": 2,
+  "samples": [
+   443458896,
+   467166592,
+   469853568
+  ]
+ },
+ "host_before": {
+  "load": [
+   4.67,
+   4.87,
+   7.29
+  ],
+  "pressure": 2,
+  "t": 1796085790.158205,
+  "locked": false,
+  "display_asleep": false
+ },
+ "host_after": {
+  "load": [
+   3.89,
+   4.42,
+   6.7
+  ],
+  "pressure": 2,
+  "t": 1796085945.9500742,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "variant": "helm",
+ "browser": "helm",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.5.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 1,
+ "metrics": {
+  "idle_cpu_pct": 3.7129684374999994,
+  "idle_wakeups_per_s": 33.708333333333336,
+  "idle_power_mw": 32.88183208333333,
+  "memory_mb": 445.5247802734375,
+  "processes": 7
+ },
+ "tag": "final"
+}

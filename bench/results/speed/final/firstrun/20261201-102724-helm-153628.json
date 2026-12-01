@@ -1,0 +1,83 @@
+{
+ "round": 1,
+ "ublock_ready": "1158 ms",
+ "host_before": {
+  "load": [
+   8.3,
+   8.82,
+   8.79
+  ],
+  "pressure": 2,
+  "t": 1796101013.840341,
+  "locked": false,
+  "display_asleep": false
+ },
+ "host_after": {
+  "load": [
+   8.82,
+   8.88,
+   8.81
+  ],
+  "pressure": 2,
+  "t": 1796101043.923195,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "procs": [
+  {
+   "kind": "browser",
+   "cpu_ns": 878090291.6666666,
+   "footprint": 69781352
+  },
+  {
+   "kind": "gpu",
+   "cpu_ns": 932934625.0,
+   "footprint": 127731032
+  },
+  {
+   "kind": "utility:NetworkService",
+   "cpu_ns": 83783958.33333333,
+   "footprint": 9192624
+  },
+  {
+   "kind": "utility:StorageService",
+   "cpu_ns": 36065666.666666664,
+   "footprint": 6816752
+  },
+  {
+   "kind": "renderer",
+   "cpu_ns": 229582583.3333333,
+   "footprint": 26281400
+  },
+  {
+   "kind": "extension",
+   "cpu_ns": 56441125.0,
+   "footprint": 16319880
+  },
+  {
+   "kind": "renderer",
+   "cpu_ns": 38755208.33333333,
+   "footprint": 12469472
+  },
+  {
+   "kind": "extension",
+   "cpu_ns": 1851289916.6666665,
+   "footprint": 140920752
+  }
+ ],
+ "variant": "helm",
+ "browser": "helm",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.5.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "metrics": {
+  "ublock_ready_ms": 1158.0,
+  "ublock_cpu_30s_ms": 1851.2899166666666,
+  "cpu_30s_ms": 4106.943375
+ },
+ "tag": "final"
+}
