@@ -1,0 +1,112 @@
+{
+ "metrics": {
+  "to_window_paint": 636.0,
+  "to_tab_paint": 721.0,
+  "to_tab_fcp": 744.0,
+  "cpu_first_10s_ms": 2158.574208333333,
+  "energy_first_10s_j": 5.537607156,
+  "footprint_10s_mb": 383.71385955810547,
+  "processes_10s": 8
+ },
+ "histograms": {
+  "Startup.LoadTime.ProcessCreateToApplicationStart": 83.0,
+  "Startup.BrowserMessageLoopStartTime": 457.0,
+  "Startup.BrowserWindowDisplay": 457.0,
+  "Startup.BrowserWindow.FirstPaint": 553.0,
+  "Startup.FirstWebContents.MainNavigationStart": 436.0,
+  "Startup.FirstWebContents.MainNavigationFinished": 552.0,
+  "Startup.FirstWebContents.NonEmptyPaint3": 638.0,
+  "Startup.FirstWebContents.FirstContentfulPaint": 661.0,
+  "Startup.FirstWebContents.FinishReason": 0.0,
+  "Startup.Temperature": 0.0,
+  "Startup.BrowserMessageLoopStartHardFaultCount": 5125.0,
+  "Startup.BrowserMessageLoopFirstIdle": 568.0,
+  "Startup.CreateFirstProfile": 85.0,
+  "Startup.StartupBrowserCreator.LaunchBrowser": 140.0,
+  "Startup.BrowserMainRunnerImplInitializeLongTime": 297.0
+ },
+ "pages": [
+  [
+   "chrome://newtab/",
+   "New Tab"
+  ]
+ ],
+ "app_resident_before_launch": 0,
+ "procs": [
+  {
+   "kind": "browser",
+   "cpu_ns": 750692625.0,
+   "footprint": 95454936
+  },
+  {
+   "kind": "gpu",
+   "cpu_ns": 775084208.3333333,
+   "footprint": 128976192
+  },
+  {
+   "kind": "utility:NetworkService",
+   "cpu_ns": 48548458.33333333,
+   "footprint": 10912896
+  },
+  {
+   "kind": "utility:StorageService",
+   "cpu_ns": 27802000.0,
+   "footprint": 6767624
+  },
+  {
+   "kind": "renderer",
+   "cpu_ns": 45764875.0,
+   "footprint": 13354256
+  },
+  {
+   "kind": "renderer",
+   "cpu_ns": 244227750.0,
+   "footprint": 26314216
+  },
+  {
+   "kind": "extension",
+   "cpu_ns": 58659500.0,
+   "footprint": 17253840
+  },
+  {
+   "kind": "extension",
+   "cpu_ns": 207794791.66666666,
+   "footprint": 103319184
+  }
+ ],
+ "variant": "helm",
+ "browser": "helm",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.5.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "mode": "cold",
+ "round": 7,
+ "host_before": {
+  "load": [
+   8.44,
+   8.85,
+   8.37
+  ],
+  "pressure": 1,
+  "t": 1796106597.3139079,
+  "locked": false,
+  "display_asleep": false
+ },
+ "host_after": {
+  "load": [
+   8.98,
+   8.96,
+   8.41
+  ],
+  "pressure": 1,
+  "t": 1796106607.721477,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "warmup": false,
+ "tag": "sign"
+}

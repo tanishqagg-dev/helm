@@ -38,6 +38,101 @@ Machine: Apple M5 (4 performance + 6 efficiency cores), 24 GB, macOS 27. It is s
 other chats' Chromium builds and with iCloud and Spotlight daemons, so timing noise is high.
 Memory and CPU-time numbers are the sturdier ones.
 
+## Helium vs Helm, release builds (campaigns `final` and `sign`, 2026-12-01)
+
+Helm: local `out/Release` (official, PGO, ThinLTO) built at 03:03 from the shared tree (repo
+d10f276 plus the other chats' work in progress then). Helium: 0.22.4.1. Both start from a template
+whose uBlock loads its compiled cache. Variants interleaved, quiet Mac (load average 4 to 11), screen
+unlocked and the display held awake (`caffeinate -d`). Verdict rule as above (bootstrap CI excludes
+zero and p < 0.05).
+
+### Headline: memory after tabs sit for an hour (`longmem30`)
+
+30 replayed tabs, each visited once, then untouched. Both browsers ran at the same time; the
+harness detaches DevTools from every tab, because Chrome won't discard a tab DevTools is attached to.
+
+| minutes untouched | Helium | Helm | Helm vs Helium |
+|---|---|---|---|
+| 0 | 3,768 MB | 4,161 MB | +10% |
+| 30 | 3,593 MB | 3,626 MB | +1% |
+| 55 | 3,613 MB | 3,674 MB | +2% |
+| **60** | **3,601 MB** (39 renderers) | **884 MB** (8 renderers) | **−75%** |
+| **70** | **3,600 MB** | **882 MB** | **−76%** |
+
+At 70 minutes Helium had 25 tabs frozen and none discarded; Helm had 28 of 29 background tabs
+discarded. Cause: Memory Saver is on by default in both (`memory-saving-by-default.patch`, Medium),
+and Helm's `memory-saver-default-1h.patch` makes Medium discard after 1 hour instead of Chromium's
+4 hours. Honest limits:
+- The gap exists between hours 1 and 4. At 4 hours Helium discards too.
+- A discarded tab reloads when you go back to it (median 673 ms, p90 1.9 s in the earlier study).
+- n = 1 per browser. It's a deterministic timer: a 10-tab run showed the same step (1,768 → 700 MB
+  at minute 60, Helium flat), but that run's lifecycle readout failed, so only the 30-tab run counts.
+
+### Everything else (n per browser in brackets)
+
+| metric | Helium | Helm | Helm vs Helium | verdict |
+|---|---|---|---|---|
+| new tab → painted (FCP) (4) | 90 ms | 82 ms | −10% [−15, −8] | **better** |
+| new tab → load event (4) | 54 ms | 33 ms | −39% [−42, −36] | **better** |
+| first new tab after launch → painted (4) | 130 ms | 88 ms | −32% [−47, −9] | **better** |
+| CPU per new tab (4) | 149 ms | 414 ms | +178% | **worse** (GPU process 26 → 261 ms) |
+| warm start → new tab painted (12) | 659 ms | 714 ms | +8% | noise |
+| cold start → window painted (9) | 509 ms | 713 ms | +40% | **worse** (signing, below) |
+| CPU in first 10 s, warm (12) | 1.42 s | 2.20 s | +55% | **worse** (GPU process 0.20 → 0.83 s) |
+| energy in first 10 s, warm (12) | 4.64 J | 5.53 J | +19% | **worse** |
+| page load, geomean of 10 sites (4) | 427 ms | 371 ms | −13% [−37, +22] | noise |
+| CPU per page load (4) | 1.58 s | 1.48 s | −6% | noise (p = 0.06) |
+| requests, 10 sites (4) | 972 | 971 | 0% | Helm's annoyance lists block nothing extra here |
+| Speedometer 3.1 (7, 9) | 59.6 | 59.7 | +0.2% | noise |
+| JetStream 2.2 (5) | 629 | 626 | −0.5% | noise |
+| memory, 10 tabs (3) | 1,576 MB | 1,598 MB | +1% | noise |
+| memory, 30 tabs (3) | 3,478 MB | 3,489 MB | +0.3% | noise |
+| idle, 30 tabs: CPU / power (3) | 13.6% / 95.5 mW | 13.3% / 94.8 mW | −2% / −1% | noise |
+| tab switch, 30 tabs (3) | 61.9 ms | 59.1 ms | −4% | noise |
+| idle 6 to 8 min after visiting 10 tabs (4) | 9.64%, 31.6 mW | 9.63%, 31.8 mW | 0% | noise |
+| first run: uBlock ready (4) | 1.47 s | 1.25 s | −15% | noise (lists now bundled) |
+| idle, new tab page only (4) | 0.65%, 6.1 mW | 0.27%, 2.1 mW | −58% / −65% | noise (one Helm run at 3.7%) |
+| memory, new tab page only (4) | 258 MB | 273 MB | +6% | **worse** |
+
+Ten-tab tab-switch times are left out: they swing between about 60 and 600 ms depending on whether the
+target tab was frozen, which depends on timing more than on the browser.
+
+### Why Helm starts slower: the ad-hoc signature (campaign `sign`)
+
+A copy of Helium re-signed ad-hoc (`codesign --force --deep -s -`, no hardened runtime), which is
+how local and CI Helm builds are signed, measured against Helium and Helm (12 warm and 9 cold runs each):
+
+| | Helium (Developer ID, notarized) | same Helium, ad-hoc | Helm (ad-hoc) |
+|---|---|---|---|
+| pre-main, warm (median, range) | 26 ms (25–32) | 109 ms (81–354) | 82 ms (78–495) |
+| warm start → new tab painted | 678 ms | 770 ms (**+13.5%**, p = 0.002) | 732 ms |
+| cold start → new tab painted | 690 ms | 779 ms (**+12.9%**) | 742 ms |
+| CPU, first 10 s | 1.56 s | 1.56 s | 2.28 s |
+
+Against ad-hoc Helium, Helm already starts 5% faster. The remaining gap to the real Helium is the
+signing: Developer ID plus notarization (listed in the README under "Before a public release").
+The extra CPU is separate: it's the new tab page's GPU work (next section).
+
+### What's being fixed
+
+- **The new tab page's GPU cost** (browser chat): the intro animations animated `filter: blur()` on
+  the tiles, the logo and the glow. On 2026-12-01 they became opacity/transform only, with the WebGL
+  glow starting on first interaction (f5e8892) and the uBlock annoyance lists bundled. Re-measured
+  below once out/Release has them.
+- **Signing:** needs an Apple Developer ID (the user's decision).
+
+### Against the brief: where 50% was and wasn't possible
+
+- **Reached: memory with tabs left open past an hour, −76% with 30 tabs.** That comes from Helm's own
+  Memory Saver setting, not from any engine change.
+- **New tab:** load event −39% and first new tab −32% are real, but its CPU cost is higher (fix in
+  progress).
+- **Not reachable with the same engine:** Speedometer, JetStream, page load, tab switch, and memory or
+  idle with tabs that aren't yet an hour old. All are within ±2 to 4%, which is what the same Chromium
+  158 with the same PGO profile predicts.
+- Every flag-level idea tried on Helium's own binary (candidates 1 to 4 below) either did nothing
+  measurable or traded smoothness for power (Energy Saver, −42% idle power at 30 fps).
+
 ## Baseline: Helium 0.22.4.1 (campaign `baseline`, 2026-11-28, load average 7 to 12)
 
 No release-grade Helm build existed yet, so the baseline is Helium alone, interleaved with the

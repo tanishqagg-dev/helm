@@ -1,0 +1,107 @@
+{
+ "metrics": {
+  "to_window_paint": 567.0,
+  "to_tab_paint": 678.0,
+  "to_tab_fcp": 718.0,
+  "cpu_first_10s_ms": 1551.9980416666665,
+  "energy_first_10s_j": 4.902557423,
+  "footprint_10s_mb": 359.04058837890625,
+  "processes_10s": 7
+ },
+ "histograms": {
+  "Startup.LoadTime.ProcessCreateToApplicationStart": 32.0,
+  "Startup.BrowserMessageLoopStartTime": 471.0,
+  "Startup.BrowserWindowDisplay": 469.0,
+  "Startup.BrowserWindow.FirstPaint": 535.0,
+  "Startup.FirstWebContents.MainNavigationStart": 446.0,
+  "Startup.FirstWebContents.MainNavigationFinished": 555.0,
+  "Startup.FirstWebContents.NonEmptyPaint3": 646.0,
+  "Startup.FirstWebContents.FirstContentfulPaint": 686.0,
+  "Startup.FirstWebContents.FinishReason": 0.0,
+  "Startup.Temperature": 0.0,
+  "Startup.BrowserMessageLoopStartHardFaultCount": 5061.0,
+  "Startup.BrowserMessageLoopFirstIdle": 546.0,
+  "Startup.CreateFirstProfile": 105.0,
+  "Startup.StartupBrowserCreator.LaunchBrowser": 133.0,
+  "Startup.BrowserMainRunnerImplInitializeLongTime": 315.0
+ },
+ "pages": [
+  [
+   "chrome://newtab/",
+   "New tab"
+  ]
+ ],
+ "app_resident_before_launch": null,
+ "procs": [
+  {
+   "kind": "browser",
+   "cpu_ns": 777187958.3333333,
+   "footprint": 91080360
+  },
+  {
+   "kind": "gpu",
+   "cpu_ns": 267861499.99999997,
+   "footprint": 105628920
+  },
+  {
+   "kind": "utility:NetworkService",
+   "cpu_ns": 55203000.0,
+   "footprint": 12879168
+  },
+  {
+   "kind": "utility:StorageService",
+   "cpu_ns": 29760875.0,
+   "footprint": 6734856
+  },
+  {
+   "kind": "renderer",
+   "cpu_ns": 49089083.33333333,
+   "footprint": 13354208
+  },
+  {
+   "kind": "renderer",
+   "cpu_ns": 163347416.66666666,
+   "footprint": 49661512
+  },
+  {
+   "kind": "extension",
+   "cpu_ns": 209548208.3333333,
+   "footprint": 97142320
+  }
+ ],
+ "variant": "helium",
+ "browser": "helium",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.4.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "mode": "warm",
+ "round": 11,
+ "host_before": {
+  "load": [
+   9.57,
+   8.44,
+   7.99
+  ],
+  "pressure": 1,
+  "t": 1796106247.943636,
+  "locked": false,
+  "display_asleep": false
+ },
+ "host_after": {
+  "load": [
+   8.95,
+   8.35,
+   7.96
+  ],
+  "pressure": 1,
+  "t": 1796106258.2716749,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "warmup": false,
+ "tag": "sign"
+}
