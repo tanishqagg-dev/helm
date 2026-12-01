@@ -762,8 +762,8 @@ def cmd_longmem(args):
     Memory every --every minutes; tab lifecycle (frozen/discarded) at the end. This is
     where Memory Saver's timer shows: Chromium/Helium discard after 4 h (Medium), Helm 1 h."""
     import contextlib
-    urls = [s["url"] for s in SITES["sites"]][:args.tabs]
-    name = (args.name or "longmem") + str(args.tabs)
+    urls = [s["url"] for s in SITES[args.list]][:args.tabs]
+    name = (args.name or "longmem") + str(args.tabs) + ("" if args.list == "sites" else "-" + args.list)
     for i in range(args.runs):
         h = gate(args)
         with WPR() as wpr, contextlib.ExitStack() as stack:
@@ -1122,6 +1122,147 @@ def cmd_returncost(args):
         srv.shutdown()
 
 
+# --- navigation chain: back/forward cache and hidden frames ----------------------------------
+CHAIN = ["wikipedia", "wikipedia-www", "wikipedia-browser", "mdn", "mdn-promise", "github"]
+
+
+def cmd_navchain(args):
+    """One tab browses a 6-page chain (replayed), then another tab is in front for --away
+    seconds, then the first tab comes back and presses Back --backs times. Records memory
+    after the chain and while away (back/forward cache entries keep their renderers and
+    frames), the time each Back takes to show its page, and whether it came from the
+    back/forward cache (a tag set on the document before leaving survives only then)."""
+    by_name = {x["name"]: x["url"] for x in SITES["repeat"]}
+    chain = [by_name[n] for n in CHAIN]
+    with WPR() as wpr:
+        for i, vname in rounds(args.variants, args.runs, args.seed):
+            h = gate(args)
+            profile = run_profile(vname, f"nc{i}")
+            with launch(vname, profile, extra=wpr.switches(), tag=f"nc{i}") as b:
+                time.sleep(8)
+                a = b.pages()[0]["targetId"]
+                s_ = b.attach(a)
+                for k, url in enumerate(chain):
+                    b.cdp.send("Page.navigate", session=s_, url=url)
+                    for _ in range(600):
+                        try:
+                            if b.cdp.js(s_, f"location.href.startsWith({json.dumps(url[:40])}) && document.readyState === 'complete'", timeout=5):
+                                break
+                        except (RuntimeError, TimeoutError, ConnectionError):
+                            pass
+                        time.sleep(0.05)
+                    time.sleep(1.5)
+                    b.cdp.js(s_, f"window.__helmChain = {k}", timeout=5)
+                after_chain = memory_snapshot(b)
+                other = b.cdp.send("Target.createTarget", url="https://news.ycombinator.com/")["targetId"]
+                time.sleep(30)
+                away_30 = memory_snapshot(b, samples=1)
+                time.sleep(max(0, args.away - 30))
+                away_end = memory_snapshot(b)
+                b.cdp.send("Target.activateTarget", targetId=a)
+                time.sleep(1)
+                backs = []
+                for n in range(args.backs):
+                    want = chain[-2 - n]
+                    t0 = time.monotonic()
+                    try:
+                        b.cdp.js(s_, "history.back()", timeout=5)
+                    except (RuntimeError, TimeoutError, ConnectionError):
+                        pass
+                    st = None
+                    while time.monotonic() - t0 < 30:
+                        try:
+                            st = b.cdp.js(s_, "({href: location.href, ready: document.readyState, tag: window.__helmChain ?? null})", timeout=5)
+                            if st["href"].startswith(want[:40]) and st["ready"] == "complete":
+                                break
+                        except (RuntimeError, TimeoutError, ConnectionError):
+                            pass
+                        time.sleep(0.01)
+                    backs.append({"to": want, "ms": round((time.monotonic() - t0) * 1000),
+                                  "from_bfcache": bool(st) and st.get("tag") == len(chain) - 2 - n})
+                    time.sleep(1.5)
+                b.cdp.send("Target.closeTarget", targetId=other)
+                r = {"round": i, "away_s": args.away, "after_chain": after_chain, "away_30": away_30,
+                     "away_end": away_end, "backs": backs, "host_before": h, "host_after": host(),
+                     **meta(vname, b)}
+            cleanup_profile(profile)
+            g = lambda m: by_group_mb(m["by_kind"])  # noqa: E731
+            r["metrics"] = {
+                "after_chain_mb": after_chain["bytes"] / 2**20,
+                "after_chain_gpu_mb": g(after_chain)["gpu"],
+                "after_chain_renderers": after_chain["counts"].get("renderer", 0),
+                "away_end_mb": away_end["bytes"] / 2**20,
+                "away_end_gpu_mb": g(away_end)["gpu"],
+                "away_end_renderers": away_end["counts"].get("renderer", 0),
+                "back_ms_median": hb.med([x["ms"] for x in backs]),
+                "back_from_bfcache_pct": 100 * sum(x["from_bfcache"] for x in backs) / max(1, len(backs)),
+            }
+            save(f"navchain{args.away}", vname, r)
+            m = r["metrics"]
+            log(f"navchain{args.away} {vname} #{i}: after chain {m['after_chain_mb']:.0f} MB ({m['after_chain_renderers']} renderers, "
+                f"GPU {m['after_chain_gpu_mb']:.0f}), away end {m['away_end_mb']:.0f} MB ({m['away_end_renderers']} r), "
+                f"back {m['back_ms_median']} ms, from bfcache {m['back_from_bfcache_pct']:.0f}%")
+
+
+# --- memory-infra breakdown of hidden renderers -------------------------------------------------
+def cmd_meminfra(args):
+    """Stock browser, N replayed tabs each visited once, then --wait seconds; then one detailed
+    memory-infra dump. Writes the per-process allocator breakdown (malloc, partition_alloc, v8,
+    blink_gc, cc, skia, gpu, discardable, font caches, ...) for every process, marking the
+    renderers of hidden tabs."""
+    import base64
+    urls = [s["url"] for s in SITES["sites"]][:args.tabs]
+    with WPR() as wpr:
+        for vname in args.variants:
+            profile = run_profile(vname, "mi")
+            with launch(vname, profile, extra=wpr.switches(), tag="mi") as b:
+                time.sleep(8)
+                tabs, info = load_tabs(b, urls)
+                tab_switches(b, tabs, len(tabs))
+                detach_all(b, tabs)
+                time.sleep(args.wait)
+                b.cdp.send("Tracing.start", transferMode="ReturnAsStream", traceConfig={
+                    "includedCategories": ["disabled-by-default-memory-infra"],
+                    "memoryDumpConfig": {"triggers": [], "allowed_dump_modes": ["detailed", "background", "light"]}})
+                time.sleep(1)
+                dump = b.cdp.send("Tracing.requestMemoryDump", deterministic=True, levelOfDetail="detailed", timeout=120)
+                b.cdp.send("Tracing.end")
+                ev = b.cdp.wait_event(lambda e: e.get("method") == "Tracing.tracingComplete", timeout=120)
+                handle = ev["params"]["stream"]
+                chunks = []
+                while True:
+                    rr = b.cdp.send("IO.read", handle=handle, size=1 << 20)
+                    chunks.append(base64.b64decode(rr["data"]) if rr.get("base64Encoded") else rr["data"].encode())
+                    if rr.get("eof"):
+                        break
+                pids = {p["pid"]: p["kind"] for p in b.owned()}
+                fg = b.cdp.send("Target.getTargets")["targetInfos"]
+            cleanup_profile(profile)
+            trace = json.loads(b"".join(chunks))
+            events = trace["traceEvents"] if isinstance(trace, dict) else trace
+            procs = {}
+            for e in events:
+                if e.get("ph") != "v":
+                    continue
+                allocs = (e.get("args", {}).get("dumps", {}) or {}).get("allocators", {})
+                top = {}
+                for name, a in allocs.items():
+                    root = name.split("/")[0]
+                    size = a.get("attrs", {}).get("size", {}).get("value")
+                    if size is not None and "/" not in name:
+                        top[root] = round(int(size, 16) / 2**20, 1)
+                if top:
+                    procs[e["pid"]] = {"kind": pids.get(e["pid"], "?"), "allocators_mb": dict(sorted(top.items(), key=lambda kv: -kv[1]))}
+            out = {"variant": vname, "wait_s": args.wait, "tabs": args.tabs, "dump_ok": dump.get("success"),
+                   "processes": procs, "targets": [t["url"] for t in fg if t["type"] == "page"], **meta(vname)}
+            path = hb.RESULTS / TAG / "meminfra" / f"{time.strftime('%Y%m%d-%H%M%S')}-{vname}.json"
+            hb.save_json(path, out)
+            rend = [p for p in procs.values() if p["kind"] == "renderer"]
+            log(f"meminfra {vname}: {len(procs)} processes dumped, {len(rend)} renderers -> {path.name}")
+            for p in sorted(rend, key=lambda p: -sum(p["allocators_mb"].values()))[:3]:
+                log("   renderer", dict(list(p["allocators_mb"].items())[:8]))
+
+
 # --- page load -----------------------------------------------------------------------------
 def cmd_pageload(args):
     sites = SITES["sites"][:args.sites]
@@ -1323,7 +1464,7 @@ def cmd_record(args):
     out = Path(args.archive) if args.archive else ARCHIVE
     if out.exists() and not args.force:
         raise SystemExit(f"{out} exists; --force to re-record")
-    sites = [s for s in SITES["sites"] if not args.only or s["name"] in args.only]
+    sites = [s for s in SITES[args.list] if not args.only or s["name"] in args.only]
     with WPR("record", archive=out) as wpr:
         profile = run_profile(args.variant, "record")
         with launch(args.variant, profile, extra=wpr.switches(), tag="record") as b:
@@ -1378,6 +1519,7 @@ def main():
     r.add_argument("--force", action="store_true")
     r.add_argument("--only", nargs="+", help="site names to record")
     r.add_argument("--archive", help="output archive (default: the main one)")
+    r.add_argument("--list", default="sites", help="sites.json list to record (sites or repeat)")
     common(sub.add_parser("firstrun"), runs=4)
     s = common(sub.add_parser("startup"), runs=15)
     s.add_argument("--mode", choices=["warm", "cold"], default="warm")
@@ -1402,6 +1544,7 @@ def main():
     lm.add_argument("--every", type=float, default=5)
     lm.add_argument("--at", type=float, nargs="+", help="sample at these minutes (e.g. 1 5 15)")
     lm.add_argument("--name", help="bench name prefix (default longmem; footprint for --at runs)")
+    lm.add_argument("--list", default="sites", help="sites.json list: sites, or repeat (same-site tabs)")
     hr = common(sub.add_parser("headroom"), runs=2)
     hr.add_argument("--tabs", type=int, default=30)
     hr.add_argument("--gib", type=float, default=14)
@@ -1419,6 +1562,12 @@ def main():
                     help="discard = PROACTIVE (Memory Saver's reason), urgent = critical memory pressure, "
                          "external = chrome.tabs.discard")
     rc.add_argument("--wait", type=float, default=5, help="seconds hidden before the action")
+    nc = common(sub.add_parser("navchain"), runs=3)
+    nc.add_argument("--away", type=int, default=200, help="seconds the chain tab spends in the background")
+    nc.add_argument("--backs", type=int, default=3)
+    mi = common(sub.add_parser("meminfra"), runs=1)
+    mi.add_argument("--tabs", type=int, default=10)
+    mi.add_argument("--wait", type=int, default=360)
     pl = common(sub.add_parser("pageload"), runs=4)
     pl.add_argument("--sites", type=int, default=10)
     common(sub.add_parser("speedometer"), runs=3).add_argument("--timeout", type=int)

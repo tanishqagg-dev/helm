@@ -1,5 +1,5 @@
 {
- "note": "First 10: page-load set and 10-tab session. All 30: 30-tab session. Recorded once with Web Page Replay; every run replays the same archive.",
+ "note": "First 10: page-load set and 10-tab session. All 30: 30-tab session. Recorded once with Web Page Replay; every run replays the same archive. 'repeat': 4 sites x 3 pages, for same-site process sharing and the navigation chain.",
  "sites": [
   {
    "name": "wikipedia",
@@ -120,6 +120,56 @@
   {
    "name": "twitch",
    "url": "https://www.twitch.tv/directory"
+  }
+ ],
+ "repeat": [
+  {
+   "name": "wikipedia",
+   "url": "https://en.wikipedia.org/wiki/History_of_the_Internet"
+  },
+  {
+   "name": "wikipedia-www",
+   "url": "https://en.wikipedia.org/wiki/World_Wide_Web"
+  },
+  {
+   "name": "wikipedia-browser",
+   "url": "https://en.wikipedia.org/wiki/Web_browser"
+  },
+  {
+   "name": "github",
+   "url": "https://github.com/torvalds/linux"
+  },
+  {
+   "name": "github-chromium",
+   "url": "https://github.com/chromium/chromium"
+  },
+  {
+   "name": "github-vscode",
+   "url": "https://github.com/microsoft/vscode"
+  },
+  {
+   "name": "mdn",
+   "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array"
+  },
+  {
+   "name": "mdn-promise",
+   "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise"
+  },
+  {
+   "name": "mdn-display",
+   "url": "https://developer.mozilla.org/en-US/docs/Web/CSS/display"
+  },
+  {
+   "name": "guardian",
+   "url": "https://www.theguardian.com/international"
+  },
+  {
+   "name": "guardian-world",
+   "url": "https://www.theguardian.com/world"
+  },
+  {
+   "name": "guardian-tech",
+   "url": "https://www.theguardian.com/technology"
   }
  ]
 }

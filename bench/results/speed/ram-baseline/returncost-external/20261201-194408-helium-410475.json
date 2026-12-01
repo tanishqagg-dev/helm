@@ -1,0 +1,258 @@
+{
+ "round": 0,
+ "action": "external",
+ "acted_on": 4,
+ "lifecycle": [
+  {
+   "url": "http://localhost:8771/rc/page1.html?r=0",
+   "state": 5,
+   "visibility": 0,
+   "canFreeze": 0,
+   "cannotFreezeReasons": [],
+   "discardCount": 1,
+   "lastActiveSeconds": 11,
+   "canDiscard": false,
+   "cannotDiscardReasons": [
+    "Tab doesn't have a main frame"
+   ]
+  },
+  {
+   "url": "http://localhost:8771/rc/page2.html?r=0",
+   "state": 5,
+   "visibility": 0,
+   "canFreeze": 1,
+   "cannotFreezeReasons": [
+    "most recently used"
+   ],
+   "discardCount": 1,
+   "lastActiveSeconds": 10,
+   "canDiscard": false,
+   "cannotDiscardReasons": [
+    "Tab doesn't have a main frame"
+   ]
+  },
+  {
+   "url": "http://localhost:8771/rc/page3.html?r=0",
+   "state": 5,
+   "visibility": 0,
+   "canFreeze": 1,
+   "cannotFreezeReasons": [
+    "most recently used"
+   ],
+   "discardCount": 1,
+   "lastActiveSeconds": 9,
+   "canDiscard": false,
+   "cannotDiscardReasons": [
+    "Tab doesn't have a main frame"
+   ]
+  },
+  {
+   "url": "http://localhost:8771/rc/page4.html?r=0",
+   "state": 5,
+   "visibility": 0,
+   "canFreeze": 1,
+   "cannotFreezeReasons": [
+    "most recently used"
+   ],
+   "discardCount": 1,
+   "lastActiveSeconds": 9,
+   "canDiscard": false,
+   "cannotDiscardReasons": [
+    "Tab doesn't have a main frame"
+   ]
+  }
+ ],
+ "tabs": [
+  {
+   "url": "http://localhost:8771/rc/page1.html?r=0",
+   "before": {
+    "scrollY": 3000,
+    "name": "helm name 1",
+    "notes": "notes for tab 1",
+    "video": 5,
+    "paused": true,
+    "ready": "complete",
+    "visible": "visible"
+   },
+   "after": {
+    "scrollY": 3000,
+    "name": "helm name 1",
+    "notes": "notes for tab 1",
+    "video": 0,
+    "paused": true,
+    "ready": "complete",
+    "visible": "visible"
+   },
+   "ready_ms": 93,
+   "scroll_kept": true,
+   "input_kept": true,
+   "textarea_kept": true,
+   "video_kept": false
+  },
+  {
+   "url": "http://localhost:8771/rc/page2.html?r=0",
+   "before": {
+    "scrollY": 3000,
+    "name": "helm name 2",
+    "notes": "notes for tab 2",
+    "video": 5,
+    "paused": true,
+    "ready": "complete",
+    "visible": "visible"
+   },
+   "after": {
+    "scrollY": 3000,
+    "name": "helm name 2",
+    "notes": "notes for tab 2",
+    "video": 0,
+    "paused": true,
+    "ready": "complete",
+    "visible": "visible"
+   },
+   "ready_ms": 91,
+   "scroll_kept": true,
+   "input_kept": true,
+   "textarea_kept": true,
+   "video_kept": false
+  },
+  {
+   "url": "http://localhost:8771/rc/page3.html?r=0",
+   "before": {
+    "scrollY": 3000,
+    "name": "helm name 3",
+    "notes": "notes for tab 3",
+    "video": 5,
+    "paused": true,
+    "ready": "complete",
+    "visible": "visible"
+   },
+   "after": {
+    "scrollY": 3000,
+    "name": "helm name 3",
+    "notes": "notes for tab 3",
+    "video": 0,
+    "paused": true,
+    "ready": "complete",
+    "visible": "visible"
+   },
+   "ready_ms": 85,
+   "scroll_kept": true,
+   "input_kept": true,
+   "textarea_kept": true,
+   "video_kept": false
+  },
+  {
+   "url": "http://localhost:8771/rc/page4.html?r=0",
+   "before": {
+    "scrollY": 3000,
+    "name": "helm name 4",
+    "notes": "notes for tab 4",
+    "video": 5,
+    "paused": true,
+    "ready": "complete",
+    "visible": "visible"
+   },
+   "after": {
+    "scrollY": 3000,
+    "name": "helm name 4",
+    "notes": "notes for tab 4",
+    "video": 0,
+    "paused": true,
+    "ready": "complete",
+    "visible": "visible"
+   },
+   "ready_ms": 100,
+   "scroll_kept": true,
+   "input_kept": true,
+   "textarea_kept": true,
+   "video_kept": false
+  }
+ ],
+ "switch_histograms": {
+  "Browser.Tabs.TabShowReason.BothTabSwitchingAndBfcache": {
+   "count": 8,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3": {
+   "count": 8,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.FrozenState.Loaded_Unfrozen": {
+   "count": 4,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.FrozenState.NotLoaded": {
+   "count": 4,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.NoSavedFrames_NotLoaded": {
+   "count": 4,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.WithSavedFrames": {
+   "count": 4,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TotalSwitchDuration3": {
+   "count": 8,
+   "mean": 69.375
+  },
+  "Browser.Tabs.TotalSwitchDuration3.FrozenState.Loaded_Unfrozen": {
+   "count": 4,
+   "mean": 45.0
+  },
+  "Browser.Tabs.TotalSwitchDuration3.FrozenState.NotLoaded": {
+   "count": 4,
+   "mean": 93.75
+  },
+  "Browser.Tabs.TotalSwitchDuration3.NoSavedFrames_NotLoaded": {
+   "count": 4,
+   "mean": 93.75
+  },
+  "Browser.Tabs.TotalSwitchDuration3.WithSavedFrames": {
+   "count": 4,
+   "mean": 45.0
+  }
+ },
+ "host_before": {
+  "load": [
+   4.05,
+   4.62,
+   5.44
+  ],
+  "pressure": 1,
+  "t": 1796134423.719352,
+  "locked": false,
+  "display_asleep": false
+ },
+ "host_after": {
+  "load": [
+   5.78,
+   5.03,
+   5.57
+  ],
+  "pressure": 1,
+  "t": 1796134447.659842,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "variant": "helium",
+ "browser": "helium",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.4.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "metrics": {
+  "return_ready_ms": 92.0,
+  "return_switch_ms": null,
+  "scroll_preserved_pct": 100.0,
+  "input_preserved_pct": 100.0,
+  "textarea_preserved_pct": 100.0,
+  "video_preserved_pct": 0.0,
+  "tabs_acted_on": 4
+ },
+ "tag": "ram-baseline"
+}

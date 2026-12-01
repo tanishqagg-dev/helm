@@ -77,6 +77,27 @@ Found while building it (Helium and Helm alike):
   textarea come back through Chrome's own form-state restore (an `autocomplete=off` field doesn't
   come back), but **the video position is lost** (5 s → 0). A local page reloads in about 110 ms.
 
+### RAM baseline: release Helm (15:01 build) vs Helium (campaign `ram-baseline`, 2026-12-01)
+
+Memory with replayed tabs, each visited once, n = 2, both browsers running at the same time:
+
+| | Helium | Helm |
+|---|---|---|
+| 10 tabs at 1 / 5 / 15 min | 1,934 / 1,861 / 1,768 MB | 2,024 / 1,852 / 1,769 MB |
+| 30 tabs at 1 / 5 / 15 min | 3,822 / 3,729 / 3,673 MB | 3,969 / 3,829 / 3,792 MB |
+| 30 tabs at 15 min, by process group: renderer, GPU, browser, extension, utility | 3,091 / 238 / 173 / 100 / 71 MB | 3,142 / 299 / 177 / 104 / 70 MB |
+
+Renderers hold **82%** of the browser's memory at 30 tabs, so the RAM ideas have to work on renderers.
+Helm's own extra is small (+3% at 30 tabs, mostly the GPU process, +61 MB at 15 min).
+
+Return cost (local pages, n = 3 × 4 tabs):
+
+| action | back to visible and complete | scroll / input / textarea / video kept |
+|---|---|---|
+| forced discard (`external`) | ~100 ms | 100% / 100% / 100% / **0%** |
+| freeze | ~25 ms | all 100% |
+| none (hidden only) | ~22 ms | all 100% |
+
 ## Helium vs Helm, release builds (campaigns `final` and `sign`, 2026-12-01)
 
 Helm: local `out/Release` (official, PGO, ThinLTO) built at 03:03 from the shared tree (repo

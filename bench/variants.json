@@ -165,5 +165,81 @@
  "helium-adhoc": {
   "browser": "helium-adhoc",
   "note": "Helium 0.22.4.1 re-signed ad-hoc (codesign --force --deep -s -), no hardened runtime"
+ },
+ "helm+no-sfe": {
+  "switches": [
+   "--disable-features=ScalableFrameEviction"
+  ],
+  "note": "RAM flag run 1",
+  "browser": "helm"
+ },
+ "helm+mczl": {
+  "switches": [
+   "--enable-features=MemoryCoordinatorZeroLimit"
+  ],
+  "note": "RAM flag run 2",
+  "browser": "helm"
+ },
+ "helm-ms2": {
+  "local_state": {
+   "performance_tuning": {
+    "high_efficiency_mode": {
+     "state": 2,
+     "aggressiveness": 2
+    }
+   }
+  },
+  "note": "RAM flag run 3 control: Memory Saver aggressiveness 2",
+  "browser": "helm"
+ },
+ "helm-ms2+msmcp": {
+  "local_state": {
+   "performance_tuning": {
+    "high_efficiency_mode": {
+     "state": 2,
+     "aggressiveness": 2
+    }
+   }
+  },
+  "switches": [
+   "--enable-features=MemorySaverMemoryCoordinatorPolicy"
+  ],
+  "note": "RAM flag run 3",
+  "browser": "helm"
+ },
+ "helm+share2": {
+  "switches": [
+   "--enable-features=ProcessPerSiteUpToMainFrameThreshold:ProcessPerSiteMainFrameThreshold/2,MainFrameProcessReuseAllowDevToolsAttached"
+  ],
+  "note": "RAM flag run 4: same-site main-frame sharing, threshold 2 (Chromium default), DevTools override on",
+  "browser": "helm"
+ },
+ "helm+share5": {
+  "switches": [
+   "--enable-features=ProcessPerSiteUpToMainFrameThreshold:ProcessPerSiteMainFrameThreshold/5,MainFrameProcessReuseAllowDevToolsAttached"
+  ],
+  "note": "RAM flag run 4: threshold 5, DevTools override on",
+  "browser": "helm"
+ },
+ "helm+bfc2": {
+  "switches": [
+   "--enable-features=BackForwardCacheSize:cache_size/2,BackForwardCacheTimeToLiveControl:time_to_live_seconds/180"
+  ],
+  "note": "RAM flag run 5",
+  "browser": "helm"
+ },
+ "helm+hdfh": {
+  "switches": [
+   "--enable-features=HideDelegatedFrameHostMac"
+  ],
+  "note": "RAM flag run 6",
+  "browser": "helm"
+ },
+ "helm+mcsr15": {
+  "switches": [
+   "--enable-features=MemoryCacheStrongReference:memory_cache_strong_ref_total_size_threshold/15728640"
+  ],
+  "note": "RAM flag run 7: 15 MB strong-reference cap (Mac default 200 MB)",
+  "browser": "helm"
  }
 }
