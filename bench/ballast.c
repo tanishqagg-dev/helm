@@ -7,6 +7,8 @@
 // <passes> read passes over every byte of it (a token step streams all the weights, so
 // it's memory-bandwidth-bound). Pages macOS compressed or swapped out make a pass slow.
 // Prints one JSON object per line to stdout. Exits on SIGTERM/SIGINT, freeing it all.
+// "grow" mode (see grow() below) adds memory step by step on command, for finding how
+// large a model fits before macOS starts compressing or swapping it.
 //
 // Build: clang -O2 -o ballast ballast.c
 #include <libproc.h>
@@ -38,17 +40,74 @@ static void report(const char* phase, double ms, double gib) {
   fflush(stdout);
 }
 
+static uint64_t fill(uint64_t* w, size_t words, uint64_t x) {
+  for (size_t i = 0; i < words && !stop; i++) {
+    x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+    w[i] = x;
+  }
+  return x;
+}
+
+static uint64_t read_pass(const uint64_t* w, size_t words) {
+  uint64_t sum = 0;
+  for (size_t i = 0; i < words && !stop; i++) sum += w[i];
+  return sum;
+}
+
+// ballast grow <start GiB> <step GiB> <max GiB>: fills <start>, then reads commands from
+// stdin, one per line: "+" fills another <step>, "p" reads all of it once, "s" reports
+// without touching anything, "q" exits.
+// Each command answers with one JSON line. The caller decides when the model no longer fits.
+static int grow(double start, double step, double max) {
+  size_t cap = (size_t)(max * 1073741824.0);
+  uint8_t* p = mmap(NULL, cap, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+  if (p == MAP_FAILED) {
+    perror("mmap");
+    return 1;
+  }
+  size_t used = (size_t)(start * 1073741824.0);
+  uint64_t x = 0x9E3779B97F4A7C15ull;
+  double t = now_ms();
+  x = fill((uint64_t*)p, used / 8, x);
+  report("load", now_ms() - t, used / 1073741824.0);
+  char line[64];
+  volatile uint64_t sink = 0;
+  while (!stop && fgets(line, sizeof line, stdin)) {
+    if (line[0] == '+') {
+      size_t add = (size_t)(step * 1073741824.0);
+      if (used + add > cap) add = cap - used;
+      t = now_ms();
+      x = fill((uint64_t*)(p + used), add / 8, x);
+      used += add;
+      report("grow", now_ms() - t, used / 1073741824.0);
+    } else if (line[0] == 'p') {
+      t = now_ms();
+      sink += read_pass((const uint64_t*)p, used / 8);
+      report("pass", now_ms() - t, used / 1073741824.0);
+    } else if (line[0] == 's') {   // status only: how much is still resident since the last touch
+      report("status", 0, used / 1073741824.0);
+    } else if (line[0] == 'q') {
+      break;
+    }
+  }
+  munmap(p, cap);
+  report("exit", 0, used / 1073741824.0);
+  return (int)(sink & 0);
+}
+
 int main(int argc, char** argv) {
+  signal(SIGTERM, on_signal);
+  signal(SIGINT, on_signal);
+  if (argc == 5 && argv[1][0] == 'g') return grow(atof(argv[2]), atof(argv[3]), atof(argv[4]));
   if (argc < 4) {
-    fprintf(stderr, "usage: %s <GiB> <passes> <seconds between passes>\n", argv[0]);
+    fprintf(stderr, "usage: %s <GiB> <passes> <seconds between passes>\n"
+                    "       %s grow <start GiB> <step GiB> <max GiB>\n", argv[0], argv[0]);
     return 2;
   }
   double gib = atof(argv[1]);
   int passes = atoi(argv[2]);
   double gap = atof(argv[3]);
   size_t size = (size_t)(gib * 1073741824.0);
-  signal(SIGTERM, on_signal);
-  signal(SIGINT, on_signal);
 
   double t0 = now_ms();
   uint8_t* p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);

@@ -971,6 +971,74 @@ def apply_settings_prefs(b, prefs):
         b.cdp.send("Target.closeTarget", targetId=tid)
 
 
+class GrowDone(Exception):
+    pass
+
+
+def grow_model(args, b):
+    """Grow the stand-in model in --grow steps until it no longer fits. At each size: wait 2 s,
+    read how much of the model is still resident (a pass would fault everything back in and
+    hide it), then two read passes. It fits if at least 97% stayed resident and the second
+    pass runs within --grow-slow times the median per-GiB speed of the first three sizes
+    (pages macOS compressed or swapped out make a pass slow; small sizes run partly from
+    cache, so start at 4 GiB or more). Returns (largest fitting GiB, steps, why it stopped)."""
+    proc = subprocess.Popen([str(BALLAST), "grow", str(args.grow_start), str(args.grow), str(args.grow_max)],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+
+    def cmd(c):
+        if c:
+            proc.stdin.write(c + "\n")
+            proc.stdin.flush()
+        line = proc.stdout.readline()
+        if not line:
+            raise RuntimeError("ballast exited")
+        return json.loads(line)
+    swap0 = vm_stats()["swap_used_mb"] or 0
+    steps, fit, why, rates = [], 0.0, "max", []
+    try:
+        rec = cmd(None)   # the initial fill
+        t0 = time.monotonic()
+        while True:
+            time.sleep(2)
+            stat = cmd("s")
+            p1, p2 = cmd("p"), cmd("p")
+            gib = p2["gib"]
+            per = p2["ms"] / gib
+            if len(rates) < 3:
+                rates.append(per)
+            base = hb.med(rates)
+            st = vm_stats()
+            step = {"gib": round(gib, 2), "fill_ms": rec["ms"], "pass1_ms": p1["ms"], "pass2_ms": p2["ms"],
+                    "resident_pct": round(100 * stat["resident_mb"] / (gib * 1024), 1),
+                    "ms_per_gib": round(per, 1), "base_ms_per_gib": round(base, 1),
+                    "sys": st, "browser": browser_mem(b)}
+            steps.append(step)
+            swap = (st["swap_used_mb"] or 0) - swap0
+            ok = step["resident_pct"] >= 97 and per <= args.grow_slow * base
+            if not ok:
+                why = f"at {gib:.1f} GiB: {step['resident_pct']}% stayed resident, pass {per:.0f} ms/GiB (base {base:.0f})"
+                break
+            fit = gib
+            if swap > 1024:
+                why = f"swap grew {swap:.0f} MB at {gib:.1f} GiB"
+                break
+            if gib >= args.grow_max - 1e-6 or time.monotonic() - t0 > args.timeout:
+                why = "max" if gib >= args.grow_max - 1e-6 else "timeout"
+                break
+            rec = cmd("+")
+    finally:
+        try:
+            proc.stdin.write("q\n")
+            proc.stdin.flush()
+        except Exception:
+            pass
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+    return fit, steps, why
+
+
 def cmd_headroom(args):
     """30 replayed tabs open (or no browser: variant 'none'), then a stand-in model: --gib of
     touched anonymous memory (bench/ballast.c) and --passes full read passes over it. Records
@@ -1001,6 +1069,29 @@ def cmd_headroom(args):
                     log(f"  {vname}: settings prefs {applied}")
                     time.sleep(args.settle_after_prefs)
                 before = {"sys": vm_stats(), "browser": browser_mem(b)}
+                if args.grow:
+                    fit, steps, why = grow_model(args, b)
+                    after = []
+                    for _ in range(max(1, int(args.after // 5))):
+                        time.sleep(5)
+                        after.append({"sys": vm_stats(), "browser": browser_mem(b)})
+                    states = tab_lifecycle(b) if b is not None else None
+                    r = {"round": i, "mode": "grow", "tabs": args.tabs if b else 0, "pages": info,
+                         "before": before, "steps": steps, "after": after, "stopped": why,
+                         "lifecycle": states, "settings_prefs": applied, "host_before": h, "host_after": host(),
+                         **(meta(vname, b) if b else {"variant": "none", "browser": None})}
+                    last_fit = next((x for x in reversed(steps) if x["gib"] <= fit + 1e-6), None)
+                    m = {"model_fits_gib": fit,
+                         "swap_growth_mb": max((x["sys"]["swap_used_mb"] or 0) for x in steps) - (before["sys"]["swap_used_mb"] or 0) if steps else None,
+                         "pressure_max": max(x["sys"]["pressure"] for x in steps) if steps else None}
+                    if b is not None:
+                        m.update(browser_mb_before=before["browser"]["mb"],
+                                 browser_mb_at_fit=last_fit["browser"]["mb"] if last_fit else None,
+                                 browser_mb_after=after[-1]["browser"]["mb"],
+                                 renderers_after=after[-1]["browser"]["renderers"],
+                                 discarded_tabs=sum(1 for t in (states or []) if t.get("state") == DISCARDED))
+                    r["metrics"] = m
+                    raise GrowDone
                 proc = subprocess.Popen([str(BALLAST), str(args.gib), str(args.passes), str(args.gap)],
                                         stdout=subprocess.PIPE, text=True)
                 lines = []
@@ -1040,11 +1131,20 @@ def cmd_headroom(args):
                      "aborted": aborted, "lifecycle": states, "settings_prefs": applied,
                      "host_before": h, "host_after": host(),
                      **(meta(vname, b) if b else {"variant": "none", "browser": None})}
+            except GrowDone:
+                pass
             finally:
                 if b is not None:
                     b.stop()
                 if profile:
                     cleanup_profile(profile)
+            if args.grow:
+                save("headroom-grow", vname, r)
+                log(f"headroom-grow {vname} #{i}: model fits {r['metrics']['model_fits_gib']:.1f} GiB "
+                    f"({r['stopped']}); browser {r['metrics'].get('browser_mb_before')} -> "
+                    f"{r['metrics'].get('browser_mb_at_fit')} MB at fit; swap +{r['metrics']['swap_growth_mb']} MB, "
+                    f"discarded {r['metrics'].get('discarded_tabs')}")
+                continue
             load = next((x for x in lines if x["phase"] == "load"), {})
             passes = [x for x in lines if x["phase"] == "pass"]
             during = [s_["browser"] for s_ in samples if s_["browser"]]
@@ -1890,6 +1990,12 @@ def main():
     hr.add_argument("--sample", type=float, default=5)
     hr.add_argument("--after", type=float, default=30, help="seconds to watch the browser after the model exits")
     hr.add_argument("--max-swap-gb", type=float, default=10)
+    hr.add_argument("--grow", type=float, default=0,
+                    help="grow mode: add the model in steps of this many GiB until it stops fitting")
+    hr.add_argument("--grow-start", type=float, default=4)
+    hr.add_argument("--grow-max", type=float, default=22)
+    hr.add_argument("--grow-slow", type=float, default=3.0,
+                    help="a pass slower than this times the best per-GiB pass means it no longer fits")
     hr.add_argument("--timeout", type=float, default=900)
     hr.add_argument("--settle-after-prefs", type=float, default=15,
                     help="seconds between turning on a runtime mode (e.g. AI mode) and starting the model")
