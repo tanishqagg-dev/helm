@@ -135,6 +135,18 @@
    "agents_can_set": false
   },
   {
+   "name": "helium.helm.look.address_in_tab",
+   "type": "boolean",
+   "default": "false",
+   "values": "true shows the address inside the current tab, with the Compact layout",
+   "scope": "profile",
+   "page": "pages/address-in-tab.html",
+   "title": "Address field in the active tab",
+   "settings_path": "helm://settings/toolbarAndAddress",
+   "status": "coming-soon",
+   "agents_can_set": false
+  },
+  {
    "name": "helium.helm.look.address_ring",
    "type": "integer",
    "default": "0",
