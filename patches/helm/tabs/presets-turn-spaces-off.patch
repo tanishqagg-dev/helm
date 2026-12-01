@@ -1,0 +1,71 @@
+--- a/chrome/browser/ui/helm/helm_spaces.cc
++++ b/chrome/browser/ui/helm/helm_spaces.cc
+@@ -41,8 +41,21 @@
+ 
+ constexpr char kEnabledPref[] = "helium.helm.spaces.enabled";
+ constexpr char kPinsPref[] = "helium.helm.spaces.pins";
++constexpr char kLayoutPref[] = "helium.browser.layout";
++constexpr int kVerticalLayout = 2;
+ const char kSpacesKey = 0;
+ 
++// Spaces live in the sidebar (Settings shows the switch only there), so any
++// other layout turns Spaces off and each space stays a plain group with its
++// tabs. Left on in top tabs, the focused group would hide the other spaces'
++// tabs behind Chromium's focus chip.
++void OffOutsideSidebar(PrefService* prefs) {
++  if (prefs->GetInteger(kLayoutPref) != kVerticalLayout &&
++      prefs->GetBoolean(kEnabledPref)) {
++    prefs->SetBoolean(kEnabledPref, false);
++  }
++}
++
+ bool SpacesOn(Profile* profile) {
+   return profile && !profile->IsOffTheRecord() &&
+          profile->GetPrefs()->GetBoolean(kEnabledPref) &&
+@@ -204,7 +217,11 @@
+ class Spaces : public base::SupportsUserData::Data {
+  public:
+   explicit Spaces(Profile* profile) : profile_(profile) {
++    OffOutsideSidebar(profile->GetPrefs());
+     registrar_.Init(profile->GetPrefs());
++    registrar_.Add(kLayoutPref,
++                   base::BindRepeating(&OffOutsideSidebar,
++                                       base::Unretained(profile->GetPrefs())));
+     registrar_.Add(kEnabledPref, base::BindRepeating(&Spaces::OnChanged,
+                                                      base::Unretained(this)));
+     registrar_.Add(kPinsPref, base::BindRepeating(&Spaces::OnPinsChanged,
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -316,6 +316,10 @@
+     'helium.helm.look.favourites': 0, 'helium.helm.look.swipe_action': 0,
+     'helium.helm.look.close_buttons': 0, 'helium.helm.look.title_lines': 1,
+     'helium.browser.mru_tab_cycling': false,
++    // Arc's behaviours, so a preset applied over Arc doesn't keep them.
++    'helium.helm.spaces.enabled': false,
++    'helium.helm.tabs.peek_offsite': false,
++    'helium.helm.tabs.quick_window': false,
+     'helium.helm.look.address_display': 0, 'helium.helm.look.address_ring': 0,
+     'helium.helm.look.toolbar_order': [],
+     'helium.browser.show_back_button': true,
+@@ -367,6 +371,10 @@
+     'helium.helm.look.title_lines': 1, 'helium.helm.look.tab_min_width': 0,
+     'helium.helm.look.tab_max_width': 0,
+     'helium.browser.mru_tab_cycling': false,
++    // Arc's behaviours, so a preset applied over Arc doesn't keep them.
++    'helium.helm.spaces.enabled': false,
++    'helium.helm.tabs.peek_offsite': false,
++    'helium.helm.tabs.quick_window': false,
+     'helium.helm.look.address_display': 1, 'helium.helm.look.address_ring': 1,
+     'helium.helm.look.toolbar_order': [],
+     'helium.browser.show_back_button': true,
+@@ -476,6 +484,10 @@
+     'helium.helm.look.favourites': 2, 'helium.helm.look.close_buttons': 0,
+     'helium.helm.look.title_lines': 1,
+     'helium.browser.mru_tab_cycling': false,
++    // Arc's behaviours, so a preset applied over Arc doesn't keep them.
++    'helium.helm.spaces.enabled': false,
++    'helium.helm.tabs.peek_offsite': false,
++    'helium.helm.tabs.quick_window': false,
+     'helium.helm.look.address_display': 0, 'helium.helm.look.address_ring': 2,
+     'helium.helm.look.address_in_tab': true,
+     'helium.helm.look.toolbar_order':
