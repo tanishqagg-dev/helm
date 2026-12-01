@@ -2,6 +2,7 @@
 # RAM council item 20: flag runs on release Helm (no builds), in the order that decides builds.
 # Memory runs put both arms side by side at the same time; timing runs interleave.
 #   flags.sh <tag> [step ...]     steps: rec 4 7 2 3 6 5 1 8 (default: all, in this order), 4b
+#   FLAGS_NOPAUSE=1 skips the pause before steps between 00:10 and 03:00 (the headroom window).
 set -u
 tag=${1:-ram-flags}; shift
 steps=(${@})
@@ -12,6 +13,7 @@ log=~/Developer/helm-bench.noindex/logs/campaign-$tag.log
 gate=(--wait-build 1800 --max-load 12 --max-wait 300 --tag $tag)
 run() { echo "$(date '+%F %T') >> $*" >> $log; $py $here/suite.py "$@" $gate >> $log 2>&1; echo "$(date '+%F %T') << exit $?" >> $log; }
 stop_at() {   # don't start a step that would run into the 00:30 headroom window
+  [ -n "${FLAGS_NOPAUSE:-}" ] && return 1
   local h=$(date +%H%M)
   [ $h -ge 0010 ] && [ $h -lt 0300 ] && { echo "$(date '+%F %T') pausing before step $1: headroom window" >> $log; return 0; }
   return 1
