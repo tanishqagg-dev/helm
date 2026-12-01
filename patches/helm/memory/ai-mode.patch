@@ -73,7 +73,26 @@
    }
 --- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
 +++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
-@@ -370,6 +370,11 @@
+@@ -302,12 +302,15 @@
+       return Label(IDS_OPENS_MANAGEMENT_PAGE);
+     case IDC_PERFORMANCE:
+       return Label(IDS_SHOW_PERFORMANCE);
++    // Helm: Settings' names for the Tabs choice.
+     case IDC_BROWSER_LAYOUT_CLASSIC:
+-      return Label(IDS_SHORTCUT_COMMAND_SWITCH_TO_CLASSIC_LAYOUT);
++      return HelmLabel(u"Tabs on top");
+     case IDC_BROWSER_LAYOUT_COMPACT:
+-      return Label(IDS_SHORTCUT_COMMAND_SWITCH_TO_COMPACT_LAYOUT);
++      return HelmLabel(u"Compact tabs");
+     case IDC_BROWSER_LAYOUT_VERTICAL:
+-      return Label(IDS_SHORTCUT_COMMAND_SWITCH_TO_VERTICAL_LAYOUT);
++      return HelmLabel(u"Tabs in the sidebar");
++    case IDC_BROWSER_LAYOUT_DYNAMIC:
++      return HelmLabel(u"Tabs on top when needed");
+     case IDC_OPTIONS:
+       return Label(IDS_SETTINGS);
+     case IDC_HELP_PAGE_VIA_KEYBOARD:
+@@ -370,6 +373,11 @@
        return HelmLabel(u"Open in main window");
      case IDC_HELM_TAB_OVERVIEW:
        return HelmLabel(u"Show all tabs");
@@ -85,7 +104,15 @@
      // G9: the panels on the right, next to the agent panel. (History's
      // needs Journeys, which Helium keeps off.)
      case IDC_READING_LIST_MENU_SHOW_UI:
-@@ -447,7 +452,7 @@
+@@ -433,6 +441,7 @@
+   commands.push_back(IDC_BROWSER_LAYOUT_CLASSIC);
+   commands.push_back(IDC_BROWSER_LAYOUT_COMPACT);
+   commands.push_back(IDC_BROWSER_LAYOUT_VERTICAL);
++  commands.push_back(IDC_BROWSER_LAYOUT_DYNAMIC);
+   commands.push_back(IDC_OPTIONS);
+   for (int command_id :
+        {IDC_HELM_RESET_SIDEBAR_WIDTH, IDC_HELM_SHARE,
+@@ -447,7 +456,7 @@
          IDC_HELM_SPACE_9, IDC_HELM_SPACE_NEXT, IDC_HELM_SPACE_PREVIOUS,
          IDC_HELM_NEW_SPACE, IDC_HELM_OPEN_IN_MAIN_WINDOW,
          IDC_HELM_TAB_OVERVIEW, IDC_READING_LIST_MENU_SHOW_UI,
@@ -223,7 +250,7 @@
 +#endif  // CHROME_BROWSER_UI_HELM_HELM_AI_MODE_H_
 --- /dev/null
 +++ b/chrome/browser/ui/helm/helm_ai_mode.cc
-@@ -0,0 +1,283 @@
+@@ -0,0 +1,267 @@
 +// Copyright 2026 Overboard
 +// You can use, redistribute, and/or modify this source code under
 +// the terms of the GPL-3.0 license that can be found in the LICENSE file.
@@ -251,7 +278,6 @@
 +#include "base/no_destructor.h"
 +#include "base/supports_user_data.h"
 +#include "base/time/time.h"
-+#include "base/timer/timer.h"
 +#include "chrome/browser/lifetime/browser_shutdown.h"
 +#include "chrome/browser/performance_manager/public/user_tuning/battery_saver_mode_manager.h"
 +#include "chrome/browser/picture_in_picture/picture_in_picture_window_manager.h"
@@ -323,17 +349,6 @@
 +  void SetAppActive(bool active) {
 +    app_active_ = active;
 +    UpdateThrottle();
-+    // Item 14b: the preloaded ⌘E/⌘T card goes 10 s after Helm stops being
-+    // the front app, and comes back when it's front again.
-+    if (active) {
-+      background_timer_.Stop();
-+      backgrounded_ = false;
-+      UpdateCardHold();
-+    } else {
-+      background_timer_.Start(FROM_HERE, base::Seconds(10),
-+                              base::BindOnce(&AiMode::OnBackgroundedLong,
-+                                             base::Unretained(this)));
-+    }
 +  }
 +
 + private:
@@ -356,13 +371,11 @@
 +    UpdateCardHold();
 +  }
 +
-+  void OnBackgroundedLong() {
-+    backgrounded_ = true;
-+    UpdateCardHold();
-+  }
-+
++  // The preloaded ⌘E/⌘T card is let go only in AI mode. Letting it go in
++  // the background too made the first ⌘T after switching back slow, with a
++  // blank flash and a fly-in that ran before the card had drawn.
 +  void UpdateCardHold() {
-+    const bool hold = policy_.has_value() || backgrounded_;
++    const bool hold = policy_.has_value();
 +    Profile* warm_up_for = nullptr;
 +    if (!hold) {
 +      GlobalBrowserCollection::GetInstance()->ForEach(
@@ -424,9 +437,7 @@
 +  int profiles_on_ = 0;
 +  bool app_active_ = true;
 +  bool throttling_ = false;
-+  bool backgrounded_ = false;
 +  uint64_t start_bytes_ = 0;
-+  base::OneShotTimer background_timer_;
 +  std::optional<AiModePolicy> policy_;
 +};
 +
@@ -515,8 +526,8 @@
  
 +  // Helm (RAM council, item 14b): while held, the preloaded contents (Helm's
 +  // ⌘E and ⌘T card, usually) are let go and nothing new is preloaded. Helm
-+  // holds it while it isn't the front app and in AI mode. Letting go of the
-+  // hold preloads again for `warm_up_for`, if given.
++  // holds it only in AI mode. Letting go of the hold preloads again for
++  // `warm_up_for`, if given.
 +  void HelmSetHold(bool hold, content::BrowserContext* warm_up_for = nullptr);
 +
    // Disable navigations for tests that don't have //content properly
@@ -567,17 +578,3 @@
  bool WebUIContentsPreloadManager::IsDelayPreloadEnabled() const {
    if (is_delay_preload_disabled_for_test_) {
      return false;
---- a/chrome/browser/ui/views/bubble/webui_bubble_manager.cc
-+++ b/chrome/browser/ui/views/bubble/webui_bubble_manager.cc
-@@ -17,7 +17,10 @@
- 
- namespace {
- 
--constexpr base::TimeDelta kWebViewRetentionTime = base::Seconds(30);
-+// Helm (RAM council, item 14b): 5 seconds instead of 30, so a closed bubble
-+// (the ⌘E bar, Tab search) gives its renderer back sooner; reopening it within
-+// 5 s is still instant.
-+constexpr base::TimeDelta kWebViewRetentionTime = base::Seconds(5);
- 
- }  // namespace
- 

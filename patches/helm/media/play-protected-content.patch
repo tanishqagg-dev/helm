@@ -1,0 +1,220 @@
+--- a/components/update_client/update_checker.cc
++++ b/components/update_client/update_checker.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "components/prefs/pref_service.h"
+ #include "components/update_client/update_checker.h"
+ 
+ #include <algorithm>
+@@ -107,10 +108,25 @@
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+ 
+   update_check_callback_ = std::move(update_check_callback);
++
++  // Helm: Widevine is Google's, and only Google may hand it out. Once the
++  // user turns on Play protected content (helm.widevine.enabled), a check for
++  // Widevine alone goes to Google's update server; every other component
++  // keeps using Helm's. The address is split so ungoogled-chromium's domain
++  // substitution leaves it alone.
++  std::vector<GURL> urls = config_->UpdateUrl();
++  PrefService* prefs = config_->GetPrefService();
++  if (context->components_to_check_for_updates ==
++          std::vector<std::string>{"oimompecagnajdejgnnjijobebaeigek"} &&
++      prefs && prefs->FindPreference("helm.widevine.enabled") &&
++      prefs->GetBoolean("helm.widevine.enabled")) {
++    urls = {GURL(std::string("https://update.") + "googleapis" +
++                 ".com/service/update2/json")};
++  }
+ 
+   auto check_for_updates_invoker = base::BindOnce(
+       &UpdateCheckerImpl::CheckForUpdatesHelper, weak_factory_.GetWeakPtr(),
+-      context, config_->UpdateUrl(), additional_attributes);
++      context, urls, additional_attributes);
+ 
+   context->config->GetCrxCache()->ListHashesByAppId(base::BindOnce(
+       [](base::OnceCallback<void(const std::multimap<std::string, std::string>&,
+--- a/components/component_updater/component_updater_service.h
++++ b/components/component_updater/component_updater_service.h
+@@ -247,6 +247,8 @@
+   friend class PlatformRuntimeComponentInstallerPolicy;
+   friend void UpdateAIEmbeddingsComponentOnDemand(Priority priority,
+                                                   Callback callback);
++  // Helm: Play protected content asks for Widevine when it's turned on.
++  friend void HelmRequestWidevine(ComponentUpdateService* cus);
+ 
+   // Triggers an update check for a component. |id| is a value
+   // returned by GetCrxComponentID(). If an update for this component is already
+--- a/chrome/browser/component_updater/widevine_cdm_component_installer.cc
++++ b/chrome/browser/component_updater/widevine_cdm_component_installer.cc
+@@ -17,17 +17,22 @@
+ #include "base/files/file_util.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
++#include "base/functional/callback_helpers.h"
+ #include "base/logging.h"
+ #include "base/memory/ref_counted.h"
+ #include "base/native_library.h"
++#include "base/no_destructor.h"
+ #include "base/task/thread_pool.h"
+ #include "base/values.h"
+ #include "base/version.h"
+ #include "build/build_config.h"
+ #include "build/chromeos_buildflags.h"
++#include "chrome/browser/browser_process.h"
+ #include "components/cdm/common/cdm_manifest.h"
+ #include "components/component_updater/component_installer.h"
+ #include "components/component_updater/component_updater_service.h"
++#include "components/prefs/pref_change_registrar.h"
++#include "components/prefs/pref_service.h"
+ #include "components/version_info/version_info.h"
+ #include "content/public/browser/browser_task_traits.h"
+ #include "content/public/browser/browser_thread.h"
+@@ -435,10 +440,36 @@
+ #endif
+ }
+ 
++// Helm: Play protected content. Widevine is fetched from Google, on demand,
++// only while helm.widevine.enabled is on: when it's turned on, and once a
++// launch after the component registers. update_checker.cc sends a
++// Widevine-only check to Google's server.
++void HelmRequestWidevine(ComponentUpdateService* cus) {
++  PrefService* local_state = g_browser_process->local_state();
++  if (!cus || !local_state ||
++      !local_state->FindPreference("helm.widevine.enabled") ||
++      !local_state->GetBoolean("helm.widevine.enabled")) {
++    return;
++  }
++  cus->GetOnDemandUpdater().OnDemandUpdate(
++      "oimompecagnajdejgnnjijobebaeigek", OnDemandUpdater::Priority::FOREGROUND,
++      base::DoNothing());
++}
++
+ void RegisterWidevineCdmComponent(ComponentUpdateService* cus) {
+   auto installer = base::MakeRefCounted<ComponentInstaller>(
+       std::make_unique<WidevineCdmComponentInstallerPolicy>());
+-  installer->Register(cus, base::OnceClosure());
++  installer->Register(
++      cus, base::BindOnce(&HelmRequestWidevine, base::Unretained(cus)));
++  if (PrefService* local_state = g_browser_process->local_state()) {
++    static base::NoDestructor<PrefChangeRegistrar> registrar;
++    if (!registrar->prefs()) {
++      registrar->Init(local_state);
++      registrar->Add("helm.widevine.enabled",
++                     base::BindRepeating(&HelmRequestWidevine,
++                                         base::Unretained(cus)));
++    }
++  }
+ }
+ 
+ }  // namespace component_updater
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -1741,6 +1741,10 @@
+   // Helm: sites that always open in a given profile, as {host, profile}
+   // (chrome/browser/ui/helm/helm_profile_routes_throttle.cc).
+   registry->RegisterListPref("helm.profile_routes");
++  // Helm: Play protected content. Off until the user turns it on; then
++  // Google's Widevine CDM is fetched from Google's update server
++  // (chrome/browser/component_updater/widevine_cdm_component_installer.cc).
++  registry->RegisterBooleanPref("helm.widevine.enabled", false);
+   ChromeContentBrowserClient::RegisterLocalStatePrefs(registry);
+ #if BUILDFLAG(CHROME_FOR_TESTING)
+   chrome_for_testing::RegisterPrefs(registry);
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -308,7 +308,8 @@
+        {"helium.helm.look.accent_from_page", "helium.helm.look.tab_bar_bottom",
+         "helium.helm.bookmarks.icons_only", "helium.helm.spaces.enabled",
+         "helium.helm.tabs.peek_offsite", "helium.helm.tabs.quick_window",
+-        "helium.helm.look.address_in_tab", "helium.helm.ai_mode"}) {
++        "helium.helm.look.address_in_tab", "helium.helm.ai_mode",
++        "helm.widevine.enabled"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kBoolean;
+   }
+   for (const char* key :
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -2116,8 +2116,11 @@
+       case 'newtab':
+         return [{title: 'New tab page', group: 'newtab.newtab', after: 'ntpLink'}];
+       case 'content':
+-        return [{title: 'Page filters', group: 'content.filters',
+-                 after: 'siteFilters'}];
++        return [
++          {title: 'Page filters', group: 'content.filters',
++           after: 'siteFilters'},
++          {title: 'Protected content', group: 'content.drm'},
++        ];
+       case 'keyboard':
+         return [
+           {title: 'Keyboard shortcuts', group: 'keyboard.keys',
+@@ -2250,6 +2253,14 @@
+     {pref: 'helium.browser.centered_location_bar', group: 'toolbar.address',
+      label: 'Centre the address field',
+      when: v => v['helium.browser.layout'] !== 2},
++    // Widevine from Google, only when asked for (helm.widevine.enabled,
++    // widevine_cdm_component_installer.cc).
++    {pref: 'helm.widevine.enabled', group: 'content.drm',
++     label: 'Play protected content',
++     sub: 'For streaming sites such as Disney+ and Spotify. Helm downloads ' +
++         'Google\'s Widevine module from Google\'s servers. It\'s closed ' +
++         'source and Helm can\'t inspect it. Netflix also needs a ' +
++         'signature Helm doesn\'t have yet'},
+     {pref: 'helium.helm.bookmarks.icons_only', group: 'toolbar.bookmarks',
+      label: 'Icons only', sub: 'Bookmarks show their icons without names',
+      when: v => v['bookmark_bar.visibility_state'] !== 2},
+--- a/chrome/installer/mac/signing/parts.py
++++ b/chrome/installer/mac/signing/parts.py
+@@ -57,10 +57,16 @@
+             options=CodeSignOptions.FULL_HARDENED_RUNTIME_OPTIONS,
+             verify_options=verify_options,
+         ),
++        # Helm: the Widevine CDM (Google's, a different Team ID) loads in
++        # this helper and the Aperitif one, so library validation is off in
++        # both, as Brave does. Everything else stays hardened.
+         'helper-app': CodeSignedProduct(
+             '{0.framework_dir}/Helpers/{0.product} Helper.app'.format(config),
+             '{}.helper'.format(uncustomized_bundle_id),
+-            options=CodeSignOptions.FULL_HARDENED_RUNTIME_OPTIONS,
++            options=CodeSignOptions.RESTRICT
++            | CodeSignOptions.KILL
++            | CodeSignOptions.HARDENED_RUNTIME,
++            entitlements='helper-entitlements.plist',
+             verify_options=verify_options,
+         ),
+         'helper-renderer-app': CodeSignedProduct(
+@@ -96,7 +102,10 @@
+                 config
+             ),
+             '{}.helper'.format(uncustomized_bundle_id),
+-            options=CodeSignOptions.FULL_HARDENED_RUNTIME_OPTIONS,
++            options=CodeSignOptions.RESTRICT
++            | CodeSignOptions.KILL
++            | CodeSignOptions.HARDENED_RUNTIME,
++            entitlements='helper-entitlements.plist',
+             verify_options=verify_options,
+         ),
+         'helper-aperitif-renderer-app': CodeSignedProduct(
+--- a/chrome/installer/mac/BUILD.gn
++++ b/chrome/installer/mac/BUILD.gn
+@@ -141,6 +141,7 @@
+     "$root_gen_dir/chrome/app-entitlements.plist",
+     "$root_out_dir/dmg_tool",
+     "$root_out_dir/hfs_tool",
++    "//chrome/app/helper-entitlements.plist",
+     "//chrome/app/helper-gpu-entitlements.plist",
+     "//chrome/app/helper-renderer-entitlements.plist",
+     "pkg-dmg",
+--- /dev/null
++++ b/chrome/app/helper-entitlements.plist
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>com.apple.security.cs.disable-library-validation</key>
++	<true/>
++</dict>
++</plist>

@@ -1,0 +1,60 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -230,6 +230,9 @@
+   registry->RegisterBooleanPref("helium.helm.look.mac_menus", false);
+   // The toolbar's Share button (the app menu always has Share…).
+   registry->RegisterBooleanPref("helium.helm.look.share_button", false);
++  // The AI mode button (UI council P1b: always available, the user can hide
++  // it in the toolbar editor). Its ID in toolbar_order is "ai_mode".
++  registry->RegisterBooleanPref("helium.helm.look.ai_mode_button", true);
+   // The sidebar's width for each layout, in DIPs; 0 is the stock width.
+   registry->RegisterIntegerPref("helium.helm.look.sidebar_width_compact", 0);
+   registry->RegisterIntegerPref("helium.helm.look.sidebar_width_full", 0);
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -291,7 +291,8 @@
+     (*s_allowlist)[key] = settings_api::PrefType::kNumber;
+   }
+   for (const char* key :
+-       {"helium.helm.look.mac_menus", "helium.helm.look.share_button"}) {
++       {"helium.helm.look.mac_menus", "helium.helm.look.share_button",
++        "helium.helm.look.ai_mode_button"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kBoolean;
+   }
+   (*s_allowlist)["helium.helm.look.presets"] = settings_api::PrefType::kList;
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -146,6 +146,7 @@
+     'helium.helm.look.address_in_tab', 'helium.browser.centered_location_bar',
+     'helium.browser.minimal_location_bar', 'omnibox.prevent_url_elisions',
+     'helium.helm.look.toolbar_order', 'helium.helm.look.share_button',
++    'helium.helm.look.ai_mode_button',
+     'helium.browser.show_back_button', 'browser.show_forward_button',
+     'helium.browser.show_reload_button', 'browser.show_home_button',
+     'helium.browser.show_dynamic_new_tab_button',
+@@ -638,6 +639,9 @@
+    fallback: false},
+   {id: 'new_tab', label: 'New tab',
+    pref: 'helium.browser.show_dynamic_new_tab_button', fallback: true},
++  // UI council P3: just before Extensions.
++  {id: 'ai_mode', label: 'AI mode', pref: 'helium.helm.look.ai_mode_button',
++   fallback: true},
+   {id: 'extensions', label: 'Extensions',
+    pref: 'helium.browser.show_extensions_button', fallback: true},
+   {id: 'pinned', label: 'Pinned extensions', pref: '', fallback: true,
+@@ -889,6 +893,7 @@
+     'helium.helm.look.icons': 0,
+     'helium.helm.look.mac_menus': false,
+     'helium.helm.look.share_button': false,
++    'helium.helm.look.ai_mode_button': true,
+     'helium.helm.look.fullscreen_sidebar': 0,
+     'helium.helm.look.address_display': 0,
+   };
+@@ -1282,6 +1287,7 @@
+       'helium.helm.look.glass_tint_color': 'Glass tint colour',
+       'helium.browser.native_frame_materials': 'System material',
+       'helium.helm.look.share_button': 'Share button',
++      'helium.helm.look.ai_mode_button': 'AI mode button',
+       'helium.helm.look.toolbar_order': 'Toolbar order',
+       'helium.helm.look.style': 'Style',
+       'helium.browser.custom_accelerators': 'Keyboard shortcuts',
