@@ -56,15 +56,14 @@ The line under the field says which one is on, such as "Actions only · delete >
 | **Remove an item until reload** | Opens uBlock Origin's zapper. Removed items come back when you reload. |
 | **Agent panel** | Opens the [[agent-panel]] (<kbd>⌘J</kbd>). |
 | **Group tabs by site** | Puts loose tabs into a folder per site. See [[group-tabs-by-site]]. |
-| **Tabs on top** or **Vertical tabs** | Switches the layout. See [[browser-layouts]]. |
-| **Compact sidebar** or **Normal sidebar** | Only with tabs in the sidebar. See [[compact-sidebar]]. |
+| **Toolbar in the sidebar** or **Toolbar above the page** | Moves the toolbar into the sidebar, or back above the page. Only with tabs in the sidebar. See [[compact-sidebar]]. |
 | **Make Helm yours** | Opens **Look** in Settings. See [[customize-helm]]. |
 | **App icon:** name | Switches the app icon. See [[app-icon]]. |
 | **Turn on AI mode: free memory for local models** | Makes room for a model running on your Mac. Shows as **Turn off AI mode** while it's on. See [[ai-mode]]. |
 
 ### Every other command
 
-The bar also lists every command from **Settings** > **Keyboard & commands** > **Shortcuts**, such as New tab, Reopen closed tab, Bookmark this tab, Print, Zoom in, Developer tools and Task manager, plus each of your presets. The layout commands are **Tabs in the sidebar**, **Tabs on top**, **Compact tabs** and **Tabs on top when needed**. Each row shows its shortcut as you've set it, and you can run any of them by name.
+The bar also lists every command from **Settings** > **Keyboard & commands** > **Shortcuts**, such as New tab, Reopen closed tab, Bookmark this tab, Print, Zoom in, Developer tools and Task manager, plus each of your presets. To switch layouts, use **Tabs in the sidebar**, **Tabs on top**, **Compact tabs** or **Tabs on top when needed**. See [[browser-layouts]]. Each row shows its shortcut as you've set it, and you can run any of them by name.
 
 ### Search one site
 

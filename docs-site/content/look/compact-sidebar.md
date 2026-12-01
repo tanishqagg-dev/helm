@@ -1,6 +1,6 @@
 ---
 title: Compact sidebar
-synonyms: toolbar in the sidebar, address bar in sidebar, toolbar in sidebar, arc style sidebar, hide toolbar row, full height pages, no top bar, url bar in the sidebar, make the address bar smaller, more room for pages, normal sidebar, turn off compact sidebar
+synonyms: toolbar in the sidebar, toolbar above the page, compact sidebar, address bar in sidebar, toolbar in sidebar, arc style sidebar, hide toolbar row, full height pages, no top bar, url bar in the sidebar, make the address bar smaller, more room for pages, normal sidebar, turn off compact sidebar
 origin: helm
 status: shipped
 path: helm://settings/sidebarAndTabs
@@ -19,6 +19,7 @@ source: chrome/browser/ui/views/omnibox/omnibox_popup_view_views.cc
 source: patches/helm/command/card-flies-in-and-arc-order.patch
 source: patches/helm/look/council-look-prefs.patch
 source: patches/helm/omnibox/compact-pill-shows-site.patch
+source: webui/pages/command.js
 ---
 
 The address bar and toolbar buttons sit at the top of the tab sidebar, so pages use the full height of the window. It's on by default and works with vertical tabs only.
@@ -43,4 +44,4 @@ The address bar and toolbar buttons sit at the top of the tab sidebar, so pages 
 - Collapse the sidebar and the toolbar goes back to a normal row across the top. Expand it and the toolbar moves back in. See [[collapse-sidebar]].
 - The bookmarks bar is hidden while the compact sidebar is showing. See [[bookmarks-bar]].
 - While [[frameless-mode|Frameless mode]] is on, the compact sidebar is off. It comes back when you turn Frameless mode off.
-- You can also switch it from the command bar (<kbd>⌘E</kbd>): type "compact sidebar", or "normal sidebar" to turn it off.
+- You can also switch it from the command bar (<kbd>⌘E</kbd>): choose **Toolbar in the sidebar**, or **Toolbar above the page** to turn it off.

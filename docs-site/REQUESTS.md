@@ -40,10 +40,7 @@ behaviour and will be updated when these land.
    twice each.
 
 29. ~~**Two names for one layout.**~~ Fixed in 3e5e2a4.
-30. **Command bar layout rows.** `webui/pages/command.js:60-61` still offers
-    **Vertical tabs** and **Tabs on top** as Helm actions, next to the
-    shortcut commands **Tabs in the sidebar** and **Tabs on top** (3e5e2a4).
-    So ⌘E may show "Tabs on top" twice and one old name.
+30. ~~**Command bar layout rows.**~~ Fixed in f8669d1.
 
 ## Settings that still point at Google or Helium
 

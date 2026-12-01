@@ -13,6 +13,7 @@ source: chrome/browser/resources/settings/appearance_page/appearance_layout_page
 source: chrome/browser/ui/tabs/tab_strip_prefs.cc:42
 source: chrome/browser/ui/views/frame/system_menu_model_builder.cc:201
 source: patches/helm/look/council-round4-prefs.patch
+source: patches/helm/settings/layout-names-and-full-urls.patch
 ---
 
 Moves the tab sidebar from the left edge of the window to the right edge. It only applies with tabs in the sidebar.
@@ -26,5 +27,5 @@ Moves the tab sidebar from the left edge of the window to the right edge. It onl
 
 - With the sidebar on the right, the toolbar stays in a row across the top: the toolbar only moves into the sidebar on the left, beside the window buttons. See [[compact-sidebar]].
 - The switch only shows while **Tabs** is set to **In the sidebar**. See [[vertical-tabs]].
-- You can also right-click an empty part of the top of the window and choose **Browser Layout** > **Tabs on Right Side**. That item only shows with tabs in the sidebar.
+- You can also right-click an empty part of the top of the window and choose **Browser Layout** > **Sidebar on the right**. That item only shows with tabs in the sidebar.
 - The side panel (reading list, bookmarks and so on) has its own left or right setting. See [[side-panel-position]].
