@@ -1,0 +1,73 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -302,6 +302,9 @@
+   // Quick windows (track 6, G3): links from other apps open in a small
+   // window of their own while Helm is open.
+   registry->RegisterBooleanPref("helium.helm.tabs.quick_window", false);
++  // G4 (UI council track 6): with tabs in one row (Compact), the address
++  // field sits in the active tab's place, Safari's compact tab bar.
++  registry->RegisterBooleanPref("helium.helm.look.address_in_tab", false);
+   // Settings reopens at the pane you last used (AST4).
+   registry->RegisterStringPref("helium.helm.settings.last_pane", "");
+   // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -307,7 +307,8 @@
+   for (const char* key :
+        {"helium.helm.look.accent_from_page", "helium.helm.look.tab_bar_bottom",
+         "helium.helm.bookmarks.icons_only", "helium.helm.spaces.enabled",
+-        "helium.helm.tabs.peek_offsite", "helium.helm.tabs.quick_window"}) {
++        "helium.helm.tabs.peek_offsite", "helium.helm.tabs.quick_window",
++        "helium.helm.look.address_in_tab"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kBoolean;
+   }
+   for (const char* key :
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -143,7 +143,7 @@
+   ],
+   toolbar: [
+     'helium.helm.look.address_display', 'helium.helm.look.address_ring',
+-    'helium.browser.centered_location_bar',
++    'helium.helm.look.address_in_tab', 'helium.browser.centered_location_bar',
+     'helium.browser.minimal_location_bar', 'omnibox.prevent_url_elisions',
+     'helium.helm.look.toolbar_order', 'helium.helm.look.share_button',
+     'helium.browser.show_back_button', 'browser.show_forward_button',
+@@ -477,6 +477,7 @@
+     'helium.helm.look.title_lines': 1,
+     'helium.browser.mru_tab_cycling': false,
+     'helium.helm.look.address_display': 0, 'helium.helm.look.address_ring': 2,
++    'helium.helm.look.address_in_tab': true,
+     'helium.helm.look.toolbar_order':
+         ['back', 'forward', 'address', 'reload', 'share', 'extensions'],
+     'helium.browser.show_back_button': true,
+@@ -2162,6 +2163,10 @@
+          'page.'},
+     {pref: 'helium.browser.show_progress_bar', group: 'toolbar.toolbar',
+      label: 'Loading bar'},
++    {pref: 'helium.helm.look.address_in_tab', group: 'toolbar.address',
++     label: 'Address field in the active tab',
++     sub: 'The current tab shows the site; click it or press ⌘L to edit',
++     when: v => v['helium.browser.layout'] === 1},
+     {pref: 'helium.browser.centered_location_bar', group: 'toolbar.address',
+      label: 'Centre the address field',
+      when: v => v['helium.browser.layout'] !== 2},
+--- a/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc
++++ b/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc
+@@ -105,8 +105,14 @@
+   // is over it (the omnibox marks the page, helm::SetAddressRevealedFor).
+   // "Always show full URLs" and certificate errors show it all, as before.
+   const int display = prefs->GetInteger("helium.helm.look.address_display");
+-  if (display == 1 ||
+-      (display == 2 && helm::IsAddressRevealedFor(GetActiveWebContents()))) {
++  // G4 (UI council track 6): with the address field in the active tab
++  // (Compact layout), the tab always shows the site at rest; editing shows
++  // the full address as usual.
++  const bool in_tab = prefs->GetBoolean("helium.helm.look.address_in_tab") &&
++                      prefs->GetInteger("helium.browser.layout") == 1;
++  if (!in_tab &&
++      (display == 1 ||
++       (display == 2 && helm::IsAddressRevealedFor(GetActiveWebContents())))) {
+     return false;
+   }
+   return !prefs->GetBoolean(omnibox::kPreventUrlElisionsInOmnibox) &&
