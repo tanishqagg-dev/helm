@@ -486,7 +486,15 @@
  #include "chrome/browser/ui/views/bubble_anchor_util_views.h"
  #include "chrome/browser/ui/views/chrome_layout_provider.h"
  #include "chrome/browser/ui/views/chrome_typography.h"
-@@ -200,6 +206,110 @@
+@@ -170,6 +176,7 @@
+ #include "ui/views/style/typography_provider.h"
+ #include "ui/views/view.h"
+ #include "ui/views/view_class_properties.h"
++#include "ui/views/view_targeter.h"
+ #include "ui/views/view_utils.h"
+ #include "ui/views/widget/widget.h"
+ 
+@@ -200,6 +207,115 @@
    return nullptr;
  }
  
@@ -578,6 +586,11 @@
 +      static_cast<uint32_t>(int_pref("helium.helm.look.glass_tint_color", 0)));
 +  views::SetHelmGlassLegibility(
 +      int_pref("helium.helm.look.glass_legibility", 0));
++  // Track 6, G4: the address field in the active tab (compact layout only).
++  views::SetHelmAddressInTab(
++      prefs->FindPreference("helium.helm.look.address_in_tab") &&
++      prefs->GetBoolean("helium.helm.look.address_in_tab") &&
++      int_pref("helium.browser.layout", 0) == 1);
 +  if (HelmFluidRing* ring = HelmRingOf(location_bar)) {
 +    ring->SetStyle(static_cast<HelmFluidRing::Style>(std::clamp(
 +        prefs->GetInteger("helium.helm.look.address_ring"), 0, 2)));
@@ -597,10 +610,11 @@
  int IncrementalMinimumWidth(const views::View* view) {
    return (view && view->GetVisible()) ? view->GetMinimumSize().width() : 0;
  }
-@@ -593,6 +703,34 @@
+@@ -592,6 +708,35 @@
+   // Helm: the fluid ring around the address pill (MOTION.md).
    if (!is_popup_mode_) {
      AddChildView(std::make_unique<HelmFluidRing>());
-   }
++  }
 +  if (browser_ && pref_registrar_) {
 +    PrefService* const prefs = browser_->GetProfile()->GetPrefs();
 +    for (const char* pref :
@@ -618,7 +632,8 @@
 +          "helium.helm.look.glass_legibility",
 +          "helium.helm.look.corner_radius",
 +          "helium.helm.look.custom_colors", "helium.helm.look.tab_min_width",
-+          "helium.helm.look.tab_max_width"}) {
++          "helium.helm.look.tab_max_width", "helium.helm.look.address_in_tab",
++          "helium.browser.layout"}) {
 +      if (!prefs->FindPreference(pref)) {
 +        continue;
 +      }
@@ -628,11 +643,10 @@
 +                                    /*refresh=*/true));
 +    }
 +    ApplyHelmLook(this, prefs, /*refresh=*/false);
-+  }
+   }
  
    is_initialized_ = true;
- }
-@@ -609,7 +747,11 @@
+@@ -609,7 +754,11 @@
  int LocationBarView::ComputeBorderRadius(gfx::Size size) {
    // Helm: the address bar is a pill (or Chromium's 8 / sharp 4, per the
    // corner style setting).
@@ -645,26 +659,46 @@
      return views::HelmCornerRadius(0, 8, 4);
    }
    return ChromeLayoutProvider::Get()->GetCornerRadiusMetric(
-@@ -1410,6 +1552,14 @@
+@@ -1315,6 +1464,11 @@
+ }
+ 
+ bool LocationBarView::ShouldHideContentSettingImage() {
++  // Helm (G4): in-use indicators (camera, microphone) stay in the active tab
++  // at rest, though its other page actions don't.
++  if (IsHelmInTabResting()) {
++    return false;
++  }
+   return ShouldHidePageActionIcons();
+ }
+ 
+@@ -1410,9 +1564,23 @@
    // When the user is typing in the omnibox, the page action icons are no longer
    // associated with the current omnibox text, so hide them.
    if (GetOmniboxController()->edit_model()->user_input_in_progress()) {
 +    return true;
 +  }
 +
++  // Helm (G4): at rest in the active tab the field shows just the site; the
++  // bookmark star and other page actions come back while you edit.
++  if (IsHelmInTabResting() && !omnibox_view_->HasFocus()) {
+     return true;
+   }
+ 
 +  // Helm: the compact pill shows just the site at rest; its page actions
 +  // (install, bookmark) appear on hover or focus (UI council round 1:
 +  // Astra F9, Opus F14).
 +  if (IsHelmCompactPill(browser_) && !GetProperty(kHelmPillHoveredKey) &&
 +      !omnibox_view_->HasFocus()) {
-     return true;
-   }
- 
-@@ -1517,6 +1667,23 @@
-   SkColor normal = color_provider->GetColor(kColorLocationBarBackground);
++    return true;
++  }
++
+   // Also hide them if the popup is open for any other reason, e.g. ZeroSuggest,
+   // except under the full WebUI popup, which keeps the focused look. The page
+   // action icons are not relevant to the displayed suggestions.
+@@ -1518,6 +1686,23 @@
    SkColor hovered =
        color_provider->GetColor(kColorLocationBarBackgroundHovered);
-+
+ 
 +  // Helm: with the sidebar the field at rest is a translucent tint over the
 +  // window's gradient, not an opaque slab; it turns solid while you edit
 +  // (UI council round 4, A).
@@ -681,10 +715,11 @@
 +    normal = SkColorSetA(ink, helm_dark ? 0x14 : 0x0D);
 +    hovered = SkColorSetA(ink, helm_dark ? 0x1F : 0x14);
 +  }
- 
++
    background_color_ = gfx::Tween::ColorValueBetween(opacity, normal, hovered);
    if (is_caret_visible) {
-@@ -1545,6 +1712,10 @@
+     // Match the background color to the popup if the Omnibox is visibly
+@@ -1545,6 +1730,17 @@
      // but still contains in-progress user input, a unique border color will be
      // applied.
      border_color = color_provider->GetColor(kColorLocationBarBorderOnMismatch);
@@ -692,10 +727,17 @@
 +    // A 1 px edge so the translucent field still reads as a field.
 +    border_color =
 +        SkColorSetA(helm_dark ? SK_ColorWHITE : SK_ColorBLACK, 0x1A);
++  }
++
++  // Helm (G4): at rest in the active tab the field has no fill or edge; it
++  // reads as the tab, which paints the active pill underneath.
++  if (IsHelmInTabResting() && !is_caret_visible && !input_in_progress) {
++    background_color_ = SK_ColorTRANSPARENT;
++    border_color = SK_ColorTRANSPARENT;
    }
  
    if (is_popup_mode_) {
-@@ -1561,7 +1732,11 @@
+@@ -1561,7 +1757,11 @@
  
    // The divider between indicators and request chips should have the same color
    // as the omnibox.
@@ -708,7 +750,7 @@
  
    SchedulePaint();
  }
-@@ -2232,12 +2407,6 @@
+@@ -2232,12 +2432,6 @@
    InvalidateLayout();
    SchedulePaint();
    UpdateChipVisibility();
@@ -721,7 +763,7 @@
    // The AI mode page action visibility depends on whether or not
    // user text has been entered into the omnibox, so refresh the icon on
    // changes.
-@@ -2270,6 +2439,12 @@
+@@ -2270,6 +2464,16 @@
    // The AI mode page action should only be visible when the omnibox
    // is focused, so if there is a change in focus, refresh the icon.
    RefreshAiModePageAction();
@@ -731,10 +773,14 @@
 +        ShouldHidePageActionIcons());
 +    OnChanged();
 +  }
++
++  if (helm_in_tab_ && delegate_) {
++    delegate_->OnHelmOmniboxFocusChanged(true);
++  }
  }
  
  void LocationBarView::OpenOmniboxPopup(bool query_zps) {
-@@ -2297,6 +2472,12 @@
+@@ -2297,8 +2501,58 @@
    RefreshAiModePageAction();
  
    location_icon_view_->Update(false, false);
@@ -744,13 +790,60 @@
 +        ShouldHidePageActionIcons());
 +    OnChanged();
 +  }
++
++  if (helm_in_tab_ && delegate_) {
++    delegate_->OnHelmOmniboxFocusChanged(false);
++  }
++}
++
++void LocationBarView::SetHelmInTab(bool in_tab, bool resting) {
++  if (helm_in_tab_ == in_tab && helm_in_tab_resting_ == resting) {
++    return;
++  }
++  helm_in_tab_ = in_tab;
++  helm_in_tab_resting_ = resting;
++  // At rest only the chips take the mouse (DoesIntersectRect).
++  SetEventTargeter(in_tab ? std::make_unique<views::ViewTargeter>(this)
++                          : nullptr);
++  if (GetColorProvider()) {
++    RefreshBackground();
++  }
++  RefreshPageActionContainerViewAndIconsVisibility(ShouldHidePageActionIcons());
++  RefreshContentSettingViews();
++  OnChanged();
  }
  
++bool LocationBarView::DoesIntersectRect(const views::View* target,
++                                        const gfx::Rect& rect) const {
++  if (!IsHelmInTabResting()) {
++    return views::ViewTargeterDelegate::DoesIntersectRect(target, rect);
++  }
++  // At rest the field is the active tab: the lock or "Not secure", the
++  // permission chips and the in-use indicators take the mouse; elsewhere a
++  // press reaches the tab underneath, so it drags, gets its menu and closes
++  // like any tab (UI council track 6, G4).
++  auto hits = [&rect](const views::View* chip) {
++    return chip && chip->GetVisible() && chip->bounds().Intersects(rect);
++  };
++  if (hits(location_icon_view_) || hits(permission_dashboard_view_)) {
++    return true;
++  }
++  for (const auto& view : content_setting_views_) {
++    if (hits(view)) {
++      return true;
++    }
++  }
++  return false;
++}
++
  bool LocationBarView::IsFullWebUiOmniboxReady() const {
-@@ -2308,6 +2489,14 @@
+   return is_full_webui_omnibox_ && omnibox_popup_view_ &&
+          omnibox_popup_view_->IsPopupHandlerReady();
+@@ -2307,6 +2561,14 @@
+ void LocationBarView::OnOmniboxHovered(bool is_hovering) {
    if (HelmFluidRing* ring = HelmRingOf(this)) {
      ring->SetHovered(is_hovering);
-   }
++  }
 +  if (GetProperty(kHelmPillHoveredKey) != is_hovering) {
 +    SetProperty(kHelmPillHoveredKey, is_hovering);
 +    if (IsHelmCompactPill(browser_)) {
@@ -758,7 +851,6 @@
 +          ShouldHidePageActionIcons());
 +      OnChanged();
 +    }
-+  }
+   }
    if (is_hovering) {
      // Only show the hover animation when omnibox is in unfocused steady state.
-     if (!omnibox_view_->HasFocus()) {

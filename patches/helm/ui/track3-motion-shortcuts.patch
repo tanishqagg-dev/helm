@@ -783,10 +783,24 @@
  #include "components/prefs/pref_member.h"
  #include "ui/base/accelerators/accelerator.h"
  #include "ui/base/interaction/element_identifier.h"
-@@ -183,6 +184,20 @@
+@@ -47,7 +48,12 @@
+ #include "chromeos/ash/experiences/arc/mojom/intent_helper.mojom-forward.h"  // nogncheck https://crbug.com/784179
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ 
++namespace gfx {
++class SlideAnimation;
++}  // namespace gfx
++
+ class ActorTaskListBubble;
++class Tab;
+ class AvatarToolbarButton;
+ class AvatarToolbarButtonInterface;
+ class BatterySaverButton;
+@@ -182,7 +188,21 @@
+ 
    // Updates the toolbar for the current browser layout.
    void UpdateToolbarLayout();
- 
++
 +  // Helm: lays the toolbar's items out in `helium.helm.look.toolbar_order`
 +  // (UI council track 3, L1). Only the named items move, and only among the
 +  // slots they already hold.
@@ -795,7 +809,7 @@
 +  // Helm: the macOS share picker for the active tab, under the Share button
 +  // or the address field (IDC_HELM_SHARE; UI council track 4, AN6).
 +  static bool HelmShowSharePicker(BrowserWindowInterface* browser);
-+
+ 
 +  // Helm: the scroll edge, a hairline under the toolbar while the page is
 +  // scrolled off the top (UI council track 4, O3).
 +  static void OnHelmScrollEdge(content::WebContents* contents, bool at_top);
@@ -804,7 +818,32 @@
    // Attaches the tab strip region view when compact layout is enabled.
    void AttachTabStripRegionView(TabStripRegionView* view);
  
-@@ -558,6 +573,14 @@
+@@ -259,6 +279,7 @@
+   const LocationBarModel* GetLocationBarModel() const override;
+   ContentSettingBubbleModelDelegate* GetContentSettingBubbleModelDelegate()
+       override;
++  void OnHelmOmniboxFocusChanged(bool focused) override;
+ 
+   // CommandObserver:
+   void EnabledStateChangedForCommand(int id, bool enabled) override;
+@@ -336,6 +357,16 @@
+   int GetCompactSidebarSecondRowHeight() const;
+   // Helm compact sidebar: lays out the buttons of the first row.
+   void LayoutCompactSidebarRow();
++
++  // Helm (UI council track 6, G4): in the compact layout the address field
++  // sits in the active tab's slot, showing the site at rest, and widens into
++  // a full field while you edit.
++  class HelmAddressHost;
++  bool IsHelmAddressInTab();
++  Tab* GetHelmActiveTab();
++  void LayoutHelmAddressInTab();
++  void ReleaseHelmAddressInTab();
++  void FocusHelmAddressFromTab();
+ 
+   // Returns whether the app menu control should apply Fitts' law edge padding
+   // to extend to the window border when maximized or fullscreen.
+@@ -558,6 +589,19 @@
  
    BooleanPrefMember show_menu_button_;
  
@@ -815,6 +854,11 @@
 +  raw_ptr<views::View> helm_scroll_edge_ = nullptr;
 +  // Helm: "Open in Helm" in a quick window's toolbar.
 +  raw_ptr<views::View> helm_open_in_main_ = nullptr;
++  // Helm (G4): the tab hosting the field, and the field's widening: 0 at rest
++  // in the tab, 1 fully open. It reverses from wherever it is.
++  std::unique_ptr<HelmAddressHost> helm_address_host_;
++  std::unique_ptr<gfx::SlideAnimation> helm_address_animation_;
++  bool helm_address_open_ = false;
 +
    BooleanPrefMember show_media_button_;
  

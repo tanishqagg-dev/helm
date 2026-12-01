@@ -1,0 +1,123 @@
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.h
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.h
+@@ -43,6 +43,7 @@
+ #include "ui/views/animation/animation_delegate_views.h"
+ #include "ui/views/controls/focus_ring.h"
+ #include "ui/views/drag_controller.h"
++#include "ui/views/view_targeter_delegate.h"
+ 
+ #if BUILDFLAG(IS_MAC)
+ #include "components/webapps/common/web_app_id.h"
+@@ -98,6 +99,7 @@
+     : public LocationBar,
+       public LocationBarTesting,
+       public views::View,
++      public views::ViewTargeterDelegate,
+       public views::FocusChangeListener,
+       public views::DragController,
+       public views::AnimationDelegateViews,
+@@ -122,6 +124,10 @@
+     // Returns ContentSettingBubbleModelDelegate.
+     virtual ContentSettingBubbleModelDelegate*
+     GetContentSettingBubbleModelDelegate() = 0;
++
++    // Helm (UI council track 6, G4): the omnibox gained or lost focus, so a
++    // field hosted in the active tab can widen or narrow.
++    virtual void OnHelmOmniboxFocusChanged(bool focused) {}
+ 
+    protected:
+     virtual ~Delegate() = default;
+@@ -278,6 +284,14 @@
+ 
+   // Returns the height available for text within location bar decorations.
+   static int GetAvailableDecorationTextHeight();
++
++  // Helm (G4): the field sits in the active tab's slot. At rest it shows only
++  // the site and its security and in-use chips, with no fill; presses away
++  // from the chips reach the tab underneath. The toolbar sets both.
++  void SetHelmInTab(bool in_tab, bool resting);
++  bool IsHelmInTabResting() const {
++    return helm_in_tab_ && helm_in_tab_resting_;
++  }
+ 
+   void OnOmniboxFocused();
+   void OpenOmniboxPopup(bool query_zps = true);
+@@ -325,6 +339,12 @@
+ 
+   OmniboxPopupUI* GetOmniboxPopupUI();
+ 
++ protected:
++  // views::ViewTargeterDelegate (G4): at rest in the active tab, only the
++  // chips take the mouse.
++  bool DoesIntersectRect(const views::View* target,
++                         const gfx::Rect& rect) const override;
++
+  private:
+   FRIEND_TEST_ALL_PREFIXES(SecurityIndicatorTest, CheckIndicatorText);
+   FRIEND_TEST_ALL_PREFIXES(TouchLocationBarViewBrowserTest,
+@@ -573,6 +593,10 @@
+   // Our delegate.
+   raw_ptr<Delegate> delegate_;
+ 
++  // Helm (G4): see SetHelmInTab().
++  bool helm_in_tab_ = false;
++  bool helm_in_tab_resting_ = false;
++
+   std::unique_ptr<PermissionDashboardController>
+       permission_dashboard_controller_;
+   raw_ptr<PermissionDashboardView> permission_dashboard_view_;
+--- a/chrome/browser/ui/views/tabs/tab.cc
++++ b/chrome/browser/ui/views/tabs/tab.cc
+@@ -84,6 +84,7 @@
+ #include "ui/views/bubble/bubble_border.h"
+ #include "ui/views/controls/focus_ring.h"
+ #include "ui/views/controls/highlight_path_generator.h"
++#include "ui/views/layout/helm_corner_style.h"
+ #include "ui/views/metadata/view_factory.h"
+ #include "ui/views/rect_based_targeting_utils.h"
+ #include "ui/views/view.h"
+@@ -537,7 +538,11 @@
+     favicon_bounds.set_size(icon_->GetPreferredSize());
+   }
+   icon_->SetBoundsRect(favicon_bounds);
+-  icon_->SetVisible(showing_icon_);
++  // Helm (UI council track 6, G4): the active tab hosts the address field,
++  // which shows the site and its security chips in place of the favicon and
++  // title; the close button and alert indicator stay.
++  const bool helm_hosts_address = views::GetHelmAddressInTab() && IsActive();
++  icon_->SetVisible(showing_icon_ && !helm_hosts_address);
+ 
+   const int after_title_padding =
+       GetLayoutConstant(LayoutConstant::kTabAfterTitlePadding);
+@@ -646,7 +651,7 @@
+       }
+     }
+   }
+-  title_->SetVisible(show_title);
++  title_->SetVisible(show_title && !helm_hosts_address);
+ 
+   if (auto* focus_ring = views::FocusRing::Get(this); focus_ring) {
+     focus_ring->DeprecatedLayoutImmediately();
+@@ -992,10 +997,18 @@
+ }
+ 
+ TabSizeInfo Tab::GetTabSizeInfo() const {
+-  return {tab_style()->GetPinnedWidth(split().has_value()),
+-          tab_style()->GetMinimumActiveWidth(split().has_value()),
+-          tab_style()->GetMinimumInactiveWidth(),
+-          tab_style()->GetStandardWidth(split().has_value())};
++  const bool is_split = split().has_value();
++  const int standard_width = tab_style()->GetStandardWidth(is_split);
++  int min_active_width = tab_style()->GetMinimumActiveWidth(is_split);
++  // Helm (G4): the active tab hosts the address field, so it keeps room for
++  // a host name while the other tabs shrink, like Safari's compact tab bar.
++  if (views::GetHelmAddressInTab()) {
++    constexpr int kHelmAddressTabWidth = 240;
++    min_active_width = std::max(min_active_width,
++                                std::min(kHelmAddressTabWidth, standard_width));
++  }
++  return {tab_style()->GetPinnedWidth(is_split), min_active_width,
++          tab_style()->GetMinimumInactiveWidth(), standard_width};
+ }
+ 
+ void Tab::SetGroup(std::optional<tab_groups::TabGroupId> group) {

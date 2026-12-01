@@ -1009,11 +1009,13 @@
    SetTextColor(views::Button::STATE_PRESSED, color_id);
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-@@ -4,12 +4,21 @@
+@@ -4,12 +4,23 @@
  
  #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
  
 +#include "content/public/browser/helm_scroll_edge.h"
++#include "base/memory/weak_ptr.h"
++#include "base/scoped_multi_source_observation.h"
 +#include "chrome/browser/profiles/profile_attributes_storage.h"
 +
 +#include "chrome/browser/profiles/profile_manager.h"
@@ -1031,7 +1033,7 @@
  #include "base/auto_reset.h"
  #include "base/command_line.h"
  #include "base/containers/fixed_flat_map.h"
-@@ -23,6 +32,7 @@
+@@ -23,6 +34,7 @@
  #include "base/metrics/user_metrics_action.h"
  #include "base/notimplemented.h"
  #include "base/strings/utf_string_conversions.h"
@@ -1039,7 +1041,7 @@
  #include "base/trace_event/trace_event.h"
  #include "build/build_config.h"
  #include "chrome/app/chrome_command_ids.h"
-@@ -62,6 +72,7 @@
+@@ -62,6 +74,7 @@
  #include "chrome/browser/ui/global_error/global_error_service_factory.h"
  #include "chrome/browser/ui/global_media_controls/media_toolbar_button_controller.h"
  #include "chrome/browser/ui/helium/helium_layout_state_controller.h"
@@ -1047,15 +1049,16 @@
  #include "chrome/browser/ui/intent_picker_tab_helper.h"
  #include "chrome/browser/ui/layout_constants.h"
  #include "chrome/browser/ui/omnibox/omnibox_view.h"
-@@ -76,6 +87,7 @@
+@@ -76,6 +89,8 @@
  #include "chrome/browser/ui/toolbar/chrome_labs/chrome_labs_utils.h"
  #include "chrome/browser/ui/ui_features.h"
  #include "chrome/browser/ui/view_ids.h"
++#include "chrome/browser/ui/views/animations/helm_motion.h"
 +#include "chrome/browser/ui/views/animations/helm_system.h"
  #include "chrome/browser/ui/views/bookmarks/bookmark_bubble_view.h"
  #include "chrome/browser/ui/views/contextual_tasks/contextual_tasks_button.h"
  #include "chrome/browser/ui/views/contextual_tasks/contextual_tasks_close_tab_button.h"
-@@ -106,6 +118,7 @@
+@@ -106,6 +121,7 @@
  #include "chrome/browser/ui/views/tabs/glic/glic_and_actor_buttons_container.h"
  #include "chrome/browser/ui/views/tabs/tab_strip.h"
  #include "chrome/browser/ui/views/tabs/tab_strip_controller.h"
@@ -1063,7 +1066,7 @@
  #include "chrome/browser/ui/views/toolbar/app_menu.h"
  #include "chrome/browser/ui/views/toolbar/app_menu_control.h"
  #include "chrome/browser/ui/views/toolbar/avatar_toolbar_button_interface.h"
-@@ -145,6 +158,7 @@
+@@ -145,6 +161,7 @@
  #include "components/send_tab_to_self/features.h"
  #include "components/signin/public/base/signin_buildflags.h"
  #include "components/strings/grit/components_strings.h"
@@ -1071,7 +1074,32 @@
  #include "components/vector_icons/vector_icons.h"
  #include "content/public/browser/render_view_host.h"
  #include "content/public/browser/web_contents.h"
-@@ -181,6 +195,9 @@
+@@ -162,8 +179,12 @@
+ #include "ui/color/color_id.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/compositor/layer.h"
++#include "ui/events/event_handler.h"
++#include "ui/gfx/animation/slide_animation.h"
++#include "ui/gfx/animation/tween.h"
+ #include "ui/gfx/canvas.h"
+ #include "ui/gfx/geometry/insets.h"
++#include "ui/gfx/geometry/rect_conversions.h"
+ #include "ui/gfx/image/canvas_image_source.h"
+ #include "ui/gfx/paint_vector_icon.h"
+ #include "ui/gfx/scoped_canvas.h"
+@@ -171,17 +192,23 @@
+ #include "ui/views/actions/action_view_controller.h"
+ #include "ui/views/background.h"
+ #include "ui/views/cascading_property.h"
++#include "ui/views/controls/button/button.h"
+ #include "ui/views/controls/button/label_button.h"
+ #include "ui/views/controls/separator.h"
+ #include "ui/views/layout/fill_layout.h"
+ #include "ui/views/layout/flex_layout.h"
+ #include "ui/views/layout/flex_layout_view.h"
++#include "ui/views/layout/helm_corner_style.h"
+ #include "ui/views/layout/proposed_layout.h"
+ #include "ui/views/mouse_watcher.h"
  #include "ui/views/mouse_watcher_view_host.h"
  #include "ui/views/vector_icons.h"
  #include "ui/views/view.h"
@@ -1079,9 +1107,11 @@
 +#include "ui/gfx/animation/animation.h"
 +#include "ui/views/controls/button/md_text_button.h"
  #include "ui/views/view_class_properties.h"
++#include "ui/views/view_observer.h"
  #include "ui/views/view_utils.h"
  #include "ui/views/widget/tooltip_manager.h"
-@@ -206,6 +223,72 @@
+ #include "ui/views/widget/widget.h"
+@@ -206,6 +233,72 @@
  
  namespace {
  
@@ -1154,7 +1184,110 @@
  constexpr int kPreferredCompactWidth = 350;
  constexpr int kToolbarFlexOrderOffset = 1000;
  constexpr int kLocationBarFlexOrder = kToolbarFlexOrderOffset + 1;
-@@ -496,6 +579,22 @@
+@@ -388,6 +481,102 @@
+ 
+ DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(ToolbarView, kToolbarElementId);
+ 
++// Helm (UI council track 6, G4): ties the address field to the active tab.
++// At rest the field lets presses through to the tab, so this watches the
++// tab's own mouse events: a click without movement opens the field, a drag
++// stays a tab drag. It also relayouts the field when the tab moves.
++class ToolbarView::HelmAddressHost : public ui::EventHandler,
++                                     public views::ViewObserver {
++ public:
++  explicit HelmAddressHost(ToolbarView* toolbar) : toolbar_(toolbar) {}
++  HelmAddressHost(const HelmAddressHost&) = delete;
++  HelmAddressHost& operator=(const HelmAddressHost&) = delete;
++  ~HelmAddressHost() override { SetTab(nullptr); }
++
++  Tab* tab() const { return tab_; }
++
++  void SetTab(Tab* tab) {
++    if (tab == tab_) {
++      return;
++    }
++    if (tab_) {
++      tab_->RemovePreTargetHandler(this);
++    }
++    observations_.RemoveAllObservations();
++    armed_ = false;
++    tab_ = tab;
++    if (!tab_) {
++      return;
++    }
++    tab_->AddPreTargetHandler(this);
++    // The tab moves when the strip animates; the strip moves when it scrolls.
++    observations_.AddObservation(tab_);
++    if (tab_->parent()) {
++      observations_.AddObservation(tab_->parent());
++    }
++  }
++
++  // ui::EventHandler:
++  void OnMouseEvent(ui::MouseEvent* event) override {
++    // Only presses on the tab itself; its close and mute buttons keep theirs.
++    if (!tab_ ||
++        event->target() != static_cast<ui::EventTarget*>(tab_.get())) {
++      return;
++    }
++    switch (event->type()) {
++      case ui::EventType::kMousePressed:
++        armed_ = event->IsOnlyLeftMouseButton() && !event->IsShiftDown() &&
++                 !event->IsCommandDown() && !event->IsControlDown() &&
++                 event->GetClickCount() == 1;
++        press_ = event->location();
++        break;
++      case ui::EventType::kMouseDragged:
++        if (armed_ && views::View::ExceededDragThreshold(event->location() -
++                                                         press_)) {
++          armed_ = false;
++        }
++        break;
++      case ui::EventType::kMouseReleased:
++        if (armed_ && event->IsOnlyLeftMouseButton()) {
++          // After the tab has handled its own release.
++          base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++              FROM_HERE, base::BindOnce(&HelmAddressHost::OpenField,
++                                        weak_factory_.GetWeakPtr()));
++        }
++        armed_ = false;
++        break;
++      default:
++        break;
++    }
++  }
++
++  // views::ViewObserver:
++  void OnViewBoundsChanged(views::View* observed_view) override {
++    toolbar_->InvalidateLayout();
++  }
++  void OnViewIsDeleting(views::View* observed_view) override {
++    if (observed_view == tab_) {
++      observations_.RemoveAllObservations();
++      tab_ = nullptr;
++      armed_ = false;
++      toolbar_->InvalidateLayout();
++    } else {
++      observations_.RemoveObservation(observed_view);
++    }
++  }
++
++ private:
++  void OpenField() { toolbar_->FocusHelmAddressFromTab(); }
++
++  const raw_ptr<ToolbarView> toolbar_;
++  raw_ptr<Tab> tab_ = nullptr;
++  bool armed_ = false;
++  gfx::Point press_;
++  base::ScopedMultiSourceObservation<views::View, views::ViewObserver>
++      observations_{this};
++  base::WeakPtrFactory<HelmAddressHost> weak_factory_{this};
++};
++
+ ToolbarView::ToolbarView(BrowserWindowInterface* browser,
+                          BrowserView* browser_view)
+     : AnimationDelegateViews(this),
+@@ -496,6 +685,22 @@
      pinned_toolbar_actions_container_ = AddChildView(
          std::make_unique<PinnedToolbarActionsContainer>(browser_view_, this));
      pinned_toolbar_actions_ = pinned_toolbar_actions_container_;
@@ -1177,7 +1310,7 @@
      SetBackground(views::CreateSolidBackground(kColorLocationBarBackground));
      SetLayoutManager(std::make_unique<views::FlexLayout>())
          ->SetOrientation(views::LayoutOrientation::kHorizontal)
-@@ -601,6 +700,43 @@
+@@ -601,6 +806,43 @@
    if (location_bar_view) {
      location_bar_view_ = AddChildView(std::move(location_bar_view));
      location_bar_ = location_bar_view_;
@@ -1221,11 +1354,10 @@
    } else {
      location_bar_ = toolbar_webview_->GetLocationBar();
    }
-@@ -867,6 +1003,16 @@
-       prefs::kShowDynamicNewTabButton, prefs,
+@@ -868,6 +1110,16 @@
        base::BindRepeating(&ToolbarView::UpdateToolbarLayout,
                            base::Unretained(this)));
-+
+ 
 +  helm_toolbar_order_registrar_.Init(prefs);
 +  for (const char* pref : {kHelmToolbarOrderPref, kHelmShareButtonPref,
 +                           kHelmButtonLabelsPref}) {
@@ -1235,10 +1367,11 @@
 +                                    base::Unretained(this)));
 +    }
 +  }
- 
++
    show_avatar_button_.Init(
        prefs::kShowAvatarButton, prefs,
-@@ -878,7 +1024,7 @@
+       base::BindRepeating(&ToolbarView::OnShowAvatarButtonChanged,
+@@ -878,7 +1130,7 @@
    if (browser_->GetProfile()->IsRegularProfile() &&
        !base::CommandLine::ForCurrentProcess()->HasSwitch(
            "show-avatar-button")) {
@@ -1247,7 +1380,30 @@
    }
  
    if (extensions_container_) {
-@@ -1438,6 +1584,11 @@
+@@ -1422,6 +1674,11 @@
+ }
+ 
+ void ToolbarView::AnimationEnded(const gfx::Animation* animation) {
++  if (animation == helm_address_animation_.get()) {
++    // Back in its slot: the field reads as the tab again.
++    InvalidateLayout();
++    return;
++  }
+   if (animation->GetCurrentValue() == 0) {
+     SetToolbarVisibility(false);
+   }
+@@ -1430,6 +1687,10 @@
+ }
+ 
+ void ToolbarView::AnimationProgressed(const gfx::Animation* animation) {
++  if (animation == helm_address_animation_.get()) {
++    InvalidateLayout();
++    return;
++  }
+   BrowserWindow::FromBrowser(browser())->ToolbarSizeChanged(
+       /*is_animating=*/true);
+ }
+@@ -1438,6 +1699,11 @@
    if (location_bar_) {
      location_bar_->Update(tab);
    }
@@ -1259,7 +1415,7 @@
  
    if (custom_tab_bar_) {
      custom_tab_bar_->UpdateContents();
-@@ -1792,14 +1943,23 @@
+@@ -1792,21 +2058,36 @@
  
    const bool compact_sidebar =
        display_mode_ == DisplayMode::kNormal && IsCompactSidebar();
@@ -1288,8 +1444,33 @@
 +      (void)sidebar_layout;
      }
    }
++  // Helm (G4): the field in the active tab is placed by hand too.
++  const bool address_in_tab = !compact_sidebar && IsHelmAddressInTab();
++  if (!address_in_tab) {
++    ReleaseHelmAddressInTab();
++  }
++  const bool manual_location_bar = compact_sidebar || address_in_tab;
    if (location_bar_view_ &&
-@@ -1960,7 +2120,9 @@
+       location_bar_view_->GetProperty(views::kViewIgnoredByLayoutKey) !=
+-          compact_sidebar) {
++          manual_location_bar) {
+     location_bar_view_->SetProperty(views::kViewIgnoredByLayoutKey,
+-                                    compact_sidebar);
++                                    manual_location_bar);
+   }
+   // The compact first row is laid out by hand (LayoutCompactSidebarRow()),
+   // so the flex layout and its overflow menu stay out of it.
+@@ -1862,6 +2143,9 @@
+   if (compact_sidebar) {
+     LayoutCompactSidebarRow();
+   }
++  if (address_in_tab) {
++    LayoutHelmAddressInTab();
++  }
+ }
+ 
+ void ToolbarView::LayoutCompactSidebarRow() {
+@@ -1960,7 +2244,9 @@
    }
    auto* vertical =
        tabs::VerticalTabStripStateController::From(browser_view_->browser());
@@ -1300,7 +1481,7 @@
  }
  
  
-@@ -2173,6 +2335,9 @@
+@@ -2173,6 +2459,9 @@
    }
  
    LayoutCommon();
@@ -1310,12 +1491,10 @@
  }
  
  void ToolbarView::LayoutCommon() {
-@@ -2422,8 +2587,182 @@
-           .WithOrder(kTabStripFlexOrder));
- 
+@@ -2424,6 +2713,180 @@
    InvalidateLayout();
-+}
-+
+ }
+ 
 +// static
 +void ToolbarView::OnHelmScrollEdge(content::WebContents* contents,
 +                                   bool at_top) {
@@ -1340,8 +1519,8 @@
 +  if (browser_view && browser_view->toolbar()) {
 +    browser_view->toolbar()->SetHelmScrolled(!at_top, /*animate=*/true);
 +  }
- }
- 
++}
++
 +void ToolbarView::SetHelmScrolled(bool scrolled, bool animate) {
 +  if (!helm_scroll_edge_) {
 +    return;
@@ -1493,7 +1672,7 @@
  void ToolbarView::UpdateToolbarLayout() {
    if (!location_bar_) {
      return;
-@@ -2441,6 +2780,7 @@
+@@ -2441,6 +2904,7 @@
        ReorderChildView(vertical_tabs_collapse_button_, target_index);
      }
    }
@@ -1501,7 +1680,157 @@
  
    const int location_bar_margin =
        GetLayoutConstant(LayoutConstant::kLocationBarMargin);
-@@ -2815,7 +3155,8 @@
+@@ -2482,9 +2946,149 @@
+   if (pinned_toolbar_actions_container_) {
+     pinned_toolbar_actions_container_->GetAnimatingLayoutManager()
+         ->ResetLayout();
++  }
++}
++
++bool ToolbarView::IsHelmAddressInTab() {
++  return display_mode_ == DisplayMode::kNormal && location_bar_view_ &&
++         views::GetHelmAddressInTab() && IsCompactLayout() &&
++         !IsCompactSidebar() && GetHelmActiveTab();
++}
++
++Tab* ToolbarView::GetHelmActiveTab() {
++  auto* const region = views::AsViewClass<HorizontalTabStripRegionViewOld>(
++      tab_strip_region_view_.get());
++  if (!region || region->parent() != this) {
++    return nullptr;
++  }
++  TabStrip* const strip = region->tab_strip();
++  const std::optional<int> index =
++      strip ? strip->GetActiveIndex() : std::nullopt;
++  return index ? strip->tab_at(*index) : nullptr;
++}
++
++void ToolbarView::LayoutHelmAddressInTab() {
++  Tab* const tab = GetHelmActiveTab();
++  if (!helm_address_host_) {
++    helm_address_host_ = std::make_unique<HelmAddressHost>(this);
++  }
++  helm_address_host_->SetTab(tab);
++
++  // The field paints above the tabs (the strip region has its own layer).
++  const std::optional<size_t> field_index = GetIndexOf(location_bar_view_);
++  const std::optional<size_t> region_index =
++      GetIndexOf(tab_strip_region_view_);
++  if (field_index && region_index && *field_index < *region_index) {
++    ReorderChildView(location_bar_view_, *region_index);
++  }
++
++  // At rest: the tab's slot from its contents' leading edge to its trailing
++  // buttons (close, alert indicator), which stay uncovered.
++  gfx::RectF slot_f(tab->GetLocalBounds());
++  views::View::ConvertRectToTarget(tab, this, &slot_f);
++  const gfx::Rect slot = gfx::ToEnclosingRect(slot_f);
++  gfx::RectF contents_f(tab->GetContentsBounds());
++  views::View::ConvertRectToTarget(tab, this, &contents_f);
++  const int leading = static_cast<int>(contents_f.x());
++  int trailing = static_cast<int>(contents_f.right());
++  for (views::View* child : tab->children()) {
++    if (!child->GetVisible() || child->bounds().IsEmpty() ||
++        !views::Button::AsButton(child)) {
++      continue;
++    }
++    gfx::RectF child_f(child->GetLocalBounds());
++    views::View::ConvertRectToTarget(child, this, &child_f);
++    trailing = std::min(trailing, static_cast<int>(child_f.x()));
++  }
++  const int height = std::min(
++      location_bar_view_->GetPreferredSize().height(), this->height());
++  const gfx::Rect rest(leading, slot.CenterPoint().y() - height / 2,
++                       std::max(0, trailing - leading), height);
++
++  // Open: wide enough to edit, centred on the tab, kept inside the strip.
++  constexpr int kHelmOpenWidth = 560;
++  const gfx::Rect strip = tab_strip_region_view_->bounds();
++  const int open_width = std::clamp(kHelmOpenWidth, rest.width(),
++                                    std::max(rest.width(), strip.width()));
++  const int open_x =
++      std::clamp(rest.CenterPoint().x() - open_width / 2, strip.x(),
++                 std::max(strip.x(), strip.right() - open_width));
++  const gfx::Rect open(open_x, rest.y(), open_width, height);
++
++  const double value =
++      helm_address_animation_ ? helm_address_animation_->GetCurrentValue()
++                              : (helm_address_open_ ? 1.0 : 0.0);
++  location_bar_view_->SetBoundsRect(
++      gfx::Tween::RectValueBetween(value, rest, open));
++  location_bar_view_->SetVisible(true);
++  const bool animating =
++      helm_address_animation_ && helm_address_animation_->is_animating();
++  location_bar_view_->SetHelmInTab(
++      /*in_tab=*/true, /*resting=*/!helm_address_open_ && !animating);
++}
++
++void ToolbarView::ReleaseHelmAddressInTab() {
++  if (!helm_address_host_) {
++    return;
+   }
++  helm_address_host_.reset();
++  helm_address_animation_.reset();
++  helm_address_open_ = false;
++  if (!location_bar_view_) {
++    return;
++  }
++  location_bar_view_->SetHelmInTab(false, false);
++  // Back in front of the tabs for the compact layout's flex row.
++  const std::optional<size_t> field_index = GetIndexOf(location_bar_view_);
++  const std::optional<size_t> region_index =
++      tab_strip_region_view_ ? GetIndexOf(tab_strip_region_view_)
++                             : std::nullopt;
++  if (field_index && region_index && *field_index > *region_index) {
++    ReorderChildView(location_bar_view_, *region_index);
++  }
+ }
+ 
++void ToolbarView::FocusHelmAddressFromTab() {
++  if (location_bar_view_ && helm_address_host_) {
++    location_bar_view_->FocusLocation(/*is_user_initiated=*/true,
++                                      /*clear_focus_if_failed=*/false);
++  }
++}
++
++void ToolbarView::OnHelmOmniboxFocusChanged(bool focused) {
++  if (!helm_address_host_ || helm_address_open_ == focused) {
++    return;
++  }
++  helm_address_open_ = focused;
++  if (focused) {
++    // Opaque from the first frame, so it never shows the tabs it slides over.
++    location_bar_view_->SetHelmInTab(/*in_tab=*/true, /*resting=*/false);
++  }
++  if (!helm_address_animation_) {
++    helm_address_animation_ = std::make_unique<gfx::SlideAnimation>(this);
++    helm_address_animation_->SetTweenType(helm_motion::kSpringTween);
++  }
++  if (!helm_motion::ShouldMove()) {
++    // Reduce Motion: the field doesn't travel; it crossfades into place.
++    helm_address_animation_->Reset(focused ? 1.0 : 0.0);
++    if (ui::Layer* layer = location_bar_view_->layer()) {
++      layer->SetOpacity(0.f);
++      ui::ScopedLayerAnimationSettings fade(layer->GetAnimator());
++      fade.SetTransitionDuration(helm_motion::kFast);
++      layer->SetOpacity(1.f);
++    }
++    InvalidateLayout();
++    return;
++  }
++  helm_address_animation_->SetSlideDuration(base::Milliseconds(
++      helm_motion::Character(helm_motion::kGlide).settle_ms));
++  if (focused) {
++    helm_address_animation_->Show();
++  } else {
++    helm_address_animation_->Hide();
++  }
++}
++
+ bool ToolbarView::IsCompactLayout() const {
+   auto* controller =
+       HeliumLayoutStateController::From(browser_view_->browser());
+@@ -2815,7 +3419,8 @@
  }
  
  void ToolbarView::OnShowAvatarButtonChanged() {

@@ -9,7 +9,7 @@
  #include "ui/views/views_export.h"
  
  namespace views {
-@@ -25,6 +27,92 @@
+@@ -25,6 +27,98 @@
  // Picks the radius for the current style.
  VIEWS_EXPORT int HelmCornerRadius(int round, int standard, int sharp);
  
@@ -24,6 +24,12 @@
 +VIEWS_EXPORT void SetHelmTabWidths(int minimum, int maximum);
 +VIEWS_EXPORT int GetHelmTabMinWidth();
 +VIEWS_EXPORT int GetHelmTabMaxWidth();
++
++// Toolbar & address > Address field in the active tab (UI council track 6,
++// G4), true only in the compact layout: the active top tab hosts the address
++// field, so it keeps a usable width and hides its own title and favicon.
++VIEWS_EXPORT void SetHelmAddressInTab(bool address_in_tab);
++VIEWS_EXPORT bool GetHelmAddressInTab();
 +
 +// Helm's Look settings that layout and paint code reads (profile prefs under
 +// `helium.helm.look.*`, set by the location bar as they change; the last
@@ -144,7 +150,7 @@
 +uint32_t g_helm_glass_tint_color = 0;
 +int g_helm_glass_legibility = 0;
  }  // namespace
-+
+ 
 +void SetHelmGlassStyle(int style) {
 +  g_helm_glass_style = std::clamp(style, 0, 1);
 +}
@@ -243,7 +249,7 @@
 +int GetHelmSwipeAction() {
 +  return g_helm_swipe_action;
 +}
- 
++
 +void SetHelmMotion(int motion) {
 +  g_helm_motion = std::clamp(motion, 0, 2);
 +}
@@ -295,7 +301,7 @@
  void SetHelmCornerStyle(HelmCornerStyle style) {
    g_helm_corner_style = style;
  }
-@@ -202,7 +372,49 @@
+@@ -202,7 +372,60 @@
    return g_helm_corner_style;
  }
  
@@ -314,6 +320,17 @@
 +}
 +int GetHelmTabMaxWidth() {
 +  return g_helm_tab_max_width;
++}
++
++namespace {
++bool g_helm_address_in_tab = false;
++}  // namespace
++
++void SetHelmAddressInTab(bool address_in_tab) {
++  g_helm_address_in_tab = address_in_tab;
++}
++bool GetHelmAddressInTab() {
++  return g_helm_address_in_tab;
 +}
 +
 +void SetHelmCornerRadius(int radius) {
