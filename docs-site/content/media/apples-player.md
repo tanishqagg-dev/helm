@@ -41,5 +41,6 @@ Open the page, press <kbd>⌘E</kbd>, then choose **Open in Apple's player**.
 - It has full-screen video, AirPlay, and two-finger swipes to go back and forward.
 - For now it's a plain Mac window with the page's title.
 - The window tells sites it's Safari.
-- Helm's extensions, uBlock Origin included, don't run in that window.
+- It's Apple's WebKit, not Helm, so Helm's extensions don't run there, uBlock Origin included. Helm's site settings, such as [[page-filters]], zoom and permissions, don't apply either.
+- Helm's saved passwords don't fill there. The window only has the sign-ins you made in it.
 - Incognito windows don't use it. Netflix opens in an incognito tab as usual.
