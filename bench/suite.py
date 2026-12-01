@@ -1641,6 +1641,185 @@ def cmd_record(args):
     log(f"archive: {out} ({out.stat().st_size / 2**20:.1f} MB)")
 
 
+class SkipRun(Exception):
+    pass
+
+
+def cmd_sharedebug(args):
+    """RAM flag run 4c: DevTools on tabs that already share a renderer (Sol's condition).
+
+    A (a Wikipedia page) opens from the command line, B and C are handed to the running
+    browser like links from another app, so all three can share one process before the
+    harness creates any DevTools host. D and E open the same way. Then, as Helm's MCP agent would,
+    the harness lists targets and attaches to A, B and C.
+      1. B and C answer a script call within 1 s while A has the debugger enabled (not paused).
+      2. A paused at a breakpoint for --pause s: how long B's and C's own timers stall, how soon
+         after resume they tick again, and whether DevTools calls to B and C still answer.
+      3. D (same site) opened while A's debugger is on: does it join A's process? Then after
+         detaching everything, E: does it join A's process, or D's?
+      4. A, B and C kept their page (marker), form text and process: no crash, no reload.
+    """
+    wiki = [s_["url"] for s_ in SITES["repeat"] if "wikipedia" in s_["url"]][:3]
+    for i, vname in rounds(args.variants, args.runs, args.seed):
+        h = gate(args)
+        profile = run_profile(vname, f"sd{i}")
+        r = {"round": i, "host_before": h, "urls": wiki}
+        m = {}
+        try:
+            # B and C are background tabs; without this their 20 ms ticker would be aligned to 1 s.
+            with WPR() as wpr, launch(vname, profile, urls=wiki[:1], tag=f"sd{i}",
+                                      extra=wpr.switches() + ["--disable-background-timer-throttling"]) as b:
+                time.sleep(8)
+                open_by_handoff(b, wiki[1:], gap=args.load_wait / 2)
+                time.sleep(args.settle)
+                procs0 = tab_processes(b)
+                pages = b.pages()   # creates DevTools hosts for every tab, as any CDP client listing tabs does
+                ids = []
+                same = lambda a, u: a.lower().startswith(u.lower())  # noqa: E731  (redirects change case)
+                for u in wiki:
+                    t = next((p_ for p_ in pages if same(p_["url"], u) and p_["targetId"] not in ids), None)
+                    ids.append(t and t["targetId"])
+                if None in ids:
+                    log(f"sharedebug {vname} #{i}: tabs missing: {ids}")
+                    r.update(error="tabs missing", pages=pages, **meta(vname, b))
+                    raise SkipRun
+                A, B, C = ids
+                wiki_procs = [p_["process"] for p_ in procs0 or [] if any(same(p_["url"], u) for u in wiki)]
+                P = wiki_procs[0] if wiki_procs and len(set(wiki_procs)) == 1 else None
+                m["shared_at_start"] = int(P is not None)
+                m["wiki_processes_at_start"] = len(set(wiki_procs))
+                r["procs_start"] = procs0
+                for t in (B, C, A):   # each visible once, so Helm's freezing leaves them running
+                    b.cdp.send("Target.activateTarget", targetId=t)
+                    time.sleep(1.5)
+                sA, sB, sC = (b.attach(t) for t in (A, B, C))
+                marks = {}
+                for name, s_ in (("A", sA), ("B", sB), ("C", sC)):
+                    marks[name] = b.cdp.js(s_, """(() => {
+                      window.__helmMark = Math.random().toString(36).slice(2);
+                      const i = document.createElement('input'); i.id = 'helm-sd'; document.body.prepend(i);
+                      i.value = 'kept-' + window.__helmMark; return window.__helmMark; })()""")
+
+                def rtt(s_, n=5):
+                    out = []
+                    for _ in range(n):
+                        t0 = time.monotonic()
+                        b.cdp.js(s_, "1", timeout=10, retry=False)
+                        out.append((time.monotonic() - t0) * 1000)
+                        time.sleep(0.2)
+                    return out
+                # 1. debugger on A, not paused
+                base = rtt(sB) + rtt(sC)
+                b.cdp.send("Debugger.enable", session=sA)
+                att = rtt(sB) + rtt(sC)
+                m["t1_rtt_before_ms_max"] = round(max(base), 1)
+                m["t1_rtt_attached_ms_max"] = round(max(att), 1)
+                m["t1_pass"] = int(max(att) < 1000)
+                # 2. A paused at a breakpoint. Blink pauses every page in the renderer while one
+                # is paused (ScopedPagePauser), but keeps answering DevTools, so the stall is read
+                # from timer ticks inside B and C, not from CDP round trips. Page clocks are
+                # timeOrigin + now (real time; WPR's deterministic.js only fakes Date).
+                ticker = """(() => { window.__helmTicks = []; clearInterval(window.__helmT);
+                  window.__helmT = setInterval(() => { const t = performance.timeOrigin + performance.now();
+                    if (window.__helmTicks.length < 5000) window.__helmTicks.push(t); }, 20); return 1; })()"""
+                now_js = "performance.timeOrigin + performance.now()"
+                for s_ in (sB, sC):
+                    b.cdp.js(s_, ticker)
+                b.cdp.js(sA, "window.__helmTick = setInterval(() => { window.__helmN = (window.__helmN || 0) + 1 }, 50); 1")
+                time.sleep(1.0)
+                b.cdp.drain()
+                b.cdp.send("Debugger.pause", session=sA)
+                cur_a = b.cdp.alias.get(sA, sA)
+                try:
+                    b.cdp.wait_event(lambda e: e.get("method") == "Debugger.paused" and e.get("sessionId") == cur_a,
+                                     timeout=10)
+                    paused = True
+                except TimeoutError:
+                    paused = False
+                t_pause = b.cdp.js(sA, now_js, timeout=10)   # evaluates fine while paused
+                cdp_ms = {}
+                for n, s_ in (("B", sB), ("C", sC)):   # what an agent talking to B or C would see
+                    t0 = time.monotonic()
+                    try:
+                        b.cdp.js(s_, "1", timeout=10, retry=False)
+                        cdp_ms[n] = round((time.monotonic() - t0) * 1000, 1)
+                    except Exception as e:
+                        cdp_ms[n] = repr(e)
+                time.sleep(args.pause)
+                b.cdp.send("Debugger.resume", session=sA)
+                t_resume = b.cdp.js(sA, now_js, timeout=10)
+                time.sleep(1.5)
+                b.cdp.js(sA, "clearInterval(window.__helmTick); 1")
+                t2 = {"paused": paused, "pause_ms": round(t_resume - t_pause), "cdp_answer_during_pause_ms": cdp_ms}
+                stalls, recov, base = [], [], []
+                for n, s_ in (("B", sB), ("C", sC)):
+                    ticks = b.cdp.js(s_, "clearInterval(window.__helmT); window.__helmTicks", timeout=10) or []
+                    gaps = [(x, y) for x, y in zip(ticks, ticks[1:])]
+                    before = [y - x for x, y in gaps if y < t_pause]
+                    over = [y - x for x, y in gaps if x < t_resume and y > t_pause]
+                    after = [y for y in ticks if y >= t_resume]
+                    t2[n] = {"ticks": len(ticks), "max_gap_before_ms": round(max(before), 1) if before else None,
+                             "max_gap_over_pause_ms": round(max(over), 1) if over else None,
+                             "first_tick_after_resume_ms": round(after[0] - t_resume, 1) if after else None}
+                    base.append(t2[n]["max_gap_before_ms"] or 0)
+                    stalls.append(t2[n]["max_gap_over_pause_ms"] or 0)
+                    recov.append(t2[n]["first_tick_after_resume_ms"] if after else 1e9)
+                r["t2_raw"] = t2
+                m["t2_paused"] = int(paused)
+                m["t2_pause_ms"] = t2["pause_ms"]
+                m["t2_tick_gap_before_ms"] = round(max(base), 1)
+                m["t2_stall_ms"] = round(max(stalls))
+                m["t2_recovery_ms"] = round(max(recov), 1)
+                m["t2_cdp_answer_ms"] = max((v for v in cdp_ms.values() if isinstance(v, float)), default=None)
+                m["t2_pass"] = int(paused and max(recov) < 1000)
+                # 3a. D opens while A's debugger is on
+                open_by_handoff(b, [wiki[0] + "#helm-d"], gap=args.load_wait)
+                pd = tab_processes(b) or []
+                proc_d = next((p_["process"] for p_ in pd if p_["url"].endswith("#helm-d")), None)
+                m["t3a_d_joined_a"] = int(P is not None and proc_d == P)
+                # 3b. everything detached, then E
+                b.cdp.send("Debugger.disable", session=sA)
+                for s_ in (sA, sB, sC):
+                    b.cdp.send("Target.detachFromTarget", sessionId=b.cdp.alias.get(s_, s_))
+                open_by_handoff(b, [wiki[1] + "#helm-e"], gap=args.load_wait)
+                pe = tab_processes(b) or []
+                proc_e = next((p_["process"] for p_ in pe if p_["url"].endswith("#helm-e")), None)
+                m["t3b_e_joined_a"] = int(P is not None and proc_e == P)
+                m["t3b_e_joined_d"] = int(proc_d is not None and proc_e == proc_d)
+                r["procs_end"] = pe
+                # 4. A, B and C intact
+                intact = {}
+                alive = {p_["targetId"] for p_ in b.pages()}
+                for name, t in (("A", A), ("B", B), ("C", C)):
+                    if t not in alive:
+                        intact[name] = "gone"
+                        continue
+                    b.cdp.send("Target.activateTarget", targetId=t)
+                    time.sleep(1)
+                    s_ = b.attach(t)
+                    try:
+                        got = b.cdp.js(s_, "[window.__helmMark || null, (document.getElementById('helm-sd') || {}).value || null]",
+                                       timeout=10)
+                        intact[name] = "ok" if got == [marks[name], "kept-" + marks[name]] else f"changed {got}"
+                    except Exception as e:
+                        intact[name] = repr(e)
+                same_proc = [p_["process"] for p_ in pe if any(p_["url"] == q["url"] for q in procs0 or [])]
+                r["t4_raw"] = intact
+                m["t4_pass"] = int(all(v == "ok" for v in intact.values())
+                                   and (P is None or all(x == P for x in same_proc)))
+                r.update(host_after=host(), **meta(vname, b))
+        except SkipRun:
+            pass
+        cleanup_profile(profile)
+        r["metrics"] = m
+        save("sharedebug", vname, r)
+        log(f"sharedebug {vname} #{i}: shared {m.get('shared_at_start')} ({m.get('wiki_processes_at_start')} proc), "
+            f"t1 {m.get('t1_rtt_attached_ms_max')} ms pass {m.get('t1_pass')}, t2 paused {m.get('t2_paused')} "
+            f"stall {m.get('t2_stall_ms')} ms (ticks {m.get('t2_tick_gap_before_ms')} ms before) recovery {m.get('t2_recovery_ms')} ms cdp {m.get('t2_cdp_answer_ms')} ms, t3a D joined A {m.get('t3a_d_joined_a')}, "
+            f"t3b E joined A {m.get('t3b_e_joined_a')} / D {m.get('t3b_e_joined_d')}, t4 {r.get('t4_raw')}, "
+            f"reconnects {r.get('cdp_reconnects')}")
+
+
 def main():
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -1687,6 +1866,10 @@ def main():
     li.add_argument("--early", type=int, default=60, help="seconds after the last visit")
     li.add_argument("--late", type=int, default=360)
     li.add_argument("--window", type=int, default=120)
+    sd = common(sub.add_parser("sharedebug"), runs=3)
+    sd.add_argument("--settle", type=int, default=15, help="seconds for A, B and C to finish loading")
+    sd.add_argument("--pause", type=float, default=3, help="seconds A stays paused at the breakpoint")
+    sd.add_argument("--load-wait", type=float, default=10, help="seconds for D and E to load")
     lm = common(sub.add_parser("longmem"), runs=1)
     lm.add_argument("--tabs", type=int, default=30)
     lm.add_argument("--minutes", type=float, default=70)
@@ -1740,7 +1923,8 @@ def main():
 
 # Benchmarks whose numbers are timings (CPU contention changes them), vs memory ones.
 TIMING_BENCHES = {"startup", "newtab", "session", "pageload", "speedometer", "jetstream", "idle",
-                  "longidle", "navchain", "returncost", "firstrun", "glowcost", "headroom"}
+                  "longidle", "navchain", "returncost", "firstrun", "glowcost", "headroom",
+                  "sharedebug"}
 MARKER_DIR = Path.home() / "Developer/helm-scratch.noindex/speed/bench.active"
 
 

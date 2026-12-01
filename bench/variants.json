@@ -275,5 +275,13 @@
    "--disable-features=ProcessPerSiteForDSE"
   ],
   "note": "RAM flag run 4: same-site sharing for every site (ProcessPerSiteForDSE off), threshold 5"
+ },
+ "helm+share5-all-nodt": {
+  "browser": "helm",
+  "switches": [
+   "--enable-features=ProcessPerSiteUpToMainFrameThreshold:ProcessPerSiteMainFrameThreshold/5",
+   "--disable-features=ProcessPerSiteForDSE"
+  ],
+  "note": "RAM flag run 4c: same-site sharing for every site, threshold 5, without MainFrameProcessReuseAllowDevToolsAttached (any DevTools host switches sharing off for the session)"
  }
 }
