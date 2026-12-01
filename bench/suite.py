@@ -870,6 +870,33 @@ def browser_mem(b):
             "by_group_mb": by_group_mb(m["by_kind"]), "renderers": m["counts"].get("renderer", 0)}
 
 
+def apply_settings_prefs(b, prefs):
+    """Set Helm prefs the way its own UI does (chrome.settingsPrivate on a chrome://settings
+    page), then read them back. Used for runtime switches such as AI mode."""
+    if not prefs:
+        return None
+    tid = b.cdp.send("Target.createTarget", url="chrome://settings/", background=True)["targetId"]
+    s_ = b.attach(tid)
+    try:
+        for _ in range(100):
+            try:
+                if b.cdp.js(s_, "!!(globalThis.chrome && chrome.settingsPrivate)", timeout=5):
+                    break
+            except (RuntimeError, TimeoutError):
+                pass
+            time.sleep(0.1)
+        got = {}
+        for name, value in prefs.items():
+            ok = b.cdp.js(s_, f"chrome.settingsPrivate.setPref({json.dumps(name)}, {json.dumps(value)})",
+                          await_promise=True, timeout=10)
+            now = b.cdp.js(s_, f"chrome.settingsPrivate.getPref({json.dumps(name)}).then(p => p && p.value)",
+                           await_promise=True, timeout=10)
+            got[name] = {"set": ok, "value": now}
+        return got
+    finally:
+        b.cdp.send("Target.closeTarget", targetId=tid)
+
+
 def cmd_headroom(args):
     """30 replayed tabs open (or no browser: variant 'none'), then a stand-in model: --gib of
     touched anonymous memory (bench/ballast.c) and --passes full read passes over it. Records
@@ -894,6 +921,11 @@ def cmd_headroom(args):
                     tab_switches(b, tabs, len(tabs))
                     detach_all(b, tabs)
                     time.sleep(args.settle)
+                applied = None
+                if b is not None and variant(vname).get("settings_prefs"):
+                    applied = apply_settings_prefs(b, variant(vname)["settings_prefs"])
+                    log(f"  {vname}: settings prefs {applied}")
+                    time.sleep(args.settle_after_prefs)
                 before = {"sys": vm_stats(), "browser": browser_mem(b)}
                 proc = subprocess.Popen([str(BALLAST), str(args.gib), str(args.passes), str(args.gap)],
                                         stdout=subprocess.PIPE, text=True)
@@ -931,7 +963,8 @@ def cmd_headroom(args):
                         log(f"  lifecycle readout failed: {e}")
                 r = {"round": i, "gib": args.gib, "tabs": args.tabs if b else 0, "pages": info,
                      "before": before, "samples": samples, "after": after, "ballast": lines,
-                     "aborted": aborted, "lifecycle": states, "host_before": h, "host_after": host(),
+                     "aborted": aborted, "lifecycle": states, "settings_prefs": applied,
+                     "host_before": h, "host_after": host(),
                      **(meta(vname, b) if b else {"variant": "none", "browser": None})}
             finally:
                 if b is not None:
@@ -1263,6 +1296,48 @@ def cmd_meminfra(args):
                 log("   renderer", dict(list(p["allocators_mb"].items())[:8]))
 
 
+# --- council item 14a: what the new tab glow's WebGL context costs ---------------------------
+def gpu_mb(b, samples=3):
+    vals = []
+    for k in range(samples):
+        if k:
+            time.sleep(1)
+        vals.append(sum(p["footprint"] for p in b.owned() if p["kind"] == "gpu") / 2**20)
+    return round(hb.med(vals), 1)
+
+
+def cmd_glowcost(args):
+    """Only the new tab page open. GPU process footprint before any input, then ~20 mouse
+    moves over the page (glow.js starts its WebGL context on the first pointer move), then
+    GPU footprint 3 s and 15 s later (the glow goes idle again after a few seconds)."""
+    for i, vname in rounds(args.variants, args.runs, args.seed):
+        h = gate(args)
+        profile = run_profile(vname, f"gc{i}")
+        with launch(vname, profile, tag=f"gc{i}") as b:
+            time.sleep(args.settle)
+            s_ = b.attach(b.pages()[0]["targetId"])
+            gl_q = "(() => { const c = document.querySelector('canvas'); return c ? {gl: c.dataset.gl ?? null, w: c.width, h: c.height} : null; })()"
+            before = gpu_mb(b)
+            gl_before = b.cdp.js(s_, gl_q)
+            for k in range(20):
+                b.cdp.send("Input.dispatchMouseEvent", session=s_, type="mouseMoved",
+                           x=200 + k * 40, y=300 + (k % 5) * 30)
+                time.sleep(0.05)
+            time.sleep(3)
+            at3 = gpu_mb(b)
+            gl_after = b.cdp.js(s_, gl_q)
+            time.sleep(12)
+            at15 = gpu_mb(b)
+            r = {"round": i, "gl_before": gl_before, "gl_after": gl_after,
+                 "host_before": h, "host_after": host(), **meta(vname, b)}
+        cleanup_profile(profile)
+        r["metrics"] = {"gpu_mb_before": before, "gpu_mb_3s_after_pointer": at3, "gpu_mb_15s_after_pointer": at15,
+                        "gpu_mb_delta_3s": round(at3 - before, 1), "gpu_mb_delta_15s": round(at15 - before, 1)}
+        save("glowcost", vname, r)
+        m = r["metrics"]
+        log(f"glowcost {vname} #{i}: GPU {before} -> {at3} (+3 s) -> {at15} MB (+15 s); canvas {gl_before} -> {gl_after}")
+
+
 # --- page load -----------------------------------------------------------------------------
 def cmd_pageload(args):
     sites = SITES["sites"][:args.sites]
@@ -1556,6 +1631,8 @@ def main():
     hr.add_argument("--after", type=float, default=30, help="seconds to watch the browser after the model exits")
     hr.add_argument("--max-swap-gb", type=float, default=10)
     hr.add_argument("--timeout", type=float, default=900)
+    hr.add_argument("--settle-after-prefs", type=float, default=15,
+                    help="seconds between turning on a runtime mode (e.g. AI mode) and starting the model")
     rc = common(sub.add_parser("returncost"), runs=3)
     rc.add_argument("--tabs", type=int, default=4)
     rc.add_argument("--action", choices=["discard", "urgent", "external", "freeze", "none"], default="discard",
@@ -1568,6 +1645,8 @@ def main():
     mi = common(sub.add_parser("meminfra"), runs=1)
     mi.add_argument("--tabs", type=int, default=10)
     mi.add_argument("--wait", type=int, default=360)
+    gc = common(sub.add_parser("glowcost"), runs=4)
+    gc.add_argument("--settle", type=int, default=20)
     pl = common(sub.add_parser("pageload"), runs=4)
     pl.add_argument("--sites", type=int, default=10)
     common(sub.add_parser("speedometer"), runs=3).add_argument("--timeout", type=int)

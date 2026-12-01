@@ -241,5 +241,16 @@
   ],
   "note": "RAM flag run 7: 15 MB strong-reference cap (Mac default 200 MB)",
   "browser": "helm"
+ },
+ "helm-ram": {
+  "browser": "helm-ram",
+  "note": "release Helm with fewer saved frames + hidden-window GPU purge + AI mode available (fe819b6)"
+ },
+ "helm-ram+aimode": {
+  "browser": "helm-ram",
+  "settings_prefs": {
+   "helium.helm.ai_mode": true
+  },
+  "note": "helm-ram with AI mode turned on (settingsPrivate) just before the measured workload"
  }
 }
