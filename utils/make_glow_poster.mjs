@@ -19,7 +19,13 @@ const spec = JSON.parse(src.slice(src.indexOf('{'), src.lastIndexOf('}') + 1))
 const o = { zoom: 0.8, ox: 0, oy: 0.46, sat: 1.15, gain: 1.05, drift: 2.2, lean: 0.8 }
 const W = 384, H = 112
 const mouse = [0.5, 0.5]
-const inv = 1 / (2 * spec.sigma * spec.sigma)
+// The page's 18 px blur, baked in the way the shader does it (glow.js): each
+// Gaussian blob widened by the blur, at a typical glow size (1440 x 900
+// window: 108% wide, 34vh + 70 px tall). The page tints it at runtime.
+const BLUR = [18 / 1555, 18 / 376].map(b => b / o.zoom)
+const s2 = BLUR.map(b => spec.sigma * spec.sigma + b * b)
+const amp = spec.sigma * spec.sigma / Math.sqrt(s2[0] * s2[1])
+const inv = s2.map(v => 1 / (2 * v))
 const clamp = v => Math.min(1, Math.max(0, v))
 
 // Blob centres at t = 0: drift offsets, then the lean toward the pointer.
@@ -41,7 +47,7 @@ for (let row = 0; row < H; row++) {
     let [r, g, b] = spec.bias
     centres.forEach(([cx, cy], i) => {
       const dx = u - cx, dy = v - cy
-      const e = Math.exp(-(dx * dx + dy * dy) * inv)
+      const e = amp * Math.exp(-(dx * dx * inv[0] + dy * dy * inv[1]))
       r += spec.weights[i][0] * e; g += spec.weights[i][1] * e; b += spec.weights[i][2] * e
     })
     r = clamp(r); g = clamp(g); b = clamp(b)

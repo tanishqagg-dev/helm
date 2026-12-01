@@ -415,21 +415,53 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     tiles.hidden = settings.mode === 'hidden' || settings.layout === 'minimal';
   }
 
-  // The glow takes the window colour (see .aurora canvas in newtab.css): each
-  // pixel's luminance times the accent, scaled so the accent's brightest
-  // channel reaches 1. Exact hue everywhere; a grey accent gives grey.
+  // The glow takes the window colour: each pixel's luminance times the
+  // accent, scaled so the accent's brightest channel reaches 1.12. Exact hue
+  // everywhere; a grey accent gives grey. Done once into the still image and
+  // in the live shader, not as a CSS filter: an SVG filter on the glow
+  // re-rendered every frame of its animations (the speed chat measured new
+  // tabs at ten times Helium's GPU time).
+  let glowTint = null;
+  let poster = null;
+  // Always paints with the latest tint: the image can report complete
+  // before its load event, so a paint queued for an older tint must not win.
+  function tintPoster() {
+    const paint = () => {
+      const tint = glowTint;
+      if (!tint || !poster.naturalWidth) return;
+      const c = document.createElement('canvas');
+      c.width = poster.naturalWidth; c.height = poster.naturalHeight;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(poster, 0, 0);
+      const img = ctx.getImageData(0, 0, c.width, c.height), px = img.data;
+      for (let i = 0; i < px.length; i += 4) {
+        const l = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+        px[i] = Math.min(255, l * tint[0]); px[i + 1] = Math.min(255, l * tint[1]); px[i + 2] = Math.min(255, l * tint[2]);
+      }
+      ctx.putImageData(img, 0, 0);
+      document.getElementById('glow').style.backgroundImage = `url(${c.toDataURL()})`;
+    };
+    if (!poster) {
+      poster = new Image();
+      poster.onload = paint;
+      poster.src = 'glow-poster.png';
+    } else if (poster.complete) {
+      paint();
+    }
+  }
   function tintGlow() {
     const raw = getComputedStyle(document.documentElement).getPropertyValue('--color-sys-primary').trim();
     const m = raw.match(/^#([0-9a-f]{6})/i);
-    const matrix = document.getElementById('glow-tint-m');
-    if (!m || !matrix) return;
+    if (!m) return;
     let [r, g, b] = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16) / 255);
     // Ink: the theme's primary keeps the seed's hue, so go by the pref.
     if (document.body.classList.contains('ink')) r = g = b = 1;
     const top = Math.max(r, g, b) || 1;
-    [r, g, b] = [r, g, b].map(v => (v / top) * 1.12);
-    const row = k => `${(k * 0.2126).toFixed(4)} ${(k * 0.7152).toFixed(4)} ${(k * 0.0722).toFixed(4)} 0 0`;
-    matrix.setAttribute('values', `${row(r)} ${row(g)} ${row(b)} 0 0 0 1 0`);
+    const tint = [r, g, b].map(v => (v / top) * 1.12);
+    if (glowTint && tint.every((v, i) => v === glowTint[i])) return;
+    glowTint = tint;
+    tintPoster();
+    glow?.set({ tint });
   }
   tintGlow();
   document.getElementById('theme')?.addEventListener('load', tintGlow);
@@ -824,7 +856,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // ---- aurora ----
   const sky = $('#glow');
   // Starts asleep; applyBg() below wakes it unless the background hides it.
-  glow = window.mountGlow?.(sky, { zoom: 0.8, oy: 0.46, sat: 1.15, gain: 1.05, drift: 2.2, lean: 0.8, scale: 0.35, active: false });
+  glow = window.mountGlow?.(sky, { zoom: 0.8, oy: 0.46, sat: 1.15, gain: 1.05, drift: 2.2, lean: 0.8, scale: 0.35, active: false, blurPx: 18, tint: glowTint });
   const kick = cls => { sky.classList.remove('swell', 'flare'); void sky.offsetWidth; sky.classList.add(cls); };
   // No swell per keystroke: the glow answers paste, drop and send only.
   addEventListener('helm-surge', () => kick('swell'));
