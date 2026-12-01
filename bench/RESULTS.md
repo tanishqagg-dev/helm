@@ -62,6 +62,15 @@ browser chat builds the ones that pass, and these benchmarks judge them (`campai
   - browser memory before, at its lowest, and after.
 
   It stops the model early if swap grows past `--max-swap-gb` (10).
+
+  **Correction (2026-12-02):** until 58dc5c8 the model wasn't a model. It wrote 8 random bytes per
+  512 and left the rest zero, which macOS compressed about 60:1, so the first headroom run
+  (`ram-headroom`) never saw memory pressure. The fixed-size mode is also hard to read, because what
+  is free depends on everything else running. **`headroom --grow`** (`campaign.sh … headroom-grow`)
+  replaces it: the model grows from 4 GiB in 0.5 GiB steps until it stops fitting. At each size it
+  waits 2 s, reads how much stayed resident, then does two read passes. It fits if at least 97% stayed
+  resident and the second pass is within 3× the speed of the first sizes. The headline is the largest
+  model that fits next to each browser, against no browser.
 - **`returncost-<action>`** (`suite.py returncost --action external|discard|urgent|freeze|none`): local
   test pages (served with byte-range support, as a real media server would) with state: scrolled
   3000 px, text typed into an input and a textarea, a video seeked to 5 s and paused. Then hidden,
@@ -97,6 +106,67 @@ Return cost (local pages, n = 3 × 4 tabs):
 | forced discard (`external`) | ~100 ms | 100% / 100% / 100% / **0%** |
 | freeze | ~25 ms | all 100% |
 | none (hidden only) | ~22 ms | all 100% |
+
+### RAM flag runs on release Helm (council item 20, campaign `ram-flags`, 2026-12-01/02)
+
+No builds: each flag rides on release Helm, both arms side by side for memory and interleaved for
+timing. n = 2 per arm for memory runs. With two runs per arm the Mann-Whitney p can't get below about
+0.25, so none of these can pass the verdict rule. Read them as "no sign of a saving" or "consistent
+direction", not as proof.
+
+| run | change | result |
+|---|---|---|
+| #7 | MemoryCacheStrongReference total 200 → 15 MB | 30 tabs at 5 min 3,645 vs 3,667 MB: no saving |
+| #2 | MemoryCoordinatorZeroLimit | 30 tabs −3.0% at 5 min, −1.7% at 10 min; GPU −13% early; no speed cost (page load, tab switch, idle all noise). Ships inside AI mode only |
+| #3 | Memory Saver coordinator policy (on Memory Saver aggressive) | −60 / −104 / +8 MB at 1 / 5 / 10 min, all of it GPU purging earlier (481 → 371 MB at 1 min, level at 276 by 10 min); speed noise. Extended to n = 4 with a 15 min point (step 3x) |
+| #6 | HideDelegatedFrameHostMac | +21 MB at 6 min (+0.6%): no saving |
+| #1 | ScalableFrameEviction off | +13 MB at 6 min: no saving, keep it on |
+| #5 | BFCache 2 entries, 180 s TTL | after 200 s away: 898 → 525 MB (−42%), renderers 6 → 3; back navigation 35 → 104 ms because nothing came back from BFCache (100% → 0%) |
+| #4 | same-site process sharing, threshold 2 vs 5 | invalid, see next section; rerun as 4b |
+
+### Same-site process sharing: what it depends on (Chromium 158 source, checked 2026-12-01)
+
+- `ProcessPerSiteUpToMainFrameThreshold` is on by default, but `ProcessPerSiteForDSE` (also on by default
+  on desktop) limits it to the default search engine's pages. Run #4 shared nothing for that reason.
+- A process won't take a new main frame if any frame in it has a DevTools agent host
+  (`IsBelowReuseResourceThresholds`). A host is created by listing targets (`Target.getTargets`,
+  `/json/list`, `chrome.debugger.getTargets`) or by `Target.createTarget`, not only by attaching. It
+  lives until the tab closes, and the "ever attached" switch is set when it's created. Helm's MCP
+  server turns on target discovery when it connects (`mcp/src/browser/helm.ts:160`), which puts a host
+  on every tab.
+- Tabs opened with `window.open` (even with noopener) never get the reuse policy: their navigation
+  reuses the popup's blank SiteInstance (`SiteIsolation.MainFrameProcessReuse.BlockReason2` records
+  nothing). Tabs handed to the running browser, like a link from another app, do. `longmem --open
+  handoff` opens tabs that way. In a smoke run, 12 tabs from 4 sites ran in 4 processes (7 renderers)
+  instead of 14 renderers.
+- With tabs already sharing, a debugger on one tab (smoke runs of `sharedebug`, step 4c):
+  - the other tabs still answer CDP in about 1 ms;
+  - a 3.0 s breakpoint pause stalls their own timers for 3.0 s, and they resume at once;
+  - a new tab never joins a process holding a host;
+  - nothing reloads or loses form text.
+
+### The browser chat's RAM patches (fe819b6 + 1c80ff9 = `helm-ram`), 30 tabs, n = 2
+
+| | 1 min | 5 min | 15 min |
+|---|---|---|---|
+| release Helm → helm-ram, total | 3,964 → 3,893 MB | 3,972 → 3,829 MB | 3,806 → 3,750 MB |
+| release Helm → helm-ram, GPU process | 399 → 289 MB | 493 → 381 MB | 289 → 255 MB |
+| Helium → helm-ram, total | 3,954 → 3,876 MB | 3,839 → 3,751 MB | 3,741 → 3,797 MB |
+| Helium → helm-ram, GPU process | 402 → 304 MB | 385 → 303 MB | 257 → 305 MB |
+
+The patches take 55 to 140 MB off release Helm, all in the GPU process. Against Helium, helm-ram is 2%
+lower early and 1.5% higher at 15 min, when Helium's GPU process has purged and helm-ram's hasn't.
+
+**The glow's GPU cost is not WebGL (correction).** GPU memory after 20 pointer moves on the new tab page
+(`glowcost`, n = 4 each, 2026-12-02):
+
+| | +3 s | +15 s |
+|---|---|---|
+| release Helm, WebGL glow | +148 MB | +107 MB |
+| helm-ram, CPU-canvas glow | +181 MB | +107 MB |
+
+An earlier note blamed the WebGL context for +68 MB. That figure was the whole pointer-move delta, and
+moving the glow to a CPU canvas didn't change it. The source is still unknown.
 
 ## Helium vs Helm, release builds (campaigns `final` and `sign`, 2026-12-01)
 

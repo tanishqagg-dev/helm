@@ -1,0 +1,52 @@
+{
+ "round": 3,
+ "gl_before": {
+  "gl": null,
+  "w": 300,
+  "h": 150
+ },
+ "gl_after": {
+  "gl": "on",
+  "w": 448,
+  "h": 144
+ },
+ "host_before": {
+  "load": [
+   8.92,
+   9.26,
+   10.21
+  ],
+  "pressure": 1,
+  "t": 1796153843.830935,
+  "locked": false,
+  "display_asleep": false
+ },
+ "host_after": {
+  "load": [
+   8.72,
+   9.19,
+   10.14
+  ],
+  "pressure": 1,
+  "t": 1796153887.4708061,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "variant": "helm",
+ "browser": "helm",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.5.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "metrics": {
+  "gpu_mb_before": 171.2,
+  "gpu_mb_3s_after_pointer": 358.8,
+  "gpu_mb_15s_after_pointer": 288.2,
+  "gpu_mb_delta_3s": 187.6,
+  "gpu_mb_delta_15s": 117.0
+ },
+ "tag": "ram-glow"
+}

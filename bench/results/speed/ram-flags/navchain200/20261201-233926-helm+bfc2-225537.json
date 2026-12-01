@@ -1,0 +1,141 @@
+{
+ "round": 1,
+ "away_s": 200,
+ "after_chain": {
+  "bytes": 880769616,
+  "by_kind": {
+   "browser": 132876064,
+   "gpu": 302761352,
+   "utility:NetworkService": 20153520,
+   "utility:StorageService": 7144456,
+   "extension": 95816728,
+   "renderer": 322017496
+  },
+  "resident_bytes": 1306902528,
+  "counts": {
+   "browser": 1,
+   "gpu": 1,
+   "utility:NetworkService": 1,
+   "utility:StorageService": 1,
+   "extension": 2,
+   "renderer": 4
+  },
+  "pressure": 1,
+  "samples": [
+   837286480,
+   880769616,
+   918862416
+  ]
+ },
+ "away_30": {
+  "bytes": 777861640,
+  "by_kind": {
+   "browser": 134760224,
+   "gpu": 253740424,
+   "utility:NetworkService": 20268208,
+   "utility:StorageService": 7209992,
+   "extension": 74761872,
+   "renderer": 287120920
+  },
+  "resident_bytes": 1323876352,
+  "counts": {
+   "browser": 1,
+   "gpu": 1,
+   "utility:NetworkService": 1,
+   "utility:StorageService": 1,
+   "extension": 1,
+   "renderer": 5
+  },
+  "pressure": 1,
+  "samples": [
+   777861640
+  ]
+ },
+ "away_end": {
+  "bytes": 580316536,
+  "by_kind": {
+   "browser": 120063776,
+   "gpu": 227689864,
+   "utility:NetworkService": 17466544,
+   "utility:StorageService": 6849544,
+   "extension": 73942624,
+   "renderer": 134304184
+  },
+  "resident_bytes": 695861248,
+  "counts": {
+   "browser": 1,
+   "gpu": 1,
+   "utility:NetworkService": 1,
+   "utility:StorageService": 1,
+   "extension": 1,
+   "renderer": 3
+  },
+  "pressure": 1,
+  "samples": [
+   557395320,
+   580316536,
+   580758904
+  ]
+ },
+ "backs": [
+  {
+   "to": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise",
+   "ms": 123,
+   "from_bfcache": false
+  },
+  {
+   "to": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array",
+   "ms": 59,
+   "from_bfcache": false
+  },
+  {
+   "to": "https://en.wikipedia.org/wiki/Web_browser",
+   "ms": 105,
+   "from_bfcache": false
+  }
+ ],
+ "host_before": {
+  "load": [
+   11.72,
+   11.32,
+   11.81
+  ],
+  "pressure": 1,
+  "t": 1796148332.652543,
+  "locked": false,
+  "display_asleep": false
+ },
+ "host_after": {
+  "load": [
+   9.45,
+   10.5,
+   11.34
+  ],
+  "pressure": 1,
+  "t": 1796148566.241065,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "variant": "helm+bfc2",
+ "browser": "helm",
+ "switches": [
+  "--enable-features=BackForwardCacheSize:cache_size/2,BackForwardCacheTimeToLiveControl:time_to_live_seconds/180"
+ ],
+ "prefs": null,
+ "app_version": "0.22.5.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "metrics": {
+  "after_chain_mb": 839.9673614501953,
+  "after_chain_gpu_mb": 288.7,
+  "after_chain_renderers": 4,
+  "away_end_mb": 553.432975769043,
+  "away_end_gpu_mb": 217.1,
+  "away_end_renderers": 3,
+  "back_ms_median": 105,
+  "back_from_bfcache_pct": 0.0
+ },
+ "tag": "ram-flags"
+}
