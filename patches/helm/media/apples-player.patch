@@ -1,0 +1,490 @@
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1376,7 +1376,14 @@
+       "helm/helm_spaces.h",
+       "helm/helm_tab_archiver.cc",
+       "helm/helm_tab_archiver.h",
++      "helm/helm_webkit_player.cc",
++      "helm/helm_webkit_player.h",
+     ]
++    # Helm: Apple's player (helm_webkit_player.h) is a WKWebView window.
++    if (is_mac) {
++      sources += [ "helm/helm_webkit_player_mac.mm" ]
++      frameworks = [ "WebKit.framework" ]
++    }
+     deps = [
+       "//chrome/browser/ui/helm:helm_commands",
+       ":browser_command_controller",
+--- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
++++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
+@@ -105,6 +105,7 @@
+ #include "chrome/browser/ui/lens/lens_overlay_side_panel_navigation_throttle.h"
+ #include "chrome/browser/ui/read_anything/read_anything_side_panel_navigation_throttle.h"
+ #include "chrome/browser/ui/helm/helm_profile_routes_throttle.h"
++#include "chrome/browser/ui/helm/helm_webkit_player.h"
+ #include "chrome/browser/ui/tabs/helium_pins_navigation_throttle.h"
+ #include "chrome/browser/ui/web_applications/tabbed_web_app_navigation_throttle.h"
+ #include "chrome/browser/ui/web_applications/webui_web_app_navigation_throttle.h"
+@@ -499,6 +500,8 @@
+   helium_pins::HeliumPinsNavigationThrottle::MaybeCreateAndAdd(registry);
+   // Helm: sites that always open in a given profile.
+   helm::ProfileRoutesThrottle::MaybeCreateAndAdd(registry);
++  // Helm: Netflix and the like open in Apple's player.
++  helm::WebKitPlayerThrottle::MaybeCreateAndAdd(registry);
+   web_app::TabbedWebAppNavigationThrottle::MaybeCreateAndAdd(registry);
+ 
+   web_app::WebUIWebAppNavigationThrottle::MaybeCreateAndAdd(registry);
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -1745,6 +1745,11 @@
+   // Google's Widevine CDM is fetched from Google's update server
+   // (chrome/browser/component_updater/widevine_cdm_component_installer.cc).
+   registry->RegisterBooleanPref("helm.widevine.enabled", false);
++  // Helm: Apple's player (chrome/browser/ui/helm/helm_webkit_player.h). Sites
++  // whose video needs FairPlay open in a WebKit window.
++  registry->RegisterBooleanPref("helm.webkit_player.enabled", true);
++  registry->RegisterListPref("helm.webkit_player.sites",
++                             base::ListValue().Append("netflix.com"));
+   ChromeContentBrowserClient::RegisterLocalStatePrefs(registry);
+ #if BUILDFLAG(CHROME_FOR_TESTING)
+   chrome_for_testing::RegisterPrefs(registry);
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -310,7 +310,7 @@
+         "helium.helm.bookmarks.icons_only", "helium.helm.spaces.enabled",
+         "helium.helm.tabs.peek_offsite", "helium.helm.tabs.quick_window",
+         "helium.helm.look.address_in_tab", "helium.helm.ai_mode",
+-        "helm.widevine.enabled"}) {
++        "helm.widevine.enabled", "helm.webkit_player.enabled"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kBoolean;
+   }
+   for (const char* key :
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -2259,6 +2259,13 @@
+     {pref: 'helium.browser.centered_location_bar', group: 'toolbar.address',
+      label: 'Centre the address field',
+      when: v => v['helium.browser.layout'] !== 2},
++    // Apple's player (helm.webkit_player.enabled, helm_webkit_player.h).
++    {pref: 'helm.webkit_player.enabled', group: 'content.drm',
++     label: 'Play Netflix in Apple\'s player',
++     sub: 'Netflix only plays in Safari\'s engine on a Mac, so Helm opens ' +
++         'it in a window built on Apple\'s WebKit. Sign in there once; it ' +
++         'keeps its own cookies. To try any other page there, use ⌘E › ' +
++         'Open in Apple\'s player'},
+     // Widevine from Google, only when asked for (helm.widevine.enabled,
+     // widevine_cdm_component_installer.cc).
+     {pref: 'helm.widevine.enabled', group: 'content.drm',
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -33,6 +33,7 @@
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/webui/helm_command/helm_command_ui.h"
++#include "chrome/browser/ui/helm/helm_webkit_player.h"
+ #include "chrome/browser/ui/webui/helm_command/helm_screenshot.h"
+ #include "chrome/browser/ui/webui/webui_embedding_context.h"
+ #include "components/helium_services/extension_ids.h"
+@@ -520,6 +521,22 @@
+     return;
+   }
+ 
++  // Apple's player for the current page: a WebKit window, for video that
++  // needs FairPlay (helm_webkit_player.h).
++  if (action == "player:webkit") {
++    content::WebContents* page =
++        browser->GetTabStripModel()->GetActiveWebContents();
++    const GURL url = page ? page->GetLastCommittedURL() : GURL();
++    if (!url.SchemeIsHTTPOrHTTPS()) {
++      reply(false, "Open a web page first.", false);
++      return;
++    }
++    Close();
++    helm::OpenInWebKitPlayer(url);
++    reply(true, "", true);
++    return;
++  }
++
+   if (action == "screenshot") {
+     content::WebContents* page =
+         browser->GetTabStripModel()->GetActiveWebContents();
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_webkit_player.h
+@@ -0,0 +1,55 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_H_
++#define CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_H_
++
++#include "content/public/browser/navigation_throttle.h"
++
++class GURL;
++
++namespace content {
++class NavigationThrottleRegistry;
++}  // namespace content
++
++namespace helm {
++
++// Apple's player: sites whose video needs Apple's FairPlay DRM (Netflix asks
++// a Chromium browser for a signed Widevine setup Helm doesn't have) open in a
++// native window built on Apple's WebKit, the engine Safari uses. It has its
++// own sign-in and cookies (WebKit's), a Safari user agent and full-screen
++// video. Links that leave the site go back to Helm.
++//
++// On while Local State's helm.webkit_player.enabled is true (the default),
++// for the hosts in helm.webkit_player.sites (netflix.com to start).
++
++// Whether `url` opens in Apple's player.
++bool PlaysInWebKitPlayer(const GURL& url);
++
++// Opens `url` in a new Apple's player window. Mac only; elsewhere it does
++// nothing.
++void OpenInWebKitPlayer(const GURL& url);
++
++// Opens `url` in Helm, in the most recently used normal window. The player
++// calls it for links that leave its site.
++void OpenInHelm(const GURL& url);
++
++// Sends a navigation to a player site into Apple's player instead.
++class WebKitPlayerThrottle : public content::NavigationThrottle {
++ public:
++  static void MaybeCreateAndAdd(content::NavigationThrottleRegistry& registry);
++
++  explicit WebKitPlayerThrottle(content::NavigationThrottleRegistry& registry);
++  WebKitPlayerThrottle(const WebKitPlayerThrottle&) = delete;
++  WebKitPlayerThrottle& operator=(const WebKitPlayerThrottle&) = delete;
++  ~WebKitPlayerThrottle() override;
++
++  // content::NavigationThrottle:
++  ThrottleCheckResult WillStartRequest() override;
++  const char* GetNameForLogging() override;
++};
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_webkit_player.cc
+@@ -0,0 +1,139 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_webkit_player.h"
++
++#include <memory>
++#include <string>
++
++#include "base/functional/bind.h"
++#include "base/strings/string_util.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/values.h"
++#include "build/build_config.h"
++#include "chrome/browser/browser_process.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
++#include "chrome/browser/ui/navigator/browser_navigator.h"
++#include "chrome/browser/ui/navigator/browser_navigator_params.h"
++#include "components/prefs/pref_service.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_handle.h"
++#include "content/public/browser/navigation_throttle_registry.h"
++#include "content/public/browser/web_contents.h"
++#include "ui/base/page_transition_types.h"
++#include "ui/base/window_open_disposition.h"
++#include "url/gurl.h"
++
++namespace helm {
++
++namespace {
++
++constexpr char kEnabledPref[] = "helm.webkit_player.enabled";
++constexpr char kSitesPref[] = "helm.webkit_player.sites";
++
++bool HostMatches(const std::string& host, const std::string& rule) {
++  return host == rule || base::EndsWith(host, "." + rule);
++}
++
++}  // namespace
++
++bool PlaysInWebKitPlayer(const GURL& url) {
++#if BUILDFLAG(IS_MAC)
++  PrefService* local_state = g_browser_process->local_state();
++  if (!url.SchemeIsHTTPOrHTTPS() || !local_state ||
++      !local_state->FindPreference(kEnabledPref) ||
++      !local_state->GetBoolean(kEnabledPref)) {
++    return false;
++  }
++  const std::string host = base::ToLowerASCII(url.host());
++  for (const base::Value& site : local_state->GetList(kSitesPref)) {
++    const std::string* rule = site.GetIfString();
++    if (rule && !rule->empty() &&
++        HostMatches(host, base::ToLowerASCII(*rule))) {
++      return true;
++    }
++  }
++#endif
++  return false;
++}
++
++void OpenInHelm(const GURL& url) {
++  Profile* profile = nullptr;
++  GlobalBrowserCollection::GetInstance()->ForEach(
++      [&profile](BrowserWindowInterface* browser) {
++        if (browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
++            browser->GetProfile()->IsOffTheRecord()) {
++          return true;
++        }
++        profile = browser->GetProfile();
++        return false;
++      },
++      BrowserCollection::Order::kActivation);
++  if (!profile) {
++    return;
++  }
++  NavigateParams params(profile, url, ui::PAGE_TRANSITION_LINK);
++  params.disposition = WindowOpenDisposition::kNewForegroundTab;
++  params.window_action = NavigateParams::WindowAction::kShowWindow;
++  Navigate(&params);
++}
++
++#if !BUILDFLAG(IS_MAC)
++void OpenInWebKitPlayer(const GURL& url) {}
++#endif
++
++// static
++void WebKitPlayerThrottle::MaybeCreateAndAdd(
++    content::NavigationThrottleRegistry& registry) {
++  if (registry.GetNavigationHandle().IsInPrimaryMainFrame()) {
++    registry.AddThrottle(std::make_unique<WebKitPlayerThrottle>(registry));
++  }
++}
++
++WebKitPlayerThrottle::WebKitPlayerThrottle(
++    content::NavigationThrottleRegistry& registry)
++    : content::NavigationThrottle(registry) {}
++
++WebKitPlayerThrottle::~WebKitPlayerThrottle() = default;
++
++content::NavigationThrottle::ThrottleCheckResult
++WebKitPlayerThrottle::WillStartRequest() {
++  content::NavigationHandle* handle = navigation_handle();
++  const GURL& url = handle->GetURL();
++  if (handle->IsSameDocument() || handle->IsPost() ||
++      handle->GetReloadType() != content::ReloadType::NONE ||
++      (handle->GetPageTransition() & ui::PAGE_TRANSITION_FORWARD_BACK) ||
++      !PlaysInWebKitPlayer(url)) {
++    return PROCEED;
++  }
++  content::WebContents* contents = handle->GetWebContents();
++  Profile* profile =
++      Profile::FromBrowserContext(contents->GetBrowserContext());
++  // Incognito stays in Helm: the player keeps WebKit's own cookies.
++  if (!profile || profile->IsOffTheRecord()) {
++    return PROCEED;
++  }
++  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++      FROM_HERE, base::BindOnce(&OpenInWebKitPlayer, url));
++  // A tab opened just for this link has nothing left to show.
++  if (contents->GetController().IsInitialNavigation()) {
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE, base::BindOnce(
++                       [](base::WeakPtr<content::WebContents> tab) {
++                         if (tab) {
++                           tab->ClosePage();
++                         }
++                       },
++                       contents->GetWeakPtr()));
++  }
++  return CANCEL_AND_IGNORE;
++}
++
++const char* WebKitPlayerThrottle::GetNameForLogging() {
++  return "HelmWebKitPlayerThrottle";
++}
++
++}  // namespace helm
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_webkit_player_mac.mm
+@@ -0,0 +1,177 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_webkit_player.h"
++
++#import <Cocoa/Cocoa.h>
++#import <WebKit/WebKit.h>
++
++#include "net/base/apple/url_conversions.h"
++#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
++#include "url/gurl.h"
++
++namespace {
++
++// Netflix and the like serve FairPlay only to Safari, so the player says it
++// is the Safari that's on this Mac.
++NSString* SafariUserAgent() {
++  NSString* version = @"26.0";
++  NSDictionary* info = [NSDictionary
++      dictionaryWithContentsOfFile:@"/Applications/Safari.app/Contents/"
++                                   @"Info.plist"];
++  NSString* installed = info[@"CFBundleShortVersionString"];
++  if ([installed isKindOfClass:[NSString class]] && installed.length) {
++    version = installed;
++  }
++  return [NSString
++      stringWithFormat:@"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
++                       @"AppleWebKit/605.1.15 (KHTML, like Gecko) "
++                       @"Version/%@ Safari/605.1.15",
++                       version];
++}
++
++}  // namespace
++
++// One Apple's player window. It keeps itself alive until its window closes.
++@interface HelmWebKitPlayer
++    : NSObject <NSWindowDelegate, WKNavigationDelegate, WKUIDelegate>
++- (instancetype)initWithURL:(NSURL*)url home:(const GURL&)home;
++@end
++
++namespace {
++
++NSMutableSet<HelmWebKitPlayer*>* OpenPlayers() {
++  static NSMutableSet<HelmWebKitPlayer*>* players = [NSMutableSet set];
++  return players;
++}
++
++}  // namespace
++
++@implementation HelmWebKitPlayer {
++  NSWindow* __strong _window;
++  WKWebView* __strong _webView;
++  // The site the player was opened for. Its links stay in the player, as do
++  // links to any site on the player list.
++  GURL _home;
++}
++
++- (instancetype)initWithURL:(NSURL*)url home:(const GURL&)home {
++  if ((self = [super init])) {
++    _home = home;
++    WKWebViewConfiguration* config = [[WKWebViewConfiguration alloc] init];
++    // WebKit's own persistent store: sign in once and it stays signed in.
++    config.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
++    config.mediaTypesRequiringUserActionForPlayback =
++        WKAudiovisualMediaTypeNone;
++    config.allowsAirPlayForMediaPlayback = YES;
++    if (@available(macOS 12.3, *)) {
++      config.preferences.elementFullscreenEnabled = YES;
++    }
++
++    const NSRect frame = NSMakeRect(0, 0, 1280, 800);
++    _webView = [[WKWebView alloc] initWithFrame:frame configuration:config];
++    _webView.customUserAgent = SafariUserAgent();
++    _webView.allowsBackForwardNavigationGestures = YES;
++    _webView.allowsMagnification = YES;
++    _webView.navigationDelegate = self;
++    _webView.UIDelegate = self;
++
++    _window = [[NSWindow alloc]
++        initWithContentRect:frame
++                  styleMask:NSWindowStyleMaskTitled |
++                            NSWindowStyleMaskClosable |
++                            NSWindowStyleMaskMiniaturizable |
++                            NSWindowStyleMaskResizable
++                    backing:NSBackingStoreBuffered
++                      defer:NO];
++    _window.releasedWhenClosed = NO;
++    _window.delegate = self;
++    _window.contentView = _webView;
++    _window.title = @"Apple's player";
++    _window.tabbingMode = NSWindowTabbingModeDisallowed;
++    _window.collectionBehavior |= NSWindowCollectionBehaviorFullScreenPrimary;
++    [_window center];
++    [_window setFrameAutosaveName:@"HelmWebKitPlayer"];
++
++    [_webView addObserver:self
++               forKeyPath:@"title"
++                  options:NSKeyValueObservingOptionNew
++                  context:nullptr];
++    [_webView loadRequest:[NSURLRequest requestWithURL:url]];
++    [_window makeKeyAndOrderFront:nil];
++  }
++  return self;
++}
++
++- (void)observeValueForKeyPath:(NSString*)keyPath
++                      ofObject:(id)object
++                        change:(NSDictionary<NSKeyValueChangeKey, id>*)change
++                       context:(void*)context {
++  NSString* title = _webView.title;
++  _window.title = title.length ? title : @"Apple's player";
++}
++
++// Whether a link to `url` stays in the player.
++- (BOOL)keeps:(const GURL&)url {
++  return helm::PlaysInWebKitPlayer(url) ||
++         net::registry_controlled_domains::SameDomainOrHost(
++             url, _home,
++             net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
++}
++
++// NSWindowDelegate:
++- (void)windowWillClose:(NSNotification*)notification {
++  [_webView removeObserver:self forKeyPath:@"title"];
++  _webView.navigationDelegate = nil;
++  _webView.UIDelegate = nil;
++  [_webView stopLoading];
++  [OpenPlayers() removeObject:self];
++}
++
++// WKNavigationDelegate: a click that leaves the site opens in Helm.
++- (void)webView:(WKWebView*)webView
++    decidePolicyForNavigationAction:(WKNavigationAction*)action
++                    decisionHandler:
++                        (void (^)(WKNavigationActionPolicy))decisionHandler {
++  const GURL url = net::GURLWithNSURL(action.request.URL);
++  if (action.targetFrame.isMainFrame &&
++      action.navigationType == WKNavigationTypeLinkActivated &&
++      url.SchemeIsHTTPOrHTTPS() && ![self keeps:url]) {
++    helm::OpenInHelm(url);
++    decisionHandler(WKNavigationActionPolicyCancel);
++    return;
++  }
++  decisionHandler(WKNavigationActionPolicyAllow);
++}
++
++// WKUIDelegate: new windows load here if they're the site's, else in Helm.
++- (WKWebView*)webView:(WKWebView*)webView
++    createWebViewWithConfiguration:(WKWebViewConfiguration*)configuration
++               forNavigationAction:(WKNavigationAction*)action
++                    windowFeatures:(WKWindowFeatures*)windowFeatures {
++  const GURL url = net::GURLWithNSURL(action.request.URL);
++  if ([self keeps:url]) {
++    [webView loadRequest:action.request];
++  } else if (url.SchemeIsHTTPOrHTTPS()) {
++    helm::OpenInHelm(url);
++  }
++  return nil;
++}
++
++@end
++
++namespace helm {
++
++void OpenInWebKitPlayer(const GURL& url) {
++  NSURL* nsurl = net::NSURLWithGURL(url);
++  if (!nsurl || !url.SchemeIsHTTPOrHTTPS()) {
++    return;
++  }
++  HelmWebKitPlayer* player = [[HelmWebKitPlayer alloc] initWithURL:nsurl
++                                                              home:url];
++  [OpenPlayers() addObject:player];
++  [NSApp activateIgnoringOtherApps:YES];
++}
++
++}  // namespace helm

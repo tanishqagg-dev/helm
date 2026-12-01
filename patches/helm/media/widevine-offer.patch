@@ -1,0 +1,430 @@
+--- a/components/infobars/core/infobar_delegate.h
++++ b/components/infobars/core/infobar_delegate.h
+@@ -213,6 +213,8 @@
+     FORMS_AI_PRIVATE_INFERENCE_INFOBAR_DELEGATE_IOS = 138,
+     PASSWORD_SAVED_INFOBAR_DELEGATE_IOS = 139,
+     CONTEXTUAL_CUE_INFOBAR_DELEGATE_IOS = 140,
++    // Helm: install Google Widevine for a site's protected audio or video.
++    HELM_WIDEVINE_OFFER_INFOBAR_DELEGATE = 141,
+   };
+   // LINT.ThenChange(//tools/metrics/histograms/metadata/browser/enums.xml:InfoBarIdentifier)
+ 
+--- a/content/browser/media/key_system_support_impl.cc
++++ b/content/browser/media/key_system_support_impl.cc
+@@ -5,9 +5,11 @@
+ #include "content/browser/media/key_system_support_impl.h"
+ 
+ #include "base/logging.h"
++#include "base/no_destructor.h"
+ #include "content/browser/permissions/permission_util.h"
+ #include "content/browser/web_contents/web_contents_impl.h"
+ #include "content/public/browser/browser_context.h"
++#include "content/public/browser/helm_eme_hook.h"
+ #include "content/public/browser/permission_descriptor_util.h"
+ #include "content/public/browser/render_frame_host.h"
+ 
+@@ -17,6 +19,11 @@
+ 
+ // All key systems must have either software or hardware secure capability
+ // supported, or have a capability query in progress.
++HelmEmeRequestCallback& HelmEmeCallback() {
++  static base::NoDestructor<HelmEmeRequestCallback> callback;
++  return *callback;
++}
++
+ bool IsValidKeySystemCapabilities(const KeySystemCapabilities& capabilities) {
+   for (const auto& entry : capabilities) {
+     auto& capability = entry.second;
+@@ -32,6 +39,10 @@
+ 
+ }  // namespace
+ 
++void SetHelmEmeRequestCallback(HelmEmeRequestCallback callback) {
++  HelmEmeCallback() = std::move(callback);
++}
++
+ KeySystemSupportImpl::KeySystemSupportImpl(RenderFrameHost* render_frame_host)
+     : DocumentUserData(render_frame_host) {}
+ 
+@@ -74,6 +85,11 @@
+ 
+   observer_remote_.Bind(std::move(observer));
+ 
++  // Helm: the page is starting protected audio or video.
++  if (!HelmEmeCallback().is_null()) {
++    HelmEmeCallback().Run(&render_frame_host());
++  }
++
+   // If `key_system_support_` is already available, notify the new observer
+   // immediately. All observers will be notified if there are updates later.
+   if (key_system_capabilities_.has_value()) {
+--- a/chrome/browser/component_updater/widevine_cdm_component_installer.cc
++++ b/chrome/browser/component_updater/widevine_cdm_component_installer.cc
+@@ -78,6 +78,22 @@
+ #endif
+ 
+ #if !BUILDFLAG(IS_LINUX) && !BUILDFLAG(IS_CHROMEOS)
++// Helm: a CDM that wasn't registered because Play protected content was off.
++struct HelmCdm {
++  HelmCdm(const base::Version& version,
++          const base::FilePath& path,
++          base::DictValue manifest)
++      : version(version), path(path), manifest(std::move(manifest)) {}
++  base::Version version;
++  base::FilePath path;
++  base::DictValue manifest;
++};
++
++std::optional<HelmCdm>& HelmSkippedCdm() {
++  static base::NoDestructor<std::optional<HelmCdm>> cdm;
++  return *cdm;
++}
++
+ // On Linux and ChromeOS the Widevine CDM is loaded at startup before the
+ // zygote is locked down. As a result there is no need to register the CDM
+ // with Chrome as it can't be used until Chrome is restarted.
+@@ -85,6 +101,17 @@
+                                    const base::FilePath& cdm_path,
+                                    base::DictValue manifest) {
+   CHECK_CURRENTLY_ON(content::BrowserThread::UI, base::NotFatalUntil::M161);
++
++  // Helm: with Play protected content off, a Widevine installed earlier
++  // isn't used either (turning it off takes effect at the next launch). It's
++  // kept here so turning it on registers it at once (HelmRequestWidevine).
++  if (PrefService* local_state = g_browser_process->local_state();
++      local_state && local_state->FindPreference("helm.widevine.enabled") &&
++      !local_state->GetBoolean("helm.widevine.enabled")) {
++    VLOG(1) << "Not registering Widevine CDM: Play protected content is off.";
++    HelmSkippedCdm().emplace(cdm_version, cdm_path, std::move(manifest));
++    return;
++  }
+ 
+   // This check must be a subset of the check in VerifyInstallation() to
+   // avoid the case where the CDM is accepted by the component updater
+@@ -451,6 +478,15 @@
+       !local_state->GetBoolean("helm.widevine.enabled")) {
+     return;
+   }
++#if !BUILDFLAG(IS_LINUX) && !BUILDFLAG(IS_CHROMEOS)
++  // A Widevine already on disk is used at once.
++  if (std::optional<HelmCdm>& skipped = HelmSkippedCdm()) {
++    HelmCdm cdm = std::move(*skipped);
++    skipped.reset();
++    RegisterWidevineCdmWithChrome(cdm.version, cdm.path,
++                                  std::move(cdm.manifest));
++  }
++#endif
+   cus->GetOnDemandUpdater().OnDemandUpdate(
+       "oimompecagnajdejgnnjijobebaeigek", OnDemandUpdater::Priority::FOREGROUND,
+       base::DoNothing());
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1378,6 +1378,8 @@
+       "helm/helm_tab_archiver.h",
+       "helm/helm_webkit_player.cc",
+       "helm/helm_webkit_player.h",
++      "helm/helm_widevine_offer.cc",
++      "helm/helm_widevine_offer.h",
+     ]
+     # Helm: Apple's player (helm_webkit_player.h) is a WKWebView window.
+     if (is_mac) {
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -222,6 +222,9 @@
+   // "divider"); a bar that's missing uses its default, and toolbar_order
+   // stays the "top" source until the editor moves it.
+   registry->RegisterDictionaryPref("helium.helm.look.bars");
++  // Sites where you said Not now to installing Widevine, host to true
++  // (chrome/browser/ui/helm/helm_widevine_offer.h).
++  registry->RegisterDictionaryPref("helium.helm.widevine_declined");
+   // bar_labels: item id to "icon" or "icon_name"; a missing id follows
+   // button_labels.
+   registry->RegisterDictionaryPref("helium.helm.look.bar_labels");
+--- /dev/null
++++ b/content/public/browser/helm_eme_hook.h
+@@ -0,0 +1,25 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CONTENT_PUBLIC_BROWSER_HELM_EME_HOOK_H_
++#define CONTENT_PUBLIC_BROWSER_HELM_EME_HOOK_H_
++
++#include "base/functional/callback.h"
++#include "content/common/content_export.h"
++
++namespace content {
++
++class RenderFrameHost;
++
++// Helm: runs on the UI thread when a frame first asks which key systems
++// (Encrypted Media Extensions) the browser has, which is when a page starts
++// protected audio or video. Helm offers Widevine there
++// (chrome/browser/ui/helm/helm_widevine_offer.h).
++using HelmEmeRequestCallback =
++    base::RepeatingCallback<void(RenderFrameHost* frame)>;
++CONTENT_EXPORT void SetHelmEmeRequestCallback(HelmEmeRequestCallback callback);
++
++}  // namespace content
++
++#endif  // CONTENT_PUBLIC_BROWSER_HELM_EME_HOOK_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_widevine_offer.h
+@@ -0,0 +1,21 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_WIDEVINE_OFFER_H_
++#define CHROME_BROWSER_UI_HELM_HELM_WIDEVINE_OFFER_H_
++
++namespace helm {
++
++// UI council track 7, D2: the first time a site starts protected audio or
++// video while Play protected content (helm.widevine.enabled) is off, a bar
++// names the site and offers Google Widevine. Install turns the setting on and
++// reloads the page once Widevine is ready. Not now is remembered for that site
++// (helium.helm.widevine_declined). Netflix is left to Apple's player, and
++// sites that only probe for it (YouTube, Google) get no bar. Call once, at
++// startup.
++void StartWidevineOffer();
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_WIDEVINE_OFFER_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_widevine_offer.cc
+@@ -0,0 +1,215 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_widevine_offer.h"
++
++#include <memory>
++#include <string>
++#include <utility>
++
++#include "base/functional/bind.h"
++#include "base/memory/weak_ptr.h"
++#include "base/scoped_observation.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/time/time.h"
++#include "base/timer/timer.h"
++#include "chrome/browser/browser_process.h"
++#include "chrome/browser/infobars/confirm_infobar_creator.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/helm/helm_webkit_player.h"
++#include "components/component_updater/component_updater_service.h"
++#include "components/infobars/content/content_infobar_manager.h"
++#include "components/infobars/core/confirm_infobar_delegate.h"
++#include "components/infobars/core/infobar.h"
++#include "components/infobars/core/infobar_delegate.h"
++#include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
++#include "components/update_client/crx_update_item.h"
++#include "content/public/browser/helm_eme_hook.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/reload_type.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/web_contents.h"
++
++namespace helm {
++
++namespace {
++
++constexpr char kWidevineId[] = "oimompecagnajdejgnnjijobebaeigek";
++constexpr char kEnabledPref[] = "helm.widevine.enabled";
++constexpr char kDeclinedPref[] = "helium.helm.widevine_declined";
++constexpr auto kOffer =
++    infobars::InfoBarDelegate::HELM_WIDEVINE_OFFER_INFOBAR_DELEGATE;
++
++std::string SiteOf(content::WebContents* contents) {
++  std::string host =
++      base::ToLowerASCII(contents->GetLastCommittedURL().host());
++  if (base::StartsWith(host, "www.")) {
++    host = host.substr(4);
++  }
++  return host;
++}
++
++// Sites that ask about protected media on every visit without playing any.
++bool OnlyProbes(const std::string& host) {
++  for (const char* site : {"youtube.com", "google.com"}) {
++    if (host == site || base::EndsWith(host, std::string(".") + site)) {
++      return true;
++    }
++  }
++  return false;
++}
++
++// Reloads a tab once Widevine has been installed, then deletes itself (or
++// after two minutes, if it never arrives).
++class ReloadWhenReady
++    : public component_updater::ComponentUpdateService::Observer {
++ public:
++  explicit ReloadWhenReady(content::WebContents* contents)
++      : tab_(contents->GetWeakPtr()) {
++    if (component_updater::ComponentUpdateService* cus =
++            g_browser_process->component_updater()) {
++      observation_.Observe(cus);
++    }
++    timeout_.Start(FROM_HERE, base::Minutes(2),
++                   base::BindOnce(&ReloadWhenReady::Finish,
++                                  base::Unretained(this), /*reload=*/false));
++  }
++
++  // update_client::UpdateClient::Observer:
++  void OnEvent(const update_client::CrxUpdateItem& item) override {
++    if (item.id != kWidevineId ||
++        (item.state != update_client::ComponentState::kUpdated &&
++         item.state != update_client::ComponentState::kUpToDate)) {
++      return;
++    }
++    observation_.Reset();
++    timeout_.Stop();
++    // The CDM registers with the browser a moment after the install.
++    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
++        FROM_HERE,
++        base::BindOnce(&ReloadWhenReady::Finish, base::Unretained(this),
++                       /*reload=*/true),
++        base::Seconds(1));
++  }
++
++ private:
++  void Finish(bool reload) {
++    if (reload && tab_) {
++      tab_->GetController().Reload(content::ReloadType::NORMAL,
++                                   /*check_for_repost=*/true);
++    }
++    delete this;
++  }
++
++  base::WeakPtr<content::WebContents> tab_;
++  base::OneShotTimer timeout_;
++  base::ScopedObservation<component_updater::ComponentUpdateService,
++                          component_updater::ComponentUpdateService::Observer>
++      observation_{this};
++};
++
++void OnInstall(content::WebContents* contents) {
++  if (!contents) {
++    return;
++  }
++  new ReloadWhenReady(contents);  // Deletes itself.
++  g_browser_process->local_state()->SetBoolean(kEnabledPref, true);
++}
++
++void OnNotNow(content::WebContents* contents) {
++  if (!contents) {
++    return;
++  }
++  const std::string site = SiteOf(contents);
++  if (site.empty()) {
++    return;
++  }
++  ScopedDictPrefUpdate update(
++      Profile::FromBrowserContext(contents->GetBrowserContext())->GetPrefs(),
++      kDeclinedPref);
++  update->Set(site, true);
++}
++
++// The bar itself: Install or Not now.
++class WidevineOfferDelegate : public ConfirmInfoBarDelegate {
++ public:
++  explicit WidevineOfferDelegate(std::string site) : site_(std::move(site)) {}
++
++  // ConfirmInfoBarDelegate:
++  infobars::InfoBarDelegate::InfoBarIdentifier GetIdentifier() const override {
++    return kOffer;
++  }
++  std::u16string GetMessageText() const override {
++    return base::UTF8ToUTF16(
++        site_ +
++        " wants to play protected audio or video. Install Google Widevine "
++        "to play it? It comes from Google's servers, and Helm can't inspect "
++        "it.");
++  }
++  int GetButtons() const override { return BUTTON_OK | BUTTON_CANCEL; }
++  std::u16string GetButtonLabel(InfoBarButton button) const override {
++    return button == BUTTON_OK ? u"Install" : u"Not now";
++  }
++  bool Accept() override {
++    OnInstall(infobars::ContentInfoBarManager::WebContentsFromInfoBar(
++        infobar()));
++    return true;
++  }
++  bool Cancel() override {
++    OnNotNow(infobars::ContentInfoBarManager::WebContentsFromInfoBar(
++        infobar()));
++    return true;
++  }
++
++ private:
++  const std::string site_;
++};
++
++void MaybeOffer(content::RenderFrameHost* frame) {
++  PrefService* local_state = g_browser_process->local_state();
++  if (!frame || !local_state || !local_state->FindPreference(kEnabledPref) ||
++      local_state->GetBoolean(kEnabledPref)) {
++    return;
++  }
++  content::WebContents* contents =
++      content::WebContents::FromRenderFrameHost(frame);
++  infobars::ContentInfoBarManager* bars =
++      contents ? infobars::ContentInfoBarManager::FromWebContents(contents)
++               : nullptr;
++  if (!bars) {
++    return;
++  }
++  for (infobars::InfoBar* bar : bars->infobars()) {
++    if (bar->delegate()->GetIdentifier() == kOffer) {
++      return;  // Already offered in this tab.
++    }
++  }
++  const GURL& url = contents->GetLastCommittedURL();
++  const std::string site = SiteOf(contents);
++  Profile* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
++  if (!url.SchemeIsHTTPOrHTTPS() || site.empty() || OnlyProbes(site) ||
++      PlaysInWebKitPlayer(url) || !profile || profile->IsOffTheRecord() ||
++      !profile->GetPrefs()->FindPreference(kDeclinedPref) ||
++      profile->GetPrefs()->GetDict(kDeclinedPref).FindBool(site)) {
++    return;
++  }
++  bars->AddInfoBar(
++      CreateConfirmInfoBar(std::make_unique<WidevineOfferDelegate>(site)));
++}
++
++}  // namespace
++
++void StartWidevineOffer() {
++  static bool started = false;
++  if (started) {
++    return;
++  }
++  started = true;
++  content::SetHelmEmeRequestCallback(base::BindRepeating(&MaybeOffer));
++}
++
++}  // namespace helm
+--- a/chrome/browser/ui/browser.cc
++++ b/chrome/browser/ui/browser.cc
+@@ -92,6 +92,7 @@
+ #include "chrome/browser/ui/helm/helm_appearance_presets.h"
+ #include "chrome/browser/ui/helm/helm_ai_mode.h"
+ #include "chrome/browser/ui/helm/helm_spaces.h"
++#include "chrome/browser/ui/helm/helm_widevine_offer.h"
+ #include "chrome/browser/ui/helm/helm_tab_archiver.h"
+ #include "chrome/browser/ui/location_bar/location_bar.h"
+ #include "chrome/browser/ui/page_action/page_action_icon_type.h"
+@@ -344,6 +345,7 @@
+     helm::EnsureSpaces(profile_);
+     helm::WatchSpaces(tab_strip_model_.get(), profile_);
+     helm::EnsureAiMode(profile_);
++    helm::StartWidevineOffer();
+   }
+ 
+   if (profile_->IsGuestSession()) {

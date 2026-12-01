@@ -53,6 +53,8 @@ const ICON = {
 // Helm's and Chromium's actions. `when` hides an action that doesn't apply.
 const ACTIONS = [
   { id: 'screenshot', title: 'Screenshot full page', words: 'capture image save copy png', icon: 'camera', stay: true },
+  // Apple's player: a WebKit window for video that needs FairPlay (Netflix opens there by itself).
+  { id: 'player:webkit', title: "Open in Apple's player", words: 'netflix drm fairplay webkit safari video protected stream watch', icon: 'window', when: s => !!s.site },
   { id: 'hide', title: 'Hide an item on this page', words: 'block element remove clean distraction picker', icon: 'hide', when: s => s.ublock, sub: 'Stays hidden' },
   { id: 'zap', title: 'Remove an item until reload', words: 'zap element delete', icon: 'zap', when: s => s.ublock },
   { id: 'agent', title: 'Agent panel', words: 'ai claude assistant side panel', icon: 'agent', keys: ['⌘', 'J'] },

@@ -1,0 +1,71 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -216,6 +216,19 @@
+   // stock order; unknown ids are ignored and missing ones follow in stock
+   // order. Hiding stays on Helium's show_* prefs.
+   registry->RegisterListPref("helium.helm.look.toolbar_order");
++  // UI council track 7 (C2, C7, C8): bars anyone can arrange.
++  // bars: bar ("top", "sidebar_row", "sidebar_bottom", "address") to a list
++  // of item ids (toolbar_order's, plus "ext:<extension id>", "flex" and
++  // "divider"); a bar that's missing uses its default, and toolbar_order
++  // stays the "top" source until the editor moves it.
++  registry->RegisterDictionaryPref("helium.helm.look.bars");
++  // bar_labels: item id to "icon" or "icon_name"; a missing id follows
++  // button_labels.
++  registry->RegisterDictionaryPref("helium.helm.look.bar_labels");
++  // sidebar_sections: "new_tab", "favourites", "today", "folders" and
++  // "bottom_bar" in order; a "-" prefix hides one (Today shows while it
++  // holds tabs).
++  registry->RegisterListPref("helium.helm.look.sidebar_sections");
+   // UI council track 4 (helm/design/council.nosync/track4-consensus.md).
+   // Style: 0 Helm, 1 Apple native. Make Helm yours sets the prefs a style
+   // covers in one step; each stays editable, and the page says "(modified)"
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -315,11 +315,13 @@
+   }
+   for (const char* key :
+        {"helium.helm.look.custom_colors", "helium.helm.site_filters",
+-        "helium.helm.ntp.settings", "helium.helm.spaces.pins"}) {
++        "helium.helm.ntp.settings", "helium.helm.spaces.pins",
++        "helium.helm.look.bars", "helium.helm.look.bar_labels"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kDictionary;
+   }
+   for (const char* key :
+-       {"helium.helm.menus.tab_hidden", "helium.helm.menus.page_hidden"}) {
++       {"helium.helm.menus.tab_hidden", "helium.helm.menus.page_hidden",
++        "helium.helm.look.sidebar_sections"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kList;
+   }
+   for (const char* key : {"helium.helm.bookmarks.bar_folder",
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -63,7 +63,7 @@
+ // (chrome/browser/ui/helm/helm_commands.cc) allows the same prefs when the
+ // browser applies a preset itself.
+ export type PresetGroup =
+-    'layout'|'newtab'|'tabs'|'toolbar'|'keyboard'|'look'|'motion';
++    'layout'|'newtab'|'tabs'|'toolbar'|'bars'|'keyboard'|'look'|'motion';
+ export type PresetValues = Record<string, unknown>;
+ 
+ export interface Preset {
+@@ -87,6 +87,8 @@
+   {id: 'newtab', label: 'New tabs and startup'},
+   {id: 'tabs', label: 'Tabs'},
+   {id: 'toolbar', label: 'Address field and toolbar'},
++  // UI council track 7, C8: where every bar's items sit.
++  {id: 'bars', label: 'Bars'},
+   {id: 'keyboard', label: 'Keyboard and menus'},
+   {id: 'look', label: 'Look'},
+   {id: 'motion', label: 'Motion'},
+@@ -156,6 +158,10 @@
+     'helium.browser.show_progress_bar', 'helium.browser.show_zoom_indicator',
+     'bookmark_bar.visibility_state', 'bookmark_bar.show_tab_groups',
+     'helium.helm.bookmarks.icons_only', 'helium.helm.features.command_bar',
++  ],
++  bars: [
++    'helium.helm.look.bars', 'helium.helm.look.bar_labels',
++    'helium.helm.look.sidebar_sections',
+   ],
+   keyboard: [
+     'helium.browser.custom_accelerators', 'helium.helm.look.mac_menus',
