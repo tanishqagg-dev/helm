@@ -1,0 +1,27 @@
+--- a/chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
++++ b/chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
+@@ -549,6 +549,12 @@
+       leading ? adjacent_tab : delegate_.get();
+   const TabStyleViewDelegate* const right_tab =
+       leading ? delegate_.get() : adjacent_tab;
++
++  // Helm: no hairlines between pinned favourites; they read as one row of
++  // icons, as in the sidebar's favourites (verification round, F4).
++  if (left_tab && right_tab && left_tab->IsPinned() && right_tab->IsPinned()) {
++    return 0.0f;
++  }
+ 
+   // Separator should never be shown between split tabs.
+   if (right_tab && right_tab->IsSplit() && left_tab && left_tab->IsSplit() &&
+--- a/chrome/browser/ui/views/tabs/common/tab_group_header_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_group_header_view.h
+@@ -167,6 +167,9 @@
+   const raw_ptr<views::ImageView> attention_indicator_ = nullptr;
+   const raw_ptr<views::LabelButton> editor_bubble_button_ = nullptr;
+   const raw_ptr<views::ImageView> collapse_icon_ = nullptr;
++  // Helm: the folder's open or closed chevron at the trailing edge (sidebar
++  // folders only; verification round, F1).
++  raw_ptr<views::ImageView> helm_chevron_ = nullptr;
+ 
+   std::unique_ptr<ExpandOnHoverLock> expand_on_hover_lock_;
+   std::unique_ptr<TabHoverCardController::ScopedHideHoverCardLock>

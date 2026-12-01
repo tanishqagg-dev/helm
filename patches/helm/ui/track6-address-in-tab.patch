@@ -121,3 +121,19 @@
  }
  
  void Tab::SetGroup(std::optional<tab_groups::TabGroupId> group) {
+@@ -1597,7 +1610,14 @@
+ 
+   tabs::TabData old(std::move(data_));
+   data_ = tab_data;
+-  icon_->SetData(data_);
++  // Helm: pinned favourites keep their full colour while unloaded (Memory
++  // Saver, or restored and not loaded yet), as in the sidebar (UI council
++  // round 1: faded icons read as disabled; verification round, F4).
++  tabs::TabData icon_data = data_;
++  if (icon_data.pinned) {
++    icon_data.should_dim_favicon = false;
++  }
++  icon_->SetData(icon_data);
+   icon_->SetCanPaintToLayer(controller_->CanPaintThrobberToLayer());
+   UpdateTabIconAttention();
+   if (tabs::ShouldUpdateAccessibleName(old, data_)) {

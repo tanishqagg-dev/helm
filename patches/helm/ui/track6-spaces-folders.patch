@@ -832,7 +832,7 @@
      height += bounds.height() + kTabVerticalPadding;
      width = std::max(width, bounds.width() + bounds.x());
    }
-@@ -145,12 +213,36 @@
+@@ -145,18 +213,48 @@
    if (!children.empty()) {
      group_line_bounds.set_height(height - group_line_bounds.y());
    }
@@ -871,9 +871,29 @@
  
    // Add extra padding below the group if not collapsed.
    const bool is_group_collapsed = TabGroupView().IsCollapsed();
+   if (!is_group_collapsed) {
+     height += kTabVerticalPadding;
+   }
++  // Helm: an open folder ends with a small gap, so the next loose tab reads
++  // as outside it (verification round, F1: all three members).
++  constexpr int kHelmFolderEndGap = 8;
++  if (helm_folder_rows && !children.empty()) {
++    height += kHelmFolderEndGap;
++  }
+ 
+   // If the group is focused and we are handling a drag, we need to account for
+   // the dragged views' bottom bound.
 --- a/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
-@@ -205,8 +205,14 @@
+@@ -37,6 +37,7 @@
+ #include "ui/base/ui_base_features.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/gfx/color_utils.h"
++#include "ui/gfx/font.h"
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/animation/ink_drop.h"
+ #include "ui/views/background.h"
+@@ -205,14 +206,32 @@
    // Let the collapse icon grow to fill the remaining available space while
    // keeping the icon trailing aligned.
    if (collapse_icon_) {
@@ -889,7 +909,25 @@
      collapse_icon_->SetProperty(
          views::kFlexBehaviorKey,
          views::FlexSpecification(views::MinimumFlexSizeRule::kPreferred,
-@@ -560,7 +566,13 @@
+                                  views::MaximumFlexSizeRule::kPreferred));
+     collapse_icon_->SetVisible(!delegate_->IsGroupFocused());
+   }
++  // Helm: a chevron at the trailing edge says whether a sidebar folder is
++  // open, alongside the open and closed folder icons (verification round,
++  // F1: the disclosure state has to be visible).
++  helm_chevron_ = AddChildView(std::make_unique<views::ImageView>());
++  helm_chevron_->SetProperty(
++      views::kFlexBehaviorKey,
++      views::FlexSpecification(views::MinimumFlexSizeRule::kPreferred,
++                               views::MaximumFlexSizeRule::kPreferred));
++  helm_chevron_->SetProperty(views::kMarginsKey,
++                             gfx::Insets::TLBR(0, 4, 0, 4));
++  helm_chevron_->SetCanProcessEventsWithinSubtree(false);
++  helm_chevron_->SetVisible(false);
+ 
+   sync_icon_->SetProperty(views::kMarginsKey,
+                           gfx::Insets::TLBR(0, 0, 0, kSyncIconLabelPadding));
+@@ -560,7 +579,13 @@
    if (delegate_->IsValid() && delegate_->GetTabGroup().is_ephemeral()) {
      OnTabCountChanged();
    } else {
@@ -904,7 +942,7 @@
    }
  
    SetInteriorMargin(GetHeaderInsets());
-@@ -655,20 +667,20 @@
+@@ -655,21 +680,34 @@
    }
    SkColor background_color = GetBackgroundColor();
    SkColor foreground_color = GetForegroundColor();
@@ -934,10 +972,24 @@
 +        frame_active ? kColorTabForegroundInactiveFrameActive
 +                     : kColorTabForegroundInactiveFrameInactive);
 +    group_header_label_->SetSubpixelRenderingEnabled(false);
++    // Semibold, so the next folder's name reads as a new group (F1).
++    group_header_label_->SetFontList(
++        group_header_label_->font_list().DeriveWithWeight(
++            gfx::Font::Weight::SEMIBOLD));
    }
++  if (helm_chevron_) {
++    helm_chevron_->SetVisible(helm_folder && !delegate_->IsGroupFocused());
++    if (helm_folder) {
++      helm_chevron_->SetImage(ui::ImageModel::FromVectorIcon(
++          tab_group_visual_data_.is_collapsed() ? kKeyboardArrowRightIcon
++                                                : kKeyboardArrowDownIcon,
++          SkColorSetA(foreground_color, 0x99), kIconSize));
++    }
++  }
  
    // Update label.
-@@ -699,10 +711,17 @@
+   group_header_label_->SetEnabledColor(foreground_color);
+@@ -699,10 +737,17 @@
    }
  
    // Update collapse icon.
@@ -985,7 +1037,7 @@
 +#endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_HELM_TAB_OVERVIEW_H_
 --- /dev/null
 +++ b/chrome/browser/ui/views/tabs/vertical/helm_tab_overview.cc
-@@ -0,0 +1,408 @@
+@@ -0,0 +1,440 @@
 +// Copyright 2026 The Helm Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -995,6 +1047,7 @@
 +#include <algorithm>
 +#include <map>
 +#include <memory>
++#include <string_view>
 +#include <utility>
 +#include <vector>
 +
@@ -1038,6 +1091,7 @@
 +#include "ui/views/widget/widget.h"
 +#include "ui/views/widget/widget_delegate.h"
 +#include "ui/views/widget/widget_observer.h"
++#include "url/gurl.h"
 +
 +namespace {
 +
@@ -1074,6 +1128,20 @@
 +    if (helper) {
 +      favicon_ = helper->GetFavicon();
 +    }
++    // Shown under the favicon when there's no page thumbnail, so two cards
++    // for the same site can be told apart (verification round, F2).
++    const GURL url = contents->GetLastCommittedURL().is_valid()
++                         ? contents->GetLastCommittedURL()
++                         : contents->GetVisibleURL();
++    std::string_view host = url.host();
++    if (host.starts_with("www.")) {
++      host.remove_prefix(4);
++    }
++    std::string where(host);
++    if (url.path() != "/") {
++      where += url.path();
++    }
++    url_text_ = base::UTF8ToUTF16(where);
 +    SetTooltipText(title_);
 +    GetViewAccessibility().SetName(title_);
 +    if (ThumbnailTabHelper* thumbnails = ThumbnailTabHelper::From(tab)) {
@@ -1125,12 +1193,27 @@
 +                                std::max(1, thumbnail_.width())),
 +          true);
 +      canvas->Restore();
-+    } else if (!favicon_.IsEmpty()) {
-+      const gfx::ImageSkia icon = favicon_.Rasterize(colors);
-+      canvas->DrawImageInt(
-+          gfx::ImageSkiaOperations::CreateResizedImage(
-+              icon, skia::ImageOperations::RESIZE_BEST, gfx::Size(32, 32)),
-+          (width() - 32) / 2, (kThumbHeight - 32) / 2);
++    } else {
++      // No page capture yet: the favicon and, under it, the address.
++      const int icon_y =
++          (kThumbHeight - 32) / 2 - (url_text_.empty() ? 0 : 10);
++      if (!favicon_.IsEmpty()) {
++        const gfx::ImageSkia icon = favicon_.Rasterize(colors);
++        canvas->DrawImageInt(
++            gfx::ImageSkiaOperations::CreateResizedImage(
++                icon, skia::ImageOperations::RESIZE_BEST, gfx::Size(32, 32)),
++            (width() - 32) / 2, icon_y);
++      }
++      if (!url_text_.empty()) {
++        canvas->DrawStringRectWithFlags(
++            url_text_,
++            views::TypographyProvider::Get().GetFont(
++                views::style::CONTEXT_LABEL, views::style::STYLE_SECONDARY),
++            SkColorSetA(SK_ColorWHITE, 0x99),
++            gfx::Rect(10, icon_y + 40, width() - 20, 18),
++            gfx::Canvas::TEXT_ALIGN_CENTER |
++                gfx::Canvas::NO_SUBPIXEL_RENDERING);
++      }
 +    }
 +    // Selected: an accent ring; hovered: a lighter edge.
 +    const bool hovered = GetState() == STATE_HOVERED;
@@ -1161,6 +1244,7 @@
 +  }
 +
 +  std::u16string title_;
++  std::u16string url_text_;
 +  ui::ImageModel favicon_;
 +  gfx::ImageSkia thumbnail_;
 +  std::unique_ptr<ThumbnailImage::Subscription> subscription_;
