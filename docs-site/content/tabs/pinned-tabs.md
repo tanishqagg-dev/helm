@@ -19,6 +19,7 @@ source: chrome/browser/performance_manager/policies/discard_eligibility_policy.c
 source: patches/helm/ui/favourite-tiles.patch
 pref: helium.helm.tabs.peek_offsite | boolean | false | true opens links to other sites from a pinned tab in Preview Link
 source: patches/helm/tabs/peek-from-pins-and-spaces-switch.patch
+source: patches/helm/tabs/presets-turn-spaces-off.patch
 ---
 
 Pinned tabs sit ahead of your other tabs and keep a site you use all day in one place. In Helm, they show up in every window and stay pinned when you close them.
@@ -37,7 +38,7 @@ To unpin it, right-click it and click **Unpin**. You can also use **Tabs** > **P
 
 ## Good to know
 
-- With **Preview other sites from pinned tabs** on (**Sidebar & tabs** > **Tab behaviour**), a link from a pinned tab to another site opens in a preview window, so the pinned tab stays on its site. Links within the site stay in the tab. The **Arc** card turns this on. See [[preview-link]].
+- With **Preview other sites from pinned tabs** on (**Sidebar & tabs** > **Tab behaviour**), a link from a pinned tab to another site opens in a preview window, so the pinned tab stays on its site. Links within the site stay in the tab. The **Arc** card turns this on, and **Helm**, **Chrome** and **Safari** turn it off. See [[preview-link]].
 - In the vertical sidebar, pinned tabs sit at the top as filled tiles, like a favourites grid.
 - With the setting on, a pinned tab remembers the page you pinned. A link from it to another site opens in a new tab, so the pin stays put.
 - If you browse away inside the pinned site, right-click the tab and click **Return to Pinned URL**. Click **Use Current URL as Pinned URL** to make the page you're on the new pin.

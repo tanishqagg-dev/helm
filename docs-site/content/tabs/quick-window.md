@@ -12,6 +12,7 @@ pref: helium.helm.tabs.quick_window | boolean | false | true opens links from ot
 related: preview-link, presets, default-browser
 order: 12
 source: patches/helm/tabs/quick-window-space-pins-and-overview.patch
+source: patches/helm/tabs/presets-turn-spaces-off.patch
 ---
 
 With this on, a web link you click in another app, such as Mail or Slack, opens in a small window of its own instead of a new tab. Read it, close it, or move it into your main window.
@@ -30,4 +31,4 @@ Click **Open in Helm** in the quick window's toolbar, or choose **File** > **Ope
 - The quick window is 960 × 680, or your main window's size if that's smaller, centred over it. Its address shows but can't be edited.
 - If Helm has no window open, links open normally.
 - **Open in main window** is in **Keyboard & commands** > **Shortcuts**, with no key until you give it one.
-- The **Arc** card turns this on. See [[presets]].
+- The **Arc** card turns this on, and the **Helm**, **Chrome** and **Safari** cards turn it off. See [[presets]].

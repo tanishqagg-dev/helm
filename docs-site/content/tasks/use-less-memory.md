@@ -6,7 +6,7 @@ origin: helm
 status: shipped
 path: helm://settings/performance
 menu: Settings > Performance
-related: memory-saver, energy-saver, how-helm-stays-fast
+related: memory-saver, energy-saver, ai-mode, how-helm-stays-fast
 order: 7
 source: patches/helm/memory/memory-saver-default-1h.patch
 source: bench/RESULTS.md
@@ -25,3 +25,4 @@ Helm already puts background tabs to sleep after an hour. You can make it sleep 
 
 - With 30 tabs left alone for 70 minutes, Helm used 882 MB and Helium 3,600 MB. See [[how-helm-stays-fast]].
 - On battery, [[energy-saver]] also cuts background work.
+- Running a model on your Mac? Turn on [[ai-mode]] from the command bar (<kbd>⌘E</kbd>). Helm empties its caches until you turn it off.

@@ -59,6 +59,7 @@ The line under the field says which one is on, such as "Actions only · delete >
 | **Compact sidebar** or **Normal sidebar** | Only with vertical tabs. See [[compact-sidebar]]. |
 | **Make Helm yours** | Opens **Look** in Settings. See [[customize-helm]]. |
 | **App icon:** name | Switches the app icon. See [[app-icon]]. |
+| **Turn on AI mode: free memory for local models** | Makes room for a model running on your Mac. Shows as **Turn off AI mode** while it's on. See [[ai-mode]]. |
 
 ### Every other command
 

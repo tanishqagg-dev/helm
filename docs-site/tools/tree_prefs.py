@@ -34,6 +34,9 @@ CONST_RE = re.compile(
     r'(?:inline\s+)?(?:constexpr|const)\s+char\s+(k\w+)\[\]\s*=\s*((?:"[^"]*"\s*)+);')
 ALLOW_RE = re.compile(
     r"\(\*s_allowlist\)\s*\[\s*([^\]]+?)\s*\]\s*=\s*settings_api::PrefType::k(\w+)")
+LOOP_RE = re.compile(
+    r"for\s*\(\s*const\s+char\s*\*\s*key\s*:\s*\{([^}]*)\}\s*\)\s*\{\s*"
+    r"\(\*s_allowlist\)\s*\[\s*key\s*\]\s*=\s*settings_api::PrefType::k(\w+)")
 TYPES = {
     "Boolean": "boolean", "Integer": "integer", "String": "string",
     "List": "list", "Dictionary": "dictionary", "Double": "double",
@@ -182,9 +185,15 @@ def scan():
     prefs_util = SRC / "chrome/browser/extensions/api/settings_private/prefs_util.cc"
     allow = {}
     if prefs_util.exists():
-        for expr, kind in ALLOW_RE.findall(strip_comments(prefs_util.read_text())):
+        util = strip_comments(prefs_util.read_text())
+        for expr, kind in ALLOW_RE.findall(util):
             for name in resolve(expr):
                 allow[name] = kind.lower()
+        # Loops: for (const char* key : {"a", kB}) { (*s_allowlist)[key] = ...; }
+        for keys, kind in LOOP_RE.findall(util):
+            for expr in re.findall(r'"[^"]*"|k\w+|::\w+(?:::\w+)*', keys):
+                for name in resolve(expr):
+                    allow[name] = kind.lower()
     for name, kind in allow.items():
         prefs.setdefault(name, {"registrations": []})["settings_private"] = kind
 

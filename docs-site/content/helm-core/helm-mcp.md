@@ -34,7 +34,7 @@ Helm's MCP server lets an AI agent on your Mac, such as Claude Code, Codex, Curs
 |---|---|
 | Pages | Read a page as an outline or Markdown, find elements, click, type, fill forms, upload files, take screenshots, save as PDF |
 | Tabs and windows | Open, close, switch, pin, mute, group and move tabs; open windows, including incognito |
-| Helm's settings | Read and change any pref that Settings can change, including Helm's own (`prefs`), switch layout, app icon and toolbar buttons (`helm_look`), list and set search engines (`search_engines`) |
+| Helm's settings | Read and change any pref that Settings can change, including Helm's own (`prefs`), switch layout, app icon and toolbar buttons (`helm_look`), list and set search engines (`search_engines`), turn [[ai-mode]] on and off before and after a local model runs (`ai_mode`) |
 | Site tools | Use tools that websites offer to agents. See [[webmcp]]. |
 | Your data | Search history, manage bookmarks and extensions, delete browsing data, manage downloads |
 | Testing | Watch and block network requests, throttle the connection, pretend to be a phone or another place |

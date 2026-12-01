@@ -16,6 +16,7 @@ source: patches/helm/tabs/spaces-model.patch
 source: patches/helm/ui/track6-spaces-folders.patch
 source: patches/helm/ntp/start-page-from-a-bookmarks-folder.patch
 source: patches/helm/tabs/quick-window-space-pins-and-overview.patch
+source: patches/helm/tabs/presets-turn-spaces-off.patch
 ---
 
 With Spaces on, each folder in the sidebar becomes a space with its own tabs, and one space shows at a time. Use one for work and one for home, and switch between them.
@@ -54,5 +55,6 @@ Right-click the tab and choose **Move to space**, then a space, or **New space**
 - A space opens at the tab you used last there.
 - **Clear** and **Archive unused tabs** only act on the space you're in, and leave its pinned pages alone.
 - Turning Spaces off keeps your folders as they are. Incognito windows never have spaces.
+- Spaces only works with tabs in the sidebar. Switching to any other layout turns it off, and each space stays a folder with its tabs. The **Helm**, **Chrome** and **Safari** cards in [[presets|Work like…]] turn it off too.
 - While Spaces is on, the folder commands become space commands: **New space**, **Next space**, **Previous space**, **Close space** and **New tab in this space**. The command bar (<kbd>⌘E</kbd>) lists each once, plus **Go to space** for each space in the window.
 - The folder keys follow: <kbd>⌘⌃X</kbd> and <kbd>⌘⌃Z</kbd> go to the next and previous space, and <kbd>⌘⌃P</kbd> makes a new space. Give any of them other keys in **Keyboard & commands** > **Shortcuts**.

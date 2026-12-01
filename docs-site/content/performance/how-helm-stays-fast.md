@@ -4,7 +4,7 @@ kind: reference
 synonyms: is helm fast, how fast is helm, is helm faster, helm speed, helm vs helium speed, faster than helium, benchmarks, benchmark results, speed test, speedometer, jetstream, performance numbers, why is helm fast, helm starts slowly, slow startup, startup time, launch time, gpu use, graphics work, new tab speed
 origin: helm
 status: shipped
-related: memory-saver, tabs-keep-reloading, new-tab-background, download-speed, block-ads, use-less-memory
+related: memory-saver, ai-mode, tabs-keep-reloading, new-tab-background, download-speed, block-ads, use-less-memory
 order: 0
 source: bench/RESULTS.md
 source: patches/helm/memory/memory-saver-default-1h.patch
@@ -13,6 +13,9 @@ source: patches/helm/ublock/bundle-annoyance-lists.patch
 source: patches/helm/ublock/defer-annoyance-lists.patch
 source: webui/pages/newtab.css
 source: webui/pages/glow.js
+source: patches/helm/memory/fewer-saved-frames.patch
+source: patches/helm/memory/ai-mode.patch
+source: patches/helm/memory/reopened-windows-load-few-tabs.patch
 ---
 
 Helm runs the same Chromium engine as Helium, so web pages and JavaScript run at the same speed in both. Where Helm measurably gets ahead is in two places. It puts tabs you aren't using to sleep sooner, and its new tab page opens sooner. Every number on this page comes from Helm's own tests against Helium.
@@ -40,6 +43,17 @@ Helm runs the same Chromium engine as Helium, so web pages and JavaScript run at
 | uBlock ready on a brand-new profile | 1.47 s | 1.25 s | Same |
 
 Page loads on 10 recorded sites, switching tabs, memory before tabs reach an hour, and power use with tabs open idle all came out level too. Helm is no slower than Helium there, and no faster.
+
+## Newer memory savings
+
+These landed after the tests above, so the numbers there don't include them yet.
+
+- Hidden tabs keep a saved picture of themselves for 30 seconds instead of 5 minutes, and only the 2 most recent tabs keep one instead of 10. Switching to a tab without one draws it fresh, which measured just as fast (59 to 62 ms).
+- When no Helm window has been on screen for 2 seconds, the graphics process empties its caches. That gave back about 50 MB on a development build. Showing a window again undoes it at once.
+- When Helm has been in the background for 10 seconds, it lets go of the <kbd>⌘E</kbd> and <kbd>⌘T</kbd> card it keeps ready, and loads it again when you come back.
+- A closed command bar or tab search frees its memory after 5 seconds instead of 30. Opening it again within 5 seconds is still instant.
+- Reopening a closed window loads only 2 or 3 of its background tabs, not up to 20. The rest load when you click them.
+- [[ai-mode]] empties every cache while a model runs on your Mac.
 
 ## The new tab glow, before and after
 

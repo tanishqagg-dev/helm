@@ -19,6 +19,7 @@ source: patches/helm/look/experience-preset-format.patch
 source: patches/helm/look/apple-native-presets-toolbar.patch
 source: patches/helm/tabs/peek-from-pins-and-spaces-switch.patch
 source: patches/helm/tabs/quick-window-space-pins-and-overview.patch
+source: patches/helm/tabs/presets-turn-spaces-off.patch
 ---
 
 **Work like…** makes Helm behave like the browser you're used to, in one step: Helm, Chrome, Arc, Safari, Focus or Apple native. Each card changes how tabs, new tabs, the toolbar and the keyboard work, and you see the result before you keep it.
@@ -47,6 +48,7 @@ Chrome and Safari also say what Helm doesn't match yet, such as Safari's exact c
 
 - **Arc** offers one more box, unticked: **Archive tabs you haven't used for 12 hours, counting from now**. It only applies when you click **Keep**, and the 12 hours start then. See [[archive-unused-tabs]].
 - If you've set your own shortcuts, **Keyboard and menus** starts unticked and says how many you have. Ticking it only replaces the commands the card sets.
+- **Helm**, **Chrome** and **Safari** turn off the Arc behaviours: spaces, the quick window, and previews from pinned tabs. So a card kept after **Arc** doesn't keep them.
 - Closing Settings, or quitting Helm, in the middle of a try also puts everything back.
 - **Keep** saves what the card replaced as a preset called **Before** and the card's name, so you can go back any time.
 - A card never changes your bookmarks, history, extensions, logins, site data, page filters, search engine, home page address, startup pages, light or dark mode, or app icon.

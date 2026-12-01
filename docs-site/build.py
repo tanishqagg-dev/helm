@@ -491,6 +491,28 @@ PATCH_TYPES = {"Boolean": "boolean", "Integer": "integer", "String": "string", "
                "Dictionary": "dictionary", "Double": "double", "Time": "time", "Int64": "int64"}
 
 
+def loop_allowlisted(text):
+    """Pref names a patch adds to prefs_util.cc's allowlist loops, the
+    `for (const char* key : {"a", "b"}) { (*s_allowlist)[key] = ... }` form.
+    Names on added lines count unless the same hunk only moves them."""
+    names = set()
+    in_file = False
+    for hunk in re.split(r"(?m)^(?=@@ |--- )", text):
+        if hunk.startswith("--- "):
+            in_file = "settings_private/prefs_util.cc" in hunk.split("\n", 1)[0]
+            continue
+        if not in_file or "(*s_allowlist)[key]" not in hunk:
+            continue
+        added, removed = set(), set()
+        for line in hunk.splitlines():
+            if line.startswith("+") and not line.startswith("+++"):
+                added |= set(re.findall(r'"([a-z_]+(?:\.[a-z0-9_]+)+)"', line))
+            elif line.startswith("-") and not line.startswith("---"):
+                removed |= set(re.findall(r'"([a-z_]+(?:\.[a-z0-9_]+)+)"', line))
+        names |= added - removed
+    return names
+
+
 def patch_prefs():
     """Prefs registered or allowlisted by patches in helm/patches/helm, read from
     their added lines. Constants resolve through the tree index."""
@@ -518,6 +540,7 @@ def patch_prefs():
                 m = re.search(r"(k\w+)$", expr)
                 if m and m.group(1) in by_const:
                     allowed.add(by_const[m.group(1)])
+        allowed |= loop_allowlisted(patch.read_text(errors="replace"))
     PATCH_CACHE = (registered, allowed)
     return PATCH_CACHE
 

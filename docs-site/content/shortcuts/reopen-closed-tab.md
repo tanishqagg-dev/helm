@@ -14,6 +14,7 @@ source: chrome/browser/sessions/tab_restore_service_factory.cc:67
 source: chrome/browser/ui/cocoa/history_menu_bridge.mm:64
 source: chrome/browser/ui/cocoa/history_menu_bridge.mm:367
 source: chrome/browser/app_controller_mac.mm:1804
+source: patches/helm/memory/reopened-windows-load-few-tabs.patch
 ---
 
 Press ⌘⇧T to bring back the tab you closed last. Press it again to keep going back through what you closed.
@@ -34,5 +35,6 @@ Press ⌘⇧T to bring back the tab you closed last. Press it again to keep goin
 
 - <kbd>⌘⇧T</kbd> reopens whatever you closed most recently. If that was a whole window or a tab group, the whole window or group comes back.
 - It works even after you've closed every window.
+- A reopened window loads only 2 or 3 of its tabs in the background. The others show their title and icon, and load when you click them.
 - It doesn't work in Incognito windows. Helm keeps no list of closed Incognito tabs, so **Reopen Closed Tab** is greyed out there.
-- To use different keys, change **Reopen closed tab** in [[change-keyboard-shortcuts|Settings > System > Keyboard shortcuts]].
+- To use different keys, change **Reopen closed tab** in [[change-keyboard-shortcuts|Settings > Keyboard & commands > Shortcuts]].

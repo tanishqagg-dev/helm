@@ -48,6 +48,7 @@ Helm is Chromium with Helium's changes on top, plus Helm's own. This page lists 
 | Big downloads use 6 connections at once. Chrome uses 3, and leaves it off on the Mac. | [[download-speed]] |
 | Background tabs sleep after 1 hour. Chrome waits 4. | [[memory-saver]] |
 | New tabs appear about 29% sooner than in Helium. | [[how-helm-stays-fast]] |
+| AI mode empties Helm's caches while a model runs on your Mac. | [[ai-mode]] |
 
 ## Privacy and blocking
 

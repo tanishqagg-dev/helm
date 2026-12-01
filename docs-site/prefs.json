@@ -132,7 +132,7 @@
    "title": "Address field: site or full address",
    "settings_path": "helm://settings/toolbarAndAddress",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.address_in_tab",
@@ -144,7 +144,7 @@
    "title": "Address field in the active tab",
    "settings_path": "helm://settings/toolbarAndAddress",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.address_ring",
@@ -204,7 +204,19 @@
    "title": "Which tab opens after you close one",
    "settings_path": "helm://settings/sidebarAndTabs",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.ai_mode",
+   "type": "boolean",
+   "default": "false",
+   "values": "true while AI mode is on. Helm sets it back to false at every launch",
+   "scope": "profile",
+   "page": "pages/ai-mode.html",
+   "title": "AI mode",
+   "settings_path": null,
+   "status": "shipped",
+   "agents_can_set": true
   },
   {
    "name": "https_first_balanced_mode_enabled",
@@ -252,7 +264,7 @@
    "title": "Apple native look",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.tabs.auto_archive_hours",
@@ -264,7 +276,7 @@
    "title": "Archive unused tabs",
    "settings_path": "helm://settings/sidebarAndTabs",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "download.prompt_for_download",
@@ -348,7 +360,7 @@
    "title": "Bookmarks bar",
    "settings_path": "helm://settings/toolbarAndAddress",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.layout",
@@ -372,7 +384,7 @@
    "title": "Toolbar button labels",
    "settings_path": "helm://settings/toolbarAndAddress",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.custom_accelerators",
@@ -540,7 +552,7 @@
    "title": "Colour from the page",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "browser.theme.color_variant2",
@@ -612,7 +624,7 @@
    "title": "Controls and selection colour",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.settings.a11y.copy_page_url_shortcut",
@@ -636,7 +648,7 @@
    "title": "Corners",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helm.ui.corner_style",
@@ -696,7 +708,7 @@
    "title": "Custom colours",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.default_browser_infobar_rejected",
@@ -852,7 +864,7 @@
    "title": "Effects",
    "settings_path": "helm://settings/motion",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "performance_tuning.battery_saver_mode.state",
@@ -1056,7 +1068,7 @@
    "title": "Sidebar in full screen",
    "settings_path": "helm://settings/sidebarAndTabs",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.global_privacy_control",
@@ -1224,7 +1236,7 @@
    "title": "Icons",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.contrast",
@@ -1320,7 +1332,7 @@
    "title": "Mac menu wording",
    "settings_path": "helm://settings/keyboard",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "performance_tuning.high_efficiency_mode.state",
@@ -1368,7 +1380,7 @@
    "title": "Motion character",
    "settings_path": "helm://settings/motion",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.ntp_glow",
@@ -1392,7 +1404,7 @@
    "title": "New tab page",
    "settings_path": "helm://newtab",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.tabs.new_tab_position",
@@ -1404,7 +1416,7 @@
    "title": "Where new tabs open",
    "settings_path": "helm://settings/sidebarAndTabs",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.new_tab_next_to_active",
@@ -1512,7 +1524,7 @@
    "title": "Page filters",
    "settings_path": "helm://settings/websiteContent",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.show_zoom_indicator",
@@ -1596,7 +1608,7 @@
    "title": "Pinned tabs",
    "settings_path": "helm://settings/sidebarAndTabs",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "net.network_prediction_options",
@@ -1632,7 +1644,7 @@
    "title": "Work like\u2026 (presets)",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.preset_light",
@@ -1644,7 +1656,7 @@
    "title": "Work like\u2026 (presets)",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.preset_dark",
@@ -1656,7 +1668,7 @@
    "title": "Work like\u2026 (presets)",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.preset_commands",
@@ -1716,7 +1728,7 @@
    "title": "Quick window for links from other apps",
    "settings_path": "helm://settings/sidebarAndTabs",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.menus.tab_hidden",
@@ -1728,7 +1740,7 @@
    "title": "Trim the right-click menus",
    "settings_path": "helm://settings/keyboard",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.menus.page_hidden",
@@ -1740,7 +1752,7 @@
    "title": "Trim the right-click menus",
    "settings_path": "helm://settings/keyboard",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.corner_radius",
@@ -1752,7 +1764,7 @@
    "title": "Rounder corners",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helm.ui.corner_style",
@@ -1848,7 +1860,7 @@
    "title": "Share a page",
    "settings_path": null,
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.shift_right_click_context_menu",
@@ -1908,7 +1920,7 @@
    "title": "Sidebar width and tab width",
    "settings_path": "helm://settings/sidebarAndTabs",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.tab_max_width",
@@ -1920,7 +1932,7 @@
    "title": "Sidebar width and tab width",
    "settings_path": "helm://settings/sidebarAndTabs",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.collapse_style",
@@ -1932,7 +1944,7 @@
    "title": "Sidebar collapse animation",
    "settings_path": "helm://settings/motion",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.material",
@@ -1944,7 +1956,7 @@
    "title": "Sidebar material",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.glass_style",
@@ -1956,7 +1968,7 @@
    "title": "Sidebar material",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.glass_tint",
@@ -1968,7 +1980,7 @@
    "title": "Sidebar material",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.glass_tint_color",
@@ -1980,7 +1992,7 @@
    "title": "Sidebar material",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.glass_legibility",
@@ -1992,7 +2004,7 @@
    "title": "Sidebar material",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "profile.content_settings.enable_quiet_permission_ui.geolocation",
@@ -2052,7 +2064,7 @@
    "title": "Spaces",
    "settings_path": "helm://settings/sidebarAndTabs",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "browser.enable_spellchecking",
@@ -2112,7 +2124,7 @@
    "title": "Swipe a tab",
    "settings_path": "helm://settings/sidebarAndTabs",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.helm.look.density",
@@ -2184,7 +2196,7 @@
    "title": "Tab titles",
    "settings_path": "helm://settings/sidebarAndTabs",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "webkit.webprefs.tabs_to_links",
@@ -2208,7 +2220,7 @@
    "title": "Tabs along the bottom",
    "settings_path": "helm://settings/sidebarAndTabs",
    "status": "coming-soon",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "tab_scroll_buttons.pinned_to_tabstrip",
@@ -2340,7 +2352,7 @@
    "title": "Toolbar buttons",
    "settings_path": "helm://settings/toolbarAndAddress",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.browser.show_dynamic_new_tab_button",
@@ -2412,7 +2424,7 @@
    "title": "Size",
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
-   "agents_can_set": false
+   "agents_can_set": true
   },
   {
    "name": "helium.services.browser_updates",
