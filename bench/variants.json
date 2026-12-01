@@ -283,5 +283,19 @@
    "--disable-features=ProcessPerSiteForDSE"
   ],
   "note": "RAM flag run 4c: same-site sharing for every site, threshold 5, without MainFrameProcessReuseAllowDevToolsAttached (any DevTools host switches sharing off for the session)"
+ },
+ "helm-ram+plain": {
+  "browser": "helm-ram",
+  "settings_merge": {
+   "helium.helm.ntp.settings": {
+    "bg": "plain"
+   }
+  },
+  "note": "glowcost: new tab page with the glow off entirely (body[data-bg=plain], aurora at opacity 0, glow.js never draws)"
+ },
+ "helm-ram+rm": {
+  "browser": "helm-ram",
+  "reduced_motion": true,
+  "note": "glowcost: new tab page with prefers-reduced-motion emulated (no breathe loop, no intro; the glow still wakes on pointer moves)"
  }
 }

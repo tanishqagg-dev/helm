@@ -944,11 +944,13 @@ def browser_mem(b):
             "by_group_mb": by_group_mb(m["by_kind"]), "renderers": m["counts"].get("renderer", 0)}
 
 
-def apply_settings_prefs(b, prefs):
+def apply_settings_prefs(b, prefs, merge=None):
     """Set Helm prefs the way its own UI does (chrome.settingsPrivate on a chrome://settings
-    page), then read them back. Used for runtime switches such as AI mode."""
-    if not prefs:
+    page), then read them back. Used for runtime switches such as AI mode. `merge` holds
+    dict prefs whose given keys are merged into the pref's current value."""
+    if not prefs and not merge:
         return None
+    prefs = dict(prefs or {})
     tid = b.cdp.send("Target.createTarget", url="chrome://settings/", background=True)["targetId"]
     s_ = b.attach(tid)
     try:
@@ -959,6 +961,10 @@ def apply_settings_prefs(b, prefs):
             except (RuntimeError, TimeoutError):
                 pass
             time.sleep(0.1)
+        for name, part in (merge or {}).items():
+            cur = b.cdp.js(s_, f"chrome.settingsPrivate.getPref({json.dumps(name)}).then(p => p && p.value)",
+                           await_promise=True, timeout=10) or {}
+            prefs[name] = {**cur, **part}
         got = {}
         for name, value in prefs.items():
             ok = b.cdp.js(s_, f"chrome.settingsPrivate.setPref({json.dumps(name)}, {json.dumps(value)})",
@@ -1489,7 +1495,18 @@ def cmd_glowcost(args):
         profile = run_profile(vname, f"gc{i}")
         with launch(vname, profile, tag=f"gc{i}") as b:
             time.sleep(args.settle)
+            v = variant(vname)
+            applied = apply_settings_prefs(b, v.get("settings_prefs"), v.get("settings_merge"))
             s_ = b.attach(b.pages()[0]["targetId"])
+            if applied or v.get("reduced_motion"):
+                if v.get("reduced_motion"):   # this page only, before it loads again
+                    b.cdp.send("Emulation.setEmulatedMedia", session=s_,
+                               features=[{"name": "prefers-reduced-motion", "value": "reduce"}])
+                b.cdp.send("Page.reload", session=s_)
+                wait_ready(b, s_, 20)
+                time.sleep(args.settle)
+            page_state = b.cdp.js(s_, "({bg: document.body.dataset.bg || null, "
+                                      "reduced: matchMedia('(prefers-reduced-motion: reduce)').matches})")
             gl_q = "(() => { const c = document.querySelector('canvas'); return c ? {gl: c.dataset.gl ?? null, w: c.width, h: c.height} : null; })()"
             before = gpu_mb(b)
             gl_before = b.cdp.js(s_, gl_q)
@@ -1502,7 +1519,7 @@ def cmd_glowcost(args):
             gl_after = b.cdp.js(s_, gl_q)
             time.sleep(12)
             at15 = gpu_mb(b)
-            r = {"round": i, "gl_before": gl_before, "gl_after": gl_after,
+            r = {"round": i, "gl_before": gl_before, "gl_after": gl_after, "settings": applied, "page": page_state,
                  "host_before": h, "host_after": host(), **meta(vname, b)}
         cleanup_profile(profile)
         r["metrics"] = {"gpu_mb_before": before, "gpu_mb_3s_after_pointer": at3, "gpu_mb_15s_after_pointer": at15,
