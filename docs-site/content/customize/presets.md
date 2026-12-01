@@ -21,6 +21,7 @@ source: patches/helm/tabs/peek-from-pins-and-spaces-switch.patch
 source: patches/helm/tabs/quick-window-space-pins-and-overview.patch
 source: patches/helm/tabs/presets-turn-spaces-off.patch
 source: patches/helm/settings/one-control-per-setting.patch
+source: patches/helm/settings/bars-prefs.patch
 ---
 
 **Work like…** makes Helm behave like the browser you're used to, in one step: Helm, Chrome, Arc, Safari or Focus. Each card changes how tabs, new tabs, the toolbar and the keyboard work, and you see the result before you keep it. **Looks**, under it, holds **Apple native** and the looks you save.
@@ -29,7 +30,7 @@ source: patches/helm/settings/one-control-per-setting.patch
 
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Look** in the sidebar.
 2. Under **Work like…** or **Looks**, click a card. The window changes at once, and Helm lists what your hands will do differently.
-3. Tick or untick the groups to change. Only groups that would change show, each with a count: **Layout**, **New tabs and startup**, **Tabs**, **Address field and toolbar**, **Keyboard and menus**, **Look** and **Motion**.
+3. Tick or untick the groups to change. Only groups that would change show, each with a count: **Layout**, **New tabs and startup**, **Tabs**, **Address field and toolbar**, **Bars**, **Keyboard and menus**, **Look** and **Motion**.
 4. Click **Keep**. Helm says "Now working like" and the name, with **Undo** for 10 seconds. Or click **Revert**, or press <kbd>esc</kbd>, to put everything back.
 
 ## The cards

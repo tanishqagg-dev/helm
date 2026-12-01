@@ -9,6 +9,8 @@ order: 1
 source: README.md
 source: extension/helm-core/README.md
 source: patches/helm/media/play-protected-content.patch
+source: patches/helm/media/apples-player.patch
+source: patches/helm/media/widevine-offer.patch
 ---
 
 Common problems and what to do about each. If yours isn't here, search for the feature by name: most pages end with a **Good to know** list of quirks.
@@ -31,7 +33,9 @@ Usually a blocker hid something the site needs.
 
 ## Netflix, Disney+ or Spotify won't play
 
-These services protect their streams with Widevine, which Helm doesn't come with. Turn on **Settings** > **Website content** > **Play protected content**, wait a few seconds, then reload. Disney+ plays and Spotify partly. Netflix still shows error M7121-1331, because it needs a signature Helm doesn't have yet. See [[site-protected-content]].
+Netflix opens in [[apples-player|Apple's player]], a separate window where it plays. If it shows error M7121-1331 in a Helm tab instead, turn on **Settings** > **Website content** > **Play Netflix in Apple's player**.
+
+Disney+ and Spotify need Widevine, which Helm doesn't come with. Click **Install** on the bar that offers it, or turn on **Settings** > **Website content** > **Play protected content**, then reload. Disney+ plays and Spotify partly. See [[site-protected-content]].
 
 ## A video pops out every time I switch tabs
 

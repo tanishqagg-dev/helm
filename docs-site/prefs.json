@@ -291,6 +291,30 @@
    "agents_can_set": true
   },
   {
+   "name": "helm.webkit_player.enabled",
+   "type": "boolean",
+   "default": "true",
+   "values": "true opens the listed sites in Apple's player",
+   "scope": "local",
+   "page": "pages/apples-player.html",
+   "title": "Apple's player (Netflix)",
+   "settings_path": "helm://settings/websiteContent",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helm.webkit_player.sites",
+   "type": "list",
+   "default": "[\"netflix.com\"]",
+   "values": "The sites that open in Apple's player",
+   "scope": "local",
+   "page": "pages/apples-player.html",
+   "title": "Apple's player (Netflix)",
+   "settings_path": "helm://settings/websiteContent",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "helium.helm.tabs.auto_archive_hours",
    "type": "integer",
    "default": "0",
@@ -2067,6 +2091,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.widevine_declined",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "Sites where you clicked Not now on the Widevine bar",
+   "scope": "profile",
+   "page": "pages/site-protected-content.html",
+   "title": "Protected content (DRM)",
+   "settings_path": "helm://settings/websiteContent",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "webkit.webprefs.encrypted_media_enabled",
    "type": "boolean",
    "default": "true",
@@ -2455,6 +2491,42 @@
    "type": "boolean",
    "default": "true",
    "values": "Menu",
+   "scope": "profile",
+   "page": "pages/toolbar-buttons.html",
+   "title": "Toolbar buttons",
+   "settings_path": "helm://settings/toolbarAndAddress",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.look.bars",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "Used by the coming toolbar editor: each bar's items in order",
+   "scope": "profile",
+   "page": "pages/toolbar-buttons.html",
+   "title": "Toolbar buttons",
+   "settings_path": "helm://settings/toolbarAndAddress",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.look.bar_labels",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "Used by the coming toolbar editor: icon, or icon and name, for each item",
+   "scope": "profile",
+   "page": "pages/toolbar-buttons.html",
+   "title": "Toolbar buttons",
+   "settings_path": "helm://settings/toolbarAndAddress",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.look.sidebar_sections",
+   "type": "list",
+   "default": "[]",
+   "values": "Used by the coming toolbar editor: the sidebar's sections in order",
    "scope": "profile",
    "page": "pages/toolbar-buttons.html",
    "title": "Toolbar buttons",

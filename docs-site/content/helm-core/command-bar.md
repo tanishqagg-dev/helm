@@ -18,6 +18,7 @@ source: patches/helm/keyboard/every-command-sets-import.patch
 source: patches/helm/search/site-search-aliases.patch
 source: patches/helm/command/sources-and-group-by-site.patch
 source: patches/helm/settings/layout-names-and-full-urls.patch
+source: patches/helm/media/apples-player.patch
 ---
 
 Press ⌘E in any Helm window to open the command bar near the top of the window. One box opens addresses, searches the web, finds your tabs and runs Helm's actions.
@@ -55,6 +56,7 @@ The line under the field says which one is on, such as "Actions only · delete >
 | **Hide an item on this page** | Opens uBlock Origin's picker. What you pick stays hidden. See [[hide-distractions]]. |
 | **Remove an item until reload** | Opens uBlock Origin's zapper. Removed items come back when you reload. |
 | **Agent panel** | Opens the [[agent-panel]] (<kbd>⌘J</kbd>). |
+| **Open in Apple's player** | Opens the page in a window built on Apple's WebKit, the engine Safari uses. See [[apples-player]]. |
 | **Group tabs by site** | Puts loose tabs into a folder per site. See [[group-tabs-by-site]]. |
 | **Toolbar in the sidebar** or **Toolbar above the page** | Moves the toolbar into the sidebar, or back above the page. Only with tabs in the sidebar. See [[compact-sidebar]]. |
 | **Make Helm yours** | Opens **Look** in Settings. See [[customize-helm]]. |

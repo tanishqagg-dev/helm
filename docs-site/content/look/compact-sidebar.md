@@ -20,9 +20,10 @@ source: patches/helm/command/card-flies-in-and-arc-order.patch
 source: patches/helm/look/council-look-prefs.patch
 source: patches/helm/omnibox/compact-pill-shows-site.patch
 source: webui/pages/command.js
+source: patches/helm/look/council-colour.patch
 ---
 
-The address bar and toolbar buttons sit at the top of the tab sidebar, so pages use the full height of the window. It's on by default and works with vertical tabs only.
+The address bar and toolbar buttons sit at the top of the tab sidebar, so pages use the full height of the window. It's on by default and works with tabs in the sidebar only.
 
 [[figure:layout-compact-sidebar]]
 
@@ -34,6 +35,7 @@ The address bar and toolbar buttons sit at the top of the tab sidebar, so pages 
 ## What changes
 
 - The top of the sidebar gets two rows. The first holds the toolbar buttons, after the window's close, minimise and zoom buttons when the sidebar is on the left. The second holds the address bar, as wide as the sidebar.
+- **Extensions** sits in the first row, before the menu, and its menu lists every extension. When the row gets too narrow, pinned extension icons give way first. Then **Back**, **Forward** and **Reload** move into a **»** button, whose menu runs them. The sidebar button, **Extensions** and the menu always stay.
 - The page starts at the top of the window, with the same small gap above it as beside it.
 - Address suggestions open at least 560 pixels wide, so they stay readable in a narrow sidebar.
 
