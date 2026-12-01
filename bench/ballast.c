@@ -3,7 +3,7 @@
 //   ballast <GiB> <passes> <seconds between passes>
 //
 // Allocates <GiB> of anonymous memory (like Metal/GPU buffers holding weights on
-// Apple silicon's unified memory), writes every 16 KB page once ("load"), then does
+// Apple silicon's unified memory), fills all of it with random data ("load"), then does
 // <passes> read passes over every byte of it (a token step streams all the weights, so
 // it's memory-bandwidth-bound). Pages macOS compressed or swapped out make a pass slow.
 // Prints one JSON object per line to stdout. Exits on SIGTERM/SIGINT, freeing it all.
@@ -47,7 +47,6 @@ int main(int argc, char** argv) {
   int passes = atoi(argv[2]);
   double gap = atof(argv[3]);
   size_t size = (size_t)(gib * 1073741824.0);
-  size_t page = (size_t)getpagesize();
   signal(SIGTERM, on_signal);
   signal(SIGINT, on_signal);
 
@@ -57,15 +56,15 @@ int main(int argc, char** argv) {
     perror("mmap");
     return 1;
   }
-  // "Load the model": write every page, with varying data so the compressor can't
-  // squash it to nothing (real weights barely compress).
+  // "Load the model": fill every byte with pseudo-random data. Real weights barely
+  // compress, and macOS compresses before it swaps: an earlier version wrote 8 bytes per
+  // 512 and left the rest zero, which compressed ~60:1, so 14 GiB took ~3 GiB of RAM and
+  // the 2026-12-02 headroom run never saw memory pressure.
   uint64_t x = 0x9E3779B97F4A7C15ull;
-  for (size_t off = 0; off < size && !stop; off += page) {
-    uint64_t* q = (uint64_t*)(p + off);
-    for (size_t i = 0; i < page / 8; i += 64) {  // every 512 bytes: defeats compression
-      x ^= x << 13; x ^= x >> 7; x ^= x << 17;
-      q[i] = x;
-    }
+  uint64_t* w = (uint64_t*)p;
+  for (size_t i = 0, words = size / 8; i < words && !stop; i++) {
+    x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+    w[i] = x;
   }
   report("load", now_ms() - t0, gib);
 
