@@ -121,6 +121,27 @@ The extra CPU is separate: it's the new tab page's GPU work (next section).
   below once out/Release has them.
 - **Signing:** needs an Apple Developer ID (the user's decision).
 
+### New tab after the blur removal (campaign `ntpfix`, out/Release rebuilt 2026-12-01 12:55)
+
+The animated `filter: blur()` on tiles and attachments is gone. The host was busier than in `final`
+(Helium's own numbers rose about 50%), so read the ratios:
+
+| metric (n = 4; startup n = 12) | Helium | Helm | Helm vs Helium |
+|---|---|---|---|
+| new tab → painted (FCP) | 138 ms | 99 ms | **−28%, better** |
+| new tab → load event | 106 ms | 57 ms | **−46%, better** |
+| GPU process per new tab | 51 ms | 306 ms | ×6 |
+| idle power, new tab page only | 0.7 mW | 0.6 mW | **−22%, better** |
+| memory, new tab page only | 322 MB | 399 MB | +24%, worse |
+| GPU process CPU, first 10 s after launch | 0.41 s | 1.93 s | ×4.7 |
+
+Isolation: with `prefers-reduced-motion: reduce` emulated before the navigation (the page turns its
+animations off), Helm's GPU per new tab drops from 888 to 66 ms and its renderer from 298 to 59 ms,
+level with Helium (39 to 56 ms GPU). So the remaining cost is the glow's intro and breathe transforms
+animating a layer with a static `blur(18px)` plus SVG `url(#glow-tint)` filter. An SVG filter isn't
+composited, so it's re-rendered every frame. Next fix (browser chat): blur and tint in the shader and
+poster, so the glow layer animates on the compositor.
+
 ### Against the brief: where 50% was and wasn't possible
 
 - **Reached: memory with tabs left open past an hour, −76% with 30 tabs.** That comes from Helm's own

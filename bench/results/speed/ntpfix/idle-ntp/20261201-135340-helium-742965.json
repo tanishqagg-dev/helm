@@ -1,0 +1,125 @@
+{
+ "round": 1,
+ "pages": [
+  [
+   "chrome://newtab/",
+   "New tab"
+  ]
+ ],
+ "idle": {
+  "seconds": 120,
+  "total": {
+   "cpu_ms": 258.79629166666666,
+   "interrupt_wakeups": 872,
+   "idle_wakeups": 21,
+   "energy_j": 0.083098174
+  },
+  "rate": {
+   "cpu_pct": 0.2156635763888889,
+   "wakeups_per_s": 7.441666666666666,
+   "power_mw": 0.6924847833333334
+  },
+  "by_kind": {
+   "browser": {
+    "cpu_ms": 111.38095833333325,
+    "interrupt_wakeups": 195,
+    "idle_wakeups": 4,
+    "energy_j": 0.03599619
+   },
+   "gpu": {
+    "cpu_ms": 15.671458333333373,
+    "interrupt_wakeups": 100,
+    "idle_wakeups": 4,
+    "energy_j": 0.004023814
+   },
+   "utility:NetworkService": {
+    "cpu_ms": 57.252625,
+    "interrupt_wakeups": 351,
+    "idle_wakeups": 2,
+    "energy_j": 0.01175212
+   },
+   "utility:StorageService": {
+    "cpu_ms": 4.534583333333336,
+    "interrupt_wakeups": 48,
+    "idle_wakeups": 4,
+    "energy_j": 0.000999756
+   },
+   "renderer": {
+    "cpu_ms": 35.58370833333331,
+    "interrupt_wakeups": 96,
+    "idle_wakeups": 6,
+    "energy_j": 0.010897180999999999
+   },
+   "extension": {
+    "cpu_ms": 34.37295833333337,
+    "interrupt_wakeups": 82,
+    "idle_wakeups": 1,
+    "energy_j": 0.019429113
+   }
+  }
+ },
+ "memory": {
+  "bytes": 337667600,
+  "by_kind": {
+   "browser": 83527312,
+   "gpu": 119489808,
+   "utility:NetworkService": 12846376,
+   "utility:StorageService": 6652984,
+   "renderer": 51088096,
+   "extension": 64063024
+  },
+  "counts": {
+   "browser": 1,
+   "gpu": 1,
+   "utility:NetworkService": 1,
+   "utility:StorageService": 1,
+   "renderer": 2,
+   "extension": 1
+  },
+  "pressure": 1,
+  "samples": [
+   337667600,
+   337667600,
+   337683984
+  ]
+ },
+ "host_before": {
+  "load": [
+   2.74,
+   4.04,
+   7.55
+  ],
+  "pressure": 1,
+  "t": 1796113264.203889,
+  "locked": false,
+  "display_asleep": false
+ },
+ "host_after": {
+  "load": [
+   3.31,
+   4.24,
+   7.09
+  ],
+  "pressure": 1,
+  "t": 1796113420.148729,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "variant": "helium",
+ "browser": "helium",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.4.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "metrics": {
+  "idle_cpu_pct": 0.2156635763888889,
+  "idle_wakeups_per_s": 7.441666666666666,
+  "idle_power_mw": 0.6924847833333334,
+  "memory_mb": 322.02491760253906,
+  "processes": 7
+ },
+ "tag": "ntpfix"
+}
