@@ -112,7 +112,8 @@ def generic_metrics(runs):
     out = []
     for k in keys:
         unit = "MB" if k.endswith("_mb") or "_mb_" in k else "ms" if k.endswith("_ms") or "_ms_" in k else ""
-        higher_better = any(w in k for w in ("preserved", "score", "headroom"))
+        higher_better = (any(w in k for w in ("preserved", "score", "headroom", "from_bfcache", "fits"))
+                         or k.endswith("_pass"))
         out.append((k, k.replace("_", " "), unit, not higher_better))
     return out
 
