@@ -340,15 +340,17 @@
      "helm_motion.h",
      "helm_widget_fly_in.cc",
      "helm_widget_fly_in.h",
-@@ -26,5 +28,18 @@
+@@ -26,5 +28,20 @@
      "//ui/gfx/animation",
    ]
  
 -  deps = [ "//ui/views" ]
 +  deps = [
++    "//content/public/browser",
 +    "//skia",
 +    "//ui/gfx",
 +    "//ui/views",
++    "//ui/views/controls/webview",
 +    "//url",
 +  ]
 +

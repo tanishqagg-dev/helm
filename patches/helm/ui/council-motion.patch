@@ -99,7 +99,61 @@
      target_ = value;
 --- a/chrome/browser/ui/views/animations/helm_widget_fly_in.cc
 +++ b/chrome/browser/ui/views/animations/helm_widget_fly_in.cc
-@@ -33,13 +33,13 @@
+@@ -5,14 +5,20 @@
+ 
+ #include <algorithm>
+ 
++#include "base/functional/bind.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/scoped_observation.h"
+ #include "base/task/sequenced_task_runner.h"
++#include "base/timer/timer.h"
+ #include "chrome/browser/ui/views/animations/helm_motion.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_contents_observer.h"
+ #include "ui/gfx/animation/animation.h"
+ #include "ui/gfx/animation/slide_animation.h"
+ #include "ui/gfx/animation/tween.h"
+ #include "ui/views/animation/animation_delegate_views.h"
++#include "ui/views/controls/webview/webview.h"
++#include "ui/views/view_utils.h"
+ #include "ui/views/widget/widget.h"
+ #include "ui/views/widget/widget_observer.h"
+ 
+@@ -23,28 +29,63 @@
+ constexpr base::TimeDelta kFade = base::Milliseconds(150);
+ // The window reaches full opacity over the first 40% of the flight.
+ constexpr double kFadePortion = 0.4;
++// A card whose page hasn't painted yet waits, invisible, for its first paint
++// before it flies, so an empty frame never flies in and fills afterwards (the
++// owner saw a flash). It never waits longer than this.
++constexpr base::TimeDelta kMaxWaitForPaint = base::Milliseconds(250);
+ 
++// The web page a widget shows, if any (the new tab and command card is a
++// WebUI). Never creates one.
++content::WebContents* FindWebContents(views::View* view) {
++  if (auto* web_view = views::AsViewClass<views::WebView>(view)) {
++    return web_view->web_contents();
++  }
++  for (views::View* child : view->children()) {
++    if (content::WebContents* contents = FindWebContents(child)) {
++      return contents;
++    }
++  }
++  return nullptr;
++}
++
+ // Owns itself; deleted (asynchronously) when the flight ends or the widget
+ // goes away.
+ class FlyIn : public views::AnimationDelegateViews,
+-              public views::WidgetObserver {
++              public views::WidgetObserver,
++              public content::WebContentsObserver {
+  public:
+-  FlyIn(views::Widget* widget, const gfx::Rect& from)
++  FlyIn(views::Widget* widget,
++        const gfx::Rect& from,
++        content::WebContents* contents)
        : views::AnimationDelegateViews(widget->GetContentsView()),
          widget_(widget),
          target_(widget->GetWindowBoundsInScreen()),
@@ -114,8 +168,28 @@
 +        rich_ ? base::Milliseconds(Character(kPop).settle_ms) : kFade);
      animation_.SetTweenType(gfx::Tween::LINEAR);
      Apply(0);
-     animation_.Show();
-@@ -70,8 +70,9 @@
+-    animation_.Show();
++    if (contents && !contents->CompletedFirstVisuallyNonEmptyPaint()) {
++      Observe(contents);
++      wait_timer_.Start(FROM_HERE, kMaxWaitForPaint,
++                        base::BindOnce(&FlyIn::StartFlight,
++                                       base::Unretained(this)));
++    } else {
++      StartFlight();
++    }
+   }
+ 
++  // content::WebContentsObserver:
++  void DidFirstVisuallyNonEmptyPaint() override { StartFlight(); }
++  void WebContentsDestroyed() override {
++    Observe(nullptr);
++    StartFlight();
++  }
++
+   // views::AnimationDelegateViews:
+   void AnimationProgressed(const gfx::Animation* animation) override {
+     Apply(animation_.GetCurrentValue());
+@@ -70,8 +111,9 @@
        widget_->SetOpacity(static_cast<float>(t));
        return;
      }
@@ -126,7 +200,41 @@
      widget_->SetBounds(gfx::Rect(
          gfx::Point(gfx::Tween::IntValueBetween(p, start_.x(), target_.x()),
                     gfx::Tween::IntValueBetween(p, start_.y(), target_.y())),
-@@ -102,7 +103,9 @@
+@@ -79,11 +121,23 @@
+     widget_->SetOpacity(static_cast<float>(std::min(1.0, t / kFadePortion)));
+   }
+ 
++  void StartFlight() {
++    if (started_ || finished_) {
++      return;
++    }
++    started_ = true;
++    wait_timer_.Stop();
++    Observe(nullptr);
++    animation_.Show();
++  }
++
+   void Finish() {
+     if (finished_) {
+       return;
+     }
+     finished_ = true;
++    wait_timer_.Stop();
++    Observe(nullptr);
+     animation_.Stop();
+     base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE,
+                                                                this);
+@@ -93,7 +147,9 @@
+   const gfx::Rect target_;
+   gfx::Point start_;
+   const bool rich_;
++  bool started_ = false;
+   bool finished_ = false;
++  base::OneShotTimer wait_timer_;
+   gfx::SlideAnimation animation_{this};
+   base::ScopedObservation<views::Widget, views::WidgetObserver> observation_{
+       this};
+@@ -102,10 +158,13 @@
  }  // namespace
  
  void FlyWidgetIn(views::Widget* widget, const gfx::Rect& from_screen_rect) {
@@ -136,7 +244,12 @@
 +      !ShouldMove() || !EffectOn(kEffectCardFlight)) {
      return;
    }
-   new FlyIn(widget, from_screen_rect);
+-  new FlyIn(widget, from_screen_rect);
++  new FlyIn(widget, from_screen_rect,
++            FindWebContents(widget->GetContentsView()));
+ }
+ 
+ }  // namespace helm_motion
 --- a/chrome/browser/ui/views/frame/helm_chrome_reveal.cc
 +++ b/chrome/browser/ui/views/frame/helm_chrome_reveal.cc
 @@ -95,8 +95,9 @@
