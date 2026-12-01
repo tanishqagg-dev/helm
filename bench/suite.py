@@ -21,6 +21,7 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import shutil
 import signal
 import subprocess
@@ -274,6 +275,7 @@ def memory_snapshot(b, samples=3, gap=2.0):
             kinds[k] = kinds.get(k, 0) + p["footprint"]
             counts[k] = counts.get(k, 0) + 1
         taken.append({"bytes": sum(p["footprint"] for p in procs), "by_kind": kinds,
+                      "resident_bytes": sum(p.get("resident", 0) for p in procs),
                       "counts": counts, "pressure": hb.host_snapshot()["pressure"]})
     taken.sort(key=lambda m: m["bytes"])
     mid = dict(taken[len(taken) // 2])
@@ -734,6 +736,18 @@ def cmd_longidle(args):
                 f"{m['late_memory_mb']:.0f} MB, states {[t.get('state') for t in (states or [])]}, load {h['load'][0]}")
 
 
+KIND_GROUPS = ("renderer", "gpu", "browser", "extension", "utility")
+
+
+def by_group_mb(by_kind):
+    """MB per process group (utility:* summed; anything else under 'other')."""
+    out = dict.fromkeys(KIND_GROUPS + ("other",), 0.0)
+    for k, v in by_kind.items():
+        g = k.split(":")[0]
+        out[g if g in out else "other"] += v / 2**20
+    return {k: round(v, 1) for k, v in out.items()}
+
+
 def detach_all(b, tabs):
     for _, session, _ in tabs:
         try:
@@ -749,6 +763,7 @@ def cmd_longmem(args):
     where Memory Saver's timer shows: Chromium/Helium discard after 4 h (Medium), Helm 1 h."""
     import contextlib
     urls = [s["url"] for s in SITES["sites"]][:args.tabs]
+    name = (args.name or "longmem") + str(args.tabs)
     for i in range(args.runs):
         h = gate(args)
         with WPR() as wpr, contextlib.ExitStack() as stack:
@@ -766,15 +781,25 @@ def cmd_longmem(args):
                 detach_all(r["b"], tabs)
                 r.update(info=info, t_last=time.monotonic(), samples=[])
             t_start = time.monotonic()
+            # Sample at fixed minutes (--at) or every --every minutes up to --minutes.
+            points = [0.0] + sorted(args.at) if args.at else None
+            k = 0
             while True:
                 minute = (time.monotonic() - t_start) / 60
                 for vname, r in runs.items():
                     mem = memory_snapshot(r["b"], samples=1)
                     r["samples"].append({"minute": round(minute, 2), "mb": mem["bytes"] / 2**20,
+                                         "by_group_mb": by_group_mb(mem["by_kind"]),
                                          "counts": mem["counts"], "pressure": mem["pressure"]})
-                log(f"longmem{args.tabs} #{i} min {minute:.0f}: " +
+                log(f"{name} #{i} min {minute:.1f}: " +
                     ", ".join(f"{v} {r['samples'][-1]['mb']:.0f} MB "
                               f"({r['samples'][-1]['counts'].get('renderer', 0)} renderers)" for v, r in runs.items()))
+                if points:
+                    k += 1
+                    if k >= len(points):
+                        break
+                    time.sleep(max(0, t_start + points[k] * 60 - time.monotonic()))
+                    continue
                 if minute >= args.minutes:
                     break
                 time.sleep(args.every * 60)
@@ -794,11 +819,307 @@ def cmd_longmem(args):
                     "start_memory_mb": s0, "end_memory_mb": s1,
                     "discarded_tabs": sum(1 for t in (states or []) if t.get("state") == DISCARDED),
                     "frozen_tabs": sum(1 for t in (states or []) if t.get("state") == FROZEN)}
-                save(f"longmem{args.tabs}", vname, res)
-                log(f"longmem{args.tabs} {vname} #{i}: {s0:.0f} -> {s1:.0f} MB, "
+                if args.at:   # footprint at each requested minute, total and per process group
+                    for target in args.at:
+                        smp = min(r["samples"][1:], key=lambda x: abs(x["minute"] - target))
+                        tag = f"{target:g}m"
+                        res["metrics"][f"total_mb_{tag}"] = smp["mb"]
+                        for g, mb in smp["by_group_mb"].items():
+                            if g != "other":
+                                res["metrics"][f"{g}_mb_{tag}"] = mb
+                        res["metrics"][f"renderers_{tag}"] = smp["counts"].get("renderer", 0)
+                save(name, vname, res)
+                log(f"{name} {vname} #{i}: {s0:.0f} -> {s1:.0f} MB, "
                     f"states {[t.get('state') for t in (states or [])]}")
         for r in runs.values():
             cleanup_profile(r["profile"])
+
+
+# --- AI headroom: a stand-in model's memory next to the browser ------------------------------
+BALLAST = hb.BENCH / "bin/ballast"   # built from bench/ballast.c
+
+
+def vm_stats():
+    """System memory: free, compressor, wired (MB), swap used (MB), swap-ins/outs, pressure."""
+    out = subprocess.run(["vm_stat"], capture_output=True, text=True).stdout
+    page = int(re.search(r"page size of (\d+)", out)[1])
+    vals = {}
+    for line in out.splitlines()[1:]:
+        if ":" in line:
+            k, v = line.split(":", 1)
+            try:
+                vals[k.strip().strip('"')] = int(v.strip().rstrip("."))
+            except ValueError:
+                pass
+    mb = lambda key: vals.get(key, 0) * page / 2**20  # noqa: E731
+    sw = subprocess.run(["sysctl", "-n", "vm.swapusage"], capture_output=True, text=True).stdout
+    used = re.search(r"used = ([\d.]+)M", sw)
+    pressure = subprocess.run(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"],
+                              capture_output=True, text=True).stdout.strip()
+    return {"free_mb": round(mb("Pages free")), "compressor_mb": round(mb("Pages occupied by compressor")),
+            "compressed_mb": round(mb("Pages stored in compressor")), "wired_mb": round(mb("Pages wired down")),
+            "swap_used_mb": float(used[1]) if used else None, "swapins": vals.get("Swapins"),
+            "swapouts": vals.get("Swapouts"), "pressure": int(pressure or 0)}
+
+
+def browser_mem(b):
+    if b is None:
+        return None
+    m = memory_snapshot(b, samples=1)
+    return {"mb": round(m["bytes"] / 2**20), "resident_mb": round(m["resident_bytes"] / 2**20),
+            "by_group_mb": by_group_mb(m["by_kind"]), "renderers": m["counts"].get("renderer", 0)}
+
+
+def cmd_headroom(args):
+    """30 replayed tabs open (or no browser: variant 'none'), then a stand-in model: --gib of
+    touched anonymous memory (bench/ballast.c) and --passes full read passes over it. Records
+    the model's load and pass times, the browser's footprint and resident size before, during
+    and after, and macOS free/compressed/swap/pressure every --sample seconds. Stops the model
+    early if swap grows by more than --max-swap-gb. Run one browser at a time: it's a test of
+    how the system behaves under pressure, so nothing else should be running."""
+    if not BALLAST.exists():
+        raise SystemExit(f"build {BALLAST}: clang -O2 -o {BALLAST} {hb.REPO_BENCH / 'ballast.c'}")
+    urls = [s["url"] for s in SITES["sites"]][:args.tabs]
+    with WPR() as wpr:
+        for i, vname in rounds(args.variants, args.runs, args.seed):
+            h = gate(args)
+            b, profile, info = None, None, None
+            try:
+                if vname != "none":
+                    profile = run_profile(vname, f"hr{i}")
+                    b = launch(vname, profile, extra=wpr.switches(), tag=f"hr{i}")
+                    b.start()
+                    time.sleep(8)
+                    tabs, info = load_tabs(b, urls)
+                    tab_switches(b, tabs, len(tabs))
+                    detach_all(b, tabs)
+                    time.sleep(args.settle)
+                before = {"sys": vm_stats(), "browser": browser_mem(b)}
+                proc = subprocess.Popen([str(BALLAST), str(args.gib), str(args.passes), str(args.gap)],
+                                        stdout=subprocess.PIPE, text=True)
+                lines = []
+                threading.Thread(target=lambda: [lines.append(json.loads(x)) for x in proc.stdout],
+                                 daemon=True).start()
+                t0 = time.monotonic()
+                samples, aborted, last_pass_at = [], None, None
+                while proc.poll() is None:
+                    st = {"t": round(time.monotonic() - t0, 1), "sys": vm_stats(), "browser": browser_mem(b)}
+                    samples.append(st)
+                    grown = (st["sys"]["swap_used_mb"] or 0) - (before["sys"]["swap_used_mb"] or 0)
+                    if grown > args.max_swap_gb * 1024 and not aborted:
+                        aborted = f"swap grew {grown:.0f} MB"
+                        proc.terminate()
+                    passes = [x for x in lines if x["phase"] == "pass"]
+                    if len(passes) >= args.passes:
+                        last_pass_at = last_pass_at or time.monotonic()
+                        if time.monotonic() - last_pass_at >= args.hold:
+                            proc.terminate()
+                    if time.monotonic() - t0 > args.timeout:
+                        aborted = aborted or "timeout"
+                        proc.terminate()
+                    time.sleep(args.sample)
+                proc.wait(timeout=30)
+                after = []
+                for _ in range(max(1, int(args.after // 5))):
+                    time.sleep(5)
+                    after.append({"sys": vm_stats(), "browser": browser_mem(b)})
+                states = None
+                if b is not None:
+                    try:
+                        states = tab_lifecycle(b)
+                    except Exception as e:
+                        log(f"  lifecycle readout failed: {e}")
+                r = {"round": i, "gib": args.gib, "tabs": args.tabs if b else 0, "pages": info,
+                     "before": before, "samples": samples, "after": after, "ballast": lines,
+                     "aborted": aborted, "lifecycle": states, "host_before": h, "host_after": host(),
+                     **(meta(vname, b) if b else {"variant": "none", "browser": None})}
+            finally:
+                if b is not None:
+                    b.stop()
+                if profile:
+                    cleanup_profile(profile)
+            load = next((x for x in lines if x["phase"] == "load"), {})
+            passes = [x for x in lines if x["phase"] == "pass"]
+            during = [s_["browser"] for s_ in samples if s_["browser"]]
+            m = {"model_load_ms": load.get("ms"),
+                 "model_pass_ms_first": passes[0]["ms"] if passes else None,
+                 "model_pass_ms_median": hb.med([x["ms"] for x in passes]),
+                 "model_resident_pct": (100 * passes[-1]["resident_mb"] / (args.gib * 1024)) if passes else None,
+                 "pressure_max": max(s_["sys"]["pressure"] for s_ in samples) if samples else None,
+                 "swap_growth_mb": max((s_["sys"]["swap_used_mb"] or 0) for s_ in samples) - (before["sys"]["swap_used_mb"] or 0) if samples else None,
+                 "compressor_growth_mb": max(s_["sys"]["compressor_mb"] for s_ in samples) - before["sys"]["compressor_mb"] if samples else None}
+            if b is not None:
+                m.update(browser_mb_before=before["browser"]["mb"],
+                         browser_resident_mb_before=before["browser"]["resident_mb"],
+                         browser_resident_mb_min=min(d["resident_mb"] for d in during) if during else None,
+                         browser_mb_min=min(d["mb"] for d in during) if during else None,
+                         browser_mb_after=after[-1]["browser"]["mb"],
+                         renderers_before=before["browser"]["renderers"],
+                         renderers_after=after[-1]["browser"]["renderers"],
+                         discarded_tabs=sum(1 for t in (states or []) if t.get("state") == DISCARDED))
+            r["metrics"] = m
+            save("headroom", vname, r)
+            log(f"headroom {vname} #{i}: model load {m['model_load_ms']} ms, pass median {m['model_pass_ms_median']} ms "
+                f"(resident {m['model_resident_pct'] or 0:.0f}%), pressure max {m['pressure_max']}, "
+                f"swap +{m['swap_growth_mb'] or 0:.0f} MB, browser {m.get('browser_mb_before')} -> min {m.get('browser_mb_min')} MB"
+                f"{' ABORTED: ' + aborted if aborted else ''}")
+
+
+# --- return cost of a tab Helm shrank or put to sleep ----------------------------------------
+RC_DIR = hb.SRC / "rc"
+RC_HTML = """<!doctype html><meta charset=utf-8><title>Return cost %(i)s</title>
+<style>body{font:16px/1.6 -apple-system,sans-serif;max-width:720px;margin:2em auto}</style>
+<h1>Return cost test %(i)s</h1>
+<input id=name name=name placeholder=name>
+<textarea id=notes name=notes rows=3 cols=40 placeholder=notes></textarea>
+<video id=v src=clip.mp4 muted loop playsinline controls width=480></video>
+%(body)s
+"""
+RC_FILL = "<p>" + "Helm keeps this paragraph here so the page is long enough to scroll. " * 12 + "</p>"
+RC_STATE = r"""(() => { const v = document.getElementById('v');
+  return {scrollY: Math.round(scrollY), name: document.getElementById('name').value,
+          notes: document.getElementById('notes').value,
+          video: v ? Math.round(v.currentTime * 10) / 10 : null, paused: v ? v.paused : null,
+          ready: document.readyState, visible: document.visibilityState}; })()"""
+DISCARD_BY_URL = r"""(async (part, how) => {
+  const tab = document.querySelector('discards-main').shadowRoot.querySelector('discards-tab');
+  const p = tab.discardsDetailsProvider_;
+  const {infos} = await p.getTabDiscardsInfo();
+  const hits = infos.filter(i => String(i.tabUrl?.url || i.tabUrl).includes(part));
+  const reason = {external: 0, urgent: 1, discard: 2}[how];
+  for (const i of hits) { if (how === 'freeze') p.freezeById(i.id); else await p.discardById(i.id, reason); }
+  return hits.length; })"""
+
+
+def ensure_rc_assets():
+    RC_DIR.mkdir(parents=True, exist_ok=True)
+    clip = RC_DIR / "clip.mp4"
+    if not clip.exists():
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                        "testsrc=duration=20:size=640x360:rate=30", "-pix_fmt", "yuv420p",
+                        "-c:v", "libx264", str(clip)], check=True)
+    for i in range(1, 9):
+        (RC_DIR / f"page{i}.html").write_text(RC_HTML % {"i": i, "body": RC_FILL * 80})
+
+
+def discards_action(b, part, how):
+    tid = b.cdp.send("Target.createTarget", url="chrome://discards/", background=True)["targetId"]
+    s_ = b.attach(tid)
+    try:
+        for _ in range(60):
+            try:
+                n = b.cdp.js(s_, DISCARD_BY_URL + f"({json.dumps(part)}, {json.dumps(how)})", await_promise=True, timeout=15)
+                return n
+            except (RuntimeError, TimeoutError):
+                time.sleep(0.5)
+        return 0
+    finally:
+        b.cdp.send("Target.closeTarget", targetId=tid)
+
+
+def cmd_returncost(args):
+    """Tabs with real state (scrolled 3000 px, text typed into an input and a textarea, a video
+    seeked to 5 s and paused) are hidden, then 'shrunk' by --action (discard, urgent discard,
+    freeze, or none), then brought back one at a time. Records time from activation to a
+    visible, complete page and which state survived."""
+    ensure_rc_assets()
+    srv = serve()
+    try:
+        for i, vname in rounds(args.variants, args.runs, args.seed):
+            h = gate(args)
+            profile = run_profile(vname, f"rc{i}")
+            rows = []
+            with launch(vname, profile, tag=f"rc{i}") as b:
+                time.sleep(6)
+                home = b.pages()[0]["targetId"]
+                tabs = []
+                for k in range(1, args.tabs + 1):
+                    url = f"http://localhost:{SERVE_PORT}/rc/page{k}.html?r={i}"
+                    tid = b.cdp.send("Target.createTarget", url=url)["targetId"]
+                    s_ = b.attach(tid)
+                    for _ in range(400):   # a new tab is about:blank (already 'complete') at first
+                        try:
+                            if b.cdp.js(s_, "location.href.includes('/rc/page') && document.readyState === 'complete' && !!document.getElementById('name')"):
+                                break
+                        except (RuntimeError, TimeoutError):
+                            pass
+                        time.sleep(0.05)
+                    b.cdp.js(s_, "document.getElementById('name').focus()")
+                    b.cdp.send("Input.insertText", session=s_, text=f"helm name {k}")
+                    b.cdp.js(s_, "document.getElementById('notes').focus()")
+                    b.cdp.send("Input.insertText", session=s_, text=f"notes for tab {k}")
+                    b.cdp.js(s_, """new Promise(r => { const v = document.getElementById('v');
+                        const go = () => { v.currentTime = 5; v.addEventListener('seeked', () => { v.pause(); r(1); }, {once: true}); };
+                        v.readyState >= 1 ? go() : v.addEventListener('loadedmetadata', go, {once: true}); })""",
+                         await_promise=True, timeout=20)
+                    b.cdp.js(s_, "window.scrollTo(0, 3000)")
+                    time.sleep(0.4)
+                    before = b.cdp.js(s_, RC_STATE)
+                    tabs.append((tid, s_, url, before))
+                b.cdp.send("Target.activateTarget", targetId=home)
+                detach_all(b, [t[:3] for t in tabs])
+                time.sleep(args.wait)
+                acted = discards_action(b, f"rc/page", args.action) if args.action != "none" else 0
+                time.sleep(3)
+                states = tab_lifecycle(b)
+                b.histograms("Browser.Tabs", delta=True)
+                for tid, _, url, before in tabs:
+                    # A discarded tab can come back as a new target: find it by URL.
+                    cur = next((t["targetId"] for t in b.cdp.send("Target.getTargets")["targetInfos"]
+                                if t["type"] == "page" and t["url"].startswith(url.split("?")[0])), tid)
+                    t0 = time.monotonic()
+                    b.cdp.send("Target.activateTarget", targetId=cur)
+                    s2, st = None, None
+                    while time.monotonic() - t0 < 30:
+                        try:
+                            if s2 is None:
+                                tgt = next((t for t in b.cdp.send("Target.getTargets")["targetInfos"]
+                                            if t["type"] == "page" and t["url"].startswith(url.split("?")[0])), None)
+                                if tgt:
+                                    s2 = b.attach(tgt["targetId"])
+                            if s2:
+                                st = b.cdp.js(s2, RC_STATE, timeout=5)
+                                if st and st["ready"] == "complete" and st["visible"] == "visible":
+                                    break
+                        except (RuntimeError, TimeoutError, ConnectionError):
+                            s2 = None
+                        time.sleep(0.02)
+                    ready_ms = (time.monotonic() - t0) * 1000
+                    time.sleep(0.5)   # let scroll/form restoration settle, then read the state again
+                    try:
+                        st = b.cdp.js(s2, RC_STATE, timeout=5) if s2 else st
+                    except (RuntimeError, TimeoutError, ConnectionError):
+                        pass
+                    st = st or {}
+                    rows.append({"url": url, "before": before, "after": st, "ready_ms": round(ready_ms),
+                                 "scroll_kept": abs((st.get("scrollY") or 0) - before["scrollY"]) < 50,
+                                 "input_kept": st.get("name") == before["name"],
+                                 "textarea_kept": st.get("notes") == before["notes"],
+                                 "video_kept": st.get("video") is not None and abs(st["video"] - before["video"]) < 0.5})
+                    b.cdp.send("Target.activateTarget", targetId=home)
+                    time.sleep(0.5)
+                hist = b.histograms("Browser.Tabs", delta=True)
+                r = {"round": i, "action": args.action, "acted_on": acted, "lifecycle": states,
+                     "tabs": rows, "switch_histograms": {k: {"count": v["count"], "mean": hb.hist_mean(v)} for k, v in hist.items()},
+                     "host_before": h, "host_after": host(), **meta(vname, b)}
+            cleanup_profile(profile)
+            n = len(rows) or 1
+            r["metrics"] = {
+                "return_ready_ms": hb.med([x["ready_ms"] for x in rows]),
+                "return_switch_ms": (hist.get("Browser.Tabs.TotalSwitchDuration3") or {}).get("mean"),
+                "scroll_preserved_pct": 100 * sum(x["scroll_kept"] for x in rows) / n,
+                "input_preserved_pct": 100 * sum(x["input_kept"] for x in rows) / n,
+                "textarea_preserved_pct": 100 * sum(x["textarea_kept"] for x in rows) / n,
+                "video_preserved_pct": 100 * sum(x["video_kept"] for x in rows) / n,
+                "tabs_acted_on": acted}
+            save(f"returncost-{args.action}", vname, r)
+            m = r["metrics"]
+            log(f"returncost {args.action} {vname} #{i}: ready {m['return_ready_ms']} ms, switch {m['return_switch_ms']}, "
+                f"kept scroll {m['scroll_preserved_pct']:.0f}% input {m['input_preserved_pct']:.0f}% "
+                f"textarea {m['textarea_preserved_pct']:.0f}% video {m['video_preserved_pct']:.0f}%, "
+                f"states {[t.get('state') for t in (states or []) if 'rc/page' in (t.get('url') or '')]}")
+    finally:
+        srv.shutdown()
 
 
 # --- page load -----------------------------------------------------------------------------
@@ -872,6 +1193,32 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
+
+    def do_GET(self):
+        """Byte ranges, like any real media server (needed for seekable <video>)."""
+        rng = self.headers.get("Range")
+        path = self.translate_path(self.path)
+        if not rng or not os.path.isfile(path):
+            return super().do_GET()
+        m = re.match(r"bytes=(\d*)-(\d*)", rng)
+        size = os.path.getsize(path)
+        start = int(m[1]) if m and m[1] else 0
+        end = int(m[2]) if m and m[2] else size - 1
+        end = min(end, size - 1)
+        if start > end:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.end_headers()
+            return
+        self.send_response(206)
+        self.send_header("Content-Type", self.guess_type(path))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        with open(path, "rb") as f:
+            f.seek(start)
+            self.wfile.write(f.read(end - start + 1))
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -1053,6 +1400,25 @@ def main():
     lm.add_argument("--tabs", type=int, default=30)
     lm.add_argument("--minutes", type=float, default=70)
     lm.add_argument("--every", type=float, default=5)
+    lm.add_argument("--at", type=float, nargs="+", help="sample at these minutes (e.g. 1 5 15)")
+    lm.add_argument("--name", help="bench name prefix (default longmem; footprint for --at runs)")
+    hr = common(sub.add_parser("headroom"), runs=2)
+    hr.add_argument("--tabs", type=int, default=30)
+    hr.add_argument("--gib", type=float, default=14)
+    hr.add_argument("--passes", type=int, default=6)
+    hr.add_argument("--gap", type=float, default=5, help="seconds between model passes")
+    hr.add_argument("--hold", type=float, default=20, help="seconds to keep the model after its passes")
+    hr.add_argument("--settle", type=int, default=60)
+    hr.add_argument("--sample", type=float, default=5)
+    hr.add_argument("--after", type=float, default=30, help="seconds to watch the browser after the model exits")
+    hr.add_argument("--max-swap-gb", type=float, default=10)
+    hr.add_argument("--timeout", type=float, default=900)
+    rc = common(sub.add_parser("returncost"), runs=3)
+    rc.add_argument("--tabs", type=int, default=4)
+    rc.add_argument("--action", choices=["discard", "urgent", "external", "freeze", "none"], default="discard",
+                    help="discard = PROACTIVE (Memory Saver's reason), urgent = critical memory pressure, "
+                         "external = chrome.tabs.discard")
+    rc.add_argument("--wait", type=float, default=5, help="seconds hidden before the action")
     pl = common(sub.add_parser("pageload"), runs=4)
     pl.add_argument("--sites", type=int, default=10)
     common(sub.add_parser("speedometer"), runs=3).add_argument("--timeout", type=int)

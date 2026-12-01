@@ -27,6 +27,10 @@ for b in $benches; do
     longidle)     $py $here/suite.py longidle --tabs 10 --runs 4 --variants $variants $gate ;;
     longmem10)    $py $here/suite.py longmem --tabs 10 --minutes 70 --variants $variants $gate ;;
     longmem30)    $py $here/suite.py longmem --tabs 30 --minutes 70 --variants $variants $gate ;;
+    footprint10)  $py $here/suite.py longmem --tabs 10 --at 1 5 15 --name footprint --runs 2 --variants $variants $gate ;;
+    footprint30)  $py $here/suite.py longmem --tabs 30 --at 1 5 15 --name footprint --runs 2 --variants $variants $gate ;;
+    headroom)     $py $here/suite.py headroom --runs 2 --variants none $variants $gate ;;
+    returncost)   for a in external freeze none; do $py $here/suite.py returncost --action $a --runs 3 --variants $variants $gate; done ;;
     speedometer)  $py $here/suite.py speedometer --runs 5 --variants $variants $gate ;;
     jetstream)    $py $here/suite.py jetstream --runs 5 --variants $variants $gate ;;
     *) echo "unknown bench $b" ;;

@@ -38,6 +38,45 @@ Machine: Apple M5 (4 performance + 6 efficiency cores), 24 GB, macOS 27. It is s
 other chats' Chromium builds and with iCloud and Spotlight daemons, so timing noise is high.
 Memory and CPU-time numbers are the sturdier ones.
 
+## RAM track: benchmarks for "low footprint all the time" (2026-12-01)
+
+The owner runs local AI models on this Mac. CPU and GPU share one memory pool, so every MB the browser
+holds is an MB a model can't use. The council (`design/council.nosync/ram-*.md`) proposes ideas, the
+browser chat builds the ones that pass, and these benchmarks judge them (`campaign.sh <tag>
+"helium helm" footprint10 footprint30 returncost headroom`):
+
+- **`footprint10` / `footprint30`** (`suite.py longmem --at 1 5 15 --name footprint`): replayed tabs,
+  each visited once, then sampled at 1, 5 and 15 min. Reports total `phys_footprint` and the split
+  by process group (renderer, GPU, browser, extension, utility), plus renderer counts. Every variant
+  runs at the same time, under the same host conditions.
+- **`headroom`** (`suite.py headroom`): one browser with 30 tabs, or none (control). Then a stand-in
+  model (`ballast.c`, built to `~/Developer/helm-bench.noindex/bin/ballast`) allocates and writes
+  `--gib` (default 14) of anonymous memory, like Metal buffers holding weights, and reads all of it
+  `--passes` times. That's bandwidth-bound like a token step, so compressed or swapped pages make it
+  slow. Every 5 s it records macOS free, compressor, swap, swap-ins and pressure level, and the
+  browser's footprint **and resident size**. Footprint still counts pages macOS has compressed;
+  resident shows what's really in RAM. It runs again for 30 s after the model exits. Headline numbers:
+  - model load time and median pass time, against the no-browser control;
+  - how much of the model stayed resident;
+  - swap and compressor growth;
+  - browser memory before, at its lowest, and after.
+
+  It stops the model early if swap grows past `--max-swap-gb` (10).
+- **`returncost-<action>`** (`suite.py returncost --action external|discard|urgent|freeze|none`): local
+  test pages (served with byte-range support, as a real media server would) with state: scrolled
+  3000 px, text typed into an input and a textarea, a video seeked to 5 s and paused. Then hidden,
+  "shrunk" through chrome://discards' Mojo interface, and brought back. Reports time from activation
+  to a visible, complete page, and the share of tabs whose scroll, input, textarea and video
+  position survived.
+
+Found while building it (Helium and Helm alike):
+- A **proactive** discard (Memory Saver's reason) and even an **urgent** one (critical memory
+  pressure) are refused for these tabs: "Tab has form interactions", "The user has edited the tab's
+  content", "recently visible". Chrome won't throw away typed text.
+- An **external** discard (`chrome.tabs.discard`) is forced. Scroll position, the input and the
+  textarea come back through Chrome's own form-state restore (an `autocomplete=off` field doesn't
+  come back), but **the video position is lost** (5 s → 0). A local page reloads in about 110 ms.
+
 ## Helium vs Helm, release builds (campaigns `final` and `sign`, 2026-12-01)
 
 Helm: local `out/Release` (official, PGO, ThinLTO) built at 03:03 from the shared tree (repo

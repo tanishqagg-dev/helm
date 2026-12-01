@@ -101,9 +101,29 @@ def fmt(x, unit):
     return f"{x:.1f}{' ' + unit if unit else ''}"
 
 
+def generic_metrics(runs):
+    """For benchmarks without a hand-written row list: every numeric metric, unit from its name."""
+    keys = []
+    for rs in runs.values():
+        for r in rs:
+            for k, v in r.get("metrics", {}).items():
+                if isinstance(v, (int, float)) and k not in keys:
+                    keys.append(k)
+    out = []
+    for k in keys:
+        unit = "MB" if k.endswith("_mb") or "_mb_" in k else "ms" if k.endswith("_ms") or "_ms_" in k else ""
+        higher_better = any(w in k for w in ("preserved", "score", "headroom"))
+        out.append((k, k.replace("_", " "), unit, not higher_better))
+    return out
+
+
 def table(data, ref, only=None):
     lines = []
-    for bench, metrics in METRICS.items():
+    known = dict(METRICS)
+    for bench in data:
+        if bench not in known:
+            known[bench] = generic_metrics(data[bench])
+    for bench, metrics in known.items():
         if bench not in data:
             continue
         runs = data[bench]

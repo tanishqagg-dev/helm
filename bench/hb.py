@@ -118,7 +118,7 @@ def usage_dict(u):
     return {"cpu_ns": (u.user_time + u.system_time) * TICK_NS,
             "idle_wakeups": u.pkg_idle_wkups, "interrupt_wakeups": u.interrupt_wkups,
             "energy_nj": u.energy_nj, "billed_energy_nj": u.billed_energy,
-            "footprint": u.phys_footprint, "pageins": u.pageins,
+            "footprint": u.phys_footprint, "resident": u.resident_size, "pageins": u.pageins,
             "instructions": u.instructions, "start": u.proc_start_abstime}
 
 
