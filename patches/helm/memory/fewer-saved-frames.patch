@@ -1,0 +1,171 @@
+--- a/components/viz/client/frame_eviction_manager.cc
++++ b/components/viz/client/frame_eviction_manager.cc
+@@ -41,8 +41,11 @@
+     // frames.
+     return base::SysInfo::AmountOfTotalPhysicalMemory().InGiBF() < 3.5f ? 1 : 5;
+ #else
+-    return std::min<size_t>(
+-        5, 2 + (base::SysInfo::AmountOfTotalPhysicalMemory().InMiB() / 256));
++    // Helm (RAM council, item 11): 1, so the scaled target below keeps the
++    // last frame of 2 hidden tabs instead of 10. Each saved frame holds that
++    // tab's tiles in the GPU process; switching to a tab without one
++    // rasters a fresh frame, which measured the same 59 to 62 ms.
++    return 1;
+ #endif
+   }();
+   return baseline;
+--- a/components/viz/client/frame_eviction_manager.h
++++ b/components/viz/client/frame_eviction_manager.h
+@@ -92,7 +92,11 @@
+   // in 2023. Should ideally be higher than a common time to switch between
+   // tabs. The reasoning is that if a tab isn't switched to in this delay, then
+   // it's unlikeky to soon be.
+-  static constexpr base::TimeDelta kPeriodicCullingDelay = base::Minutes(5);
++  //
++  // Helm (RAM council, item 11): 30 seconds instead of 5 minutes. Quick
++  // back-and-forth between tabs stays instant; a tab left longer gives its
++  // frame back.
++  static constexpr base::TimeDelta kPeriodicCullingDelay = base::Seconds(30);
+ 
+  private:
+   friend struct base::DefaultSingletonTraits<FrameEvictionManager>;
+--- a/content/public/browser/gpu_utils.h
++++ b/content/public/browser/gpu_utils.h
+@@ -23,6 +23,16 @@
+ 
+ CONTENT_EXPORT gpu::GpuChannelEstablishFactory* GetGpuChannelEstablishFactory();
+ 
++// Helm (RAM council, item 11): tells the GPU process whether any browser
++// window can be seen. When none can, hidden tabs' saved frames are dropped
++// and the GPU process purges its caches, as Android does when the app goes
++// to the background. GPU contexts are kept, so nothing has to be rebuilt.
++CONTENT_EXPORT void HelmSetAppVisible(bool visible);
++
++// Helm (RAM council, item 9): drops every hidden tab's saved frame now. AI
++// mode calls it when it turns on.
++CONTENT_EXPORT void HelmPurgeSavedFrames();
++
+ #if BUILDFLAG(CLANG_PROFILING_INSIDE_SANDBOX)
+ CONTENT_EXPORT void DumpGpuProfilingData(base::OnceClosure callback);
+ #endif
+--- a/content/public/browser/gpu_utils.cc
++++ b/content/public/browser/gpu_utils.cc
+@@ -13,6 +13,7 @@
+ #include "base/strings/string_number_conversions.h"
+ #include "build/build_config.h"
+ #include "cc/base/switches.h"
++#include "components/viz/client/frame_eviction_manager.h"
+ #include "components/viz/common/features.h"
+ #include "components/viz/common/switches.h"
+ #include "components/viz/common/viz_utils.h"
+@@ -127,6 +128,35 @@
+                            base::BindOnce(&KillGpuProcessImpl));
+ }
+ 
++void HelmSetAppVisible(bool visible) {
++  static bool app_visible = true;
++  if (visible == app_visible) {
++    return;
++  }
++  app_visible = visible;
++  if (!visible) {
++    viz::FrameEvictionManager::GetInstance()->PurgeAllUnlockedFrames();
++  }
++  GpuProcessHost::CallOnUI(
++      FROM_HERE, GPU_PROCESS_KIND_SANDBOXED, /*force_create=*/false,
++      base::BindOnce(
++          [](bool shown, GpuProcessHost* host) {
++            if (!host || !host->gpu_service()) {
++              return;
++            }
++            if (shown) {
++              host->gpu_service()->OnForegrounded();
++            } else {
++              host->gpu_service()->OnBackgrounded();
++            }
++          },
++          visible));
++}
++
++void HelmPurgeSavedFrames() {
++  viz::FrameEvictionManager::GetInstance()->PurgeAllUnlockedFrames();
++}
++
+ gpu::GpuChannelEstablishFactory* GetGpuChannelEstablishFactory() {
+   return BrowserMainLoop::GetInstance()->gpu_channel_establish_factory();
+ }
+--- a/chrome/browser/app_controller_mac.mm
++++ b/chrome/browser/app_controller_mac.mm
+@@ -137,6 +137,7 @@
+ #include "components/sessions/core/session_id.h"
+ #include "components/sessions/core/tab_restore_service.h"
+ #include "content/public/browser/download_manager.h"
++#include "content/public/browser/gpu_utils.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/extension_system.h"
+@@ -582,6 +583,8 @@
+ - (void)cancelConfirmQuitPanel;
+ - (void)registerServicesMenuTypesTo:(NSApplication*)app;
+ - (void)checkForAnyKeyWindows;
++- (void)helmOcclusionStateChanged:(NSNotification*)notify;
++- (void)helmAppHidden;
+ - (BOOL)userWillWaitForInProgressDownloads:(int)downloadCount;
+ - (BOOL)shouldQuitWithInProgressDownloads;
+ - (void)profileWasRemoved:(const base::FilePath&)profilePath
+@@ -950,6 +953,13 @@
+       addObserver:self
+          selector:@selector(willPowerOff:)
+              name:NSWorkspaceWillPowerOffNotification
++           object:nil];
++
++  // Helm (RAM council, item 11).
++  [notificationCenter
++      addObserver:self
++         selector:@selector(helmOcclusionStateChanged:)
++             name:NSApplicationDidChangeOcclusionStateNotification
+            object:nil];
+ 
+   // Set up the command updater for when there are no windows open
+@@ -960,6 +970,9 @@
+ }
+ 
+ - (void)unregisterEventHandlers {
++  [NSObject cancelPreviousPerformRequestsWithTarget:self
++                                           selector:@selector(helmAppHidden)
++                                             object:nil];
+   [NSNotificationCenter.defaultCenter removeObserver:self];
+   [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
+ }
+@@ -1257,6 +1270,31 @@
+   // Don't attempt any shutdown here. Cocoa will shortly call
+   // -[BrowserCrApplication terminate:].
+   _isPoweringOff = YES;
++}
++
++// Helm (RAM council, item 11): once no Helm window can be seen for 2 s
++// (hidden, minimized or covered), the GPU process drops hidden tabs' saved
++// frames and purges its caches. Showing a window again undoes it at once.
++- (void)helmOcclusionStateChanged:(NSNotification*)notify {
++  [NSObject cancelPreviousPerformRequestsWithTarget:self
++                                           selector:@selector(helmAppHidden)
++                                             object:nil];
++  if (NSApp.occlusionState & NSApplicationOcclusionStateVisible) {
++    content::HelmSetAppVisible(true);
++  } else {
++    [self performSelector:@selector(helmAppHidden)
++               withObject:nil
++               afterDelay:2.0];
++  }
++}
++
++- (void)helmAppHidden {
++  if (browser_shutdown::IsTryingToQuit() ||
++      browser_shutdown::HasShutdownStarted() ||
++      (NSApp.occlusionState & NSApplicationOcclusionStateVisible)) {
++    return;
++  }
++  content::HelmSetAppVisible(false);
+ }
+ 
+ - (void)checkForAnyKeyWindows {

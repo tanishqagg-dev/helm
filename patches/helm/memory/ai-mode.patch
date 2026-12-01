@@ -1,0 +1,582 @@
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -332,6 +332,9 @@
+ #define IDC_HELM_OPEN_IN_MAIN_WINDOW 40742
+ // The tab overview (UI council track 6, G2): a grid of the window's tabs.
+ #define IDC_HELM_TAB_OVERVIEW 40743
++// AI mode (RAM council, item 6): Helm keeps as little memory as it can while
++// a local model runs.
++#define IDC_HELM_AI_MODE 40744
+ 
+ // Spell-check
+ #define IDC_SPELLCHECK_SUGGESTION_0     41000
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1366,6 +1366,8 @@
+   source_set("core") {
+     sources = [
+       "browser.cc",
++      "helm/helm_ai_mode.cc",
++      "helm/helm_ai_mode.h",
+       "helm/helm_appearance_presets.cc",
+       "helm/helm_appearance_presets.h",
+       "helm/helm_profile_routes_throttle.cc",
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -287,6 +287,9 @@
+   // Spaces (UI council track 6, G1): tab groups become spaces, one shown at
+   // a time (focus mode). The Arc preset turns it on.
+   registry->RegisterBooleanPref("helium.helm.spaces.enabled", false);
++  // AI mode (RAM council, item 6; helm_ai_mode.h). Every launch starts with
++  // it off.
++  registry->RegisterBooleanPref("helium.helm.ai_mode", false);
+   // Each space's own Pinned section: group token (hex) to a list of
+   // {"url", "title"}.
+   registry->RegisterDictionaryPref("helium.helm.spaces.pins");
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -308,7 +308,7 @@
+        {"helium.helm.look.accent_from_page", "helium.helm.look.tab_bar_bottom",
+         "helium.helm.bookmarks.icons_only", "helium.helm.spaces.enabled",
+         "helium.helm.tabs.peek_offsite", "helium.helm.tabs.quick_window",
+-        "helium.helm.look.address_in_tab"}) {
++        "helium.helm.look.address_in_tab", "helium.helm.ai_mode"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kBoolean;
+   }
+   for (const char* key :
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -904,7 +904,15 @@
+         chrome::ShowSettingsSubPage(
+             browser_, std::string(chrome::kAppearanceSubPage) + "#presets");
+       }
++      break;
++    case IDC_HELM_AI_MODE: {
++      // RAM council, item 6: helm_ai_mode.cc does the rest.
++      PrefService* prefs =
++          browser_->GetProfile()->GetOriginalProfile()->GetPrefs();
++      prefs->SetBoolean("helium.helm.ai_mode",
++                        !prefs->GetBoolean("helium.helm.ai_mode"));
+       break;
++    }
+     case IDC_HELM_TAB_OVERVIEW:
+       // G2: the grid of tabs; without it (no handler yet), Tab search.
+       if (!helm::ShowTabOverview(browser_)) {
+@@ -2428,7 +2436,7 @@
+         IDC_HELM_APPLY_PRESET_2, IDC_HELM_APPLY_PRESET_3,
+         IDC_HELM_APPLY_PRESET_4, IDC_HELM_APPLY_PRESET_5,
+         IDC_HELM_APPLY_PRESET_6, IDC_HELM_APPLY_PRESET_7,
+-        IDC_HELM_APPLY_PRESET_8}) {
++        IDC_HELM_APPLY_PRESET_8, IDC_HELM_AI_MODE}) {
+     command_updater_->UpdateCommandEnabled(command,
+                                            enable_tab_search_commands);
+   }
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
+@@ -370,6 +370,11 @@
+       return HelmLabel(u"Open in main window");
+     case IDC_HELM_TAB_OVERVIEW:
+       return HelmLabel(u"Show all tabs");
++    case IDC_HELM_AI_MODE:
++      return HelmLabel(prefs && prefs->FindPreference("helium.helm.ai_mode") &&
++                               prefs->GetBoolean("helium.helm.ai_mode")
++                           ? u"Turn off AI mode"
++                           : u"Turn on AI mode: free memory for local models");
+     // G9: the panels on the right, next to the agent panel. (History's
+     // needs Journeys, which Helium keeps off.)
+     case IDC_READING_LIST_MENU_SHOW_UI:
+@@ -447,7 +452,7 @@
+         IDC_HELM_SPACE_9, IDC_HELM_SPACE_NEXT, IDC_HELM_SPACE_PREVIOUS,
+         IDC_HELM_NEW_SPACE, IDC_HELM_OPEN_IN_MAIN_WINDOW,
+         IDC_HELM_TAB_OVERVIEW, IDC_READING_LIST_MENU_SHOW_UI,
+-        IDC_SHOW_BOOKMARK_SIDE_PANEL}) {
++        IDC_SHOW_BOOKMARK_SIDE_PANEL, IDC_HELM_AI_MODE}) {
+     commands.push_back(command_id);
+   }
+   return commands;
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.cc
+@@ -128,6 +128,8 @@
+   // Tab group commands say "folder", or "space" while Spaces is on.
+   pref_change_registrar_.Add("helium.helm.spaces.enabled",
+                              on_label_pref_changed);
++  // AI mode's command says "Turn on" or "Turn off".
++  pref_change_registrar_.Add("helium.helm.ai_mode", on_label_pref_changed);
+   pref_change_registrar_.Add(
+       prefs::kCustomAccelerators,
+       base::BindRepeating(&BrowserShortcutService::OnAcceleratorsPrefChanged,
+--- a/chrome/browser/app_controller_mac.mm
++++ b/chrome/browser/app_controller_mac.mm
+@@ -78,6 +78,7 @@
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_live_tab_context.h"
+ #include "chrome/browser/ui/browser_mac.h"
++#include "chrome/browser/ui/helm/helm_ai_mode.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+@@ -585,6 +586,7 @@
+ - (void)checkForAnyKeyWindows;
+ - (void)helmOcclusionStateChanged:(NSNotification*)notify;
+ - (void)helmAppHidden;
++- (void)helmActiveChanged:(NSNotification*)notify;
+ - (BOOL)userWillWaitForInProgressDownloads:(int)downloadCount;
+ - (BOOL)shouldQuitWithInProgressDownloads;
+ - (void)profileWasRemoved:(const base::FilePath&)profilePath
+@@ -961,6 +963,15 @@
+          selector:@selector(helmOcclusionStateChanged:)
+              name:NSApplicationDidChangeOcclusionStateNotification
+            object:nil];
++  // Helm (RAM council, item 7): AI mode caps drawing while Helm isn't front.
++  [notificationCenter addObserver:self
++                         selector:@selector(helmActiveChanged:)
++                             name:NSApplicationDidBecomeActiveNotification
++                           object:nil];
++  [notificationCenter addObserver:self
++                         selector:@selector(helmActiveChanged:)
++                             name:NSApplicationDidResignActiveNotification
++                           object:nil];
+ 
+   // Set up the command updater for when there are no windows open
+   [self initMenuState];
+@@ -1288,6 +1299,14 @@
+   }
+ }
+ 
++- (void)helmActiveChanged:(NSNotification*)notify {
++  if (browser_shutdown::HasShutdownStarted()) {
++    return;
++  }
++  helm::SetHelmAppActive(
++      [notify.name isEqualToString:NSApplicationDidBecomeActiveNotification]);
++}
++
+ - (void)helmAppHidden {
+   if (browser_shutdown::IsTryingToQuit() ||
+       browser_shutdown::HasShutdownStarted() ||
+--- a/chrome/browser/ui/browser.cc
++++ b/chrome/browser/ui/browser.cc
+@@ -90,6 +90,7 @@
+ #include "chrome/browser/ui/global_error/global_error_service.h"
+ #include "chrome/browser/ui/global_error/global_error_service_factory.h"
+ #include "chrome/browser/ui/helm/helm_appearance_presets.h"
++#include "chrome/browser/ui/helm/helm_ai_mode.h"
+ #include "chrome/browser/ui/helm/helm_spaces.h"
+ #include "chrome/browser/ui/helm/helm_tab_archiver.h"
+ #include "chrome/browser/ui/location_bar/location_bar.h"
+@@ -342,6 +343,7 @@
+     helm::EnsureAppearancePresets(profile_);
+     helm::EnsureSpaces(profile_);
+     helm::WatchSpaces(tab_strip_model_.get(), profile_);
++    helm::EnsureAiMode(profile_);
+   }
+ 
+   if (profile_->IsGuestSession()) {
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_ai_mode.h
+@@ -0,0 +1,45 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_AI_MODE_H_
++#define CHROME_BROWSER_UI_HELM_HELM_AI_MODE_H_
++
++#include <cstdint>
++
++class Profile;
++
++namespace helm {
++
++// AI mode (RAM council, items 6, 7 and 9): while a local model runs, Helm
++// keeps as little memory as it can without changing any tab. It's on while
++// any profile's helium.helm.ai_mode pref is true. ⌘E's "Turn on AI mode"
++// and Helm's MCP server (`ai_mode`) set that pref, and every launch starts
++// with it off.
++//
++// While it's on:
++// - every stateful cache in every process (Blink's memory cache, fonts, GPU
++//   and Skia caches, saved frames, back/forward cache and so on) is held at
++//   0% through Chromium's memory coordinator, and released once at the start;
++// - hidden tabs' saved frames are dropped;
++// - drawing is capped at 30 fps while Helm isn't the front app, unless
++//   something is playing or in picture-in-picture.
++// Turning it off puts every limit back; caches refill as pages are used.
++void EnsureAiMode(Profile* profile);
++
++// Whether Helm is the front app. AppController reports it.
++void SetHelmAppActive(bool active);
++
++// Helm's memory as the speed chat measures it (bench/suite.py): physical
++// footprint summed over the browser process and every helper it started
++// (GPU, renderers, extensions, utilities), in bytes. It takes about a
++// millisecond; call it at most every few seconds. 0 off the Mac.
++uint64_t HelmFootprintBytes();
++
++// HelmFootprintBytes() at the moment AI mode last turned on, or 0 while it's
++// off, so a control can show how much Helm gave back.
++uint64_t AiModeStartFootprintBytes();
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_AI_MODE_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_ai_mode.cc
+@@ -0,0 +1,283 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_ai_mode.h"
++
++#include <algorithm>
++#include <memory>
++#include <optional>
++#include <string_view>
++#include <vector>
++
++#include "build/build_config.h"
++
++#if BUILDFLAG(IS_MAC)
++#include <libproc.h>
++#include <sys/resource.h>
++#include <unistd.h>
++#endif
++
++#include "base/functional/bind.h"
++#include "base/memory/raw_ptr.h"
++#include "base/memory_coordinator/memory_limit.h"
++#include "base/memory_coordinator/traits.h"
++#include "base/no_destructor.h"
++#include "base/supports_user_data.h"
++#include "base/time/time.h"
++#include "base/timer/timer.h"
++#include "chrome/browser/lifetime/browser_shutdown.h"
++#include "chrome/browser/performance_manager/public/user_tuning/battery_saver_mode_manager.h"
++#include "chrome/browser/picture_in_picture/picture_in_picture_window_manager.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/webui/top_chrome/webui_contents_preload_manager.h"
++#include "components/prefs/pref_change_registrar.h"
++#include "components/prefs/pref_service.h"
++#include "content/public/browser/browser_memory_coordinator.h"
++#include "content/public/browser/frame_rate_throttling.h"
++#include "content/public/browser/gpu_utils.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/common/child_process_id.h"
++#include "content/public/common/memory_coordinator/memory_coordinator_policy.h"
++#include "content/public/common/memory_coordinator/predicate_memory_coordinator_policy.h"
++#include "content/public/common/process_type.h"
++
++namespace helm {
++
++namespace {
++
++constexpr char kAiModePref[] = "helium.helm.ai_mode";
++const char kAiModeKey = 0;
++
++// Every stateful consumer in every process, at 0% while AI mode is on, like
++// Chromium's own ZeroLimitPolicy experiment. Removing the policy clears its
++// limits (MemoryCoordinatorPolicyManager::RemovePolicy).
++class AiModePolicy : public content::PredicateMemoryCoordinatorPolicy {
++ public:
++  explicit AiModePolicy(content::MemoryCoordinatorPolicyManager& manager)
++      : content::PredicateMemoryCoordinatorPolicy(
++            manager,
++            base::BindRepeating([](uint32_t consumer_id,
++                                   std::string_view consumer_name,
++                                   base::MemoryConsumerTraits traits,
++                                   content::ProcessType process_type,
++                                   content::ChildProcessId child_process_id) {
++              return traits.is_stateful ==
++                     base::MemoryConsumerTraits::IsStateful::kYes;
++            })),
++        registration_(manager, *this) {
++    SetLimit(base::MemoryLimit::FromPercent(0), /*release_memory=*/true);
++  }
++  ~AiModePolicy() override = default;
++
++ private:
++  content::MemoryCoordinatorPolicyRegistration registration_;
++};
++
++class AiMode {
++ public:
++  static AiMode& Get() {
++    static base::NoDestructor<AiMode> instance;
++    return *instance;
++  }
++
++  uint64_t start_bytes() const { return start_bytes_; }
++
++  void ProfileChanged(bool was_on, bool is_on) {
++    if (was_on == is_on) {
++      return;
++    }
++    profiles_on_ += is_on ? 1 : -1;
++    Update();
++  }
++
++  void SetAppActive(bool active) {
++    app_active_ = active;
++    UpdateThrottle();
++    // Item 14b: the preloaded ⌘E/⌘T card goes 10 s after Helm stops being
++    // the front app, and comes back when it's front again.
++    if (active) {
++      background_timer_.Stop();
++      backgrounded_ = false;
++      UpdateCardHold();
++    } else {
++      background_timer_.Start(FROM_HERE, base::Seconds(10),
++                              base::BindOnce(&AiMode::OnBackgroundedLong,
++                                             base::Unretained(this)));
++    }
++  }
++
++ private:
++  friend class base::NoDestructor<AiMode>;
++  AiMode() = default;
++
++  void Update() {
++    const bool on = profiles_on_ > 0;
++    if (on == policy_.has_value()) {
++      return;
++    }
++    start_bytes_ = on ? HelmFootprintBytes() : 0;
++    if (on) {
++      policy_.emplace(content::BrowserMemoryCoordinator::Get().policy_manager());
++      content::HelmPurgeSavedFrames();
++    } else {
++      policy_.reset();
++    }
++    UpdateThrottle();
++    UpdateCardHold();
++  }
++
++  void OnBackgroundedLong() {
++    backgrounded_ = true;
++    UpdateCardHold();
++  }
++
++  void UpdateCardHold() {
++    const bool hold = policy_.has_value() || backgrounded_;
++    Profile* warm_up_for = nullptr;
++    if (!hold) {
++      GlobalBrowserCollection::GetInstance()->ForEach(
++          [&warm_up_for](BrowserWindowInterface* browser) {
++            if (browser->GetType() != BrowserWindowInterface::TYPE_NORMAL) {
++              return true;
++            }
++            warm_up_for = browser->GetProfile();
++            return false;
++          },
++          BrowserCollection::Order::kActivation);
++    }
++    WebUIContentsPreloadManager::GetInstance()->HelmSetHold(hold, warm_up_for);
++  }
++
++  // Something the user is watching or listening to keeps its frame rate.
++  static bool SomethingPlays() {
++    if (PictureInPictureWindowManager::GetInstance()->GetWebContents()) {
++      return true;
++    }
++    bool plays = false;
++    GlobalBrowserCollection::GetInstance()->ForEach(
++        [&plays](BrowserWindowInterface* browser) {
++          TabStripModel* model = browser->GetTabStripModel();
++          for (int i = 0; model && i < model->count(); ++i) {
++            if (model->GetWebContentsAt(i)->IsCurrentlyAudible()) {
++              plays = true;
++              return false;
++            }
++          }
++          return true;
++        });
++    return plays;
++  }
++
++  void UpdateThrottle() {
++    const bool throttle =
++        policy_.has_value() && !app_active_ && !SomethingPlays();
++    if (throttle == throttling_) {
++      return;
++    }
++    throttling_ = throttle;
++    if (throttle) {
++      content::StartThrottlingAllFrameSinks(base::Hertz(30));
++      return;
++    }
++    // Energy Saver uses the same global throttle; leave it to Energy Saver
++    // while it's on.
++    if (performance_manager::user_tuning::BatterySaverModeManager::
++            HasInstance() &&
++        performance_manager::user_tuning::BatterySaverModeManager::
++            GetInstance()
++                ->IsBatterySaverActive()) {
++      return;
++    }
++    content::StopThrottlingAllFrameSinks();
++  }
++
++  int profiles_on_ = 0;
++  bool app_active_ = true;
++  bool throttling_ = false;
++  bool backgrounded_ = false;
++  uint64_t start_bytes_ = 0;
++  base::OneShotTimer background_timer_;
++  std::optional<AiModePolicy> policy_;
++};
++
++// One per profile: follows its pref, which starts off on every launch.
++class AiModeWatcher : public base::SupportsUserData::Data {
++ public:
++  explicit AiModeWatcher(Profile* profile) : prefs_(profile->GetPrefs()) {
++    prefs_->SetBoolean(kAiModePref, false);
++    registrar_.Init(prefs_);
++    registrar_.Add(kAiModePref, base::BindRepeating(&AiModeWatcher::OnChanged,
++                                                    base::Unretained(this)));
++  }
++
++  ~AiModeWatcher() override {
++    // A profile closing while others stay open lets go of its vote. At
++    // shutdown the memory coordinator may already be gone, so leave it.
++    if (!browser_shutdown::HasShutdownStarted()) {
++      AiMode::Get().ProfileChanged(on_, false);
++    }
++  }
++
++ private:
++  void OnChanged() {
++    const bool on = prefs_->GetBoolean(kAiModePref);
++    AiMode::Get().ProfileChanged(on_, on);
++    on_ = on;
++  }
++
++  const raw_ptr<PrefService> prefs_;
++  bool on_ = false;
++  PrefChangeRegistrar registrar_;
++};
++
++}  // namespace
++
++void EnsureAiMode(Profile* profile) {
++  if (!profile || profile->IsOffTheRecord() ||
++      !profile->GetPrefs()->FindPreference(kAiModePref) ||
++      profile->GetUserData(&kAiModeKey)) {
++    return;
++  }
++  profile->SetUserData(&kAiModeKey, std::make_unique<AiModeWatcher>(profile));
++}
++
++void SetHelmAppActive(bool active) {
++  AiMode::Get().SetAppActive(active);
++}
++
++uint64_t HelmFootprintBytes() {
++#if BUILDFLAG(IS_MAC)
++  const pid_t self = getpid();
++  std::vector<pid_t> pids(64);
++  int count = proc_listchildpids(self, pids.data(),
++                                 static_cast<int>(pids.size() * sizeof(pid_t)));
++  if (count >= static_cast<int>(pids.size())) {
++    pids.resize(static_cast<size_t>(count) + 64);
++    count = proc_listchildpids(self, pids.data(),
++                               static_cast<int>(pids.size() * sizeof(pid_t)));
++  }
++  pids.resize(static_cast<size_t>(std::max(count, 0)));
++  pids.push_back(self);
++  uint64_t total = 0;
++  for (pid_t pid : pids) {
++    rusage_info_v4 info;
++    if (proc_pid_rusage(pid, RUSAGE_INFO_V4,
++                        reinterpret_cast<rusage_info_t*>(&info)) == 0) {
++      total += info.ri_phys_footprint;
++    }
++  }
++  return total;
++#else
++  return 0;
++#endif
++}
++
++uint64_t AiModeStartFootprintBytes() {
++  return AiMode::Get().start_bytes();
++}
++
++}  // namespace helm
+--- a/chrome/browser/ui/webui/top_chrome/webui_contents_preload_manager.h
++++ b/chrome/browser/ui/webui/top_chrome/webui_contents_preload_manager.h
+@@ -97,6 +97,12 @@
+     return preloaded_web_contents_.get();
+   }
+ 
++  // Helm (RAM council, item 14b): while held, the preloaded contents (Helm's
++  // ⌘E and ⌘T card, usually) are let go and nothing new is preloaded. Helm
++  // holds it while it isn't the front app and in AI mode. Letting go of the
++  // hold preloads again for `warm_up_for`, if given.
++  void HelmSetHold(bool hold, content::BrowserContext* warm_up_for = nullptr);
++
+   // Disable navigations for tests that don't have //content properly
+   // initialized.
+   void DisableNavigationForTesting();
+@@ -203,6 +209,9 @@
+   // contents.
+   bool is_setting_preloaded_web_contents_ = false;
+ 
++  // Helm: see HelmSetHold().
++  bool helm_hold_ = false;
++
+   std::unique_ptr<content::WebContents> preloaded_web_contents_;
+ 
+   std::unique_ptr<PendingPreload> pending_preload_;
+--- a/chrome/browser/ui/webui/top_chrome/webui_contents_preload_manager.cc
++++ b/chrome/browser/ui/webui/top_chrome/webui_contents_preload_manager.cc
+@@ -628,9 +628,32 @@
+     return false;
+   }
+ 
++  // Helm: not while Helm is in the background or in AI mode.
++  if (helm_hold_) {
++    return false;
++  }
++
+   return true;
+ }
+ 
++void WebUIContentsPreloadManager::HelmSetHold(
++    bool hold,
++    content::BrowserContext* warm_up_for) {
++  if (hold == helm_hold_) {
++    return;
++  }
++  helm_hold_ = hold;
++  if (hold) {
++    pending_preload_.reset();
++    SetPreloadedContents(nullptr);
++    return;
++  }
++  if (warm_up_for && !preloaded_web_contents_) {
++    MaybePreloadForBrowserContextLater(warm_up_for, nullptr,
++                                       PreloadReason::kBrowserWarmup);
++  }
++}
++
+ bool WebUIContentsPreloadManager::IsDelayPreloadEnabled() const {
+   if (is_delay_preload_disabled_for_test_) {
+     return false;
+--- a/chrome/browser/ui/views/bubble/webui_bubble_manager.cc
++++ b/chrome/browser/ui/views/bubble/webui_bubble_manager.cc
+@@ -17,7 +17,10 @@
+ 
+ namespace {
+ 
+-constexpr base::TimeDelta kWebViewRetentionTime = base::Seconds(30);
++// Helm (RAM council, item 14b): 5 seconds instead of 30, so a closed bubble
++// (the ⌘E bar, Tab search) gives its renderer back sooner; reopening it within
++// 5 s is still instant.
++constexpr base::TimeDelta kWebViewRetentionTime = base::Seconds(5);
+ 
+ }  // namespace
+ 

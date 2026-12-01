@@ -50,6 +50,30 @@ tool({
   },
 })
 
+// AI mode (RAM council, item 6): Helm keeps as little memory as it can while a
+// local model runs. The browser side is chrome/browser/ui/helm/helm_ai_mode.cc.
+tool({
+  name: 'ai_mode',
+  title: 'AI mode',
+  toolset: 'core',
+  description: 'Makes room for a local model. Call it with on=true just before loading weights (ollama, llama.cpp, LM Studio, MLX) and on=false when the model is done. While it is on, Helm holds every cache in every process at zero, drops hidden tabs\' saved frames, and draws at 30 fps while it is not the front app and nothing is playing. No tab is closed or reloaded. Leave out on to read the current state. Every Helm launch starts with it off.',
+  schema: {
+    on: z.boolean().optional().describe('true to turn AI mode on, false to turn it off; leave out to read it.'),
+  },
+  async handler(a, ctx) {
+    const h = ctx.helm
+    const key = 'helium.helm.ai_mode'
+    const cur = await prefGet(h, key).catch(() => null)
+    if (!cur) throw new ToolError('This Helm has no AI mode yet (it needs a build from 2026-12-01 or later).')
+    if (a.on === undefined) return `AI mode is ${cur.value ? 'on' : 'off'}.`
+    if (cur.value === a.on) return `AI mode was already ${a.on ? 'on' : 'off'}.`
+    if (!(await prefSet(h, key, a.on))) throw new ToolError('Helm refused to change AI mode.')
+    return a.on
+      ? 'AI mode is on. Caches are being released now; tabs stay as they are.'
+      : 'AI mode is off. Caches refill as pages are used.'
+  },
+})
+
 function coerce(type: string, v: any) {
   if (type === 'BOOLEAN' && typeof v === 'string') return v === 'true'
   if (type === 'NUMBER' && typeof v === 'string') return Number(v)

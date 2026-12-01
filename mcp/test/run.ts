@@ -676,6 +676,15 @@ test('prefs', async () => {
   return `${l.text.split('\n')[0]}`
 })
 
+test('ai mode', async () => {
+  // RAM council, item 6: on and off again through the browser's pref.
+  has(ok(await call('ai_mode')), /AI mode is off/)
+  has(ok(await call('ai_mode', { on: true })), /AI mode is on/)
+  has(ok(await call('ai_mode')), /AI mode is on/)
+  has(ok(await call('ai_mode', { on: false })), /AI mode is off/)
+  return 'on and off'
+})
+
 test('helm look', async () => {
   const cur = has(ok(await call('helm_look')), /Layout: (\w+)/)
   const layout = /Layout: (\w+)/.exec(cur.text)![1]
