@@ -54,7 +54,7 @@ To switch to Chrome's, Safari's or Arc's keys in one step, see [[shortcut-sets]]
 ⇧⌃PgUp | Move the tab left, or up in vertical tabs | -
 ⌘⇧A | Search your open tabs | Tabs > Search Tabs…
 ⌘⌥N | Open a new tab beside this one in split view | Tabs > Add Tab to New Split View
-⌘S | Collapse or expand the tab sidebar | - | Helium only. Works in the Vertical layout, Helm's default, while **Use ⌘+S to toggle vertical tabs in Vertical layout** is on. Otherwise ⌘S saves the page. See [[collapse-sidebar]] and [[save-page]].
+⌘S | Collapse or expand the tab sidebar | - | Helium only. Works with tabs in the sidebar, Helm's default, while **Use ⌘+S to toggle vertical tabs in Vertical layout** is on. Otherwise ⌘S saves the page. See [[collapse-sidebar]] and [[save-page]].
 ⌘⇧L | Pin or unpin the top bar in Frameless mode | - | Helium only. Does nothing when Frameless mode is off. In Chrome, ⌘⇧L collapses vertical tabs.
 ⇧⌘\ | Show all tabs as a grid | - | Helm only. See [[show-all-tabs]].
 ⌘⌃P | Open a new tab in a new folder | - | **New folder**, or **New space** with Spaces on.

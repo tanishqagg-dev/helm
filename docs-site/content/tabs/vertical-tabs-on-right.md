@@ -15,7 +15,7 @@ source: chrome/browser/ui/views/frame/system_menu_model_builder.cc:201
 source: patches/helm/look/council-round4-prefs.patch
 ---
 
-Moves the tab sidebar from the left edge of the window to the right edge. It only applies to the Vertical layout.
+Moves the tab sidebar from the left edge of the window to the right edge. It only applies with tabs in the sidebar.
 
 ## Steps
 
@@ -25,6 +25,6 @@ Moves the tab sidebar from the left edge of the window to the right edge. It onl
 ## Good to know
 
 - With the sidebar on the right, the toolbar stays in a row across the top: the toolbar only moves into the sidebar on the left, beside the window buttons. See [[compact-sidebar]].
-- The switch only shows while the layout is **Vertical**. See [[vertical-tabs]].
-- You can also right-click an empty part of the top of the window and choose **Browser Layout** > **Tabs on Right Side**. That item only shows in the Vertical layout.
+- The switch only shows while **Tabs** is set to **In the sidebar**. See [[vertical-tabs]].
+- You can also right-click an empty part of the top of the window and choose **Browser Layout** > **Tabs on Right Side**. That item only shows with tabs in the sidebar.
 - The side panel (reading list, bookmarks and so on) has its own left or right setting. See [[side-panel-position]].

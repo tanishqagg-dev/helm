@@ -16,6 +16,7 @@ source: patches/helm/look/track3-prefs.patch
 source: patches/helm/tabs/quick-window-space-pins-and-overview.patch
 source: patches/helm/omnibox/full-address-while-editing.patch
 source: patches/helm/settings/one-control-per-setting.patch
+source: patches/helm/settings/layout-names-and-full-urls.patch
 ---
 
 Chooses what the address field shows when you're not typing in it. One choice covers it all: there are no separate switches for a minimal field or full addresses.
@@ -38,4 +39,4 @@ Chooses what the address field shows when you're not typing in it. One choice co
 
 - With **Site**, Helm's own pages show their name, such as "Settings – Sidebar & tabs" or "History", until you click in.
 - Clicking in the field, or pressing <kbd>⌘L</kbd>, always shows and selects the full address, such as `https://example.com/some/path?x=1`. It goes back to your choice when you leave the field, unless you left typed text there.
-- **View** > **Always Show Full URLs** in the menu bar still turns on the whole address by itself. See [[address-bar-url]].
+- **View** > **Always Show Full URLs** in the menu bar, and the same item when you right-click the address bar, is a shortcut to this setting. Ticking it picks **Full address**; unticking it picks **Site**. See [[address-bar-url]].

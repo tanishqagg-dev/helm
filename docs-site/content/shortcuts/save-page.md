@@ -7,8 +7,8 @@ status: shipped
 path: helm://settings/keyboard
 menu: Settings > Keyboard & commands > Keyboard shortcuts > ⌘S shows or hides the sidebar
 default: On, so ⌘S collapses and expands the tab sidebar instead of saving
-helm: Helm starts in the Vertical layout, so ⌘S toggles the sidebar from the first launch. In Chrome, ⌘S always saves the page.
-pref: helium.settings.behavior.vertical_collapse_shortcut | boolean | true | true makes ⌘S collapse and expand the sidebar in the Vertical layout; false makes it save the page
+helm: Helm starts with tabs in the sidebar, so ⌘S toggles the sidebar from the first launch. In Chrome, ⌘S always saves the page.
+pref: helium.settings.behavior.vertical_collapse_shortcut | boolean | true | true makes ⌘S collapse and expand the sidebar with tabs in the sidebar; false makes it save the page
 related: collapse-sidebar, keyboard-shortcuts, change-keyboard-shortcuts, vertical-tabs
 order: 12
 source: chrome/browser/ui/browser_command_controller.cc:300
@@ -46,5 +46,5 @@ See [[change-keyboard-shortcuts]].
 
 ## Good to know
 
-- <kbd>⌘S</kbd> only toggles the sidebar in the Vertical layout. In the Classic, Compact and other layouts it saves the page, whatever the setting says.
+- <kbd>⌘S</kbd> only toggles the sidebar with tabs in the sidebar. With any other layout it saves the page, whatever the setting says.
 - **File** > **Save Page As…** shows no shortcut in Helm, even when <kbd>⌘S</kbd> saves.

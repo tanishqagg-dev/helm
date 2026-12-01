@@ -5,9 +5,9 @@ origin: helium
 status: shipped
 path: helm://settings/sidebarAndTabs
 menu: Settings > Sidebar & tabs > Layout > Tabs > In the sidebar
-default: Vertical
+default: In the sidebar
 helm: Helm starts with vertical tabs. Helium and Chrome put tabs on top.
-pref: helium.browser.layout | integer | 2 | 0 = Classic, 1 = Compact, 2 = Vertical, 3 = Top when needed (Dynamic)
+pref: helium.browser.layout | integer | 2 | 0 = On top (Classic), 1 = Compact, 2 = In the sidebar (Vertical), 3 = Top when needed (Dynamic)
 related: spaces, clear-todays-tabs, compact-sidebar, browser-layouts, compact-sidebar, vertical-tabs-on-right, collapse-sidebar, expand-tabs-on-hover
 order: 1
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts:14
@@ -19,6 +19,7 @@ source: patches/helm/core/helm-prefs-and-sidebar-default.patch
 source: patches/helm/ui/new-tab-row.patch
 source: patches/helm/ui/swipe-to-close.patch
 source: patches/helm/command/card-flies-in-and-arc-order.patch
+source: patches/helm/settings/layout-names-and-full-urls.patch
 ---
 
 Your tabs sit in a sidebar on the left of the window instead of in a row along the top. By default the toolbar and address bar sit at the top of the sidebar too, so the page gets the full height.
@@ -32,7 +33,7 @@ Your tabs sit in a sidebar on the left of the window instead of in a row along t
 
 ## Good to know
 
-- Settings calls the layouts **In the sidebar** (Vertical), **On top** (Classic), **Compact** and **Top when needed** (Dynamic).
+- Helm used to call these layouts Vertical, Classic, Compact and Dynamic. Settings, the **Browser Layout** menu and the command bar all use the new names now; the old ones only survive in the pref values.
 - The sidebar runs, top to bottom: the toolbar, the **New Tab** pill, your pinned tabs, then today's tabs, newest first. A new tab goes to the top of today's tabs, unless you change **New tabs open**; a tab opened from a link goes next to the page it came from. See [[new-tab-position]].
 - Swipe left on a tab's row with two fingers to close it, or to archive or pin it. See [[swipe-a-tab]].
 - **Clear**, above today's tabs, closes them all and keeps your pins. See [[clear-todays-tabs]].
@@ -41,4 +42,4 @@ Your tabs sit in a sidebar on the left of the window instead of in a row along t
 - Each window remembers its own sidebar width and whether it's collapsed.
 - The sidebar also holds pinned tabs and tab groups.
 - With tabs **In the sidebar**, more rows appear in **Sidebar & tabs**: **Sidebar** (left or right), **Toolbar in the sidebar** and **Peek at the sidebar from the edge**. See [[vertical-tabs-on-right]], [[compact-sidebar]] and [[edge-peek]].
-- You can also switch layouts without Settings. Right-click an empty part of the top of the window and choose **Browser Layout** > **Vertical**. In the command bar (<kbd>⌘E</kbd>), type "vertical tabs" or "tabs on top".
+- You can also switch layouts without Settings. Right-click an empty part of the top of the window and choose **Browser Layout** > **In the sidebar**. In the command bar (<kbd>⌘E</kbd>), choose **Tabs in the sidebar** or **Tabs on top**.

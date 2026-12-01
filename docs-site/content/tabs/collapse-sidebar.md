@@ -6,7 +6,7 @@ status: shipped
 path: helm://settings/keyboard
 menu: Settings > Keyboard & commands > Keyboard shortcuts > ⌘S shows or hides the sidebar
 default: On. ⌘S collapses and expands the sidebar, and the toolbar has a Collapse Tabs button.
-pref: helium.settings.behavior.vertical_collapse_shortcut | boolean | true | true makes ⌘S collapse and expand the sidebar in the Vertical layout
+pref: helium.settings.behavior.vertical_collapse_shortcut | boolean | true | true makes ⌘S collapse and expand the sidebar with tabs in the sidebar
 pref: helium.browser.show_vertical_tabs_collapse_button | boolean | true | true shows the Collapse Tabs button in the toolbar
 related: vertical-tabs, expand-tabs-on-hover, compact-sidebar, frameless-mode, toolbar-buttons
 order: 3

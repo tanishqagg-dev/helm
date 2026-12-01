@@ -17,6 +17,7 @@ source: patches/helm/core/free-cmd-e-cmd-j.patch
 source: patches/helm/keyboard/every-command-sets-import.patch
 source: patches/helm/search/site-search-aliases.patch
 source: patches/helm/command/sources-and-group-by-site.patch
+source: patches/helm/settings/layout-names-and-full-urls.patch
 ---
 
 Press ⌘E in any Helm window to open the command bar near the top of the window. One box opens addresses, searches the web, finds your tabs and runs Helm's actions.
@@ -56,14 +57,14 @@ The line under the field says which one is on, such as "Actions only · delete >
 | **Agent panel** | Opens the [[agent-panel]] (<kbd>⌘J</kbd>). |
 | **Group tabs by site** | Puts loose tabs into a folder per site. See [[group-tabs-by-site]]. |
 | **Tabs on top** or **Vertical tabs** | Switches the layout. See [[browser-layouts]]. |
-| **Compact sidebar** or **Normal sidebar** | Only with vertical tabs. See [[compact-sidebar]]. |
+| **Compact sidebar** or **Normal sidebar** | Only with tabs in the sidebar. See [[compact-sidebar]]. |
 | **Make Helm yours** | Opens **Look** in Settings. See [[customize-helm]]. |
 | **App icon:** name | Switches the app icon. See [[app-icon]]. |
 | **Turn on AI mode: free memory for local models** | Makes room for a model running on your Mac. Shows as **Turn off AI mode** while it's on. See [[ai-mode]]. |
 
 ### Every other command
 
-The bar also lists every command from **Settings** > **Keyboard & commands** > **Shortcuts**, such as New tab, Reopen closed tab, Bookmark this tab, Print, Zoom in, Developer tools and Task manager, plus each of your presets. Each row shows its shortcut as you've set it, and you can run any of them by name.
+The bar also lists every command from **Settings** > **Keyboard & commands** > **Shortcuts**, such as New tab, Reopen closed tab, Bookmark this tab, Print, Zoom in, Developer tools and Task manager, plus each of your presets. The layout commands are **Tabs in the sidebar**, **Tabs on top**, **Compact tabs** and **Tabs on top when needed**. Each row shows its shortcut as you've set it, and you can run any of them by name.
 
 ### Search one site
 

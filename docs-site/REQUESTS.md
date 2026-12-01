@@ -39,11 +39,11 @@ behaviour and will be updated when these land.
    "Larger", "Smaller" and "Normal", and lists "Next tab" and "Previous tab"
    twice each.
 
-29. **Two names for one layout.** Settings › Sidebar & tabs now calls layout 3
-    **Top when needed** (1c80ff9), but the window's right-click **Browser
-    Layout** menu still says **Dynamic** (`IDS_BROWSER_LAYOUT_DYNAMIC`, used in
-    `chrome/browser/ui/views/frame/system_menu_model_builder.cc:191`). The docs
-    explain both names; one name would be simpler.
+29. ~~**Two names for one layout.**~~ Fixed in 3e5e2a4.
+30. **Command bar layout rows.** `webui/pages/command.js:60-61` still offers
+    **Vertical tabs** and **Tabs on top** as Helm actions, next to the
+    shortcut commands **Tabs in the sidebar** and **Tabs on top** (3e5e2a4).
+    So ⌘E may show "Tabs on top" twice and one old name.
 
 ## Settings that still point at Google or Helium
 

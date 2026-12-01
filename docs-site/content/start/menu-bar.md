@@ -136,7 +136,7 @@ Chrome's View items for the Google Lens shortcut, AI Mode, search tools and vert
 | **Search Tabs…** | <kbd>⌘⇧A</kbd> | |
 | Your open tabs | | Every tab in the front window. Click one to switch to it. |
 
-The "Selected" versions act on the tab that has keyboard focus in the tab strip, which may not be the tab you're looking at. Helm's Vertical layout, the default, shows the "Below" names.
+The "Selected" versions act on the tab that has keyboard focus in the tab strip, which may not be the tab you're looking at. With tabs in the sidebar, Helm's default, it shows the "Below" names.
 
 ### History
 

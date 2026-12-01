@@ -6,14 +6,15 @@ origin: helium
 status: shipped
 path: helm://settings/sidebarAndTabs
 menu: Settings > Sidebar & tabs > Layout > Tabs > On top
-default: Vertical
-pref: helium.browser.layout | integer | 2 | 0 = Classic (tabs on top)
+default: In the sidebar
+pref: helium.browser.layout | integer | 2 | 0 = On top (Classic)
 related: vertical-tabs, browser-layouts, compact-sidebar
 order: 1
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts
+source: patches/helm/settings/layout-names-and-full-urls.patch
 ---
 
-Helm starts with tabs in a sidebar. To get Chrome's row of tabs along the top, switch the layout to Classic.
+Helm starts with tabs in a sidebar. To get Chrome's row of tabs along the top, switch the layout to **On top**.
 
 ## Steps
 
@@ -23,4 +24,5 @@ Helm starts with tabs in a sidebar. To get Chrome's row of tabs along the top, s
 ## Good to know
 
 - **Compact** also puts tabs on top, sharing one row with the address bar. See [[browser-layouts]].
-- To go back, pick **Vertical**. See [[vertical-tabs]].
+- To go back, pick **In the sidebar**. See [[vertical-tabs]].
+- Without Settings, choose **Tabs on top** in the command bar (<kbd>⌘E</kbd>).

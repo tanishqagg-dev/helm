@@ -22,6 +22,7 @@ source: chrome/browser/ui/browser_shortcuts/browser_shortcut_prefs.h:12
 source: chrome/browser/ui/browser_shortcuts/browser_shortcut_service_factory.cc
 source: chrome/browser/ui/webui/settings/browser_shortcuts_handler.cc:89
 source: patches/helm/keyboard/every-command-sets-import.patch
+source: patches/helm/settings/layout-names-and-full-urls.patch
 ---
 
 Give Helm's commands your own keys, take keys away, or put the defaults back. Most shortcuts in the menu bar can be changed, and you can add a shortcut to commands that have none.
@@ -47,7 +48,7 @@ The new keys work right away. If the command is a menu bar item that already had
 
 You can change the shortcuts of most menu bar items, such as <kbd>⌘T</kbd>, <kbd>⌘N</kbd>, <kbd>⌘⇧N</kbd>, <kbd>⌘⇧T</kbd>, <kbd>⌘L</kbd>, <kbd>⌘F</kbd>, <kbd>⌘G</kbd>, <kbd>⌘R</kbd>, <kbd>⌘D</kbd>, <kbd>⌘Y</kbd>, <kbd>⌘⇧J</kbd>, <kbd>⌘⇧A</kbd>, <kbd>⌘⌥I</kbd>, <kbd>⌃Tab</kbd> and the zoom keys. <kbd>esc</kbd>, <kbd>F7</kbd> and <kbd>F12</kbd> can be changed too.
 
-You can also give a shortcut to commands that have none, for example duplicating, pinning or muting a tab, moving a tab to a new window, closing other tabs, collapsing vertical tabs, switching to the Classic, Compact or Vertical layout, **Force Paste**, and opening Extensions or Performance.
+You can also give a shortcut to commands that have none, for example duplicating, pinning or muting a tab, moving a tab to a new window, closing other tabs, collapsing vertical tabs, switching layouts (**Tabs in the sidebar**, **Tabs on top**, **Compact tabs**, **Tabs on top when needed**), **Force Paste**, and opening Extensions or Performance.
 
 ## Helm's own commands
 
@@ -88,4 +89,4 @@ To change a protected menu bar shortcut, use the link at the top of the page: **
 - <kbd>esc</kbd> on its own closes the **Add shortcut** dialog, so you can't record plain esc. With a modifier, such as <kbd>⇧</kbd> <kbd>esc</kbd>, it records.
 - Your shortcuts belong to the profile. They apply in every window of that profile, its Incognito windows included. Guest windows don't have the page.
 - Some names on the page differ from the menu bar. Zoom In, Zoom Out and Actual Size are listed as **Larger**, **Smaller** and **Normal**. **Next tab** and **Previous tab** each appear twice: one row holds <kbd>⌃Tab</kbd>, the other holds the arrow and bracket keys.
-- Two rows change name with your settings. The <kbd>⌘⇧C</kbd> row is **Copy URL**, or **Inspect Elements** when quick page link copying is off. The <kbd>⌘S</kbd> row is **Toggle vertical tabs** in the Vertical layout and **Save page as** otherwise. While <kbd>⌘S</kbd> toggles the sidebar, a separate **Save page as** row lets you give saving its own keys. See [[save-page]].
+- Two rows change name with your settings. The <kbd>⌘⇧C</kbd> row is **Copy URL**, or **Inspect Elements** when quick page link copying is off. The <kbd>⌘S</kbd> row is **Toggle vertical tabs** with tabs in the sidebar and **Save page as** otherwise. While <kbd>⌘S</kbd> toggles the sidebar, a separate **Save page as** row lets you give saving its own keys. See [[save-page]].

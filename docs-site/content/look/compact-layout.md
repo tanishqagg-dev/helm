@@ -5,14 +5,15 @@ origin: helium
 status: shipped
 path: helm://settings/sidebarAndTabs
 menu: Settings > Sidebar & tabs > Layout > Tabs > Compact
-default: Not selected. Helm starts in Vertical.
-pref: helium.browser.layout | integer | 2 | 0 = Classic, 1 = Compact, 2 = Vertical, 3 = Top when needed (Dynamic)
+default: Not selected. Helm starts with tabs in the sidebar.
+pref: helium.browser.layout | integer | 2 | 0 = On top (Classic), 1 = Compact, 2 = In the sidebar (Vertical), 3 = Top when needed (Dynamic)
 related: browser-layouts, compact-sidebar, address-bar-options, classic-layout
 order: 4
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.css
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.ts
 source: chrome/browser/ui/views/frame/browser_view.cc:1643
 source: chrome/browser/ui/views/toolbar/toolbar_view.cc
+source: patches/helm/settings/layout-names-and-full-urls.patch
 ---
 
 Tabs and the toolbar share one row at the top of the window. The toolbar and a shorter address bar are on the left, and your tabs fill the rest of the row.

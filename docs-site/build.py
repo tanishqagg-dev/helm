@@ -361,11 +361,11 @@ def menu_path(text):
 def figure(name):
     """Small drawings of Helm's layouts (no screenshots)."""
     layouts = {
-        "classic": ("Classic", "Tabs on top, toolbar under them, like Chrome"),
+        "classic": ("On top", "Tabs on top, toolbar under them, like Chrome"),
         "compact": ("Compact", "Toolbar and tabs share one row"),
-        "vertical": ("Vertical", "Tabs in a sidebar"),
-        "dynamic": ("Dynamic", "Toolbar on top, tabs under it"),
-        "compact-sidebar": ("Compact sidebar", "Vertical, with the toolbar inside the sidebar"),
+        "vertical": ("In the sidebar", "Tabs in a sidebar"),
+        "dynamic": ("Top when needed", "Toolbar on top, tabs under it once a second tab opens"),
+        "compact-sidebar": ("Compact sidebar", "In the sidebar, with the toolbar inside it"),
     }
     if name == "layouts":
         keys = ["classic", "compact", "vertical", "dynamic", "compact-sidebar"]

@@ -19,6 +19,7 @@ source: chrome/browser/ui/cocoa/main_menu_builder.mm:301
 source: chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc:319
 source: patches/helm/omnibox/compact-pill-shows-site.patch
 source: patches/helm/settings/one-control-per-setting.patch
+source: patches/helm/settings/layout-names-and-full-urls.patch
 ---
 
 One setting decides how much of the address the address bar shows: just the site, or the whole address with `https://` and `www.`.
@@ -33,7 +34,7 @@ One setting decides how much of the address the address bar shows: just the site
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Toolbar & address** in the sidebar.
 2. Under **Address field**, next to **Address field**, pick **Full address**. It includes `https://` and `www.`.
 
-Or right-click the address bar and click **Always Show Full URLs**, or use **View** > **Always Show Full URLs**.
+Or right-click the address bar and click **Always Show Full URLs**, or use **View** > **Always Show Full URLs**. Both pick **Full address** in Settings too, and unticking them picks **Site**.
 
 ## Good to know
 
