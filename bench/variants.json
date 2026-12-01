@@ -252,5 +252,28 @@
    "helium.helm.ai_mode": true
   },
   "note": "helm-ram with AI mode turned on (settingsPrivate) just before the measured workload"
+ },
+ "helm+share-dse": {
+  "browser": "helm",
+  "switches": [
+   "--enable-features=MainFrameProcessReuseAllowDevToolsAttached"
+  ],
+  "note": "RAM flag run 4 control: Chromium default (same-site sharing for the default search engine only), DevTools override on"
+ },
+ "helm+share2-all": {
+  "browser": "helm",
+  "switches": [
+   "--enable-features=ProcessPerSiteUpToMainFrameThreshold:ProcessPerSiteMainFrameThreshold/2,MainFrameProcessReuseAllowDevToolsAttached",
+   "--disable-features=ProcessPerSiteForDSE"
+  ],
+  "note": "RAM flag run 4: same-site sharing for every site (ProcessPerSiteForDSE off), threshold 2"
+ },
+ "helm+share5-all": {
+  "browser": "helm",
+  "switches": [
+   "--enable-features=ProcessPerSiteUpToMainFrameThreshold:ProcessPerSiteMainFrameThreshold/5,MainFrameProcessReuseAllowDevToolsAttached",
+   "--disable-features=ProcessPerSiteForDSE"
+  ],
+  "note": "RAM flag run 4: same-site sharing for every site (ProcessPerSiteForDSE off), threshold 5"
  }
 }
