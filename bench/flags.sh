@@ -1,7 +1,7 @@
 #!/bin/zsh
 # RAM council item 20: flag runs on release Helm (no builds), in the order that decides builds.
 # Memory runs put both arms side by side at the same time; timing runs interleave.
-#   flags.sh <tag> [step ...]     steps: rec 4 7 2 3 6 5 1 8 (default: all, in this order), 4b, 4c
+#   flags.sh <tag> [step ...]     steps: rec 4 7 2 3 6 5 1 8 (default: all, in this order), 4b, 4c, 3x
 #   FLAGS_NOPAUSE=1 skips the pause before steps between 00:10 and 03:00 (the headroom window).
 set -u
 tag=${1:-ram-flags}; shift
@@ -42,6 +42,7 @@ for s in $steps; do
     8) run meminfra --tabs 10 --wait 360 --variants helm ;;
     4b) run longmem --list repeat --tabs 12 --at 1 5 --name share-all --runs 2 --open handoff --variants helm+share-dse helm+share2-all helm+share5-all ;;
     4c) run sharedebug --runs 3 --variants helm+share5-all helm+share5-all-nodt ;;
+    3x) run longmem --tabs 30 --at 1 5 10 15 --name flag3 --runs 2 --variants helm-ms2 helm-ms2+msmcp ;;   # flag3 to n=4, plus 15 min
   esac
 done
 echo "$(date '+%F %T') flags $tag finished" >> $log
