@@ -25,7 +25,7 @@ AI mode makes room for a model running on your Mac, in an app such as Ollama, LM
 
 ## What it changes
 
-- Helm empties its caches and keeps them empty, in every process. That includes the page cache, fonts, graphics caches and the back and forward cache.
+- Helm empties its caches and keeps them empty, in every process. That includes the page cache, fonts and graphics caches.
 - Hidden tabs drop the saved picture Helm keeps of them, so switching to one draws it fresh.
 - Helm stops keeping the <kbd>⌘E</kbd> and <kbd>⌘T</kbd> card loaded in the background.
 - While Helm isn't the front app, it draws at 30 frames a second. It skips this while a tab plays sound or a video is in picture-in-picture.
@@ -35,6 +35,7 @@ Turning AI mode off puts every limit back. The caches fill up again as you brows
 ## Good to know
 
 - On a development build with six sites open, AI mode took Helm from 1,403 MB to 1,285 MB.
+- **Back** and **Forward** stay instant. AI mode leaves the cache of recent pages alone.
 - AI mode covers all of Helm, every window and profile. Turn it off from the profile you turned it on in.
 - It doesn't put tabs to sleep. For that, set [[memory-saver]] to **Maximum**, which sleeps tabs after 30 minutes.
 - **Keyboard & commands** > **Shortcuts** lists it too, with no key until you give it one. See [[change-keyboard-shortcuts]].
