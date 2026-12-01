@@ -5,79 +5,39 @@
 // "reflection", and a zoomed-in crop of the field.
 //
 //   mountGlow(canvas, { sat: 1, gain: 1, drift: 1, lean: 1, zoom: 1, ox: 0, oy: 0, mirror: false })
+//
+// It draws on a small CPU canvas, not WebGL (RAM council, item 14a): a WebGL
+// context cost the GPU process about 68 MB that stayed for the tab's life,
+// for a field this smooth. Each blob is a Gaussian, so it splits into an x
+// factor and a y factor: one frame is 36 x (width + height) exps and a few
+// multiply-adds per pixel, about a millisecond at MAX_W. CSS scales it up.
 
-const VERT = 'attribute vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }';
-const FRAG = (n) => `precision highp float;
-uniform vec2 u_res; uniform float u_t; uniform vec2 u_mouse;
-uniform vec2 u_c[${n}]; uniform vec3 u_w[${n}]; uniform vec3 u_bias; uniform float u_sigma;
-uniform float u_sat; uniform float u_gain; uniform float u_drift; uniform float u_lean;
-uniform float u_zoom; uniform vec2 u_off; uniform float u_mirror;
-uniform vec2 u_blur; uniform vec3 u_tint;
-float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-void main(){
-  vec2 uv = gl_FragCoord.xy / u_res; uv.y = 1. - uv.y;
-  if (u_mirror > .5 && uv.y > .5) uv.y = 1. - uv.y;
-  uv = (uv - .5) / u_zoom + .5 + u_off;
-  uv = clamp(uv, 0., 1.);
-  vec3 col = u_bias;
-  // The new tab page's blur, done here instead of a CSS filter (which made
-  // every frame of the glow's animations re-render): a Gaussian blob blurred
-  // by a Gaussian is a wider, lower one. u_blur is the blur in screen UV.
-  vec2 b = u_blur / u_zoom;
-  vec2 s2 = vec2(u_sigma * u_sigma) + b * b;
-  float amp = u_sigma * u_sigma / sqrt(s2.x * s2.y);
-  vec2 inv = 1. / (2. * s2);
-  for (int i = 0; i < ${n}; i++) {
-    float fi = float(i);
-    vec2 c = u_c[i];
-    c += u_drift * 0.035 * vec2(sin(u_t * (0.11 + 0.03 * mod(fi, 5.)) + fi * 1.7), cos(u_t * (0.09 + 0.025 * mod(fi, 3.)) + fi * 2.3));
-    vec2 toM = u_mouse - c; float dm = length(toM);
-    c += u_lean * toM * 0.14 * exp(-dm * dm * 6.);
-    vec2 d = uv - c;
-    col += u_w[i] * amp * exp(-(d.x * d.x * inv.x + d.y * d.y * inv.y));
-  }
-  col = clamp(col, 0., 1.);
-  float l = dot(col, vec3(.2126, .7152, .0722));
-  col = mix(vec3(l), col, u_sat) * u_gain;
-  // The window colour (newtab.js tintGlow): luminance times the accent.
-  if (u_tint.x >= 0.) col = dot(col, vec3(.2126, .7152, .0722)) * u_tint;
-  col += (hash(gl_FragCoord.xy + u_t) - .5) / 200.;
-  gl_FragColor = vec4(clamp(col, 0., 1.), 1.);
-}`;
+const MAX_W = 192;
 
 window.mountGlow = function mountGlow(canvas, options = {}) {
-  // blurPx: a blur in CSS pixels, applied in the shader. tint: [r, g, b] to
+  // blurPx: a blur in CSS pixels, applied to every blob. tint: [r, g, b] to
   // multiply each pixel's luminance by, or null for the glow's own colours.
   const o = { sat: 1, gain: 1, drift: 1, lean: 1, zoom: 1, ox: 0, oy: 0, mirror: false, scale: 0.6, blurPx: 0, tint: null, ...options };
   const spec = window.HELM_GLOW;
   const n = spec.centers.length;
-  // No WebGL until someone moves the pointer or types: until then the canvas
-  // shows glow-poster.png (its CSS background), the same picture as the first
-  // frame (utils/make_glow_poster.mjs). A new tab that's only looked at never
-  // pays for a GL context, shader compile or GPU memory.
-  let gl = null, prog = null, failed = false;
-  const U = (k) => gl.getUniformLocation(prog, k);
-  const startGL = () => {
-    if (gl || failed) return !!gl;
-    gl = canvas.getContext('webgl', { antialias: false, premultipliedAlpha: false });
-    if (!gl) { failed = true; return false; }
-    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-    prog = gl.createProgram();
-    gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT));
-    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG(n)));
-    gl.linkProgram(prog); gl.useProgram(prog);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.uniform2fv(U('u_c'), spec.centers.flat());
-    gl.uniform3fv(U('u_w'), spec.weights.flat());
-    gl.uniform3fv(U('u_bias'), spec.bias);
-    gl.uniform1f(U('u_sigma'), spec.sigma);
-    canvas.dataset.gl = 'on';
+  // Nothing is drawn until someone moves the pointer or types: until then the
+  // canvas shows glow-poster.png (its CSS background), the same picture as
+  // the first frame (utils/make_glow_poster.mjs).
+  let ctx = null, img = null, ex = null, ey = null, ux = null, vy = null;
+  const cx = new Float32Array(n), cy = new Float32Array(n), rowf = new Float32Array(n);
+  const wr = Float32Array.from(spec.weights, w => w[0]);
+  const wg = Float32Array.from(spec.weights, w => w[1]);
+  const wb = Float32Array.from(spec.weights, w => w[2]);
+  const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+  const start = () => {
+    if (!ctx) {
+      // willReadFrequently keeps the canvas on the CPU, with no GPU context.
+      ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return false;
+      canvas.dataset.gl = 'on';
+    }
     return true;
   };
-
   const mouse = { x: .5, y: .5, tx: .5, ty: .5 };
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -93,20 +53,62 @@ window.mountGlow = function mountGlow(canvas, options = {}) {
   root.dataset.idle = '';
 
   const draw = () => {
-    if (!gl) return;
-    const w = Math.max(1, Math.round(canvas.clientWidth * o.scale)), h = Math.max(1, Math.round(canvas.clientHeight * o.scale));
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    gl.viewport(0, 0, w, h);
-    gl.uniform2f(U('u_res'), w, h);
-    gl.uniform1f(U('u_t'), still ? 0 : clock / 1000);
-    gl.uniform2f(U('u_mouse'), mouse.x, mouse.y);
-    gl.uniform1f(U('u_sat'), o.sat); gl.uniform1f(U('u_gain'), o.gain);
-    gl.uniform1f(U('u_drift'), o.drift); gl.uniform1f(U('u_lean'), still ? 0 : o.lean);
-    gl.uniform1f(U('u_zoom'), o.zoom); gl.uniform2f(U('u_off'), o.ox, o.oy);
-    gl.uniform1f(U('u_mirror'), o.mirror ? 1 : 0);
-    gl.uniform2f(U('u_blur'), o.blurPx / Math.max(1, canvas.clientWidth), o.blurPx / Math.max(1, canvas.clientHeight));
-    gl.uniform3fv(U('u_tint'), o.tint || [-1, -1, -1]);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (!ctx) return;
+    const cw = Math.max(1, canvas.clientWidth), ch = Math.max(1, canvas.clientHeight);
+    const w = Math.max(1, Math.min(MAX_W, Math.round(cw * o.scale)));
+    const h = Math.max(1, Math.round(w * ch / cw));
+    if (canvas.width !== w || canvas.height !== h || !img) {
+      canvas.width = w; canvas.height = h;
+      img = ctx.createImageData(w, h);
+      ex = new Float32Array(n * w); ey = new Float32Array(n * h);
+      ux = new Float32Array(w); vy = new Float32Array(h);
+    }
+    // Field coordinates of each column and row (v = 0 at the top).
+    for (let x = 0; x < w; x++) ux[x] = clamp01(((x + .5) / w - .5) / o.zoom + .5 + o.ox);
+    for (let y = 0; y < h; y++) {
+      let v = (y + .5) / h;
+      if (o.mirror && v > .5) v = 1 - v;
+      vy[y] = clamp01((v - .5) / o.zoom + .5 + o.oy);
+    }
+    // The blur widens each blob: a Gaussian blurred by a Gaussian is a wider,
+    // lower one.
+    const bx = o.blurPx / cw / o.zoom, by = o.blurPx / ch / o.zoom;
+    const s2x = spec.sigma * spec.sigma + bx * bx, s2y = spec.sigma * spec.sigma + by * by;
+    const amp = spec.sigma * spec.sigma / Math.sqrt(s2x * s2y);
+    const ix = 1 / (2 * s2x), iy = 1 / (2 * s2y);
+    const t = still ? 0 : clock / 1000, lean = still ? 0 : o.lean;
+    for (let i = 0; i < n; i++) {
+      let x = spec.centers[i][0], y = spec.centers[i][1];
+      x += o.drift * 0.035 * Math.sin(t * (0.11 + 0.03 * (i % 5)) + i * 1.7);
+      y += o.drift * 0.035 * Math.cos(t * (0.09 + 0.025 * (i % 3)) + i * 2.3);
+      const tx = mouse.x - x, ty = mouse.y - y;
+      const k = lean * 0.14 * Math.exp(-(tx * tx + ty * ty) * 6);
+      cx[i] = x + tx * k; cy[i] = y + ty * k;
+      for (let px = 0; px < w; px++) { const d = ux[px] - cx[i]; ex[i * w + px] = Math.exp(-d * d * ix); }
+      for (let py = 0; py < h; py++) { const d = vy[py] - cy[i]; ey[i * h + py] = amp * Math.exp(-d * d * iy); }
+    }
+    const tint = o.tint, data = img.data, [b0, b1, b2] = spec.bias;
+    let at = 0;
+    for (let py = 0; py < h; py++) {
+      for (let i = 0; i < n; i++) rowf[i] = ey[i * h + py];
+      for (let px = 0; px < w; px++) {
+        let r = b0, g = b1, b = b2;
+        for (let i = 0; i < n; i++) {
+          const f = ex[i * w + px] * rowf[i];
+          r += wr[i] * f; g += wg[i] * f; b += wb[i] * f;
+        }
+        r = clamp01(r); g = clamp01(g); b = clamp01(b);
+        let l = .2126 * r + .7152 * g + .0722 * b;
+        r = (l + (r - l) * o.sat) * o.gain; g = (l + (g - l) * o.sat) * o.gain; b = (l + (b - l) * o.sat) * o.gain;
+        // The window colour (newtab.js tintGlow): luminance times the accent.
+        if (tint) { l = .2126 * r + .7152 * g + .0722 * b; r = l * tint[0]; g = l * tint[1]; b = l * tint[2]; }
+        const dither = (Math.random() - .5) / 200;
+        data[at] = clamp01(r + dither) * 255; data[at + 1] = clamp01(g + dither) * 255;
+        data[at + 2] = clamp01(b + dither) * 255; data[at + 3] = 255;
+        at += 4;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
   };
 
   const frame = (now) => {
@@ -125,10 +127,10 @@ window.mountGlow = function mountGlow(canvas, options = {}) {
   };
 
   // `fromUser`: a real pointer, key, wheel, paste or drop. Only that starts
-  // WebGL; showing the page (or its autofocus) never does.
+  // drawing; showing the page (or its autofocus) never does.
   const wake = (fromUser) => {
     if (still) return;
-    if (!gl && (fromUser !== true || !startGL())) return;
+    if (!ctx && (fromUser !== true || !start())) return;
     awakeUntil = performance.now() + IDLE_MS;
     if (root.dataset.idle !== undefined) delete root.dataset.idle;
     if (!queued && !document.hidden && o.active !== false) { queued = true; requestAnimationFrame(frame); }
@@ -145,7 +147,7 @@ window.mountGlow = function mountGlow(canvas, options = {}) {
   for (const type of ['focusin', 'resize', 'helm-keystroke']) addEventListener(type, () => wake(false), { passive: true });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(false); });
   return {
-    // Reduce motion: the poster is the still frame, no GL at all.
+    // Reduce motion: the poster is the still frame; nothing is drawn.
     set(next) { Object.assign(o, next); if (o.active !== false) wake(false); },
   };
 }

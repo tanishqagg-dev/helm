@@ -36,9 +36,9 @@
  CONTENT_EXPORT gpu::GpuChannelEstablishFactory* GetGpuChannelEstablishFactory();
  
 +// Helm (RAM council, item 11): tells the GPU process whether any browser
-+// window can be seen. When none can, hidden tabs' saved frames are dropped
-+// and the GPU process purges its caches, as Android does when the app goes
-+// to the background. GPU contexts are kept, so nothing has to be rebuilt.
++// window can be seen. When none can, the GPU process purges its caches, as
++// Android does when the app goes to the background. GPU contexts and saved
++// frames are kept, so the window comes back without a blank frame.
 +CONTENT_EXPORT void HelmSetAppVisible(bool visible);
 +
 +// Helm (RAM council, item 9): drops every hidden tab's saved frame now. AI
@@ -68,9 +68,9 @@
 +    return;
 +  }
 +  app_visible = visible;
-+  if (!visible) {
-+    viz::FrameEvictionManager::GetInstance()->PurgeAllUnlockedFrames();
-+  }
++  // Saved frames stay: a covered window's own tabs count as hidden, and
++  // dropping their frames would show a blank page for a moment when the
++  // window comes back.
 +  GpuProcessHost::CallOnUI(
 +      FROM_HERE, GPU_PROCESS_KIND_SANDBOXED, /*force_create=*/false,
 +      base::BindOnce(
@@ -144,8 +144,8 @@
 +}
 +
 +// Helm (RAM council, item 11): once no Helm window can be seen for 2 s
-+// (hidden, minimized or covered), the GPU process drops hidden tabs' saved
-+// frames and purges its caches. Showing a window again undoes it at once.
++// (hidden, minimized or covered), the GPU process purges its caches. Showing
++// a window again undoes it at once.
 +- (void)helmOcclusionStateChanged:(NSNotification*)notify {
 +  [NSObject cancelPreviousPerformRequestsWithTarget:self
 +                                           selector:@selector(helmAppHidden)

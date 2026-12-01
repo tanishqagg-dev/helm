@@ -1,0 +1,320 @@
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -203,6 +203,23 @@
+   return groupValues(values);
+ }
+ 
++// The Address field choice (council verification F3) stands for three prefs.
++const ADDRESS_PREF = 'helium.helm.look.address_display';
++const MINIMAL_PREF = 'helium.browser.minimal_location_bar';
++const ELISIONS_PREF = 'omnibox.prevent_url_elisions';
++const ADDRESS_CENTRED = 3;
++
++// Effects bit 5 animates the sidebar collapse; a preset's Instant
++// (collapse_style 2) turns it off too.
++const COLLAPSE_PREF = 'helium.helm.look.collapse_style';
++const COLLAPSE_BIT = 5;
++
++function addressChoice(values: Record<string, unknown>): number {
++  const display = Number(values[ADDRESS_PREF] ?? 0);
++  return display === 0 && values[MINIMAL_PREF] === true ? ADDRESS_CENTRED :
++                                                         display;
++}
++
+ const GRAPHITE = (0xff000000 | 0x5b6270) | 0;
+ 
+ const OCEAN = (0xff000000 | 0x1c8ef2) | 0;
+@@ -571,6 +588,9 @@
+   }),
+ ];
+ 
++// Built-in presets that change only the look, listed under Looks.
++const LOOK_ONLY_PRESETS = ['apple'];
++
+ // Every pref a preset can carry, for reading the current look.
+ export const PRESET_PREFS = [...new Set(Object.values(GROUP_PREFS).flat())];
+ 
+@@ -809,6 +829,8 @@
+     return {
+       section: {type: String, reflect: true},
+       siteFilters_: {type: Object},
++      newFilterSite_: {type: String},
++      newFilterKind_: {type: String},
+       homeUrl_: {type: String},
+       menusHidden_: {type: Object},
+       ntpOptions_: {type: Object},
+@@ -926,6 +948,19 @@
+     return [...BUILTIN_PRESETS, ...this.userPresets_()];
+   }
+ 
++  // Council verification F7: the experiences (how Helm works) apart from
++  // looks (Apple native, your saved looks and "Before …").
++  protected experiencePresets_(): Preset[] {
++    return BUILTIN_PRESETS.filter(p => !LOOK_ONLY_PRESETS.includes(p.id));
++  }
++
++  protected lookPresets_(): Preset[] {
++    return [
++      ...BUILTIN_PRESETS.filter(p => LOOK_ONLY_PRESETS.includes(p.id)),
++      ...this.userPresets_(),
++    ];
++  }
++
+   private findPreset_(id: string): Preset|undefined {
+     return this.allPresets_().find(p => p.id === id);
+   }
+@@ -1570,14 +1605,16 @@
+       pref: 'helium.browser.layout',
+       group: 'sidebar.layout',
+       label: 'Tabs',
+-      sub: '',
+-      hint: 'layout vertical horizontal classic compact sidebar',
++      sub: 'Top when needed shows the row of tabs only once a second tab ' +
++          'is open',
++      hint: 'layout vertical horizontal classic compact sidebar dynamic ' +
++          'auto hide one tab',
+       fallback: 2,
+       choices: [
+         {value: 2, label: 'In the sidebar'},
+         {value: 0, label: 'On top'},
+         {value: 1, label: 'Compact'},
+-        {value: 3, label: 'Dynamic'},
++        {value: 3, label: 'Top when needed'},
+       ],
+     },
+     {
+@@ -1792,19 +1829,6 @@
+         {value: 1, label: 'Balanced'},
+         {value: 2, label: 'Bouncy'},
+         {value: 3, label: 'System'},
+-      ],
+-    },
+-    {
+-      pref: 'helium.helm.look.collapse_style',
+-      group: 'motion.motion',
+-      hint: 'hide sidebar animation',
+-      label: 'Sidebar collapse',
+-      sub: '',
+-      fallback: 0,
+-      choices: [
+-        {value: 0, label: 'Slide'},
+-        {value: 1, label: 'Fade'},
+-        {value: 2, label: 'Instant'},
+       ],
+     },
+     {
+@@ -1861,12 +1885,18 @@
+     {
+       pref: 'helium.helm.look.address_display',
+       group: 'toolbar.address',
+-      hint: 'url full address domain host omnibox',
+       label: 'Address field',
+-      sub: 'What the address field shows when you\'re not typing',
++      sub: 'What the address field shows when you\'re not typing. Full ' +
++          'address includes https:// and www.',
++      hint: 'url full address domain host omnibox minimal centred elide ' +
++          'https www',
+       fallback: 0,
++      // Council verification F3: one control. The minimal field and
++      // "always show full addresses" are choices here, not separate
++      // switches (ADDRESS_CENTRED is the minimal field).
+       choices: [
+         {value: 0, label: 'Site'},
++        {value: ADDRESS_CENTRED, label: 'Site, centred'},
+         {value: 1, label: 'Full address'},
+         {value: 2, label: 'Full on hover'},
+       ],
+@@ -1997,6 +2027,44 @@
+     this.set_(SITE_FILTERS_PREF, sites);
+   }
+ 
++  // Council verification F6: a way to add a site without the command bar.
++  protected accessor newFilterSite_: string = '';
++  protected accessor newFilterKind_: string = SITE_FILTER_KINDS[0].kind;
++
++  // The host the filter applies to, as helm_site_filters.cc looks it up
++  // (lower case, without "www."), or '' if the text isn't a site.
++  protected newFilterHost_(): string {
++    let text = this.newFilterSite_.trim().toLowerCase();
++    text = text.replace(/^[a-z][\w+.-]*:\/\//, '').replace(/[/?#].*$/, '')
++               .replace(/:\d+$/, '').replace(/^www\./, '');
++    return /^([a-z0-9-]+\.)+[a-z0-9-]+$|^localhost$/.test(text) ? text : '';
++  }
++
++  protected onNewFilterSiteInput_(e: Event) {
++    this.newFilterSite_ = (e.target as HTMLInputElement).value;
++  }
++
++  protected onNewFilterSiteKeydown_(e: KeyboardEvent) {
++    if (e.key === 'Enter') {
++      this.onAddSiteFilterClick_();
++    }
++  }
++
++  protected onNewFilterKindChange_(e: Event) {
++    this.newFilterKind_ = (e.target as HTMLSelectElement).value;
++  }
++
++  protected onAddSiteFilterClick_() {
++    const host = this.newFilterHost_();
++    if (!host) {
++      return;
++    }
++    const sites = {...this.siteFilters_};
++    sites[host] = {...(sites[host] || {}), [this.newFilterKind_]: true};
++    this.set_(SITE_FILTERS_PREF, sites);
++    this.newFilterSite_ = '';
++  }
++
+   protected onRemoveSiteFilterClick_(e: Event) {
+     const host = (e.currentTarget as HTMLElement).dataset['host'] || '';
+     const sites = {...this.siteFilters_};
+@@ -2182,12 +2250,6 @@
+     {pref: 'helium.browser.centered_location_bar', group: 'toolbar.address',
+      label: 'Centre the address field',
+      when: v => v['helium.browser.layout'] !== 2},
+-    {pref: 'helium.browser.minimal_location_bar', group: 'toolbar.address',
+-     label: 'Minimal address field',
+-     sub: 'Just the site\'s name, centred, until you click in the field'},
+-    {pref: 'omnibox.prevent_url_elisions', group: 'toolbar.address',
+-     label: 'Always show full addresses',
+-     sub: 'Overrides the address field\'s display'},
+     {pref: 'helium.helm.bookmarks.icons_only', group: 'toolbar.bookmarks',
+      label: 'Icons only', sub: 'Bookmarks show their icons without names',
+      when: v => v['bookmark_bar.visibility_state'] !== 2},
+@@ -2476,6 +2538,9 @@
+   }
+ 
+   protected isLook_(row: LookRow, value: number): boolean {
++    if (row.pref === ADDRESS_PREF) {
++      return addressChoice(this.lookValues_) === value;
++    }
+     return (this.lookValues_[row.pref] ?? row.fallback) === value;
+   }
+ 
+@@ -2484,6 +2549,13 @@
+     const pref = target.dataset['pref']!;
+     const value = Number(target.dataset['value']);
+     const row = this.lookRows_.find(r => r.pref === pref);
++    if (pref === ADDRESS_PREF) {
++      // One choice sets the three prefs that decide what the field shows.
++      this.set_(ADDRESS_PREF, value === ADDRESS_CENTRED ? 0 : value);
++      this.set_(MINIMAL_PREF, value === ADDRESS_CENTRED);
++      this.set_(ELISIONS_PREF, value === 1);
++      return;
++    }
+     this.set_(pref, row?.bool ? value === 1 : value);
+     // Translucent is drawn with macOS's own window materials.
+     if (pref === 'helium.helm.look.material') {
+@@ -2503,6 +2575,12 @@
+   ];
+ 
+   protected isEffectOn_(bit: number): boolean {
++    // The sidebar collapse is also instant when a preset chose Instant
++    // (helium.helm.look.collapse_style 2); this checkbox is its only control
++    // (council verification F3).
++    if (bit === COLLAPSE_BIT && this.lookValues_[COLLAPSE_PREF] === 2) {
++      return false;
++    }
+     return ((this.lookValues_[EFFECTS_PREF] ?? 0x7F) & (1 << bit)) !== 0;
+   }
+ 
+@@ -2512,6 +2590,10 @@
+     const current = this.lookValues_[EFFECTS_PREF] ?? 0x7F;
+     this.set_(EFFECTS_PREF,
+               target.checked ? current | (1 << bit) : current & ~(1 << bit));
++    if (bit === COLLAPSE_BIT && target.checked &&
++        this.lookValues_[COLLAPSE_PREF] === 2) {
++      this.set_(COLLAPSE_PREF, 0);
++    }
+   }
+ 
+   protected accessor colorSchemePref_: PrefObject<number>|undefined =
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -23,8 +23,9 @@
+   ${g.before === 'presets' ? html`
+     <div class="look-row column" id="presets">
+       <div class="look-label">${this.presetNote_()}</div>
+-      <div class="presets" role="list">
+-        ${this.allPresets_().map(p => html`
++      <div class="preset-heading" id="work-like">Work like…</div>
++      <div class="presets" role="list" aria-labelledby="work-like">
++        ${this.experiencePresets_().map(p => html`
+           <button class="preset" role="listitem" data-id="${p.id}"
+               aria-pressed="${this.isPresetActive_(p)}"
+               @click="${this.onPresetClick_}">
+@@ -38,6 +39,22 @@
+               <span class="preset-about">${p.about}</span>` : ''}
+           </button>`)}
+       </div>
++      <div class="preset-heading" id="looks">Looks</div>
++      <div class="presets" role="list" aria-labelledby="looks">
++        ${this.lookPresets_().map(p => html`
++          <button class="preset" role="listitem" data-id="${p.id}"
++              aria-pressed="${this.isPresetActive_(p)}"
++              @click="${this.onPresetClick_}">
++            <span class="${this.thumbClass_(p)}" style="${this.thumbStyle_(p)}"
++                aria-hidden="true">
++              <span class="side"><b></b><i></i><i></i><i></i><i></i></span>
++              <span class="page"><b></b></span>
++            </span>
++            <span class="preset-name">${p.name}</span>
++            ${p.about ? html`
++              <span class="preset-about">${p.about}</span>` : ''}
++          </button>`)}
++      </div>
+       ${this.pendingPreset_ ? html`
+         <div class="apply-preset" role="group"
+             aria-label="Trying ${this.pendingPresetName_()}">
+@@ -342,7 +359,7 @@
+ 
+   ${g.after === 'siteFilters' ? html`
+     ${!this.siteFilterHosts_().length ? html`
+-      <div class="look-row"><div class="look-label"><span search-hint="grayscale invert contrast filter site dark">No sites yet</span><small>On a site, press ⌘E and choose Grayscale, Invert colours or More contrast. Helm remembers it for that site.</small></div></div>` : ''}
++      <div class="look-row"><div class="look-label"><span search-hint="grayscale invert contrast filter site dark">No sites yet</span><small>Add a site below. On a site you can also press ⌘E and choose Grayscale, Invert colours or More contrast. Helm remembers it for that site.</small></div></div>` : ''}
+     ${this.siteFilterHosts_().map(host => html`
+       <div class="look-row">
+         <div class="look-label">${host}</div>
+@@ -358,7 +375,23 @@
+             Remove
+           </cr-button>
+         </span>
+-      </div>`)}` : ''}
++      </div>`)}
++    <div class="look-row">
++      <div class="look-label"><span search-hint="add site page filter grayscale invert contrast">Add a site</span></div>
++      <span class="site-filters">
++        <input class="text" type="text" placeholder="example.com"
++            aria-label="Site" spellcheck="false" .value="${this.newFilterSite_}"
++            @input="${this.onNewFilterSiteInput_}"
++            @keydown="${this.onNewFilterSiteKeydown_}">
++        <select class="md-select" aria-label="Filter"
++            @change="${this.onNewFilterKindChange_}">
++          ${this.siteFilterKinds_.map(f => html`
++            <option value="${f.kind}" ?selected="${this.newFilterKind_ === f.kind}">${f.label}</option>`)}
++        </select>
++        <cr-button ?disabled="${!this.newFilterHost_()}"
++            @click="${this.onAddSiteFilterClick_}">Add</cr-button>
++      </span>
++    </div>` : ''}
+ 
+   ${g.after === 'ntpLink' ? html`
+     ${this.ntpChoices_.map(row => html`
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.css
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.css
+@@ -277,6 +277,14 @@
+   gap: 14px 12px;
+   grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+   margin-top: 10px;
++}
++
++/* Work like… and Looks (council verification F7). */
++.preset-heading {
++  color: var(--cr-secondary-text-color);
++  font-size: 12px;
++  font-weight: 500;
++  margin-top: 16px;
+ }
+ 
+ .preset {
