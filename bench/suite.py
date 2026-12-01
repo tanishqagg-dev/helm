@@ -1657,7 +1657,34 @@ def main():
     args = p.parse_args()
     global TAG
     TAG = getattr(args, "tag", "adhoc")
-    globals()["cmd_" + args.cmd](args)
+    with bench_marker(args):
+        globals()["cmd_" + args.cmd](args)
+
+
+# Benchmarks whose numbers are timings (CPU contention changes them), vs memory ones.
+TIMING_BENCHES = {"startup", "newtab", "session", "pageload", "speedometer", "jetstream", "idle",
+                  "longidle", "navchain", "returncost", "firstrun", "glowcost", "headroom"}
+MARKER_DIR = Path.home() / "Developer/helm-scratch.noindex/speed/bench.active"
+
+
+class bench_marker:
+    """While a benchmark runs, ~/Developer/helm-scratch.noindex/speed/bench.active/<pid>.json says
+    so (bench, timing yes/no, since). Other chats' build gates can check it instead of parsing logs."""
+    def __init__(self, args):
+        self.args, self.path = args, MARKER_DIR / f"{os.getpid()}.json"
+
+    def __enter__(self):
+        if self.args.cmd in ("template", "record"):
+            return self
+        MARKER_DIR.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps({
+            "pid": os.getpid(), "bench": self.args.cmd, "timing": self.args.cmd in TIMING_BENCHES,
+            "tag": getattr(self.args, "tag", None), "variants": getattr(self.args, "variants", None),
+            "since": time.strftime("%F %T")}) + "\n")
+        return self
+
+    def __exit__(self, *exc):
+        self.path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
