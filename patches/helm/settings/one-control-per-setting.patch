@@ -232,25 +232,14 @@
    protected accessor colorSchemePref_: PrefObject<number>|undefined =
 --- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
 +++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
-@@ -23,8 +23,9 @@
+@@ -23,8 +23,24 @@
    ${g.before === 'presets' ? html`
      <div class="look-row column" id="presets">
        <div class="look-label">${this.presetNote_()}</div>
 -      <div class="presets" role="list">
 -        ${this.allPresets_().map(p => html`
-+      <div class="preset-heading" id="work-like">Work like…</div>
-+      <div class="presets" role="list" aria-labelledby="work-like">
++      <div class="presets" role="list" aria-label="Work like">
 +        ${this.experiencePresets_().map(p => html`
-           <button class="preset" role="listitem" data-id="${p.id}"
-               aria-pressed="${this.isPresetActive_(p)}"
-               @click="${this.onPresetClick_}">
-@@ -38,6 +39,22 @@
-               <span class="preset-about">${p.about}</span>` : ''}
-           </button>`)}
-       </div>
-+      <div class="preset-heading" id="looks">Looks</div>
-+      <div class="presets" role="list" aria-labelledby="looks">
-+        ${this.lookPresets_().map(p => html`
 +          <button class="preset" role="listitem" data-id="${p.id}"
 +              aria-pressed="${this.isPresetActive_(p)}"
 +              @click="${this.onPresetClick_}">
@@ -264,10 +253,13 @@
 +              <span class="preset-about">${p.about}</span>` : ''}
 +          </button>`)}
 +      </div>
-       ${this.pendingPreset_ ? html`
-         <div class="apply-preset" role="group"
-             aria-label="Trying ${this.pendingPresetName_()}">
-@@ -342,7 +359,7 @@
++      <div class="preset-heading" id="looks">Looks</div>
++      <div class="presets" role="list" aria-labelledby="looks">
++        ${this.lookPresets_().map(p => html`
+           <button class="preset" role="listitem" data-id="${p.id}"
+               aria-pressed="${this.isPresetActive_(p)}"
+               @click="${this.onPresetClick_}">
+@@ -342,7 +358,7 @@
  
    ${g.after === 'siteFilters' ? html`
      ${!this.siteFilterHosts_().length ? html`
@@ -276,7 +268,7 @@
      ${this.siteFilterHosts_().map(host => html`
        <div class="look-row">
          <div class="look-label">${host}</div>
-@@ -358,7 +375,23 @@
+@@ -358,7 +374,23 @@
              Remove
            </cr-button>
          </span>
@@ -309,7 +301,7 @@
    margin-top: 10px;
 +}
 +
-+/* Work like… and Looks (council verification F7). */
++/* Looks, under the Work like… grid (council verification F7). */
 +.preset-heading {
 +  color: var(--cr-secondary-text-color);
 +  font-size: 12px;
