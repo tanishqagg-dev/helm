@@ -1,0 +1,77 @@
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -2927,10 +2927,15 @@
+ }
+ 
+ void ToggleShowFullURLs(BrowserWindowInterface* browser) {
+-  bool pref_enabled = browser->GetProfile()->GetPrefs()->GetBoolean(
+-      omnibox::kPreventUrlElisionsInOmnibox);
+-  browser->GetProfile()->GetPrefs()->SetBoolean(
+-      omnibox::kPreventUrlElisionsInOmnibox, !pref_enabled);
++  PrefService* prefs = browser->GetProfile()->GetPrefs();
++  bool pref_enabled = prefs->GetBoolean(omnibox::kPreventUrlElisionsInOmnibox);
++  prefs->SetBoolean(omnibox::kPreventUrlElisionsInOmnibox, !pref_enabled);
++  // Helm (council verification F3): this is Settings' Address field choice
++  // too, so it sets the same prefs. On is Full address, off is Site.
++  if (prefs->FindPreference("helium.helm.look.address_display")) {
++    prefs->SetInteger("helium.helm.look.address_display", pref_enabled ? 0 : 1);
++    prefs->SetBoolean("helium.browser.minimal_location_bar", false);
++  }
+ }
+ 
+ void ToggleShowGoogleLensShortcut(BrowserWindowInterface* browser) {
+--- a/chrome/browser/ui/views/frame/system_menu_model_builder.cc
++++ b/chrome/browser/ui/views/frame/system_menu_model_builder.cc
+@@ -186,14 +186,15 @@
+     browser_layout_menu_contents_ =
+         std::make_unique<ui::SimpleMenuModel>(&menu_delegate_);
+ 
+-    browser_layout_menu_contents_->AddCheckItemWithStringId(
+-        IDC_BROWSER_LAYOUT_CLASSIC, IDS_BROWSER_LAYOUT_CLASSIC);
+-    browser_layout_menu_contents_->AddCheckItemWithStringId(
+-        IDC_BROWSER_LAYOUT_DYNAMIC, IDS_BROWSER_LAYOUT_DYNAMIC);
+-    browser_layout_menu_contents_->AddCheckItemWithStringId(
+-        IDC_BROWSER_LAYOUT_COMPACT, IDS_BROWSER_LAYOUT_COMPACT);
+-    browser_layout_menu_contents_->AddCheckItemWithStringId(
+-        IDC_BROWSER_LAYOUT_VERTICAL, IDS_BROWSER_LAYOUT_VERTICAL);
++    // Helm: the same names and order as Settings' Tabs choice.
++    browser_layout_menu_contents_->AddCheckItem(IDC_BROWSER_LAYOUT_VERTICAL,
++                                                u"In the sidebar");
++    browser_layout_menu_contents_->AddCheckItem(IDC_BROWSER_LAYOUT_CLASSIC,
++                                                u"On top");
++    browser_layout_menu_contents_->AddCheckItem(IDC_BROWSER_LAYOUT_COMPACT,
++                                                u"Compact");
++    browser_layout_menu_contents_->AddCheckItem(IDC_BROWSER_LAYOUT_DYNAMIC,
++                                                u"Top when needed");
+     auto* layout_controller = HeliumLayoutStateController::From(browser());
+     if (layout_controller && layout_controller->IsVerticalLayout()) {
+       browser_layout_menu_contents_->AddSeparator(ui::NORMAL_SEPARATOR);
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
+@@ -302,12 +302,15 @@
+       return Label(IDS_OPENS_MANAGEMENT_PAGE);
+     case IDC_PERFORMANCE:
+       return Label(IDS_SHOW_PERFORMANCE);
++    // Helm: Settings' names for the Tabs choice.
+     case IDC_BROWSER_LAYOUT_CLASSIC:
+-      return Label(IDS_SHORTCUT_COMMAND_SWITCH_TO_CLASSIC_LAYOUT);
++      return HelmLabel(u"Tabs on top");
+     case IDC_BROWSER_LAYOUT_COMPACT:
+-      return Label(IDS_SHORTCUT_COMMAND_SWITCH_TO_COMPACT_LAYOUT);
++      return HelmLabel(u"Compact tabs");
+     case IDC_BROWSER_LAYOUT_VERTICAL:
+-      return Label(IDS_SHORTCUT_COMMAND_SWITCH_TO_VERTICAL_LAYOUT);
++      return HelmLabel(u"Tabs in the sidebar");
++    case IDC_BROWSER_LAYOUT_DYNAMIC:
++      return HelmLabel(u"Tabs on top when needed");
+     case IDC_OPTIONS:
+       return Label(IDS_SETTINGS);
+     case IDC_HELP_PAGE_VIA_KEYBOARD:
+@@ -438,6 +441,7 @@
+   commands.push_back(IDC_BROWSER_LAYOUT_CLASSIC);
+   commands.push_back(IDC_BROWSER_LAYOUT_COMPACT);
+   commands.push_back(IDC_BROWSER_LAYOUT_VERTICAL);
++  commands.push_back(IDC_BROWSER_LAYOUT_DYNAMIC);
+   commands.push_back(IDC_OPTIONS);
+   for (int command_id :
+        {IDC_HELM_RESET_SIDEBAR_WIDTH, IDC_HELM_SHARE,
