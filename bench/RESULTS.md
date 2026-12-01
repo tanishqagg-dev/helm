@@ -142,6 +142,28 @@ animating a layer with a static `blur(18px)` plus SVG `url(#glow-tint)` filter. 
 composited, so it's re-rendered every frame. Next fix (browser chat): blur and tint in the shader and
 poster, so the glow layer animates on the compositor.
 
+### New tab with a filter-free glow (campaign `ntpfix2`, 3f125e0, 2026-12-01 14:16)
+
+Blur and tint now live in the shader and the still image, with no CSS or SVG filter left. GPU per
+new tab: 306 → 246 ms (Helium 47 ms). Launch GPU in the first 10 s: 1.93 → 1.12 s (Helium 0.49 s).
+FCP −28% and load event −30% vs Helium, both still better. Bisected on release Helm by inserting CSS
+12 to 15 ms after navigation (DevTools' new-document scripts don't run on chrome:// pages); GPU
+process CPU per new tab, 6 opens each:
+
+| Helm variant | GPU | renderer |
+|---|---|---|
+| as shipped | 754 ms | 319 ms |
+| no animations at all | 212 ms | 132 ms |
+| no animations on `.aurora` only | 254 ms | 155 ms |
+| only `.aurora` animating | 797 ms | 307 ms |
+| no `mask-image` on the glow | 798 ms | 354 ms |
+| `.aurora` hidden | 136 ms | 169 ms |
+| Helium, as shipped | 29 ms | 116 ms |
+
+About 500 ms is the glow's 1.8 s intro (`aurora-in`). Animating any full-window layer makes Viz
+composite the whole window every frame (about 216 frames at 120 Hz), whatever the effects are. The
+fix is duration or area, which is a design call (sent to the browser chat).
+
 ### Against the brief: where 50% was and wasn't possible
 
 - **Reached: memory with tabs left open past an hour, −76% with 30 tabs.** That comes from Helm's own
