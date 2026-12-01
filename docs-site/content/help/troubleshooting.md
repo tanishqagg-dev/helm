@@ -28,6 +28,10 @@ Usually a blocker hid something the site needs.
 1. Turn uBlock Origin off for the site: click the extensions button (the puzzle piece), then **uBlock Origin**, then the power button. See [[block-ads]].
 2. If you hid parts of the site yourself, open uBlock Origin's dashboard, go to **My filters**, and delete the site's lines. See [[hide-distractions]].
 
+## Netflix, Disney+ or Spotify won't play
+
+These services protect their streams with Widevine, which Helm can't get yet. Use another browser for them for now. See [[site-protected-content]].
+
 ## A video pops out every time I switch tabs
 
 That's automatic picture-in-picture, which Helm turns on. Turn it off for the site in Site settings. See [[auto-picture-in-picture]].

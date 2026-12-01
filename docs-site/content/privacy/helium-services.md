@@ -46,7 +46,7 @@ If the page says "Helm services are not available until setup is complete", clic
 | **Allow connecting to Helm services** | Nothing itself. It's the master switch | None of the switches below work |
 | **Proxy extension downloads and updates** | Extensions and their updates, through the services server to protect your privacy | Downloading and updating extensions stops working |
 | **Allow downloading the !bangs list** | The list of bangs such as `!w` and `!gh` | Bangs stop working |
-| **Allow automatic browser updates** | Helm updates, and component updates such as the module that plays protected video | Helm stops updating itself |
+| **Allow automatic browser updates** | Helm updates and component updates | Helm stops updating itself |
 | **Allow downloading filter lists for uBlock Origin** | Fresh uBlock Origin filter lists, proxied | uBlock uses the lists that came with Helm, which update only when Helm does |
 
 ## Use your own server
@@ -60,7 +60,7 @@ Clear the box to go back to the default server.
 ## Good to know
 
 - Browser updates come from Helm's update feed on GitHub (`raw.githubusercontent.com/tanishqagg-dev/helm`). Extension downloads, !bangs, filter lists and component updates go to the services server.
-- Streaming sites that use protected content need the Widevine module, which arrives as a component update. With services or updates off, Helm can't fetch or update it. See [[site-protected-content]].
+- Helm services don't provide Widevine, the module streaming sites such as Netflix use for protected video, so those streams don't play in Helm yet. See [[site-protected-content]].
 - When Helm changes what its services do, a notice lists the changes at the top of this page. The changes don't apply until you click **Got it**. Tick **Don't notify me again** to skip future notices.
 - The page warns never to paste a server address someone else gave you.
 - Helium's spell check dictionary switch isn't on the Mac, because macOS does the spell checking.

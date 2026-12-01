@@ -6,7 +6,7 @@ origin: helm
 status: shipped
 menu: Right-click a video > Picture in picture
 default: Allowed on every site, including ones that try to block it
-helm: Sites can't turn picture-in-picture off any more. In Chrome, Netflix and Prime Video block it.
+helm: Sites can't turn picture-in-picture off any more. In Chrome, some sites block it.
 related: auto-picture-in-picture, shift-right-click
 order: 1
 source: patches/helm/media/pip-ignore-disable-attribute.patch
@@ -23,5 +23,5 @@ Pop a video out into a small floating window that stays on top while you use oth
 
 ## Good to know
 
-- Helm ignores the setting some sites use to block picture-in-picture (`disablePictureInPicture`), so it works on Netflix and Prime Video too.
+- Helm ignores the setting some sites use to block picture-in-picture (`disablePictureInPicture`). Netflix and Prime Video are among them, but their protected streams don't play in Helm yet. See [[site-protected-content]].
 - Helm can also pop a playing video out on its own when you switch tabs. See [[auto-picture-in-picture]].
