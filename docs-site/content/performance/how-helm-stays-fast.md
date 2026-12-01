@@ -52,7 +52,7 @@ Together with moving the glow's blur and colour out of page filters and into the
 - The memory gap only lasts from hour 1 to hour 4. At 4 hours, Helium puts tabs to sleep too.
 - In the 70-minute test, Helm had put 28 of 29 background tabs to sleep and was running 8 page processes. Helium was running 40.
 - A sleeping tab loads again when you click it, which took about 0.7 seconds in Helm's tests. To keep a site awake, see [[keep-sites-active]].
-- Helm doesn't start faster than Helium today. Current Helm builds are signed without an Apple Developer ID, and macOS checks those more slowly at every launch. The same Helium app signed this way starts 13% slower.
+- Helm doesn't start faster than Helium today. Current Helm builds are signed without an Apple Developer ID, and macOS checks those more slowly at every launch. The same Helium app signed this way starts 13% slower. Signed the same way, Helm and Helium start equally fast, so the gap is the signature.
 - Helm's new tab page still uses more graphics work than Helium's plainer one (264 ms against 32 ms per tab), mostly to draw the full-window glow. It still appears sooner.
 - Before Helm shipped uBlock's extra lists inside the app, uBlock took 10.2 seconds to get ready on a new profile.
 - The tests compared release builds of Helm with Helium 0.22.4.1 on an M5 MacBook with 24 GB of memory, on December 1, 2026. The browsers ran in turns, and each number is a median. The method and raw data are in `bench/RESULTS.md` in the Helm repo.
