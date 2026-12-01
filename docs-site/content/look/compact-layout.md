@@ -6,7 +6,7 @@ status: shipped
 path: helm://settings/sidebarAndTabs
 menu: Settings > Sidebar & tabs > Layout > Tabs > Compact
 default: Not selected. Helm starts in Vertical.
-pref: helium.browser.layout | integer | 2 | 0 = Classic, 1 = Compact, 2 = Vertical, 3 = Dynamic
+pref: helium.browser.layout | integer | 2 | 0 = Classic, 1 = Compact, 2 = Vertical, 3 = Top when needed (Dynamic)
 related: browser-layouts, compact-sidebar, address-bar-options, classic-layout
 order: 4
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.css

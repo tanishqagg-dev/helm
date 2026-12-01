@@ -49,7 +49,7 @@ To give Helm vertical tabs, set `helium.browser.layout` (integer, profile) to `2
 
 ```
 {"name": "helium.browser.layout", "type": "integer", "default": "2",
- "values": "0 = Classic, 1 = Compact, 2 = Vertical, 3 = Dynamic",
+ "values": "0 = Classic, 1 = Compact, 2 = Vertical, 3 = Top when needed (Dynamic)",
  "scope": "profile", "settings_path": "helm://settings/appearance",
  "agents_can_set": true}
 ```

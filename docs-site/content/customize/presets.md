@@ -20,14 +20,15 @@ source: patches/helm/look/apple-native-presets-toolbar.patch
 source: patches/helm/tabs/peek-from-pins-and-spaces-switch.patch
 source: patches/helm/tabs/quick-window-space-pins-and-overview.patch
 source: patches/helm/tabs/presets-turn-spaces-off.patch
+source: patches/helm/settings/one-control-per-setting.patch
 ---
 
-**Work like…** makes Helm behave like the browser you're used to, in one step: Helm, Chrome, Arc, Safari, Focus or Apple native. Each card changes how tabs, new tabs, the toolbar and the keyboard work, and you see the result before you keep it.
+**Work like…** makes Helm behave like the browser you're used to, in one step: Helm, Chrome, Arc, Safari or Focus. Each card changes how tabs, new tabs, the toolbar and the keyboard work, and you see the result before you keep it. **Looks**, under it, holds **Apple native** and the looks you save.
 
 ## Try a card
 
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Look** in the sidebar.
-2. Under **Work like…**, click a card. The window changes at once, and Helm lists what your hands will do differently.
+2. Under **Work like…** or **Looks**, click a card. The window changes at once, and Helm lists what your hands will do differently.
 3. Tick or untick the groups to change. Only groups that would change show, each with a count: **Layout**, **New tabs and startup**, **Tabs**, **Address field and toolbar**, **Keyboard and menus**, **Look** and **Motion**.
 4. Click **Keep**. Helm says "Now working like" and the name, with **Undo** for 10 seconds. Or click **Revert**, or press <kbd>esc</kbd>, to put everything back.
 
@@ -40,9 +41,16 @@ source: patches/helm/tabs/presets-turn-spaces-off.patch
 | **Arc** | Sidebar with favourites, search card, Arc shortcuts. <kbd>⌘T</kbd> opens a search card, your folders become spaces (<kbd>⌃1</kbd> to <kbd>⌃9</kbd> switch between them), links from other apps open in a quick window, <kbd>⌘D</kbd> pins the tab, and links to other sites from pinned tabs open in a preview. See [[spaces]] and [[quick-window]]. |
 | **Safari** | One row of tabs, Liquid Glass, Safari shortcuts. <kbd>⌘T</kbd> opens your start page with your Favourites, tabs and the address field share one row, <kbd>⇧⌘\</kbd> shows all your tabs, and Share sits in the toolbar. |
 | **Focus** | Only the page: the sidebar and toolbar hide until you need them. <kbd>⌘T</kbd> opens a page with only a search field, and nothing moves on screen. |
-| **Apple native** | The Mac's material, accent, symbols and menu wording. Liquid Glass (System material before macOS 26), your Mac's accent colour, SF Symbols, Mac menu wording and a Share button. Your layout, tabs and shortcuts stay. See [[apple-native-style]]. |
 
 Chrome and Safari also say what Helm doesn't match yet, such as Safari's exact compact tab bar.
+
+### Looks
+
+| Card | What changes |
+|---|---|
+| **Apple native** | The Mac's material, accent, symbols and menu wording. Liquid Glass (System material before macOS 26), your Mac's accent colour, SF Symbols, Mac menu wording and a Share button. Your layout, tabs and shortcuts stay. See [[apple-native-style]]. |
+| Your saved looks | Whatever you saved, including the **Before** ones Helm saves when you keep a card. |
+
 
 ## Good to know
 
@@ -53,9 +61,9 @@ Chrome and Safari also say what Helm doesn't match yet, such as Safari's exact c
 - **Keep** saves what the card replaced as a preset called **Before** and the card's name, so you can go back any time.
 - A card never changes your bookmarks, history, extensions, logins, site data, page filters, search engine, home page address, startup pages, light or dark mode, or app icon.
 
-## Your own presets
+## Your own looks
 
-- **Save current look** adds your current settings as a preset. Click its name to rename it, or **Delete** to remove it. Presets you saved before stay.
+- **Save current look** adds your current settings under **Looks**. Click its name to rename it, or **Delete** to remove it. Presets you saved before stay.
 - **Export…** saves your presets as a file, and **Import…** reads one back. The file is JSON in the `helm-presets` format, version 1.
 - Settings changed since you kept a preset are listed under **Changed since** with **Restore** for each, or **Restore all**. **Update preset** saves your changes into it.
 - Under **In Light mode** and **In Dark mode**, pick a preset for each. Helm applies it whenever macOS switches.

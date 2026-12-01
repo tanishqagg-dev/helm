@@ -5,7 +5,7 @@ synonyms: apple native, mac native, look like a mac app, native mac style, syste
 origin: helm
 status: shipped
 path: helm://settings/appearance
-menu: Settings > Look > Work like… > Apple native
+menu: Settings > Look > Looks > Apple native
 default: Off
 pref: helium.helm.look.style | integer | 0 | 0 = Helm, 1 = Apple native. Set by the Apple native card.
 related: presets, sidebar-material, controls-accent, icons, mac-menu-wording, customize-helm
@@ -21,7 +21,7 @@ The **Apple native** card makes Helm look like a built-in Mac app in one step. I
 ## Steps
 
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Look** in the sidebar.
-2. Under **Work like…**, click **Apple native**, then **Keep**.
+2. Under **Looks**, click **Apple native**, then **Keep**.
 
 ## What it changes
 

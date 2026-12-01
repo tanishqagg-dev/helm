@@ -4,11 +4,11 @@ synonyms: show full url, always show full urls, show https, show www, hide url p
 origin: helium
 status: shipped
 path: helm://settings/toolbarAndAddress
-menu: Settings > Toolbar & address > Address field > Always show full addresses
-default: Both off. The address bar shows the address without https:// and www.
-pref: helium.browser.minimal_location_bar | boolean | false | true shows only the site's name, centred, until you click in the field
-pref: omnibox.prevent_url_elisions | boolean | false | true always shows the whole address, including https:// and www.
-related: address-bar-options, compact-sidebar
+menu: Settings > Toolbar & address > Address field
+default: Site. The address bar shows the site's name.
+pref: helium.browser.minimal_location_bar | boolean | false | true for Site, centred
+pref: omnibox.prevent_url_elisions | boolean | false | true for Full address, which shows https:// and www.
+related: address-field-display, address-bar-options, compact-sidebar
 order: 8
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts:66
 source: chrome/browser/ui/browser_ui_prefs.cc:147
@@ -18,24 +18,24 @@ source: chrome/browser/ui/views/omnibox/omnibox_context_menu_mixin.cc:440
 source: chrome/browser/ui/cocoa/main_menu_builder.mm:301
 source: chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc:319
 source: patches/helm/omnibox/compact-pill-shows-site.patch
+source: patches/helm/settings/one-control-per-setting.patch
 ---
 
-You can make the address bar show just the site's name, or always the whole address. Helm starts in between, showing the address without `https://` and `www.`.
+One setting decides how much of the address the address bar shows: just the site, or the whole address with `https://` and `www.`.
 
 ## Show only the site's name
 
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Toolbar & address** in the sidebar.
-2. Under **Address field**, next to **Address field**, pick **Site**. See [[address-field-display]].
-
-**Minimal address field**, in the same section, shows just the site's name, centred, until you click in the field.
+2. Under **Address field**, next to **Address field**, pick **Site**, or **Site, centred** to centre it in the field. See [[address-field-display]].
 
 ## Always show the full address
 
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Toolbar & address** in the sidebar.
-2. Under **Address field**, turn on **Always show full addresses**. It overrides the **Address field** choice.
+2. Under **Address field**, next to **Address field**, pick **Full address**. It includes `https://` and `www.`.
 
 Or right-click the address bar and click **Always Show Full URLs**, or use **View** > **Always Show Full URLs**.
 
 ## Good to know
 
-- **Address field** chooses between the site, the full address, or the full address on hover. See [[address-field-display]].
+- **Full on hover** shows the site, and the full address while you point at the field. See [[address-field-display]].
+- Settings used to have separate **Minimal address field** and **Always show full addresses** switches. They're choices in **Address field** now.

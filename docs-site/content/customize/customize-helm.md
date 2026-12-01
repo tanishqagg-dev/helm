@@ -36,7 +36,7 @@ At the bottom of **Look**, **Reset** puts Helm's look back to its defaults:
 
 - **Colour:** Graphite, Tonal, Grayscale off, System mode, Controls and selection, Tint, Sidebar material.
 - **Shape and size:** Corners, Page frame, Density, Tab titles, Size, Increase contrast, Icons, Address field.
-- **Motion:** Motion, Motion character, Effects, Sidebar collapse, Address ring.
+- **Motion:** Motion, Motion character, Effects (Sidebar collapse included), Address ring.
 - **Sidebar and menus:** Favourites, Sidebar side, Sidebar in full screen, Close buttons, Mac menu wording, the Share button, Style and the app icon.
 
 It leaves these alone:

@@ -7,7 +7,7 @@ path: helm://settings/sidebarAndTabs
 menu: Settings > Sidebar & tabs > Layout > Tabs > In the sidebar
 default: Vertical
 helm: Helm starts with vertical tabs. Helium and Chrome put tabs on top.
-pref: helium.browser.layout | integer | 2 | 0 = Classic, 1 = Compact, 2 = Vertical, 3 = Dynamic
+pref: helium.browser.layout | integer | 2 | 0 = Classic, 1 = Compact, 2 = Vertical, 3 = Top when needed (Dynamic)
 related: spaces, clear-todays-tabs, compact-sidebar, browser-layouts, compact-sidebar, vertical-tabs-on-right, collapse-sidebar, expand-tabs-on-hover
 order: 1
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts:14
@@ -32,7 +32,7 @@ Your tabs sit in a sidebar on the left of the window instead of in a row along t
 
 ## Good to know
 
-- Settings calls the layouts **In the sidebar** (Vertical), **On top** (Classic), **Compact** and **Dynamic**.
+- Settings calls the layouts **In the sidebar** (Vertical), **On top** (Classic), **Compact** and **Top when needed** (Dynamic).
 - The sidebar runs, top to bottom: the toolbar, the **New Tab** pill, your pinned tabs, then today's tabs, newest first. A new tab goes to the top of today's tabs, unless you change **New tabs open**; a tab opened from a link goes next to the page it came from. See [[new-tab-position]].
 - Swipe left on a tab's row with two fingers to close it, or to archive or pin it. See [[swipe-a-tab]].
 - **Clear**, above today's tabs, closes them all and keeps your pins. See [[clear-todays-tabs]].

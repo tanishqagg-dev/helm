@@ -49,10 +49,11 @@ Page loads on 10 recorded sites, switching tabs, memory before tabs reach an hou
 These landed after the tests above, so the numbers there don't include them yet.
 
 - Hidden tabs keep a saved picture of themselves for 30 seconds instead of 5 minutes, and only the 2 most recent tabs keep one instead of 10. Switching to a tab without one draws it fresh, which measured just as fast (59 to 62 ms).
-- When no Helm window has been on screen for 2 seconds, the graphics process empties its caches. That gave back about 50 MB on a development build. Showing a window again undoes it at once.
+- When no Helm window has been on screen for 2 seconds, the graphics process empties its caches. Tabs keep their saved pictures, so the window comes back without a blank frame.
 - When Helm has been in the background for 10 seconds, it lets go of the <kbd>⌘E</kbd> and <kbd>⌘T</kbd> card it keeps ready, and loads it again when you come back.
 - A closed command bar or tab search frees its memory after 5 seconds instead of 30. Opening it again within 5 seconds is still instant.
 - Reopening a closed window loads only 2 or 3 of its background tabs, not up to 20. The rest load when you click them.
+- The new tab glow draws on a small canvas with the Mac's processor instead of WebGL. It looks the same, and saves about 68 MB of graphics memory for each new tab page you've moved the pointer over.
 - [[ai-mode]] empties every cache while a model runs on your Mac.
 
 ## The new tab glow, before and after

@@ -19,6 +19,7 @@ source: chrome/browser/ui/tabs/tab_menu_model.cc:479
 source: chrome/browser/ui/cocoa/main_menu_builder.mm:539
 source: patches/helm/ui/quiet-group-header.patch
 source: patches/helm/ui/track6-spaces-folders.patch
+source: patches/helm/ui/verify-fixes.patch
 ---
 
 A tab group keeps related tabs together under one name and colour. You can collapse a group to tuck its tabs away.
@@ -38,7 +39,7 @@ To take a tab out, right-click it and click **Remove From Group**. **Tabs** > **
 
 ## Good to know
 
-- In the sidebar, tab groups are folders: a folder icon, the name ("Folder" until you name it), and the tabs under it. After eight tabs, **Show more** and **Show less** keep it short.
+- In the sidebar, tab groups are folders: a folder icon that shows whether it's open, the name ("Folder" until you name it), a chevron, and the tabs under it. A small gap after an open folder shows where it ends. After eight tabs, **Show more** and **Show less** keep it short.
 - Helm's commands call them folders: **New folder**, **Next folder**, **Previous folder**, **Close folder** and **New tab in this folder**. With [[spaces]] on, they become spaces.
 - Select several tabs first (hold <kbd>⌘</kbd> and click them) to group them all at once. The menu item then reads **Add Tabs to New Group**.
 - Groups only show in the bookmarks bar when the bar itself is showing. See [[bookmarks-bar]].

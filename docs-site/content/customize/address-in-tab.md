@@ -31,5 +31,5 @@ Like Safari's compact tab bar: with the **Compact** layout, the tab you're on ho
 
 ## Good to know
 
-- **Always show full addresses**, and pages with a certificate error, show the full address. Helm's own pages show their names.
+- **Full address** in [[address-field-display|Address field]], and pages with a certificate error, show the full address. Helm's own pages show their names.
 - The **Safari** card turns this on. See [[presets]].

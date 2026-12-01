@@ -22,6 +22,6 @@ Press ⇧⌘\ to see the window's tabs as a grid of pictures over the window. Pi
 
 ## Good to know
 
-- Each card shows a picture of the tab, or its icon until Helm has taken one, and its title.
+- Each card shows a picture of the tab and its title. Until Helm has taken a picture, the card shows the tab's icon and address instead, so cards for the same site are easy to tell apart. Sleeping tabs aren't woken for it.
 - With [[spaces]] on, the grid shows your favourites and the tabs in the space you're in.
 - In **Keyboard & commands** > **Shortcuts** it's called **Show all tabs**, and you can give it other keys.

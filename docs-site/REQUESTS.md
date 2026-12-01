@@ -39,6 +39,12 @@ behaviour and will be updated when these land.
    "Larger", "Smaller" and "Normal", and lists "Next tab" and "Previous tab"
    twice each.
 
+29. **Two names for one layout.** Settings › Sidebar & tabs now calls layout 3
+    **Top when needed** (1c80ff9), but the window's right-click **Browser
+    Layout** menu still says **Dynamic** (`IDS_BROWSER_LAYOUT_DYNAMIC`, used in
+    `chrome/browser/ui/views/frame/system_menu_model_builder.cc:191`). The docs
+    explain both names; one name would be simpler.
+
 ## Settings that still point at Google or Helium
 
 10. ~~**"Get image descriptions from Google"**~~ Fixed in b128bfe.

@@ -11,6 +11,7 @@ related: memory-saver, tabs-keep-reloading
 order: 4
 source: chrome/browser/resources/settings/performance_page/performance_page.html.ts:20
 source: components/performance_manager/user_tuning/prefs.cc:43
+source: patches/helm/ui/track6-address-in-tab.patch
 ---
 
 Tabs that [[memory-saver|Memory Saver]] has put to sleep show their icon in grey, so you can tell which tabs will load again when you click them.
@@ -24,3 +25,4 @@ Tabs that [[memory-saver|Memory Saver]] has put to sleep show their icon in grey
 ## Good to know
 
 - Settings calls sleeping tabs "hibernated" here and "inactive" under **Memory Saver**. They're the same tabs.
+- Pinned tabs keep their icon in full colour even before they've loaded, in the sidebar and in tabs on top. See [[pinned-tabs]].
