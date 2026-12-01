@@ -695,6 +695,66 @@ def tab_lifecycle(b):
         b.cdp.send("Target.closeTarget", targetId=tid)
 
 
+# Same-site process sharing and DevTools. Chromium won't put a new main frame into a process
+# if any frame in it has a DevTools agent host (IsBelowReuseResourceThresholds). A host is
+# created per tab by Target.createTarget, Target.getTargets or /json/list, not only by
+# attaching, and it lives until the tab closes. So tabs opened through CDP never share.
+# (Checked 2026-12-01 with SiteIsolation.MainFrameProcessReuse.BlockReason2 and
+# chrome://process-internals: three Wikipedia tabs handed over this way share one process.)
+def open_by_handoff(b, urls, gap=4.0):
+    """Hand each URL to the running browser the way a link clicked in another app does: a
+    second launch with the same profile, which the process singleton turns into a new tab.
+    No DevTools host is created. Tabs opened with window.open (even noopener) don't work for
+    this: their navigation reuses the popup's blank SiteInstance, and Chromium only considers
+    same-site reuse for a new SiteInstance (UpdateProcessReusePolicyForMainFrame)."""
+    for u in urls:
+        p = subprocess.run([str(b.binary), f"--user-data-dir={b.profile}", u],
+                           capture_output=True, text=True, timeout=30)
+        if p.returncode != 0:
+            raise RuntimeError(f"handoff of {u} exited {p.returncode}: {p.stderr[-200:]}")
+        time.sleep(gap)
+
+
+PROCESS_MAP = r"""(async () => {
+  const m = await import('chrome://process-internals/process_internals.mojom-webui.js');
+  const {infos} = await m.ProcessInternalsHandler.getRemote().getAllWebContentsInfo();
+  const url = u => (u && typeof u === 'object') ? u.url : (u || null);   // a string in this version
+  return infos.map(i => ({url: url(i.rootFrame.lastCommittedUrl), process: i.rootFrame.processId}));
+})()"""
+
+
+def tab_processes(b):
+    """[{url, process}] for every http(s) tab, from chrome://process-internals in a background
+    tab (process = Chrome's child process id). That tab gets a host, but it's chrome://."""
+    tid = b.cdp.send("Target.createTarget", url="chrome://process-internals/", background=True)["targetId"]
+    s = b.attach(tid)
+    try:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            try:
+                rows = b.cdp.js(s, PROCESS_MAP, await_promise=True, timeout=10)
+                if rows is not None:
+                    return [r for r in rows if (r.get("url") or "").startswith("http")]
+            except (RuntimeError, TimeoutError):
+                pass
+            time.sleep(0.5)
+        return None
+    finally:
+        b.cdp.send("Target.closeTarget", targetId=tid)
+
+
+def sharing_summary(rows):
+    """How many processes hold how many http tabs, per site (registrable host)."""
+    if rows is None:
+        return None
+    by_proc = {}
+    for r in rows:
+        by_proc.setdefault(r["process"], []).append(r["url"])
+    return {"tabs": len(rows), "processes": len(by_proc),
+            "max_tabs_per_process": max((len(v) for v in by_proc.values()), default=0),
+            "shared_processes": sum(1 for v in by_proc.values() if len(v) > 1)}
+
+
 def cmd_longidle(args):
     """10 tabs loaded and each visited once, then left alone: idle CPU, wakeups and energy
     at 1-3 min and 6-8 min after the last visit (Chrome protects recently visible tabs
@@ -774,8 +834,13 @@ def cmd_longmem(args):
                 runs[vname] = {"b": b, "profile": profile}
             time.sleep(8)
             for vname, r in runs.items():
-                tabs, info = load_tabs(r["b"], urls)
-                tab_switches(r["b"], tabs, len(tabs))
+                if args.open == "handoff":   # no DevTools host on the measured tabs (see above)
+                    open_by_handoff(r["b"], urls)
+                    time.sleep(15)
+                    tabs, info = [], []
+                else:
+                    tabs, info = load_tabs(r["b"], urls)
+                    tab_switches(r["b"], tabs, len(tabs))
                 # Chrome never discards a tab with a DevTools session attached ("Tab is
                 # currently using DevTools"), so let go of every tab before the wait.
                 detach_all(r["b"], tabs)
@@ -804,6 +869,12 @@ def cmd_longmem(args):
                     break
                 time.sleep(args.every * 60)
             for vname, r in runs.items():
+                if args.open == "handoff":
+                    try:
+                        r["process_map"] = tab_processes(r["b"])
+                    except Exception as e:
+                        log(f"  process map failed for {vname}: {e}")
+                        r["process_map"] = None
                 try:
                     states = tab_lifecycle(r["b"])
                 except Exception as e:   # never lose 70 minutes of samples over the readout
@@ -814,7 +885,7 @@ def cmd_longmem(args):
                 res = {"round": i, "tabs": args.tabs, "minutes": args.minutes, "pages": r["info"],
                        "samples": r["samples"], "lifecycle": states, "host_before": h,
                        "host_after": host(), "concurrent_with": [v for v in runs if v != vname],
-                       **meta(vname, r["b"])}
+                       "open": args.open, "process_map": r.get("process_map"), **meta(vname, r["b"])}
                 res["metrics"] = {
                     "start_memory_mb": s0, "end_memory_mb": s1,
                     "discarded_tabs": sum(1 for t in (states or []) if t.get("state") == DISCARDED),
@@ -828,6 +899,9 @@ def cmd_longmem(args):
                             if g != "other":
                                 res["metrics"][f"{g}_mb_{tag}"] = mb
                         res["metrics"][f"renderers_{tag}"] = smp["counts"].get("renderer", 0)
+                sh = sharing_summary(r.get("process_map"))
+                if sh:
+                    res["metrics"].update({f"share_{k}": v for k, v in sh.items()})
                 save(name, vname, res)
                 log(f"{name} {vname} #{i}: {s0:.0f} -> {s1:.0f} MB, "
                     f"states {[t.get('state') for t in (states or [])]}")
@@ -1620,6 +1694,9 @@ def main():
     lm.add_argument("--at", type=float, nargs="+", help="sample at these minutes (e.g. 1 5 15)")
     lm.add_argument("--name", help="bench name prefix (default longmem; footprint for --at runs)")
     lm.add_argument("--list", default="sites", help="sites.json list: sites, or repeat (same-site tabs)")
+    lm.add_argument("--open", choices=["cdp", "handoff"], default="cdp",
+                    help="handoff: give each URL to the running browser like a link from another app, "
+                         "so the tabs have no DevTools host and can share processes")
     hr = common(sub.add_parser("headroom"), runs=2)
     hr.add_argument("--tabs", type=int, default=30)
     hr.add_argument("--gib", type=float, default=14)
