@@ -41,6 +41,8 @@ BROWSERS = {
     "helium": APPS / "Helium.app",
     "helm": APPS / "Helm.app",                      # release-type Helm build
     "helm-dev": Path.home() / "Developer/helm/build/src/out/Default/Helm.app",
+    # Helium re-signed ad-hoc (like local and CI Helm builds), to isolate signing costs.
+    "helium-adhoc": APPS / "Helium-adhoc.app",
 }
 
 # Same for every browser and every run. --use-mock-keychain keeps a copied or

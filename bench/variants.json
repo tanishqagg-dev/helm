@@ -161,5 +161,9 @@
    "--enable-features=IncreasedCmdBufferParseSlice,DrawQuadSplitLimit:num_of_splits/8,InvalidateResourcesOnSizeChange,ResourcePoolPreferExactSizeReuse,SkiaGraphiteDrawListLayer,SkiaGraphiteSmallPathAtlas:min_path_size_for_msaa/32,SkipPostTaskForCallbacks,OnlyUseWindowResizeHelperOnResize,GpuPersistentCacheMetadata:preload_count/50"
   ],
   "note": "bisect: GPU bundle without CADisplayLinkInGpu"
+ },
+ "helium-adhoc": {
+  "browser": "helium-adhoc",
+  "note": "Helium 0.22.4.1 re-signed ad-hoc (codesign --force --deep -s -), no hardened runtime"
  }
 }

@@ -937,12 +937,12 @@ def run_browserbench(args, name, url, done, result, timeout):
 
 def cmd_speedometer(args):
     run_browserbench(args, "speedometer", f"http://localhost:{SERVE_PORT}/speedometer-3.1/index.html?startAutomatically",
-                     SPEEDOMETER_DONE, SPEEDOMETER_RESULT, args.timeout or 1500)
+                     SPEEDOMETER_DONE, SPEEDOMETER_RESULT, args.timeout or 300)
 
 
 def cmd_jetstream(args):
     run_browserbench(args, "jetstream", f"http://localhost:{SERVE_PORT}/jetstream-2.2/index.html?report=true",
-                     JETSTREAM_DONE, JETSTREAM_RESULT, args.timeout or 2400)
+                     JETSTREAM_DONE, JETSTREAM_RESULT, args.timeout or 600)
 
 
 # --- idle with only the new tab page ------------------------------------------------------------
