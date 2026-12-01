@@ -87,9 +87,9 @@ colours.
 - Sign with a Developer ID and notarise. This is also a speed item. The speed
   chat measured macOS's checks on an ad-hoc signature at about 80 ms more
   before Chromium even starts (Helium signed: 26 ms; the same Helium
-  ad-hoc: 109 ms; Helm today: 82 ms). That makes up most of Helm's
-  startup gap: against ad-hoc Helium, Helm already starts about 5%
-  faster. The workflow is ready (it's Helium's). It needs an Apple
+  ad-hoc: 109 ms; Helm today: 82 ms). Signed the same way, Helm and
+  Helium start equally fast, so the signature is the whole startup-paint
+  gap. The workflow is ready (it's Helium's). It needs an Apple
   Developer Program membership and these repository secrets:
   - `PROD_MACOS_CERTIFICATE`: the Developer ID Application certificate as
     a base64 .p12;
