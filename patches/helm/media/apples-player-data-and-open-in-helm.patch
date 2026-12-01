@@ -1,0 +1,459 @@
+--- a/chrome/browser/ui/helm/helm_webkit_player.h
++++ b/chrome/browser/ui/helm/helm_webkit_player.h
+@@ -5,6 +5,10 @@
+ #ifndef CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_H_
+ #define CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_H_
+ 
++#include <string>
++#include <vector>
++
++#include "base/functional/callback_forward.h"
+ #include "content/public/browser/navigation_throttle.h"
+ 
+ class GURL;
+@@ -31,10 +35,20 @@
+ // nothing.
+ void OpenInWebKitPlayer(const GURL& url);
+ 
+-// Opens `url` in Helm, in the most recently used normal window. The player
+-// calls it for links that leave its site.
++// Opens `url` in Helm, in the most recently used normal window, even if it's
++// a player site (the throttle lets that one navigation through). The player
++// calls it for links that leave its site and for its Open in Helm button.
+ void OpenInHelm(const GURL& url);
+ 
++// The sites Apple's player keeps data for (sign-ins, caches, storage), as
++// WebKit names them, sorted. Mac only; elsewhere the list is empty.
++void GetWebKitPlayerSites(
++    base::OnceCallback<void(std::vector<std::string>)> callback);
++
++// Clears everything Apple's player keeps, which signs you out there. Helm's
++// own site data is a different store and isn't touched.
++void ClearWebKitPlayerData(base::OnceClosure done);
++
+ // Sends a navigation to a player site into Apple's player instead.
+ class WebKitPlayerThrottle : public content::NavigationThrottle {
+  public:
+--- a/chrome/browser/ui/helm/helm_webkit_player.cc
++++ b/chrome/browser/ui/helm/helm_webkit_player.cc
+@@ -5,9 +5,14 @@
+ #include "chrome/browser/ui/helm/helm_webkit_player.h"
+ 
+ #include <memory>
++#include <set>
+ #include <string>
++#include <utility>
++#include <vector>
+ 
+ #include "base/functional/bind.h"
++#include "base/functional/callback.h"
++#include "base/no_destructor.h"
+ #include "base/strings/string_util.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/values.h"
+@@ -34,6 +39,13 @@
+ constexpr char kEnabledPref[] = "helm.webkit_player.enabled";
+ constexpr char kSitesPref[] = "helm.webkit_player.sites";
+ 
++// Addresses OpenInHelm sent to Helm on purpose: the throttle lets each one
++// through once instead of sending it back to the player.
++std::set<GURL>& AllowedOnce() {
++  static base::NoDestructor<std::set<GURL>> urls;
++  return *urls;
++}
++
+ bool HostMatches(const std::string& host, const std::string& rule) {
+   return host == rule || base::EndsWith(host, "." + rule);
+ }
+@@ -75,6 +87,9 @@
+   if (!profile) {
+     return;
+   }
++  if (PlaysInWebKitPlayer(url)) {
++    AllowedOnce().insert(url);
++  }
+   NavigateParams params(profile, url, ui::PAGE_TRANSITION_LINK);
+   params.disposition = WindowOpenDisposition::kNewForegroundTab;
+   params.window_action = NavigateParams::WindowAction::kShowWindow;
+@@ -83,6 +98,15 @@
+ 
+ #if !BUILDFLAG(IS_MAC)
+ void OpenInWebKitPlayer(const GURL& url) {}
++
++void GetWebKitPlayerSites(
++    base::OnceCallback<void(std::vector<std::string>)> callback) {
++  std::move(callback).Run({});
++}
++
++void ClearWebKitPlayerData(base::OnceClosure done) {
++  std::move(done).Run();
++}
+ #endif
+ 
+ // static
+@@ -109,6 +133,10 @@
+       !PlaysInWebKitPlayer(url)) {
+     return PROCEED;
+   }
++  // Open in Helm, from the player: this one stays in Helm.
++  if (AllowedOnce().erase(url)) {
++    return PROCEED;
++  }
+   content::WebContents* contents = handle->GetWebContents();
+   Profile* profile =
+       Profile::FromBrowserContext(contents->GetBrowserContext());
+--- a/chrome/browser/ui/helm/helm_webkit_player_mac.mm
++++ b/chrome/browser/ui/helm/helm_webkit_player_mac.mm
+@@ -7,6 +7,12 @@
+ #import <Cocoa/Cocoa.h>
+ #import <WebKit/WebKit.h>
+ 
++#include <algorithm>
++#include <string>
++#include <vector>
++
++#include "base/functional/callback.h"
++#include "base/strings/sys_string_conversions.h"
+ #include "net/base/apple/url_conversions.h"
+ #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+ #include "url/gurl.h"
+@@ -174,4 +180,36 @@
+   [NSApp activateIgnoringOtherApps:YES];
+ }
+ 
++// The player is the only user of WebKit's store in Helm, so the default
++// store's data is the player's.
++void GetWebKitPlayerSites(
++    base::OnceCallback<void(std::vector<std::string>)> callback) {
++  auto* holder = new base::OnceCallback<void(std::vector<std::string>)>(
++      std::move(callback));
++  [WKWebsiteDataStore.defaultDataStore
++      fetchDataRecordsOfTypes:WKWebsiteDataStore.allWebsiteDataTypes
++            completionHandler:^(NSArray<WKWebsiteDataRecord*>* records) {
++              std::vector<std::string> sites;
++              for (WKWebsiteDataRecord* record in records) {
++                sites.push_back(base::SysNSStringToUTF8(record.displayName));
++              }
++              std::sort(sites.begin(), sites.end());
++              sites.erase(std::unique(sites.begin(), sites.end()),
++                          sites.end());
++              std::move(*holder).Run(std::move(sites));
++              delete holder;
++            }];
++}
++
++void ClearWebKitPlayerData(base::OnceClosure done) {
++  auto* holder = new base::OnceClosure(std::move(done));
++  [WKWebsiteDataStore.defaultDataStore
++      removeDataOfTypes:WKWebsiteDataStore.allWebsiteDataTypes
++          modifiedSince:NSDate.distantPast
++      completionHandler:^{
++        std::move(*holder).Run();
++        delete holder;
++      }];
++}
++
+ }  // namespace helm
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -1748,6 +1748,8 @@
+   // Helm: Apple's player (chrome/browser/ui/helm/helm_webkit_player.h). Sites
+   // whose video needs FairPlay open in a WebKit window.
+   registry->RegisterBooleanPref("helm.webkit_player.enabled", true);
++  // W3 (UI council track 8): the player's one-time note was dismissed.
++  registry->RegisterBooleanPref("helm.webkit_player.note_seen", false);
+   registry->RegisterListPref("helm.webkit_player.sites",
+                              base::ListValue().Append("netflix.com"));
+   ChromeContentBrowserClient::RegisterLocalStatePrefs(registry);
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -20,6 +20,7 @@
+ import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+ import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+ 
++import {sendWithPromise} from 'chrome://resources/js/cr.js';
+ import {OpenWindowProxyImpl} from 'chrome://resources/js/open_window_proxy.js';
+ 
+ import {loadTimeData} from '../i18n_setup.js';
+@@ -840,6 +841,8 @@
+       section: {type: String, reflect: true},
+       siteFilters_: {type: Object},
+       newFilterSite_: {type: String},
++      playerSites_: {type: Object},
++      confirmPlayerClear_: {type: Boolean},
+       newFilterKind_: {type: String},
+       homeUrl_: {type: String},
+       menusHidden_: {type: Object},
+@@ -2037,8 +2040,53 @@
+       delete sites[host];
+     }
+     this.set_(SITE_FILTERS_PREF, sites);
++  }
++
++  // UI council track 8: Apple's player data. The sites it keeps sign-ins
++  // for, and a two-step Clear that names them and signs you out there.
++  protected accessor playerSites_: {main: string[], other: string[]} =
++      {main: [], other: []};
++  protected accessor confirmPlayerClear_: boolean = false;
++
++  protected async loadPlayerSites_() {
++    this.playerSites_ = await sendWithPromise<
++        {main: string[], other: string[]}>('helmPlayerSites');
++  }
++
++  protected hasPlayerData_(): boolean {
++    return this.playerSites_.main.length + this.playerSites_.other.length > 0;
++  }
++
++  protected playerDataNote_(): string {
++    const {main, other} = this.playerSites_;
++    if (!main.length && !other.length) {
++      return 'Nothing is kept there yet';
++    }
++    const others = other.length === 1 ? '1 other site' :
++                                        `${other.length} other sites`;
++    const sites = main.length ?
++        main.join(', ') + (other.length ? ` and ${others} it loaded` : '') :
++        others;
++    return this.confirmPlayerClear_ ?
++        `Clearing signs you out of ${sites} in Apple's player. Helm's own ` +
++            'sign-ins and site data stay.' :
++        `Sign-ins and data for ${sites}`;
+   }
+ 
++  protected onPlayerClearClick_() {
++    this.confirmPlayerClear_ = true;
++  }
++
++  protected onCancelPlayerClearClick_() {
++    this.confirmPlayerClear_ = false;
++  }
++
++  protected async onConfirmPlayerClearClick_() {
++    await sendWithPromise('helmPlayerClear');
++    this.confirmPlayerClear_ = false;
++    await this.loadPlayerSites_();
++  }
++
+   // Council verification F6: a way to add a site without the command bar.
+   protected accessor newFilterSite_: string = '';
+   protected accessor newFilterKind_: string = SITE_FILTER_KINDS[0].kind;
+@@ -2131,7 +2179,8 @@
+         return [
+           {title: 'Page filters', group: 'content.filters',
+            after: 'siteFilters'},
+-          {title: 'Protected content', group: 'content.drm'},
++          {title: 'Protected content', group: 'content.drm',
++           after: 'playerData'},
+         ];
+       case 'keyboard':
+         return [
+@@ -2269,9 +2318,9 @@
+     {pref: 'helm.webkit_player.enabled', group: 'content.drm',
+      label: 'Play Netflix in Apple\'s player',
+      sub: 'Netflix only plays in Safari\'s engine on a Mac, so Helm opens ' +
+-         'it in a window built on Apple\'s WebKit. Sign in there once; it ' +
+-         'keeps its own cookies. To try any other page there, use ⌘E › ' +
+-         'Open in Apple\'s player'},
++         'it in a window built on Apple\'s WebKit. That window has its own ' +
++         'sign-in, separate from Helm\'s: sign in to Netflix there once. ' +
++         'To try any other page there, use ⌘E › Open in Apple\'s player'},
+     // Widevine from Google, only when asked for (helm.widevine.enabled,
+     // widevine_cdm_component_installer.cc).
+     {pref: 'helm.widevine.enabled', group: 'content.drm',
+@@ -2682,6 +2731,9 @@
+ 
+   override connectedCallback() {
+     super.connectedCallback();
++    if (this.section === 'content') {
++      void this.loadPlayerSites_();
++    }
+     window.addEventListener('keydown', this.onTryKeydown_);
+     window.addEventListener('pagehide', this.onPageHide_);
+     // The look rows: read once the prefs are in, then follow changes.
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -392,6 +392,19 @@
+       </span>
+     </div>` : ''}
+ 
++  ${g.after === 'playerData' ? html`
++    <div class="look-row">
++      <div class="look-label"><span search-hint="apple player netflix sign out clear cookies data webkit">Sign-ins in Apple's player</span><small>${this.playerDataNote_()}</small></div>
++      ${this.confirmPlayerClear_ ? html`
++        <span class="site-filters">
++          <cr-button @click="${this.onCancelPlayerClearClick_}">Cancel</cr-button>
++          <cr-button class="action-button"
++              @click="${this.onConfirmPlayerClearClick_}">Clear and sign out</cr-button>
++        </span>` : html`
++        <cr-button ?disabled="${!this.hasPlayerData_()}"
++            @click="${this.onPlayerClearClick_}">Clear…</cr-button>`}
++    </div>` : ''}
++
+   ${g.after === 'ntpLink' ? html`
+     ${this.ntpChoices_.map(row => html`
+       <div class="look-row">
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -89,6 +89,7 @@
+ #include "chrome/browser/ui/webui/settings/profile_info_handler.h"
+ #include "chrome/browser/ui/webui/settings/protocol_handlers_handler.h"
+ #include "chrome/browser/ui/webui/settings/reset_settings_handler.h"
++#include "chrome/browser/ui/webui/settings/helm_player_data_handler.h"
+ #include "chrome/browser/ui/webui/settings/safety_hub_handler.h"
+ #include "chrome/browser/ui/webui/settings/saved_info_handler.h"
+ #include "chrome/browser/ui/webui/settings/search/settings_search_handler.h"
+@@ -517,6 +518,8 @@
+ 
+   // Add the metrics handler to write uma stats.
+   web_ui->AddMessageHandler(std::make_unique<MetricsHandler>());
++  // Helm: Apple's player data (UI council track 8).
++  web_ui->AddMessageHandler(std::make_unique<HelmPlayerDataHandler>());
+ 
+   webui::SetupWebUIDataSource(html_source, kSettingsResources,
+                               IDR_SETTINGS_SETTINGS_HTML);
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1383,7 +1383,11 @@
+     ]
+     # Helm: Apple's player (helm_webkit_player.h) is a WKWebView window.
+     if (is_mac) {
+-      sources += [ "helm/helm_webkit_player_mac.mm" ]
++      sources += [
++        "helm/helm_webkit_player_chrome_mac.h",
++        "helm/helm_webkit_player_chrome_mac.mm",
++        "helm/helm_webkit_player_mac.mm",
++      ]
+       frameworks = [ "WebKit.framework" ]
+     }
+     deps = [
+--- /dev/null
++++ b/chrome/browser/ui/webui/settings/helm_player_data_handler.h
+@@ -0,0 +1,45 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_WEBUI_SETTINGS_HELM_PLAYER_DATA_HANDLER_H_
++#define CHROME_BROWSER_UI_WEBUI_SETTINGS_HELM_PLAYER_DATA_HANDLER_H_
++
++#include <string>
++#include <vector>
++
++#include "base/memory/weak_ptr.h"
++#include "base/values.h"
++#include "content/public/browser/web_ui_message_handler.h"
++
++namespace settings {
++
++// Settings > Website content > Protected content > Apple's player data (UI
++// council track 8): lists the sites Apple's player keeps sign-ins for, and
++// clears them. Helm's own site data is a different store.
++//   helmPlayerSites() resolves to {main, other}: the player's own sites
++//   (Netflix) and the other sites their pages loaded.
++//   helmPlayerClear() resolves once the player's data is gone.
++class HelmPlayerDataHandler : public content::WebUIMessageHandler {
++ public:
++  HelmPlayerDataHandler();
++  HelmPlayerDataHandler(const HelmPlayerDataHandler&) = delete;
++  HelmPlayerDataHandler& operator=(const HelmPlayerDataHandler&) = delete;
++  ~HelmPlayerDataHandler() override;
++
++  // content::WebUIMessageHandler:
++  void RegisterMessages() override;
++  void OnJavascriptDisallowed() override;
++
++ private:
++  void HandleSites(const base::ListValue& args);
++  void HandleClear(const base::ListValue& args);
++  void OnSites(base::Value callback_id, std::vector<std::string> sites);
++  void OnCleared(base::Value callback_id);
++
++  base::WeakPtrFactory<HelmPlayerDataHandler> weak_factory_{this};
++};
++
++}  // namespace settings
++
++#endif  // CHROME_BROWSER_UI_WEBUI_SETTINGS_HELM_PLAYER_DATA_HANDLER_H_
+--- /dev/null
++++ b/chrome/browser/ui/webui/settings/helm_player_data_handler.cc
+@@ -0,0 +1,68 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/webui/settings/helm_player_data_handler.h"
++
++#include <utility>
++
++#include "base/functional/bind.h"
++#include "chrome/browser/ui/helm/helm_webkit_player.h"
++#include "url/gurl.h"
++
++namespace settings {
++
++HelmPlayerDataHandler::HelmPlayerDataHandler() = default;
++
++HelmPlayerDataHandler::~HelmPlayerDataHandler() = default;
++
++void HelmPlayerDataHandler::RegisterMessages() {
++  web_ui()->RegisterMessageCallback(
++      "helmPlayerSites",
++      base::BindRepeating(&HelmPlayerDataHandler::HandleSites,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmPlayerClear",
++      base::BindRepeating(&HelmPlayerDataHandler::HandleClear,
++                          base::Unretained(this)));
++}
++
++void HelmPlayerDataHandler::OnJavascriptDisallowed() {
++  weak_factory_.InvalidateWeakPtrs();
++}
++
++void HelmPlayerDataHandler::HandleSites(const base::ListValue& args) {
++  AllowJavascript();
++  helm::GetWebKitPlayerSites(base::BindOnce(&HelmPlayerDataHandler::OnSites,
++                                            weak_factory_.GetWeakPtr(),
++                                            args[0].Clone()));
++}
++
++void HelmPlayerDataHandler::HandleClear(const base::ListValue& args) {
++  AllowJavascript();
++  helm::ClearWebKitPlayerData(base::BindOnce(&HelmPlayerDataHandler::OnCleared,
++                                             weak_factory_.GetWeakPtr(),
++                                             args[0].Clone()));
++}
++
++void HelmPlayerDataHandler::OnSites(base::Value callback_id,
++                                    std::vector<std::string> sites) {
++  // The player's own sites (Netflix) first; the rest are sites those pages
++  // loaded.
++  base::ListValue main;
++  base::ListValue other;
++  for (std::string& site : sites) {
++    (helm::PlaysInWebKitPlayer(GURL("https://" + site)) ? main : other)
++        .Append(std::move(site));
++  }
++  ResolveJavascriptCallback(
++      callback_id,
++      base::DictValue().Set("main", std::move(main)).Set("other",
++                                                          std::move(other)));
++}
++
++void HelmPlayerDataHandler::OnCleared(base::Value callback_id) {
++  ResolveJavascriptCallback(callback_id, base::Value(true));
++}
++
++}  // namespace settings
+--- a/chrome/browser/ui/webui/settings/BUILD.gn
++++ b/chrome/browser/ui/webui/settings/BUILD.gn
+@@ -202,6 +202,8 @@
+     "settings_security_key_handler.cc",
+     "settings_startup_pages_handler.cc",
+     "settings_telemetry_handler.cc",
++    "helm_player_data_handler.cc",
++    "helm_player_data_handler.h",
+     "settings_ui.cc",
+     "settings_utils.cc",
+     "shared_settings_localized_strings_provider.cc",

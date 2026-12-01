@@ -1,0 +1,64 @@
+--- a/chrome/browser/ui/helm/helm_commands.h
++++ b/chrome/browser/ui/helm/helm_commands.h
+@@ -25,6 +25,16 @@
+ // Shows the command bar in `browser`, or hides it if it's open.
+ void ToggleCommandBar(BrowserWindowInterface* browser);
+ 
++// The toolbar editor on the real window (UI council track 7, C2) also lives
++// in views code, which registers it at startup.
++using ToolbarEditorHandler = void (*)(BrowserWindowInterface* browser);
++
++void SetToolbarEditorHandler(ToolbarEditorHandler handler);
++
++// Enters or leaves the toolbar edit mode on `browser`'s window. False when no
++// handler is registered.
++bool ToggleToolbarEditor(BrowserWindowInterface* browser);
++
+ // Immersive first run (helm/onboarding/CONTRACT.md): views hide the sidebar
+ // and toolbar of the window that shows chrome://setup, and slide them in when
+ // setup hands off to the new tab. Views register both at startup; until then
+--- a/chrome/browser/ui/helm/helm_commands.cc
++++ b/chrome/browser/ui/helm/helm_commands.cc
+@@ -12,6 +12,7 @@
+ 
+ namespace {
+ CommandBarHandler g_command_bar_handler = nullptr;
++ToolbarEditorHandler g_toolbar_editor_handler = nullptr;
+ ImmersiveSetupQuery g_is_immersive_setup = nullptr;
+ RevealChrome g_reveal_chrome = nullptr;
+ NewTabCardHandler g_new_tab_card_handler = nullptr;
+@@ -36,6 +37,18 @@
+   }
+ }
+ 
++void SetToolbarEditorHandler(ToolbarEditorHandler handler) {
++  g_toolbar_editor_handler = handler;
++}
++
++bool ToggleToolbarEditor(BrowserWindowInterface* browser) {
++  if (!g_toolbar_editor_handler || !browser) {
++    return false;
++  }
++  g_toolbar_editor_handler(browser);
++  return true;
++}
++
+ void SetImmersiveSetupHooks(ImmersiveSetupQuery is_immersive,
+                             RevealChrome reveal) {
+   g_is_immersive_setup = is_immersive;
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -948,8 +948,11 @@
+       HelmSpaceCommand(browser_, id);
+       break;
+     case IDC_HELM_CUSTOMIZE_TOOLBAR:
+-      // The toolbar editor in Make Helm yours.
+-      chrome::ShowSettingsSubPage(browser_, "toolbarAndAddress#toolbar");
++      // Edit the toolbar on the window itself (track 7, C2); Settings'
++      // toolbar editor until views register it.
++      if (!helm::ToggleToolbarEditor(browser_)) {
++        chrome::ShowSettingsSubPage(browser_, "toolbarAndAddress#toolbar");
++      }
+       break;
+     case IDC_HELM_COMMAND_BAR:
+       // Setup's "Command bar on ⌘E" switch (helium.helm.features.command_bar);
