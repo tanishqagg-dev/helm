@@ -50,8 +50,8 @@ These landed after the tests above, so the numbers there don't include them yet.
 
 - Hidden tabs keep a saved picture of themselves for 30 seconds instead of 5 minutes, and only the 2 most recent tabs keep one instead of 10. Switching to a tab without one draws it fresh, which measured just as fast (59 to 62 ms).
 - When no Helm window has been on screen for 2 seconds, the graphics process empties its caches. Tabs keep their saved pictures, so the window comes back without a blank frame.
+- Together, those two took 55 to 140 MB off release Helm with 30 tabs open, all of it in the graphics process, measured at 1, 5 and 15 minutes. The whole browser used about 3.75 to 3.9 GB then, and 3.1 GB of that was the pages themselves.
 - Reopening a closed window loads only 2 or 3 of its background tabs, not up to 20. The rest load when you click them.
-- The new tab glow draws on a small canvas with the Mac's processor instead of WebGL. It looks the same, and saves about 68 MB of graphics memory for each new tab page you've moved the pointer over.
 - [[ai-mode]] empties every cache while a model runs on your Mac.
 
 ## The new tab glow, before and after
@@ -59,6 +59,8 @@ These landed after the tests above, so the numbers there don't include them yet.
 Any animation that covers the whole window makes the Mac redraw the whole window on every frame. The glow's intro used to last 1.8 seconds, which is about 216 redraws on a 120 Hz screen. Cutting it to about a third of a second cut the graphics work for each new tab from 754 ms to 264 ms, 65% less.
 
 Together with moving the glow's blur and colour out of page filters and into the glow itself, the graphics work in the first 10 seconds after launch fell from 1.93 s to 0.86 s.
+
+The glow now draws on a small canvas with the Mac's processor, with no WebGL. It looks the same.
 
 ## Good to know
 

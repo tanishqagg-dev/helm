@@ -14,6 +14,7 @@ source: patches/helm/memory/ai-mode.patch
 source: patches/helm/memory/fewer-saved-frames.patch
 source: mcp/src/tools/data.ts
 source: patches/helm/memory/ai-mode-button-pref.patch
+source: bench/RESULTS.md
 ---
 
 AI mode makes room for a model running on your Mac, in an app such as Ollama, LM Studio, llama.cpp or MLX. While it's on, Helm gives back as much memory as it can, and no tab is closed or reloaded. Turn it on before you load a model, and off when you're done.
@@ -35,10 +36,10 @@ Turning AI mode off puts every limit back. The caches fill up again as you brows
 
 ## Good to know
 
-- On a development build with six sites open, AI mode took Helm from 1,403 MB to 1,285 MB.
+- In Helm's first release test, with 30 tabs open and no model running, AI mode took Helm from 3,924 MB to 3,834 MB. Helium used 4,046 MB.
+- Most of that memory is the open pages themselves, about 3.1 GB of it, and AI mode leaves them alone. To free more, close tabs, or set [[memory-saver]] to **Maximum** so tabs sleep after 30 minutes.
 - **Back** and **Forward** stay instant. AI mode leaves the cache of recent pages alone.
 - AI mode covers all of Helm, every window and profile. Turn it off from the profile you turned it on in.
-- It doesn't put tabs to sleep. For that, set [[memory-saver]] to **Maximum**, which sleeps tabs after 30 minutes.
 - A toolbar button for AI mode is planned. The toolbar editor already lists **AI mode**. See [[toolbar-buttons]].
 - **Keyboard & commands** > **Shortcuts** lists it too, with no key until you give it one. See [[change-keyboard-shortcuts]].
 - An AI agent can turn it on and off with the `ai_mode` tool in Helm's MCP server: `on: true` just before loading the model, `on: false` when it's done. Leave `on` out to read it. See [[helm-mcp]].

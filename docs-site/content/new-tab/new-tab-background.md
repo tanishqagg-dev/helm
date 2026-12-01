@@ -42,4 +42,4 @@ The new tab page has five backgrounds: **Automatic**, **Plain**, **Aurora** (the
 - Your photo stays on this Mac, saved with the new tab page. It isn't uploaded anywhere.
 - The Aurora glow starts as a still picture. It only starts moving once you move the pointer or press a key on the page, and stops again 5 seconds after you stop, to save battery.
 - To stop the glow moving at all, turn off **Settings** > **New tab page** > **Moving glow**. With it off, **Automatic** uses **Plain**. Turning the glow off during setup does the same.
-- The Aurora glow is drawn on a small canvas by the Mac's processor, not with WebGL, which keeps its memory use low.
+- The Aurora glow is drawn on a small canvas by the Mac's processor, not with WebGL.
