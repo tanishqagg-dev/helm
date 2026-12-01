@@ -8,6 +8,7 @@ related: open-settings, reset-settings, block-ads, hide-distractions, for-ai-age
 order: 1
 source: README.md
 source: extension/helm-core/README.md
+source: patches/helm/media/play-protected-content.patch
 ---
 
 Common problems and what to do about each. If yours isn't here, search for the feature by name: most pages end with a **Good to know** list of quirks.
@@ -30,7 +31,7 @@ Usually a blocker hid something the site needs.
 
 ## Netflix, Disney+ or Spotify won't play
 
-These services protect their streams with Widevine, which Helm can't get yet. Use another browser for them for now. See [[site-protected-content]].
+These services protect their streams with Widevine, which Helm doesn't come with. Turn on **Settings** > **Website content** > **Play protected content**, wait a few seconds, then reload. Disney+ plays and Spotify partly. Netflix still shows error M7121-1331, because it needs a signature Helm doesn't have yet. See [[site-protected-content]].
 
 ## A video pops out every time I switch tabs
 

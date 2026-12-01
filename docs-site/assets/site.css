@@ -248,7 +248,12 @@ tr:target, tr.landed { background: var(--mark); }
 
 .prefs { margin-top: 40px; }
 .prefs > p { color: var(--text-2); font-size: 14.5px; margin: -4px 0 12px; }
-.prefs td:first-child, .prefs td:nth-child(3), .prefs td:nth-child(2) { white-space: nowrap; }
+.prefs td:nth-child(3), .prefs td:nth-child(2) { white-space: nowrap; }
+/* Long pref names wrap only after a dot (build.py adds <wbr>), so the table fits. */
+.prefs td:first-child { min-width: 13em; }
+.pref-cell { display: flex; align-items: center; gap: 2px; }
+.prefs code.pref-name { white-space: normal; overflow-wrap: normal; min-width: 0; }
+.pref-cell .copy { flex: none; }
 td.ok { color: var(--text); font-weight: 560; }
 td.no { color: var(--text-3); }
 .related ul { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }

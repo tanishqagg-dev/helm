@@ -566,8 +566,8 @@ def pref_table(p, r):
         pid = "pref-" + slug(pr["name"])
         scope = "Local State" if pr["scope"] == "local" else "Profile"
         rows.append(
-            f'<tr id="{pid}"><td><code>{html.escape(pr["name"])}</code>'
-            f'<button class="copy" type="button" data-copy="{html.escape(pr["name"])}" aria-label="Copy {html.escape(pr["name"])}">{ICONS["copy"]}</button></td>'
+            f'<tr id="{pid}"><td><span class="pref-cell"><code class="pref-name">{html.escape(pr["name"]).replace(".", ".<wbr>")}</code>'
+            f'<button class="copy" type="button" data-copy="{html.escape(pr["name"])}" aria-label="Copy {html.escape(pr["name"])}">{ICONS["copy"]}</button></span></td>'
             f'<td>{html.escape(pr["type"])}</td><td><code>{html.escape(pr["default"])}</code></td>'
             f'<td>{r.inline(pr["values"])}</td><td>{scope}</td>{agents_cell(pr["name"])}</tr>')
     return ('<section class="prefs" aria-labelledby="prefs-h"><h2 id="prefs-h">For AI agents and power users</h2>'

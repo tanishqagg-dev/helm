@@ -44,6 +44,7 @@ Helm is Chromium with Helium's changes on top, plus Helm's own. This page lists 
 | Change | Page |
 |---|---|
 | Sites can't block picture-in-picture. | [[picture-in-picture]] |
+| Protected video (Widevine) comes from Google only after you turn on **Play protected content**. It's off by default. | [[site-protected-content]] |
 | A playing video pops out when you switch tabs. | [[auto-picture-in-picture]] |
 | Big downloads use 6 connections at once. Chrome uses 3, and leaves it off on the Mac. | [[download-speed]] |
 | Background tabs sleep after 1 hour. Chrome waits 4. | [[memory-saver]] |

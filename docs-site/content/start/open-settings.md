@@ -35,7 +35,7 @@ Press ⌘, in any Helm window to open Settings. Most of what these docs describe
 | **Motion** | How much and how Helm animates |
 | **New tab page** | The moving glow, and a link to the page's own Customise |
 | **Keyboard & commands** | Shortcuts, shortcut switches, menu wording |
-| **Website content** | Text size, fonts and page zoom |
+| **Website content** | Text size, fonts, page zoom, page filters and protected content |
 | **Privacy and security** | Cookies, site permissions, clearing data, secure DNS |
 | **Performance** | Memory Saver and Energy Saver |
 | **Search engine** | The default engine and suggestions |

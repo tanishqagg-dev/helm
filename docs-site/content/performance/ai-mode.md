@@ -13,6 +13,7 @@ order: 2
 source: patches/helm/memory/ai-mode.patch
 source: patches/helm/memory/fewer-saved-frames.patch
 source: mcp/src/tools/data.ts
+source: patches/helm/memory/ai-mode-button-pref.patch
 ---
 
 AI mode makes room for a model running on your Mac, in an app such as Ollama, LM Studio, llama.cpp or MLX. While it's on, Helm gives back as much memory as it can, and no tab is closed or reloaded. Turn it on before you load a model, and off when you're done.
@@ -38,5 +39,6 @@ Turning AI mode off puts every limit back. The caches fill up again as you brows
 - **Back** and **Forward** stay instant. AI mode leaves the cache of recent pages alone.
 - AI mode covers all of Helm, every window and profile. Turn it off from the profile you turned it on in.
 - It doesn't put tabs to sleep. For that, set [[memory-saver]] to **Maximum**, which sleeps tabs after 30 minutes.
+- A toolbar button for AI mode is planned. The toolbar editor already lists **AI mode**. See [[toolbar-buttons]].
 - **Keyboard & commands** > **Shortcuts** lists it too, with no key until you give it one. See [[change-keyboard-shortcuts]].
 - An AI agent can turn it on and off with the `ai_mode` tool in Helm's MCP server: `on: true` just before loading the model, `on: false` when it's done. Leave `on` out to read it. See [[helm-mcp]].

@@ -26,7 +26,7 @@ Helm's own look settings are spread over a few pages in Settings, one per topic.
 | **Motion** | Motion, Effects | [[motion]], [[motion-character]], [[sidebar-collapse-style]], [[effects]] |
 | **New tab page** | New tab page | [[new-tab-background]], [[new-tab-page]] |
 | **Keyboard & commands** | Keyboard shortcuts, Menus | [[change-keyboard-shortcuts]], [[copy-link-shortcut]], [[save-page]], [[shift-right-click]], [[mac-menu-wording]], [[right-click-menus]] |
-| **Website content** | Font size, fonts, page zoom | [[font-size]], [[fonts]], [[page-zoom]] |
+| **Website content** | Font size, fonts, page zoom, page filters, protected content | [[font-size]], [[fonts]], [[page-zoom]], [[page-filters]], [[site-protected-content]] |
 
 **Increase contrast** is on the **Accessibility** page. See [[increase-contrast]].
 

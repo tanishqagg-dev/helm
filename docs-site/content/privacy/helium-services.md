@@ -26,6 +26,7 @@ source: components/search_engines/template_url_bang_manager.cc:198
 source: components/spellcheck/spellcheck_build_features.gni:17
 source: patches/helm/core/rebrand-helium-to-helm.patch
 source: helium-chromium/patches/helium/core/component-updates.patch
+source: patches/helm/media/play-protected-content.patch
 ---
 
 Helm services are the web services Helm uses for extension downloads, !bangs, uBlock Origin filter lists and updates. They run on Helium's server at `services.helium.imput.net` unless you set your own, and Helm contacts none of them until you finish setup.
@@ -60,7 +61,7 @@ Clear the box to go back to the default server.
 ## Good to know
 
 - Browser updates come from Helm's update feed on GitHub (`raw.githubusercontent.com/tanishqagg-dev/helm`). Extension downloads, !bangs, filter lists and component updates go to the services server.
-- Helm services don't provide Widevine, the module streaming sites such as Netflix use for protected video, so those streams don't play in Helm yet. See [[site-protected-content]].
+- Widevine, the module streaming sites use for protected video, doesn't come from Helm services. **Play protected content** fetches it from Google's update server, and only Widevine goes there. See [[site-protected-content]].
 - When Helm changes what its services do, a notice lists the changes at the top of this page. The changes don't apply until you click **Got it**. Tick **Don't notify me again** to skip future notices.
 - The page warns never to paste a server address someone else gave you.
 - Helium's spell check dictionary switch isn't on the Mac, because macOS does the spell checking.

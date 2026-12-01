@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-01",
+ "generated": "2026-12-02",
  "note": "Prefs documented in Helm's docs. 'scope' is profile (Preferences file) or local (Local State). 'agents_can_set' means Settings can change it, so the Helm MCP server's prefs tool can too.",
  "prefs": [
   {
@@ -2055,6 +2055,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helm.widevine.enabled",
+   "type": "boolean",
+   "default": "false",
+   "values": "true downloads Google's Widevine module from Google and keeps it updated",
+   "scope": "local",
+   "page": "pages/site-protected-content.html",
+   "title": "Protected content (DRM)",
+   "settings_path": "helm://settings/websiteContent",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
    "name": "webkit.webprefs.encrypted_media_enabled",
    "type": "boolean",
    "default": "true",
@@ -2062,7 +2074,7 @@
    "scope": "profile",
    "page": "pages/site-protected-content.html",
    "title": "Protected content (DRM)",
-   "settings_path": "helm://settings/content/protectedContent",
+   "settings_path": "helm://settings/websiteContent",
    "status": "shipped",
    "agents_can_set": true
   },
@@ -2310,7 +2322,7 @@
    "name": "helium.helm.look.toolbar_order",
    "type": "list",
    "default": "[]",
-   "values": "The toolbar's buttons in order, by name (back, forward, reload, home, split, address, share, new_tab, extensions, pinned, media, avatar, menu). Empty means the default order.",
+   "values": "The toolbar's buttons in order, by name (back, forward, reload, home, split, address, share, new_tab, ai_mode, extensions, pinned, media, avatar, menu). Empty means the default order.",
    "scope": "profile",
    "page": "pages/toolbar-buttons.html",
    "title": "Toolbar buttons",
@@ -2383,6 +2395,18 @@
    "type": "boolean",
    "default": "true",
    "values": "New tab",
+   "scope": "profile",
+   "page": "pages/toolbar-buttons.html",
+   "title": "Toolbar buttons",
+   "settings_path": "helm://settings/toolbarAndAddress",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.look.ai_mode_button",
+   "type": "boolean",
+   "default": "true",
+   "values": "AI mode",
    "scope": "profile",
    "page": "pages/toolbar-buttons.html",
    "title": "Toolbar buttons",
