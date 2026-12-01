@@ -22,7 +22,7 @@
  void ToggleShowGoogleLensShortcut(BrowserWindowInterface* browser) {
 --- a/chrome/browser/ui/views/frame/system_menu_model_builder.cc
 +++ b/chrome/browser/ui/views/frame/system_menu_model_builder.cc
-@@ -186,14 +186,15 @@
+@@ -186,19 +186,21 @@
      browser_layout_menu_contents_ =
          std::make_unique<ui::SimpleMenuModel>(&menu_delegate_);
  
@@ -46,6 +46,14 @@
      auto* layout_controller = HeliumLayoutStateController::From(browser());
      if (layout_controller && layout_controller->IsVerticalLayout()) {
        browser_layout_menu_contents_->AddSeparator(ui::NORMAL_SEPARATOR);
+-      browser_layout_menu_contents_->AddCheckItemWithStringId(
+-          IDC_BROWSER_LAYOUT_VERTICAL_RIGHT, IDS_BROWSER_LAYOUT_VERTICAL_RIGHT);
++      // Settings: Sidebar, Left or Right.
++      browser_layout_menu_contents_->AddCheckItem(
++          IDC_BROWSER_LAYOUT_VERTICAL_RIGHT, u"Sidebar on the right");
+     }
+ 
+     model->AddSubMenuWithStringId(IDC_BROWSER_LAYOUT_MENU,
 --- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
 +++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
 @@ -302,12 +302,15 @@

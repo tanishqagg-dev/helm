@@ -56,9 +56,10 @@ const ACTIONS = [
   { id: 'hide', title: 'Hide an item on this page', words: 'block element remove clean distraction picker', icon: 'hide', when: s => s.ublock, sub: 'Stays hidden' },
   { id: 'zap', title: 'Remove an item until reload', words: 'zap element delete', icon: 'zap', when: s => s.ublock },
   { id: 'agent', title: 'Agent panel', words: 'ai claude assistant side panel', icon: 'agent', keys: ['⌘', 'J'] },
-  { id: 'compact', title: s => s.compact ? 'Normal sidebar' : 'Compact sidebar', words: 'layout toolbar address bar', icon: 'sidebar', when: s => s.vertical },
-  { id: 'horizontal', title: 'Tabs on top', words: 'layout horizontal classic', icon: 'top', when: s => s.vertical },
-  { id: 'vertical', title: 'Vertical tabs', words: 'layout sidebar', icon: 'sidebar', when: s => !s.vertical },
+  // Settings' Toolbar in the sidebar switch. The layouts themselves are the
+  // browser's commands (Tabs in the sidebar, Tabs on top, Compact tabs, Tabs
+  // on top when needed), listed with the rest.
+  { id: 'compact', title: s => s.compact ? 'Toolbar above the page' : 'Toolbar in the sidebar', words: 'layout compact toolbar address bar sidebar', icon: 'sidebar', when: s => s.vertical },
   { id: 'new-tab', title: 'New tab', words: 'open', icon: 'plus', keys: ['⌘', 'T'] },
   { id: 'new-window', title: 'New window', words: 'open', icon: 'window', keys: ['⌘', 'N'] },
   { id: 'incognito', title: 'New incognito window', words: 'private', icon: 'incognito', keys: ['⇧', '⌘', 'N'] },
