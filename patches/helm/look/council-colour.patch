@@ -1009,13 +1009,14 @@
    SetTextColor(views::Button::STATE_PRESSED, color_id);
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-@@ -4,12 +4,23 @@
+@@ -4,12 +4,24 @@
  
  #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
  
 +#include "content/public/browser/helm_scroll_edge.h"
 +#include "base/memory/weak_ptr.h"
 +#include "base/scoped_multi_source_observation.h"
++#include "chrome/app/vector_icons/vector_icons.h"
 +#include "chrome/browser/profiles/profile_attributes_storage.h"
 +
 +#include "chrome/browser/profiles/profile_manager.h"
@@ -1033,7 +1034,7 @@
  #include "base/auto_reset.h"
  #include "base/command_line.h"
  #include "base/containers/fixed_flat_map.h"
-@@ -23,6 +34,7 @@
+@@ -23,6 +35,7 @@
  #include "base/metrics/user_metrics_action.h"
  #include "base/notimplemented.h"
  #include "base/strings/utf_string_conversions.h"
@@ -1041,7 +1042,7 @@
  #include "base/trace_event/trace_event.h"
  #include "build/build_config.h"
  #include "chrome/app/chrome_command_ids.h"
-@@ -62,6 +74,7 @@
+@@ -62,6 +75,7 @@
  #include "chrome/browser/ui/global_error/global_error_service_factory.h"
  #include "chrome/browser/ui/global_media_controls/media_toolbar_button_controller.h"
  #include "chrome/browser/ui/helium/helium_layout_state_controller.h"
@@ -1049,7 +1050,7 @@
  #include "chrome/browser/ui/intent_picker_tab_helper.h"
  #include "chrome/browser/ui/layout_constants.h"
  #include "chrome/browser/ui/omnibox/omnibox_view.h"
-@@ -76,6 +89,8 @@
+@@ -76,6 +90,8 @@
  #include "chrome/browser/ui/toolbar/chrome_labs/chrome_labs_utils.h"
  #include "chrome/browser/ui/ui_features.h"
  #include "chrome/browser/ui/view_ids.h"
@@ -1058,7 +1059,7 @@
  #include "chrome/browser/ui/views/bookmarks/bookmark_bubble_view.h"
  #include "chrome/browser/ui/views/contextual_tasks/contextual_tasks_button.h"
  #include "chrome/browser/ui/views/contextual_tasks/contextual_tasks_close_tab_button.h"
-@@ -106,6 +121,7 @@
+@@ -106,6 +122,7 @@
  #include "chrome/browser/ui/views/tabs/glic/glic_and_actor_buttons_container.h"
  #include "chrome/browser/ui/views/tabs/tab_strip.h"
  #include "chrome/browser/ui/views/tabs/tab_strip_controller.h"
@@ -1066,7 +1067,7 @@
  #include "chrome/browser/ui/views/toolbar/app_menu.h"
  #include "chrome/browser/ui/views/toolbar/app_menu_control.h"
  #include "chrome/browser/ui/views/toolbar/avatar_toolbar_button_interface.h"
-@@ -145,6 +161,7 @@
+@@ -145,6 +162,7 @@
  #include "components/send_tab_to_self/features.h"
  #include "components/signin/public/base/signin_buildflags.h"
  #include "components/strings/grit/components_strings.h"
@@ -1074,7 +1075,15 @@
  #include "components/vector_icons/vector_icons.h"
  #include "content/public/browser/render_view_host.h"
  #include "content/public/browser/web_contents.h"
-@@ -162,8 +179,12 @@
+@@ -155,6 +173,7 @@
+ #include "ui/base/interaction/element_identifier.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/base/mojom/menu_source_type.mojom.h"
+ #include "ui/base/theme_provider.h"
+ #include "ui/base/ui_base_features.h"
+ #include "ui/base/window_open_disposition.h"
+@@ -162,26 +181,37 @@
  #include "ui/color/color_id.h"
  #include "ui/color/color_provider.h"
  #include "ui/compositor/layer.h"
@@ -1087,7 +1096,8 @@
  #include "ui/gfx/image/canvas_image_source.h"
  #include "ui/gfx/paint_vector_icon.h"
  #include "ui/gfx/scoped_canvas.h"
-@@ -171,17 +192,23 @@
++#include "ui/menus/simple_menu_model.h"
+ #include "ui/views/accessibility/view_accessibility.h"
  #include "ui/views/actions/action_view_controller.h"
  #include "ui/views/background.h"
  #include "ui/views/cascading_property.h"
@@ -1111,10 +1121,11 @@
  #include "ui/views/view_utils.h"
  #include "ui/views/widget/tooltip_manager.h"
  #include "ui/views/widget/widget.h"
-@@ -206,6 +233,72 @@
+@@ -205,7 +235,145 @@
+                              ActionItemEngagedIndicatorStyle::kUnderline)
  
  namespace {
- 
++
 +// Helm: the toolbar editor's item order (UI council track 3, L1).
 +constexpr char kHelmToolbarOrderPref[] = "helium.helm.look.toolbar_order";
 +// Helm: the Share button (UI council track 4, AN6).
@@ -1148,9 +1159,81 @@
 +    }
 +  }
 +};
-+
+ 
 +BEGIN_METADATA(HelmShareButton)
 +END_METADATA
++
++}  // namespace
++
++// Helm (UI council track 7, P2): the compact sidebar row's "»". Navigation
++// buttons the row has no room for are listed here, in row order, instead of
++// disappearing. The sidebar toggle, the Extensions button and the app menu
++// never overflow.
++class HelmRowOverflowButton : public ToolbarButton,
++                              public ui::SimpleMenuModel::Delegate {
++  METADATA_HEADER(HelmRowOverflowButton, ToolbarButton)
++
++ public:
++  explicit HelmRowOverflowButton(BrowserWindowInterface* browser)
++      : ToolbarButton(
++            base::BindRepeating(&HelmRowOverflowButton::ShowOverflowMenu,
++                                base::Unretained(this))),
++        browser_(browser) {
++    SetVectorIcon(kKeyboardDoubleArrowRightIcon);
++    SetTooltipText(u"More controls");
++    GetViewAccessibility().SetName(u"More controls");
++    SetVisible(false);
++  }
++
++  // The commands whose buttons didn't fit, in row order. Shows the button
++  // only when there are some.
++  void SetHiddenCommands(std::vector<int> command_ids) {
++    hidden_ = std::move(command_ids);
++    if (GetVisible() != !hidden_.empty()) {
++      SetVisible(!hidden_.empty());
++    }
++  }
++
++  // ui::SimpleMenuModel::Delegate:
++  void ExecuteCommand(int command_id, int event_flags) override {
++    chrome::ExecuteCommand(browser_, command_id);
++  }
++  bool IsCommandIdEnabled(int command_id) const override {
++    return chrome::IsCommandEnabled(browser_, command_id);
++  }
++
++ private:
++  void ShowOverflowMenu(const ui::Event& event) {
++    menu_ = std::make_unique<ui::SimpleMenuModel>(this);
++    for (int id : hidden_) {
++      switch (id) {
++        case IDC_BACK:
++          menu_->AddItem(id, u"Back");
++          break;
++        case IDC_FORWARD:
++          menu_->AddItem(id, u"Forward");
++          break;
++        case IDC_RELOAD:
++          menu_->AddItem(id, u"Reload");
++          break;
++        default:
++          break;
++      }
++    }
++    ShowMenuForModel(event.IsKeyEvent() ? ui::mojom::MenuSourceType::kKeyboard
++                                        : ui::mojom::MenuSourceType::kMouse,
++                     menu_.get());
++  }
++
++  const raw_ptr<BrowserWindowInterface> browser_;
++  std::vector<int> hidden_;
++  std::unique_ptr<ui::SimpleMenuModel> menu_;
++};
++
++BEGIN_METADATA(HelmRowOverflowButton)
++END_METADATA
++
++namespace {
 +
 +// Helm: whether a tab's page is scrolled off the top, for the toolbar's
 +// scroll edge (UI council track 4, O3).
@@ -1184,7 +1267,7 @@
  constexpr int kPreferredCompactWidth = 350;
  constexpr int kToolbarFlexOrderOffset = 1000;
  constexpr int kLocationBarFlexOrder = kToolbarFlexOrderOffset + 1;
-@@ -388,6 +481,102 @@
+@@ -388,6 +556,102 @@
  
  DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(ToolbarView, kToolbarElementId);
  
@@ -1287,7 +1370,7 @@
  ToolbarView::ToolbarView(BrowserWindowInterface* browser,
                           BrowserView* browser_view)
      : AnimationDelegateViews(this),
-@@ -496,6 +685,22 @@
+@@ -496,6 +760,22 @@
      pinned_toolbar_actions_container_ = AddChildView(
          std::make_unique<PinnedToolbarActionsContainer>(browser_view_, this));
      pinned_toolbar_actions_ = pinned_toolbar_actions_container_;
@@ -1310,7 +1393,7 @@
      SetBackground(views::CreateSolidBackground(kColorLocationBarBackground));
      SetLayoutManager(std::make_unique<views::FlexLayout>())
          ->SetOrientation(views::LayoutOrientation::kHorizontal)
-@@ -601,6 +806,43 @@
+@@ -601,6 +881,45 @@
    if (location_bar_view) {
      location_bar_view_ = AddChildView(std::move(location_bar_view));
      location_bar_ = location_bar_view_;
@@ -1331,6 +1414,8 @@
 +                            base::Unretained(browser_.get()))));
 +    helm::SetSharePickerHandler(&ToolbarView::HelmShowSharePicker);
 +#endif
++    helm_row_overflow_ =
++        AddChildView(std::make_unique<HelmRowOverflowButton>(browser_));
 +    // Helm: ⇧⌘\ shows every tab as a grid (UI council track 6, G2).
 +    helm::SetTabOverviewHandler(&HelmTabOverview::Toggle);
 +    // For screenshots without a keyboard: --helm-show-tab-overview opens it
@@ -1354,7 +1439,7 @@
    } else {
      location_bar_ = toolbar_webview_->GetLocationBar();
    }
-@@ -868,6 +1110,16 @@
+@@ -868,6 +1187,16 @@
        base::BindRepeating(&ToolbarView::UpdateToolbarLayout,
                            base::Unretained(this)));
  
@@ -1371,7 +1456,7 @@
    show_avatar_button_.Init(
        prefs::kShowAvatarButton, prefs,
        base::BindRepeating(&ToolbarView::OnShowAvatarButtonChanged,
-@@ -878,7 +1130,7 @@
+@@ -878,7 +1207,7 @@
    if (browser_->GetProfile()->IsRegularProfile() &&
        !base::CommandLine::ForCurrentProcess()->HasSwitch(
            "show-avatar-button")) {
@@ -1380,7 +1465,7 @@
    }
  
    if (extensions_container_) {
-@@ -1422,6 +1674,11 @@
+@@ -1422,6 +1751,11 @@
  }
  
  void ToolbarView::AnimationEnded(const gfx::Animation* animation) {
@@ -1392,7 +1477,7 @@
    if (animation->GetCurrentValue() == 0) {
      SetToolbarVisibility(false);
    }
-@@ -1430,6 +1687,10 @@
+@@ -1430,6 +1764,10 @@
  }
  
  void ToolbarView::AnimationProgressed(const gfx::Animation* animation) {
@@ -1403,19 +1488,19 @@
    BrowserWindow::FromBrowser(browser())->ToolbarSizeChanged(
        /*is_animating=*/true);
  }
-@@ -1438,6 +1699,11 @@
+@@ -1437,6 +1775,11 @@
+ void ToolbarView::Update(WebContents* tab) {
    if (location_bar_) {
      location_bar_->Update(tab);
-   }
++  }
 +  SetHelmScrolled(HelmTabScrolled(tab), /*animate=*/false);
 +  if (helm_open_in_main_) {
 +    helm_open_in_main_->SetVisible(
 +        helm::IsQuickWindow(browser_->GetSessionID().id()));
-+  }
+   }
  
    if (custom_tab_bar_) {
-     custom_tab_bar_->UpdateContents();
-@@ -1792,21 +2058,36 @@
+@@ -1792,21 +2135,36 @@
  
    const bool compact_sidebar =
        display_mode_ == DisplayMode::kNormal && IsCompactSidebar();
@@ -1460,7 +1545,19 @@
    }
    // The compact first row is laid out by hand (LayoutCompactSidebarRow()),
    // so the flex layout and its overflow menu stay out of it.
-@@ -1862,6 +2143,9 @@
+@@ -1825,6 +2183,11 @@
+     }
+   }
+ 
++  // Helm: "»" belongs to the compact sidebar's row only.
++  if (!compact_sidebar && helm_row_overflow_) {
++    helm_row_overflow_->SetHiddenCommands({});
++  }
++
+   if (display_mode_ == DisplayMode::kNormal) {
+     LayoutCommon();
+   }
+@@ -1862,6 +2225,9 @@
    if (compact_sidebar) {
      LayoutCompactSidebarRow();
    }
@@ -1470,7 +1567,145 @@
  }
  
  void ToolbarView::LayoutCompactSidebarRow() {
-@@ -1960,7 +2244,9 @@
+@@ -1889,55 +2255,118 @@
+       row.push_back(view);
+     }
+   }
++  // Helm (UI council track 7, P1): Extensions lives in this row too, before
++  // the app menu. Its button lists every extension, so pinned icons can give
++  // way to it; the button itself keeps its place over Forward and Reload.
++  views::View* extensions =
++      extensions_container_ && extensions_container_->GetVisible()
++          ? static_cast<views::View*>(extensions_container_.get())
++          : nullptr;
++  // The app menu never overflows: it can move but not be removed (C3).
+   views::View* menu = app_menu_button_ && app_menu_button_->GetVisible()
+                           ? static_cast<views::View*>(app_menu_button_.get())
+                           : nullptr;
++  views::View* overflow = helm_row_overflow_.get();
+ 
+-  auto row_width = [&]() {
++  int extensions_width =
++      extensions ? extensions->GetPreferredSize().width() : 0;
++  // Never narrower than the Extensions button itself (P1).
++  int extensions_minimum =
++      extensions ? extensions->GetMinimumSize().width() : 0;
++  if (views::View* const button =
++          extensions ? extensions_container_->GetExtensionsButton() : nullptr) {
++    extensions_minimum =
++        std::max(extensions_minimum, button->GetPreferredSize().width() +
++                                         extensions->GetInsets().width());
++  }
++  auto row_width = [&](bool with_overflow) {
+     int w = 0;
+     for (views::View* view : row) {
+       w += view->GetPreferredSize().width() + gap;
++    }
++    if (extensions) {
++      w += extensions_width + gap;
++    }
++    if (with_overflow && overflow) {
++      w += overflow->GetPreferredSize().width() + gap;
+     }
+     if (menu) {
+-      w += gap + menu->GetPreferredSize().width();
++      w += menu->GetPreferredSize().width();
+     }
+     return w;
+   };
+-  // Tighten the gaps first, then drop in priority order until the row fits.
+-  if (leading + row_width() > trailing) {
++  // Tighten the gaps first, then let pinned extension icons give way down to
++  // the Extensions button, then move Forward, Reload and Back into "»"
++  // (track 7, P2: never lose a control).
++  if (leading + row_width(false) > trailing) {
+     gap = std::min(gap, 2);
+   }
+-  for (views::View* drop :
+-       std::initializer_list<views::View*>{menu, forward_.get(),
+-                                           reload_.get()}) {
+-    if (leading + row_width() <= trailing || !drop) {
+-      continue;
++  if (extensions && leading + row_width(false) > trailing) {
++    extensions_width =
++        std::max(extensions_minimum,
++                 extensions_width - (leading + row_width(false) - trailing));
++  }
++  // Once anything drops, "»" needs room too.
++  std::vector<views::View*> dropped;
++  if (leading + row_width(/*with_overflow=*/false) > trailing) {
++    for (views::View* drop : std::initializer_list<views::View*>{
++             forward_.get(), reload_.get(), back_.get()}) {
++      if (leading + row_width(/*with_overflow=*/true) <= trailing) {
++        break;
++      }
++      if (drop && std::ranges::contains(row, drop)) {
++        std::erase(row, drop);
++        dropped.push_back(drop);
++      }
+     }
+-    if (drop == menu) {
+-      menu = nullptr;
+-    } else {
+-      std::erase(row, drop);
++  }
++  std::vector<int> hidden_commands;
++  using ViewCommand = std::pair<views::View*, int>;
++  for (const auto& [view, command] : std::initializer_list<ViewCommand>{
++           {back_.get(), IDC_BACK},
++           {forward_.get(), IDC_FORWARD},
++           {reload_.get(), IDC_RELOAD}}) {
++    if (view && std::ranges::contains(dropped, view)) {
++      hidden_commands.push_back(command);
+     }
+   }
++  if (overflow) {
++    helm_row_overflow_->SetHiddenCommands(hidden_commands);
++    if (hidden_commands.empty()) {
++      overflow = nullptr;
++    }
++  }
+ 
+   for (views::View* child : children()) {
+     if (child->GetProperty(kHelmCompactRowManagedKey)) {
+       child->SetBoundsRect(gfx::Rect());
+     }
+   }
+-  auto place = [&](views::View* view, int x) {
++  auto place = [&](views::View* view, int x, int width) {
+     const gfx::Size size = view->GetPreferredSize();
+-    view->SetBounds(x, std::max(0, (row_height - size.height()) / 2),
+-                    size.width(), size.height());
++    view->SetBounds(x, std::max(0, (row_height - size.height()) / 2), width,
++                    size.height());
+   };
+   int x = leading;
+   for (views::View* view : row) {
+-    place(view, x);
+-    x += view->GetPreferredSize().width() + gap;
++    const int width = view->GetPreferredSize().width();
++    place(view, x, width);
++    x += width + gap;
+   }
++  int right = trailing;
+   if (menu) {
+-    place(menu, trailing - menu->GetPreferredSize().width());
++    const int width = menu->GetPreferredSize().width();
++    place(menu, right - width, width);
++    right -= width + gap;
+   }
++  if (overflow) {
++    const int width = overflow->GetPreferredSize().width();
++    place(overflow, right - width, width);
++    right -= width + gap;
++  }
++  if (extensions) {
++    place(extensions, right - extensions_width, extensions_width);
++  }
+ }
+ 
+ int ToolbarView::GetCompactSidebarSecondRowHeight() const {
+@@ -1960,7 +2389,9 @@
    }
    auto* vertical =
        tabs::VerticalTabStripStateController::From(browser_view_->browser());
@@ -1481,7 +1716,7 @@
  }
  
  
-@@ -2173,6 +2459,9 @@
+@@ -2173,6 +2604,9 @@
    }
  
    LayoutCommon();
@@ -1491,10 +1726,12 @@
  }
  
  void ToolbarView::LayoutCommon() {
-@@ -2424,6 +2713,180 @@
-   InvalidateLayout();
- }
+@@ -2422,6 +2856,180 @@
+           .WithOrder(kTabStripFlexOrder));
  
+   InvalidateLayout();
++}
++
 +// static
 +void ToolbarView::OnHelmScrollEdge(content::WebContents* contents,
 +                                   bool at_top) {
@@ -1667,12 +1904,10 @@
 +  if (moved) {
 +    InvalidateLayout();
 +  }
-+}
-+
+ }
+ 
  void ToolbarView::UpdateToolbarLayout() {
-   if (!location_bar_) {
-     return;
-@@ -2441,6 +2904,7 @@
+@@ -2441,6 +3049,7 @@
        ReorderChildView(vertical_tabs_collapse_button_, target_index);
      }
    }
@@ -1680,13 +1915,10 @@
  
    const int location_bar_margin =
        GetLayoutConstant(LayoutConstant::kLocationBarMargin);
-@@ -2482,9 +2946,149 @@
-   if (pinned_toolbar_actions_container_) {
-     pinned_toolbar_actions_container_->GetAnimatingLayoutManager()
-         ->ResetLayout();
-+  }
-+}
-+
+@@ -2485,6 +3094,146 @@
+   }
+ }
+ 
 +bool ToolbarView::IsHelmAddressInTab() {
 +  return display_mode_ == DisplayMode::kNormal && location_bar_view_ &&
 +         views::GetHelmAddressInTab() && IsCompactLayout() &&
@@ -1768,7 +2000,7 @@
 +void ToolbarView::ReleaseHelmAddressInTab() {
 +  if (!helm_address_host_) {
 +    return;
-   }
++  }
 +  helm_address_host_.reset();
 +  helm_address_animation_.reset();
 +  helm_address_open_ = false;
@@ -1784,8 +2016,8 @@
 +  if (field_index && region_index && *field_index > *region_index) {
 +    ReorderChildView(location_bar_view_, *region_index);
 +  }
- }
- 
++}
++
 +void ToolbarView::FocusHelmAddressFromTab() {
 +  if (location_bar_view_ && helm_address_host_) {
 +    location_bar_view_->FocusLocation(/*is_user_initiated=*/true,
@@ -1830,7 +2062,7 @@
  bool ToolbarView::IsCompactLayout() const {
    auto* controller =
        HeliumLayoutStateController::From(browser_view_->browser());
-@@ -2815,7 +3419,8 @@
+@@ -2815,7 +3564,8 @@
  }
  
  void ToolbarView::OnShowAvatarButtonChanged() {
