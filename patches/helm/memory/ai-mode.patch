@@ -174,7 +174,7 @@
    if (profile_->IsGuestSession()) {
 --- /dev/null
 +++ b/chrome/browser/ui/helm/helm_ai_mode.h
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,46 @@
 +// Copyright 2026 Overboard
 +// You can use, redistribute, and/or modify this source code under
 +// the terms of the GPL-3.0 license that can be found in the LICENSE file.
@@ -195,9 +195,10 @@
 +// with it off.
 +//
 +// While it's on:
-+// - every stateful cache in every process (Blink's memory cache, fonts, GPU
-+//   and Skia caches, saved frames, back/forward cache and so on) is held at
-+//   0% through Chromium's memory coordinator, and released once at the start;
++// - every stateful cache registered with Chromium's memory coordinator
++//   (Blink's memory cache, fonts, GPU and Skia caches, saved frames and so
++//   on) is held at 0%, and released once at the start. The back/forward
++//   cache follows memory pressure instead, so Back stays instant;
 +// - hidden tabs' saved frames are dropped;
 +// - drawing is capped at 30 fps while Helm isn't the front app, unless
 +//   something is playing or in picture-in-picture.
