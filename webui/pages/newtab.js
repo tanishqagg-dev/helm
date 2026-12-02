@@ -600,6 +600,24 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // ---- the search box ----
   const box = $('.box'), inner = box.querySelector('.inner'), atList = box.querySelector('.atts');
   const input = $('#q'), send = box.querySelector('.send'), suggest = $('#suggest'), picker = box.querySelector('.picker');
+  // Setup's Cast off: what the user typed after Return, before this page took
+  // over the tab, goes in front of anything typed here since (UI council
+  // track 9: the first character lands once).
+  // A Return typed after the text comes as a trailing newline: the text goes
+  // in first, in one change (VoiceOver reads the field once), then it's
+  // submitted. Return alone never gets here.
+  if (window.helmFromSetup) {
+    host.typedAhead().then(held => {
+      const submit = /\n$/.test(held || '');
+      const text = (held || '').replace(/\n+$/, '');
+      if (!text) return;
+      input.value = text + input.value;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      input.dispatchEvent(new Event('input'));
+      if (submit) go();
+    }).catch(() => {});
+  }
   const say = n => dispatchEvent(new CustomEvent(n));
   new ResizeObserver(() => { box.style.height = inner.offsetHeight + 'px'; }).observe(inner);
 

@@ -53,6 +53,7 @@ const helmBoot = () => {
   // then blends to the real look. "Glow off" in setup means Plain from now on.
   const handoff = new URLSearchParams(location.hash.slice(1))
   if (handoff.get('from') === 'setup') {
+    window.helmFromSetup = true
     if (handoff.get('glow') === 'off' && !saved.bg) {
       bg = saved.bg = 'plain'
       try { localStorage.setItem('helm-ntp:settings', JSON.stringify(saved)) } catch {}

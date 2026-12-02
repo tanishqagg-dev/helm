@@ -1,0 +1,639 @@
+--- a/chrome/browser/search/search.cc
++++ b/chrome/browser/search/search.cc
+@@ -353,7 +353,16 @@
+   UMA_HISTOGRAM_ENUMERATION("NewTabPage.URLState", details.state,
+                             NEW_TAB_URL_MAX);
+   if (details.url.is_valid()) {
+-    *url = details.url;
++    // Helm: keep the fragment. Setup hands off with
++    // chrome://newtab/#from=setup&s=<look> (UI council track 9), and the new
++    // tab reads it for its first frame and the user's typed-ahead keys.
++    GURL rewritten = details.url;
++    if (url->has_ref()) {
++      GURL::Replacements keep_ref;
++      keep_ref.SetRefStr(url->ref());
++      rewritten = rewritten.ReplaceComponents(keep_ref);
++    }
++    *url = rewritten;
+     return true;
+   }
+   return false;
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -312,6 +312,9 @@
+   // Each space's own Pinned section: group token (hex) to a list of
+   // {"url", "title"}.
+   registry->RegisterDictionaryPref("helium.helm.spaces.pins");
++  // Setup brought Arc's spaces in once (helm_setup_handler.h): never twice,
++  // even when setup resumes after a quit.
++  registry->RegisterBooleanPref("helium.helm.setup.arc_imported", false);
+   // A preset being tried: {"id", "before": {pref: value}}, so the values
+   // come back if Helm quits mid-trial (track 6, apply rule 12).
+   registry->RegisterDictionaryPref("helium.helm.look.preset_trial");
+--- a/chrome/browser/ui/helm/BUILD.gn
++++ b/chrome/browser/ui/helm/BUILD.gn
+@@ -26,6 +26,18 @@
+   }
+ }
+ 
++# Keys typed on setup's Cast off, kept for the new tab (helm_typed_ahead.h).
++source_set("helm_typed_ahead") {
++  sources = [
++    "helm_typed_ahead.cc",
++    "helm_typed_ahead.h",
++  ]
++  deps = [
++    "//base",
++    "//content/public/browser",
++  ]
++}
++
+ source_set("unit_tests") {
+   testonly = true
+   sources = [ "helm_ai_connect_unittest.cc" ]
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_typed_ahead.h
+@@ -0,0 +1,30 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_TYPED_AHEAD_H_
++#define CHROME_BROWSER_UI_HELM_HELM_TYPED_AHEAD_H_
++
++#include <string>
++
++namespace content {
++class WebContents;
++}  // namespace content
++
++namespace helm {
++
++// What the user typed on setup's Cast off after pressing Return, before the
++// new tab took over the tab (UI council track 9: the first character lands
++// in the new tab's search field, once). Setup's page keeps it here, and the
++// new tab takes it when it opens from setup.
++
++// Replaces what's kept for `contents`.
++void SetTypedAhead(content::WebContents* contents, std::u16string text);
++
++// Returns what was kept for `contents`, if it was set in the last 10 s,
++// and forgets it.
++std::u16string TakeTypedAhead(content::WebContents* contents);
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_TYPED_AHEAD_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_typed_ahead.cc
+@@ -0,0 +1,59 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_typed_ahead.h"
++
++#include <utility>
++
++#include "base/time/time.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_contents_user_data.h"
++
++namespace helm {
++
++namespace {
++
++// Long enough for a slow start of the new tab's renderer (seconds in a
++// component build on a busy Mac); short enough that stray text never turns
++// up in a later new tab. Other tabs never see it: it's kept on this tab.
++constexpr base::TimeDelta kKeep = base::Seconds(10);
++
++class TypedAhead : public content::WebContentsUserData<TypedAhead> {
++ public:
++  ~TypedAhead() override = default;
++
++  std::u16string text;
++  base::TimeTicks set;
++
++ private:
++  friend class content::WebContentsUserData<TypedAhead>;
++  explicit TypedAhead(content::WebContents* contents)
++      : content::WebContentsUserData<TypedAhead>(*contents) {}
++
++  WEB_CONTENTS_USER_DATA_KEY_DECL();
++};
++
++WEB_CONTENTS_USER_DATA_KEY_IMPL(TypedAhead);
++
++}  // namespace
++
++void SetTypedAhead(content::WebContents* contents, std::u16string text) {
++  TypedAhead* kept = TypedAhead::GetOrCreateForWebContents(contents);
++  kept->text = std::move(text);
++  kept->set = base::TimeTicks::Now();
++}
++
++std::u16string TakeTypedAhead(content::WebContents* contents) {
++  TypedAhead* kept = TypedAhead::FromWebContents(contents);
++  if (!kept) {
++    return std::u16string();
++  }
++  std::u16string text = base::TimeTicks::Now() - kept->set < kKeep
++                            ? std::move(kept->text)
++                            : std::u16string();
++  contents->RemoveUserData(TypedAhead::UserDataKey());
++  return text;
++}
++
++}  // namespace helm
+--- a/chrome/browser/ui/helm/helm_setup_handoff_mac.mm
++++ b/chrome/browser/ui/helm/helm_setup_handoff_mac.mm
+@@ -13,12 +13,17 @@
+ 
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
++#include "base/logging.h"
++#include "base/memory/ref_counted.h"
+ #include "base/memory/weak_ptr.h"
++#include "base/task/bind_post_task.h"
+ #include "base/time/time.h"
+ #include "base/timer/timer.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/viz/common/frame_sinks/copy_output_result.h"
++#include "content/public/browser/browser_task_traits.h"
++#include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/render_widget_host_view.h"
+ #include "content/public/browser/web_contents.h"
+@@ -128,21 +133,70 @@
+   base::OneShotTimer cap_;
+ };
+ 
+-void ShowCoverAndLoad(base::WeakPtr<content::WebContents> weak,
+-                      const GURL& url,
+-                      base::OnceClosure uncovered,
++// One hand-off: the read-back of setup's last frame races a short deadline,
++// and whichever comes first loads the new tab. A static page can leave viz
++// with no new frame to answer a copy for seconds (the UI chat measured 4 to
++// 5 s), and the user's typing waits behind it; past the deadline the new tab
++// loads with no cover, which is still better than a wait.
++struct Pending : base::RefCounted<Pending> {
++  Pending(base::WeakPtr<content::WebContents> contents,
++          GURL url,
++          base::OnceClosure uncovered)
++      : contents(std::move(contents)),
++        url(std::move(url)),
++        uncovered(std::move(uncovered)) {}
++
++  base::WeakPtr<content::WebContents> contents;
++  GURL url;
++  base::OnceClosure uncovered;
++  bool done = false;
++  base::OneShotTimer deadline;
++  const base::TimeTicks asked = base::TimeTicks::Now();
++
++ private:
++  friend class base::RefCounted<Pending>;
++  ~Pending() = default;
++};
++
++constexpr base::TimeDelta kCopyDeadline = base::Milliseconds(120);
++
++void LoadUncovered(scoped_refptr<Pending> pending) {
++  if (pending->done) {
++    return;
++  }
++  pending->done = true;
++  VLOG(1) << "Cast off: uncovered, no copy of setup's frame within "
++          << kCopyDeadline.InMilliseconds() << " ms";
++  if (content::WebContents* contents = pending->contents.get()) {
++    Load(contents, pending->url);
++    std::move(pending->uncovered).Run();
++  }
++}
++
++void ShowCoverAndLoad(scoped_refptr<Pending> pending,
+                       const content::CopyFromSurfaceResult& result) {
+-  content::WebContents* contents = weak.get();
++  if (pending->done) {
++    return;
++  }
++  pending->done = true;
++  pending->deadline.Stop();
++  content::WebContents* contents = pending->contents.get();
+   if (!contents) {
+     return;
+   }
++  const GURL& url = pending->url;
++  base::OnceClosure uncovered = std::move(pending->uncovered);
+   NSView* host = contents->GetNativeView().GetNativeNSView();
+   NSWindow* parent = host.window;
+   if (!result.has_value() || result->bitmap.drawsNothing() || !parent) {
++    VLOG(1) << "Cast off: uncovered, the copy of setup's frame failed";
+     Load(contents, url);
+     std::move(uncovered).Run();
+     return;
+   }
++  VLOG(1) << "Cast off: covered, copy took "
++          << (base::TimeTicks::Now() - pending->asked).InMilliseconds()
++          << " ms";
+   const NSRect frame =
+       [parent convertRectToScreen:[host convertRect:host.bounds toView:nil]];
+   NSWindow* window =
+@@ -184,12 +238,17 @@
+     std::move(uncovered).Run();
+     return;
+   }
++  auto pending = base::MakeRefCounted<Pending>(setup->GetWeakPtr(), url,
++                                               std::move(uncovered));
++  pending->deadline.Start(FROM_HERE, kCopyDeadline,
++                          base::BindOnce(&LoadUncovered, pending));
+   // The frame setup last drew, read back from its surface: never a new
+-  // paint, so a slow page can't hand over a blank frame.
++  // paint, so a slow page can't hand over a blank frame. The result may
++  // arrive on another sequence.
+   view->CopyFromSurface(
+-      gfx::Rect(), gfx::Size(), base::Milliseconds(300),
+-      base::BindOnce(&ShowCoverAndLoad, setup->GetWeakPtr(), url,
+-                     std::move(uncovered)));
++      gfx::Rect(), gfx::Size(), kCopyDeadline,
++      base::BindPostTask(content::GetUIThreadTaskRunner({}),
++                         base::BindOnce(&ShowCoverAndLoad, pending)));
+ }
+ 
+ }  // namespace helm
+--- a/chrome/browser/ui/helm/helm_spaces.cc
++++ b/chrome/browser/ui/helm/helm_spaces.cc
+@@ -23,6 +23,10 @@
+ #include "base/strings/string_number_conversions.h"
+ #include "base/supports_user_data.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_tabrestore.h"
++#include "components/sessions/core/serialized_navigation_entry.h"
++#include "components/sessions/core/serialized_user_agent_override.h"
++#include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+@@ -69,9 +73,54 @@
+              : contents->GetVisibleURL();
+ }
+ 
+-// The space's pinned pages lead it, in pin order. With `restore`, a pinned
+-// page with no tab comes back as a background tab in its place.
++// The window that shows `model`, for adding tabs to it.
++BrowserWindowInterface* BrowserOf(TabStripModel* model, Profile* profile) {
++  BrowserWindowInterface* found = nullptr;
++  ProfileBrowserCollection::GetForProfile(profile)->ForEach(
++      [model, &found](BrowserWindowInterface* browser) {
++        if (browser->GetTabStripModel() == model) {
++          found = browser;
++          return false;
++        }
++        return true;
++      });
++  return found;
++}
++
++// A pinned page back in its space without loading it: it loads when it's
++// opened, like Arc's pins, and shows its saved title and the favicon from
++// history meanwhile.
++void AddPinUnloaded(TabStripModel* model,
++                    Profile* profile,
++                    const GURL& url,
++                    const std::string* title,
++                    int index,
++                    const tab_groups::TabGroupId& space) {
++  BrowserWindowInterface* browser = profile ? BrowserOf(model, profile) : nullptr;
++  if (!browser) {
++    model->delegate()->AddTabAt(url, index, /*foreground=*/false, space);
++    return;
++  }
++  sessions::SerializedNavigationEntry entry;
++  entry.set_index(0);
++  entry.set_virtual_url(url);
++  if (title) {
++    entry.set_title(base::UTF8ToUTF16(*title));
++  }
++  chrome::AddRestoredTab(
++      browser, base::span_from_ref(entry), index, /*selected_navigation=*/0,
++      /*extension_app_id=*/std::string(), space, /*select=*/false,
++      /*pin=*/false, base::TimeTicks(), base::Time(),
++      /*storage_namespace=*/nullptr, sessions::SerializedUserAgentOverride(),
++      /*extra_data=*/{}, /*from_session_restore=*/false,
++      /*is_active_browser=*/std::nullopt,
++      chrome::RestoredTabLoadPolicy::kDeferUntilActivation);
++}
++
++// The space's pinned pages lead it, in pin order. With `restore`, a pinned
++// page with no tab comes back, unloaded, in its place.
+ void SyncPins(TabStripModel* model,
++              Profile* profile,
+               PrefService* prefs,
+               const tab_groups::TabGroupId& space,
+               bool restore) {
+@@ -105,7 +154,8 @@
+       if (!restore) {
+         continue;
+       }
+-      model->delegate()->AddTabAt(url, target, /*foreground=*/false, space);
++      AddPinUnloaded(model, profile, url, pin.GetDict().FindString("title"),
++                     target, space);
+     } else if (found != target) {
+       model->MoveWebContentsAt(found, target, /*select_after_move=*/false,
+                                space);
+@@ -173,7 +223,7 @@
+       }
+       return;
+     }
+-    SyncPins(model_, profile_->GetPrefs(), *space, restore_);
++    SyncPins(model_, profile_, profile_->GetPrefs(), *space, restore_);
+   }
+ 
+   const raw_ptr<TabStripModel> model_;
+@@ -257,7 +307,8 @@
+             TabStripModel* model = browser->GetTabStripModel();
+             if (const std::optional<tab_groups::TabGroupId> space =
+                     model->GetFocusedGroup()) {
+-              SyncPins(model, prefs, *space, /*restore=*/false);
++              SyncPins(model, /*profile=*/nullptr, prefs, *space,
++                       /*restore=*/false);
+             }
+           }
+           return true;
+--- a/chrome/browser/ui/webui/BUILD.gn
++++ b/chrome/browser/ui/webui/BUILD.gn
+@@ -769,6 +769,7 @@
+     "//content/public/browser",
+   ]
+   deps = [
++    "//chrome/browser/ui/helm:helm_typed_ahead",
+     "//chrome/browser/ui/browser_window",
+     "//chrome/browser/ui/tabs:tab_strip",
+     "//components/reading_list/core",
+@@ -814,6 +815,7 @@
+     "//chrome/browser/profiles",
+     "//chrome/browser/ui/helm:helm_ai_connect",
+     "//chrome/browser/ui/helm:helm_commands",
++    "//chrome/browser/ui/helm:helm_typed_ahead",
+     "//chrome/browser/ui/webui/settings",
+     "//components/tabs:public",
+     "//components/helium_onboarding:generated_resources",
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
+@@ -26,6 +26,7 @@
+ #include "chrome/browser/search_engines/template_url_service_factory.h"
+ #include "chrome/browser/sessions/tab_restore_service_factory.h"
+ #include "chrome/browser/ui/browser_live_tab_context.h"
++#include "chrome/browser/ui/helm/helm_typed_ahead.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+@@ -134,6 +135,10 @@
+   web_ui()->RegisterMessageCallback(
+       "helmNtpListen", base::BindRepeating(&HelmNewTabHandler::HandleListen,
+                                            base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpTypedAhead",
++      base::BindRepeating(&HelmNewTabHandler::HandleTypedAhead,
++                          base::Unretained(this)));
+   web_ui()->RegisterMessageCallback(
+       "helmNtpTopSites", base::BindRepeating(&HelmNewTabHandler::HandleTopSites,
+                                              base::Unretained(this)));
+@@ -278,6 +283,13 @@
+   info.Set("hasSuggest", engine->suggestions_url_ref().SupportsReplacement(
+                              template_url_service_->search_terms_data()));
+   return info;
++}
++
++// Keys typed on setup's Cast off before this page took over the tab.
++void HelmNewTabHandler::HandleTypedAhead(const base::ListValue& args) {
++  AllowJavascript();
++  ResolveJavascriptCallback(
++      args[0], base::Value(helm::TakeTypedAhead(web_ui()->GetWebContents())));
+ }
+ 
+ void HelmNewTabHandler::HandleEngine(const base::ListValue& args) {
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h
+@@ -57,6 +57,7 @@
+   void HandleListen(const base::ListValue& args);
+   void HandleTopSites(const base::ListValue& args);
+   void HandleEngine(const base::ListValue& args);
++  void HandleTypedAhead(const base::ListValue& args);
+   void HandleSearch(const base::ListValue& args);
+   // Site-search aliases ("yt cats"): the profile's site searches by keyword.
+   void HandleAliases(const base::ListValue& args);
+--- a/chrome/browser/ui/webui/onboarding/helm_setup_handler.cc
++++ b/chrome/browser/ui/webui/onboarding/helm_setup_handler.cc
+@@ -24,8 +24,10 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/helm/helm_ai_connect.h"
+ #include "chrome/browser/ui/helm/helm_arc_import.h"  // nogncheck
++#include "chrome/browser/ui/helm/helm_typed_ahead.h"
+ #include "chrome/common/importer/helm_arc_sidebar.h"
+ #include "components/omnibox/browser/autocomplete_input.h"
++#include "components/prefs/pref_service.h"
+ #include "components/search_engines/template_url.h"
+ #include "components/search_engines/template_url_service.h"
+ #include "components/tabs/public/tab_interface.h"
+@@ -45,6 +47,9 @@
+ // <folder>/keychain/<service>.txt instead of the Keychain.
+ constexpr char kTestHomeSwitch[] = "helm-setup-home";
+ 
++// Arc's spaces came in once already (P1: setup can resume after a quit).
++constexpr char kArcImportedPref[] = "helium.helm.setup.arc_imported";
++
+ std::optional<base::FilePath> TestHome() {
+ #if !defined(OFFICIAL_BUILD)
+   const base::CommandLine& command_line =
+@@ -227,6 +232,7 @@
+     return base::Value(
+         base::DictValue()
+             .Set("imported", static_cast<int>(result.imported))
++            .Set("sites", static_cast<int>(result.sites))
+             .Set("skipped", static_cast<int>(result.skipped)));
+   }
+   std::string reason = "unreadable";
+@@ -280,6 +286,7 @@
+   add("helmConnectAI", &HelmSetupHandler::HandleConnectAI);
+   add("helmDisconnectAI", &HelmSetupHandler::HandleDisconnectAI);
+   add("helmResolveBang", &HelmSetupHandler::HandleResolveBang);
++  add("helmTypedAhead", &HelmSetupHandler::HandleTypedAhead);
+ }
+ 
+ void HelmSetupHandler::Resolve(const std::string& callback_id,
+@@ -299,7 +306,7 @@
+ }
+ 
+ void HelmSetupHandler::HandleImportArc(const base::ListValue& args) {
+-  if (arc_imported_) {
++  if (profile_->GetPrefs()->GetBoolean(kArcImportedPref)) {
+     Resolve(args[0].GetString(),
+             base::Value(base::DictValue().Set("error", "already-imported")));
+     return;
+@@ -315,9 +322,14 @@
+                                  bool import,
+                                  std::optional<helm::ArcSidebar> sidebar) {
+   if (!import) {
+-    Resolve(callback_id, sidebar && !sidebar->spaces.empty()
+-                             ? base::Value(helm::ArcPreviewOf(*sidebar))
+-                             : base::Value());
++    if (!sidebar || sidebar->spaces.empty()) {
++      Resolve(callback_id, base::Value());
++      return;
++    }
++    Resolve(callback_id,
++            base::Value(helm::ArcPreviewOf(*sidebar).Set(
++                "imported",
++                profile_->GetPrefs()->GetBoolean(kArcImportedPref))));
+     return;
+   }
+   content::WebContents* contents = web_ui()->GetWebContents();
+@@ -329,7 +341,7 @@
+                              "error", sidebar ? "no-window" : "unreadable")));
+     return;
+   }
+-  arc_imported_ = true;
++  profile_->GetPrefs()->SetBoolean(kArcImportedPref, true);
+   Resolve(callback_id,
+           base::Value(helm::ImportArcSidebar(browser, contents, *sidebar)));
+ }
+@@ -503,3 +515,11 @@
+                                        .Set("query", query)
+                                        .Set("host", url.host())));
+ }
++
++// Cast off: keys typed after Return, for the new tab (helm_typed_ahead.h).
++void HelmSetupHandler::HandleTypedAhead(const base::ListValue& args) {
++  if (!args.empty() && args[0].is_string() && args[0].GetString().size() <= 512) {
++    helm::SetTypedAhead(web_ui()->GetWebContents(),
++                        base::UTF8ToUTF16(args[0].GetString()));
++  }
++}
+--- a/chrome/browser/ui/webui/onboarding/helm_setup_handler.h
++++ b/chrome/browser/ui/webui/onboarding/helm_setup_handler.h
+@@ -70,6 +70,7 @@
+   void HandleConnectAI(const base::ListValue& args);
+   void HandleDisconnectAI(const base::ListValue& args);
+   void HandleResolveBang(const base::ListValue& args);
++  void HandleTypedAhead(const base::ListValue& args);
+ 
+   void OnArcRead(std::string callback_id,
+                  bool import,
+@@ -83,7 +84,6 @@
+   raw_ptr<Profile> profile_;
+   // From the last helmGetSignInSources, by id.
+   std::map<std::string, SignInSource> sign_in_sources_;
+-  bool arc_imported_ = false;
+ 
+   base::WeakPtrFactory<HelmSetupHandler> weak_factory_{this};
+ };
+--- a/chrome/browser/importer/helm_cookie_import.h
++++ b/chrome/browser/importer/helm_cookie_import.h
+@@ -26,6 +26,9 @@
+ struct CookieImportResult {
+   // Cookies the cookie store accepted.
+   size_t imported = 0;
++  // The sites (registrable domains) those cookies belong to: what setup
++  // shows ("312 sites").
++  size_t sites = 0;
+   // Rows that were expired, undecryptable, not canonical, partitioned in a
+   // way we can't map, or refused by the cookie store.
+   size_t skipped = 0;
+--- a/chrome/browser/importer/helm_cookie_import.mm
++++ b/chrome/browser/importer/helm_cookie_import.mm
+@@ -10,6 +10,8 @@
+ #include <array>
+ #include <memory>
+ #include <optional>
++#include <set>
++#include <string>
+ #include <string_view>
+ #include <utility>
+ #include <vector>
+@@ -24,6 +26,7 @@
+ #include "base/memory/weak_ptr.h"
+ #include "base/strings/strcat.h"
+ #include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
+ #include "base/strings/string_view_util.h"
+ #include "base/task/thread_pool.h"
+ #include "base/time/time.h"
+@@ -35,6 +38,7 @@
+ #include "crypto/apple/keychain_v2.h"
+ #include "crypto/hash.h"
+ #include "mojo/public/cpp/bindings/callback_helpers.h"
++#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+ #include "net/cookies/canonical_cookie.h"
+ #include "net/cookies/cookie_access_result.h"
+ #include "net/cookies/cookie_constants.h"
+@@ -615,18 +619,31 @@
+     result.error = "read_failed";
+   }
+   return result;
++}
++
++// The site a cookie belongs to, for counting: its registrable domain.
++std::string SiteOf(const net::CanonicalCookie& cookie) {
++  const std::string host(
++      base::TrimString(cookie.Domain(), ".", base::TRIM_LEADING));
++  std::string site = net::registry_controlled_domains::GetDomainAndRegistry(
++      host, net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
++  return site.empty() ? host : site;
+ }
+ 
++// `accepted` holds each accepted cookie's site, and "" for a refused one.
+ void OnCookiesSet(CookieImportResult result,
+                   CookieImportCallback done,
+-                  const std::vector<bool>& accepted) {
+-  for (bool ok : accepted) {
+-    if (ok) {
++                  const std::vector<std::string>& accepted) {
++  std::set<std::string> sites;
++  for (const std::string& site : accepted) {
++    if (!site.empty()) {
+       ++result.imported;
++      sites.insert(site);
+     } else {
+       ++result.skipped;
+     }
+   }
++  result.sites = sites.size();
+   std::move(done).Run(std::move(result));
+ }
+ 
+@@ -647,7 +664,8 @@
+   network::mojom::CookieManager* cookie_manager =
+       profile->GetDefaultStoragePartition()
+           ->GetCookieManagerForBrowserProcess();
+-  base::RepeatingCallback<void(bool)> on_set = base::BarrierCallback<bool>(
++  base::RepeatingCallback<void(std::string)> on_set =
++      base::BarrierCallback<std::string>(
+       read.cookies.size(),
+       base::BindOnce(&OnCookiesSet, std::move(result), std::move(done)));
+   // Runs if the network service drops the call, so `done` always runs.
+@@ -662,15 +680,18 @@
+         /*is_https=*/cookie->SecureAttribute() ||
+             cookie->SourceScheme() == net::CookieSourceScheme::kSecure);
+     if (!source_url.is_valid()) {
+-      on_set.Run(false);
++      on_set.Run(std::string());
+       continue;
+     }
+     cookie_manager->SetCanonicalCookie(
+         *cookie, source_url, options,
+         mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+-            base::BindOnce([](net::CookieAccessResult access) {
+-              return access.status.IsInclude();
+-            }).Then(on_set),
++            base::BindOnce(
++                [](std::string site, net::CookieAccessResult access) {
++                  return access.status.IsInclude() ? site : std::string();
++                },
++                SiteOf(*cookie))
++                .Then(on_set),
+             net::CookieAccessResult(dropped)));
+   }
+ }

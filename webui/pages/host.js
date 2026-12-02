@@ -39,6 +39,8 @@ export const topSites = () => call('helmNtpTopSites')
 
 // Helm's search engine: { name, keyword, hasSuggest, prepopulateId }.
 export const engine = () => call('helmNtpEngine')
+// What the user typed on setup's Cast off before this page took over.
+export const typedAhead = () => call('helmNtpTypedAhead')
 
 // Searches with Helm's engine in this tab, or with the site search whose
 // keyword is `keyword` ("yt cats").
