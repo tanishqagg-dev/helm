@@ -266,6 +266,20 @@ the compressor held 7.5 to 15 GB, so even with no browser a 4 GiB model stayed o
 Every arm "fit 0 GiB", which describes the Mac, not the browsers. Headroom now waits for 50% free
 memory before each arm and starts at 1 GiB (9b86bca).
 
+`ram-headroom3` (2026-12-03 00:56–01:16, quiet window, helm-share) failed the same way for a deeper
+reason. Even with no browser, a 1 GiB model was only 1 to 2% resident 2 s after it was written. The 50%
+gate used `kern.memorystatus_level`, which isn't free RAM. Before every arm, physical free was about
+130 MB, the compressor held 12 to 13 GB (no browser) or 17 to 18 GB (browser arms), and swap was 6 GB.
+This Mac's everyday load (several agent chats' dev servers and builds, apps, the owner's own Helium)
+already fills its 24 GB, so no browser leaves a model any headroom here. Headroom now also needs the
+compressor below 3 GB and skips the arm otherwise (857129a).
+
+What the model actually loses is the browser's footprint. With 30 tabs on 30 different sites, measured
+just before the model in both runs: Helium 3,925 / 3,982 MB, helm-share 3,882 / 3,865 MB (−1 to −3%),
+helm-share with AI mode 3,850 / 3,909 MB. With same-site tabs, helm-share's sharing takes another 21%
+off (see `ram-share`). Getting a "model fits N GiB" number needs a session with the other dev workloads
+closed, which is the owner's call.
+
 ## Helium vs Helm, release builds (campaigns `final` and `sign`, 2026-12-01)
 
 Helm: local `out/Release` (official, PGO, ThinLTO) built at 03:03 from the shared tree (repo
