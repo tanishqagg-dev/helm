@@ -352,5 +352,33 @@
    "helium.helm.ai_mode": true
   },
   "note": "helm-share with AI mode on"
+ },
+ "helm-share+plain": {
+  "browser": "helm-share",
+  "settings_merge": {
+   "helium.helm.ntp.settings": {
+    "bg": "plain"
+   }
+  },
+  "note": "glowcost: glow off entirely"
+ },
+ "helm-share+rm": {
+  "browser": "helm-share",
+  "reduced_motion": true,
+  "note": "glowcost: prefers-reduced-motion emulated (glow still)"
+ },
+ "helm-share+subtle": {
+  "browser": "helm-share",
+  "settings_prefs": {
+   "helium.helm.look.motion": 1
+  },
+  "note": "glowcost: Look > Motion Subtle (the glow doesn't breathe)"
+ },
+ "helm-share+motionoff": {
+  "browser": "helm-share",
+  "settings_prefs": {
+   "helium.helm.look.motion": 2
+  },
+  "note": "glowcost: Look > Motion Off (the glow is still)"
  }
 }
