@@ -1,0 +1,295 @@
+--- a/chrome/browser/ui/webui/onboarding/onboarding_handler.cc
++++ b/chrome/browser/ui/webui/onboarding/onboarding_handler.cc
+@@ -21,6 +21,7 @@
+ #include "components/prefs/pref_change_registrar.h"
+ #include "components/prefs/pref_service.h"
+ #include "chrome/browser/ui/helm/helm_commands.h"
++#include "chrome/browser/ui/helm/helm_setup_handoff.h"
+ #include "chrome/common/webui_url_constants.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/navigation_controller.h"
+@@ -144,9 +145,9 @@
+   }
+   content::WebContents* contents = web_ui()->GetWebContents();
+   new HelmRevealOnFirstPaint(contents);
+-  contents->GetController().LoadURL(url, content::Referrer(),
+-                                    ui::PAGE_TRANSITION_AUTO_TOPLEVEL,
+-                                    std::string());
++  // Setup's last frame stays over the tab until the new tab has painted, then
++  // fades: no blank frame between them.
++  helm::HandOffFromSetup(contents, url);
+ }
+ 
+ void OnboardingMessageHandler::RegisterMessages() {
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1376,6 +1376,8 @@
+       "helm/helm_spaces.h",
+       "helm/helm_tab_archiver.cc",
+       "helm/helm_tab_archiver.h",
++      "helm/helm_setup_handoff.cc",
++      "helm/helm_setup_handoff.h",
+       "helm/helm_webkit_player.cc",
+       "helm/helm_webkit_player.h",
+       "helm/helm_widevine_offer.cc",
+@@ -1384,6 +1386,7 @@
+     # Helm: Apple's player (helm_webkit_player.h) is a WKWebView window.
+     if (is_mac) {
+       sources += [
++        "helm/helm_setup_handoff_mac.mm",
+         "helm/helm_webkit_player_chrome_mac.h",
+         "helm/helm_webkit_player_chrome_mac.mm",
+         "helm/helm_webkit_player_mac.mm",
+--- a/chrome/browser/ui/webui/onboarding/onboarding_page_ui.cc
++++ b/chrome/browser/ui/webui/onboarding/onboarding_page_ui.cc
+@@ -43,13 +43,13 @@
+   source->UseStringsJs();
+   source->AddBoolean("webPushAvailable",
+                      base::FeatureList::IsEnabled(features::kHeliumWebPush));
+-  // Helm: setup fills the window and hands off with finishOnboarding only in
+-  // the window views made immersive, so the page and the window agree.
+-  tabs::TabInterface* tab =
+-      tabs::TabInterface::MaybeGetFromContents(web_ui->GetWebContents());
+-  source->AddBoolean(
+-      "helmImmersiveSetup",
+-      tab && helm::IsImmersiveSetupWindow(tab->GetBrowserWindowInterface()));
++  // Helm: setup always hands off with finishOnboarding, so the browser
++  // decides at Cast off: it reveals the chrome where the window is immersive,
++  // and crossfades from setup's last frame to the new tab everywhere. Deciding
++  // here raced the window's first layout, which makes it immersive, so a
++  // first-run window could hand off by plain navigation: a blank frame, and
++  // no reveal until its fallback.
++  source->AddBoolean("helmImmersiveSetup", true);
+ 
+ #if BUILDFLAG(IS_MAC)
+   source->AddBoolean("showMacImportPermissionNotice",
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_setup_handoff.h
+@@ -0,0 +1,29 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_SETUP_HANDOFF_H_
++#define CHROME_BROWSER_UI_HELM_HELM_SETUP_HANDOFF_H_
++
++class GURL;
++
++namespace content {
++class WebContents;
++}  // namespace content
++
++namespace helm {
++
++// Cast off, from setup to the new tab, without a blank frame (UI council
++// track 9; the browser chat's onboarding capture, 2026-12-02).
++//
++// Loading the new tab in setup's tab crosses origins, so Chromium drops
++// setup's page at commit and the tab shows its background until the new page
++// paints. Instead, setup's last painted frame (a read-back of the frame it
++// actually drew) stays over the tab while `url` loads, and fades out once the
++// new page has painted, or after 2 s at most. Look › Motion "Off" removes it
++// without a fade. Mac only; elsewhere it just loads `url`.
++void HandOffFromSetup(content::WebContents* setup, const GURL& url);
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_SETUP_HANDOFF_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_setup_handoff.cc
+@@ -0,0 +1,27 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_setup_handoff.h"
++
++#include <string>
++
++#include "build/build_config.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/common/referrer.h"
++#include "ui/base/page_transition_types.h"
++#include "url/gurl.h"
++
++#if !BUILDFLAG(IS_MAC)
++namespace helm {
++
++// No cover outside the Mac yet: the new tab simply loads.
++void HandOffFromSetup(content::WebContents* setup, const GURL& url) {
++  setup->GetController().LoadURL(url, content::Referrer(),
++                                 ui::PAGE_TRANSITION_AUTO_TOPLEVEL,
++                                 std::string());
++}
++
++}  // namespace helm
++#endif
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_setup_handoff_mac.mm
+@@ -0,0 +1,165 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_setup_handoff.h"
++
++#import <Cocoa/Cocoa.h>
++#import <QuartzCore/QuartzCore.h>
++
++#include <string>
++
++#include "base/functional/bind.h"
++#include "base/memory/weak_ptr.h"
++#include "base/time/time.h"
++#include "base/timer/timer.h"
++#include "chrome/browser/profiles/profile.h"
++#include "components/prefs/pref_service.h"
++#include "components/viz/common/frame_sinks/copy_output_result.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/render_widget_host_view.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "content/public/common/referrer.h"
++#include "skia/ext/skia_utils_mac.h"
++#include "ui/base/page_transition_types.h"
++#include "url/gurl.h"
++
++namespace helm {
++
++namespace {
++
++// The fade from setup's last frame to the new tab. One constant, for UI
++// council track 9 to set.
++constexpr base::TimeDelta kFade = base::Milliseconds(250);
++// A painted frame reaches the screen a frame or two after the renderer reports
++// it.
++constexpr base::TimeDelta kSettle = base::Milliseconds(50);
++// The new tab gets this long to paint; then the cover goes anyway.
++constexpr base::TimeDelta kCap = base::Seconds(2);
++// Look › Motion: 2 is Off, where nothing animates.
++constexpr char kMotionPref[] = "helium.helm.look.motion";
++
++void Load(content::WebContents* contents, const GURL& url) {
++  contents->GetController().LoadURL(url, content::Referrer(),
++                                    ui::PAGE_TRANSITION_AUTO_TOPLEVEL,
++                                    std::string());
++}
++
++// Setup's last frame in a borderless child window over the tab. A child
++// window, not a view in the tab: the new page's view is added on top of
++// everything inside the tab when it commits, which would hide a cover there.
++// It never takes the mouse or focus.
++class Cover : public content::WebContentsObserver {
++ public:
++  Cover(content::WebContents* contents, NSWindow* window, bool fade)
++      : content::WebContentsObserver(contents), window_(window), fade_(fade) {
++    cap_.Start(FROM_HERE, kCap,
++               base::BindOnce(&Cover::Remove, base::Unretained(this)));
++  }
++
++  // content::WebContentsObserver:
++  void DidFirstVisuallyNonEmptyPaint() override {
++    if (!settling_) {
++      settling_ = true;
++      cap_.Start(FROM_HERE, kSettle,
++                 base::BindOnce(&Cover::Remove, base::Unretained(this)));
++    }
++  }
++  void WebContentsDestroyed() override { Close(); }
++
++ private:
++  ~Cover() override = default;
++
++  void Remove() {
++    if (!fade_) {
++      Close();
++      return;
++    }
++    NSWindow* window = window_;
++    [NSAnimationContext
++        runAnimationGroup:^(NSAnimationContext* context) {
++          context.duration = kFade.InSecondsF();
++          context.timingFunction = [CAMediaTimingFunction
++              functionWithName:kCAMediaTimingFunctionEaseOut];
++          window.animator.alphaValue = 0;
++        }
++        completionHandler:nil];
++    // Close after the fade, here rather than in the completion handler, so
++    // this object's lifetime stays on the UI sequence.
++    cap_.Start(FROM_HERE, kFade + base::Milliseconds(20),
++               base::BindOnce(&Cover::Close, base::Unretained(this)));
++    fade_ = false;
++  }
++
++  void Close() {
++    [window_.parentWindow removeChildWindow:window_];
++    [window_ orderOut:nil];
++    delete this;
++  }
++
++  NSWindow* __strong window_;
++  bool fade_;
++  bool settling_ = false;
++  base::OneShotTimer cap_;
++};
++
++void ShowCoverAndLoad(base::WeakPtr<content::WebContents> weak,
++                      const GURL& url,
++                      const content::CopyFromSurfaceResult& result) {
++  content::WebContents* contents = weak.get();
++  if (!contents) {
++    return;
++  }
++  NSView* host = contents->GetNativeView().GetNativeNSView();
++  NSWindow* parent = host.window;
++  if (!result.has_value() || result->bitmap.drawsNothing() || !parent) {
++    Load(contents, url);
++    return;
++  }
++  const NSRect frame =
++      [parent convertRectToScreen:[host convertRect:host.bounds toView:nil]];
++  NSWindow* window =
++      [[NSWindow alloc] initWithContentRect:frame
++                                  styleMask:NSWindowStyleMaskBorderless
++                                    backing:NSBackingStoreBuffered
++                                      defer:NO];
++  window.releasedWhenClosed = NO;
++  window.opaque = NO;
++  window.backgroundColor = NSColor.clearColor;
++  window.hasShadow = NO;
++  window.ignoresMouseEvents = YES;
++  NSImageView* image = [NSImageView
++      imageViewWithImage:skia::SkBitmapToNSImage(result->bitmap)];
++  image.imageScaling = NSImageScaleAxesIndependently;
++  image.frame = window.contentView.bounds;
++  image.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
++  [window.contentView addSubview:image];
++  [parent addChildWindow:window ordered:NSWindowAbove];
++  [window orderFront:nil];
++
++  Profile* profile =
++      Profile::FromBrowserContext(contents->GetBrowserContext());
++  PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
++  const bool motion_off = prefs && prefs->FindPreference(kMotionPref) &&
++                          prefs->GetInteger(kMotionPref) == 2;
++  new Cover(contents, window, /*fade=*/!motion_off);
++  Load(contents, url);
++}
++
++}  // namespace
++
++void HandOffFromSetup(content::WebContents* setup, const GURL& url) {
++  content::RenderWidgetHostView* view = setup->GetRenderWidgetHostView();
++  if (!view) {
++    Load(setup, url);
++    return;
++  }
++  // The frame setup last drew, read back from its surface: never a new
++  // paint, so a slow page can't hand over a blank frame.
++  view->CopyFromSurface(
++      gfx::Rect(), gfx::Size(), base::Milliseconds(300),
++      base::BindOnce(&ShowCoverAndLoad, setup->GetWeakPtr(), url));
++}
++
++}  // namespace helm
