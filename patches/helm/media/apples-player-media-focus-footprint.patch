@@ -1,0 +1,981 @@
+--- a/chrome/browser/ui/helm/helm_webkit_player.h
++++ b/chrome/browser/ui/helm/helm_webkit_player.h
+@@ -9,12 +9,14 @@
+ #include <vector>
+ 
+ #include "base/functional/callback_forward.h"
++#include "base/memory/weak_ptr.h"
+ #include "content/public/browser/navigation_throttle.h"
+ 
+ class GURL;
+ 
+ namespace content {
+ class NavigationThrottleRegistry;
++class WebContents;
+ }  // namespace content
+ 
+ namespace helm {
+@@ -32,9 +34,18 @@
+ bool PlaysInWebKitPlayer(const GURL& url);
+ 
+ // Opens `url` in a new Apple's player window. Mac only; elsewhere it does
+-// nothing.
+-void OpenInWebKitPlayer(const GURL& url);
++// nothing. When the window closes, focus goes back to `return_to`, the Helm
++// tab it was opened from (the active tab of the last used window if null),
++// as long as that tab is still the active one in the last used window (UI
++// council track 8, AST1).
++void OpenInWebKitPlayer(const GURL& url,
++                        content::WebContents* return_to = nullptr);
+ 
++// Whether Apple's player has started WebKit this run: a player window, or the
++// Settings list or clearing of its data. Until then Helm has no WebKit
++// processes to count.
++bool WebKitPlayerStarted();
++
+ // Opens `url` in Helm, in the most recently used normal window, even if it's
+ // a player site (the throttle lets that one navigation through). The player
+ // calls it for links that leave its site and for its Open in Helm button.
+@@ -49,6 +60,13 @@
+ // own site data is a different store and isn't touched.
+ void ClearWebKitPlayerData(base::OnceClosure done);
+ 
++// For the Mac player window: the tab `return_to` names (see
++// OpenInWebKitPlayer), and the focus return when the window has closed.
++base::WeakPtr<content::WebContents> WebKitPlayerReturnTab(
++    content::WebContents* return_to);
++void ReturnFromWebKitPlayer(base::WeakPtr<content::WebContents> tab);
++void SetWebKitPlayerStarted();
++
+ // Sends a navigation to a player site into Apple's player instead.
+ class WebKitPlayerThrottle : public content::NavigationThrottle {
+  public:
+--- a/chrome/browser/ui/helm/helm_webkit_player.cc
++++ b/chrome/browser/ui/helm/helm_webkit_player.cc
+@@ -18,16 +18,20 @@
+ #include "base/values.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/browser_process.h"
++#include "chrome/browser/lifetime/browser_shutdown.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "components/prefs/pref_service.h"
++#include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/navigation_handle.h"
+ #include "content/public/browser/navigation_throttle_registry.h"
+ #include "content/public/browser/web_contents.h"
++#include "ui/base/base_window.h"
+ #include "ui/base/page_transition_types.h"
+ #include "ui/base/window_open_disposition.h"
+ #include "url/gurl.h"
+@@ -50,8 +54,72 @@
+   return host == rule || base::EndsWith(host, "." + rule);
+ }
+ 
++bool& Started() {
++  static bool started = false;
++  return started;
++}
++
++// The most recently activated normal window, incognito included.
++BrowserWindowInterface* LastActiveBrowser() {
++  BrowserWindowInterface* last = nullptr;
++  GlobalBrowserCollection::GetInstance()->ForEach(
++      [&last](BrowserWindowInterface* browser) {
++        if (browser->GetType() != BrowserWindowInterface::TYPE_NORMAL) {
++          return true;
++        }
++        last = browser;
++        return false;
++      },
++      BrowserCollection::Order::kActivation);
++  return last;
++}
++
++// Runs once the player window has gone, so it decides after AppKit has
++// picked its own next key window.
++void FocusTabIfStillCurrent(base::WeakPtr<content::WebContents> contents) {
++  if (!contents || browser_shutdown::IsTryingToQuit()) {
++    return;
++  }
++  tabs::TabInterface* tab =
++      tabs::TabInterface::MaybeGetFromContents(contents.get());
++  // The user moved on: another tab, or another Helm window.
++  if (!tab || !tab->IsActivated() ||
++      tab->GetBrowserWindowInterface() != LastActiveBrowser()) {
++    return;
++  }
++  tab->GetBrowserWindowInterface()->GetWindow()->Activate();
++  contents->Focus();
++}
++
+ }  // namespace
+ 
++bool WebKitPlayerStarted() {
++  return Started();
++}
++
++void SetWebKitPlayerStarted() {
++  Started() = true;
++}
++
++base::WeakPtr<content::WebContents> WebKitPlayerReturnTab(
++    content::WebContents* return_to) {
++  if (return_to) {
++    return return_to->GetWeakPtr();
++  }
++  BrowserWindowInterface* browser = LastActiveBrowser();
++  content::WebContents* active =
++      browser ? browser->GetTabStripModel()->GetActiveWebContents() : nullptr;
++  if (!active) {
++    return nullptr;
++  }
++  return active->GetWeakPtr();
++}
++
++void ReturnFromWebKitPlayer(base::WeakPtr<content::WebContents> tab) {
++  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++      FROM_HERE, base::BindOnce(&FocusTabIfStillCurrent, std::move(tab)));
++}
++
+ bool PlaysInWebKitPlayer(const GURL& url) {
+ #if BUILDFLAG(IS_MAC)
+   PrefService* local_state = g_browser_process->local_state();
+@@ -97,7 +165,7 @@
+ }
+ 
+ #if !BUILDFLAG(IS_MAC)
+-void OpenInWebKitPlayer(const GURL& url) {}
++void OpenInWebKitPlayer(const GURL& url, content::WebContents* return_to) {}
+ 
+ void GetWebKitPlayerSites(
+     base::OnceCallback<void(std::vector<std::string>)> callback) {
+@@ -144,10 +212,27 @@
+   if (!profile || profile->IsOffTheRecord()) {
+     return PROCEED;
+   }
++  // Focus comes back here when the player closes, or, for a tab opened just
++  // for this link, to the page that opened it.
++  const bool initial = contents->GetController().IsInitialNavigation();
++  content::WebContents* return_to = contents;
++  if (initial) {
++    return_to = contents->GetOpener()
++                    ? content::WebContents::FromRenderFrameHost(
++                          contents->GetOpener())
++                    : nullptr;
++  }
+   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+-      FROM_HERE, base::BindOnce(&OpenInWebKitPlayer, url));
++      FROM_HERE, base::BindOnce(
++                     [](const GURL& url,
++                        base::WeakPtr<content::WebContents> tab) {
++                       OpenInWebKitPlayer(url, tab.get());
++                     },
++                     url,
++                     return_to ? return_to->GetWeakPtr()
++                               : base::WeakPtr<content::WebContents>()));
+   // A tab opened just for this link has nothing left to show.
+-  if (contents->GetController().IsInitialNavigation()) {
++  if (initial) {
+     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+         FROM_HERE, base::BindOnce(
+                        [](base::WeakPtr<content::WebContents> tab) {
+--- a/chrome/browser/ui/helm/helm_webkit_player_mac.mm
++++ b/chrome/browser/ui/helm/helm_webkit_player_mac.mm
+@@ -8,12 +8,16 @@
+ #import <WebKit/WebKit.h>
+ 
+ #include <algorithm>
++#include <memory>
+ #include <string>
++#include <utility>
+ #include <vector>
+ 
+ #include "base/functional/callback.h"
+ #include "base/strings/sys_string_conversions.h"
++#include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/ui/helm/helm_webkit_player_chrome_mac.h"
++#include "chrome/browser/ui/helm/helm_webkit_player_media_mac.h"
+ #include "net/base/apple/url_conversions.h"
+ #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+ #include "url/gurl.h"
+@@ -43,7 +47,9 @@
+ // One Apple's player window. It keeps itself alive until its window closes.
+ @interface HelmWebKitPlayer
+     : NSObject <NSWindowDelegate, WKNavigationDelegate, WKUIDelegate>
+-- (instancetype)initWithURL:(NSURL*)url home:(const GURL&)home;
++- (instancetype)initWithURL:(NSURL*)url
++                       home:(const GURL&)home
++                   returnTo:(base::WeakPtr<content::WebContents>)returnTo;
+ @end
+ 
+ namespace {
+@@ -61,11 +67,19 @@
+   // The site the player was opened for. Its links stay in the player, as do
+   // links to any site on the player list.
+   GURL _home;
++  // The Helm tab focus goes back to when the window closes.
++  base::WeakPtr<content::WebContents> _returnTo;
++  // The page's media as one of Helm's media sessions: Now Playing, the media
++  // keys and the mini player.
++  std::unique_ptr<helm::WebKitPlayerMediaSession> _media;
+ }
+ 
+-- (instancetype)initWithURL:(NSURL*)url home:(const GURL&)home {
++- (instancetype)initWithURL:(NSURL*)url
++                       home:(const GURL&)home
++                   returnTo:(base::WeakPtr<content::WebContents>)returnTo {
+   if ((self = [super init])) {
+     _home = home;
++    _returnTo = std::move(returnTo);
+     WKWebViewConfiguration* config = [[WKWebViewConfiguration alloc] init];
+     // WebKit's own persistent store: sign in once and it stays signed in.
+     config.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
+@@ -102,6 +116,11 @@
+     [_window center];
+     [_window setFrameAutosaveName:@"HelmWebKitPlayer"];
+ 
++    std::string site = net::registry_controlled_domains::GetDomainAndRegistry(
++        home, net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
++    _media = std::make_unique<helm::WebKitPlayerMediaSession>(
++        _webView, base::UTF8ToUTF16(site.empty() ? home.host() : site));
++
+     [_webView addObserver:self
+                forKeyPath:@"title"
+                   options:NSKeyValueObservingOptionNew
+@@ -134,9 +153,69 @@
+   _webView.navigationDelegate = nil;
+   _webView.UIDelegate = nil;
+   [_webView stopLoading];
++  _media.reset();
++  helm::ReturnFromWebKitPlayer(_returnTo);
+   [OpenPlayers() removeObject:self];
++}
++
++// In full screen the title bar hides and slides back in when the pointer
++// reaches the top (UI council track 8, OW). AppKit only accepts the toolbar
++// option alongside full screen and a hidden menu bar.
++- (NSApplicationPresentationOptions)window:(NSWindow*)window
++      willUseFullScreenPresentationOptions:
++          (NSApplicationPresentationOptions)proposed {
++  constexpr NSApplicationPresentationOptions kNeeded =
++      NSApplicationPresentationFullScreen |
++      NSApplicationPresentationAutoHideMenuBar;
++  if ((proposed & kNeeded) == kNeeded) {
++    return proposed | NSApplicationPresentationAutoHideToolbar;
++  }
++  return proposed;
++}
++
++// A load that failed for a reason Helm can see gets "<host> didn't load."
++// with Retry (UI council track 8, S2). Not for loads that were only
++// cancelled: a new load replacing it, or a link the player sent to Helm.
++- (void)showFailure:(NSError*)error {
++  if ([error.domain isEqualToString:NSURLErrorDomain] &&
++      error.code == NSURLErrorCancelled) {
++    return;
++  }
++  // 102: the load stopped for a policy decision. 204: a plug-in (a media
++  // file shown on its own) took the load over.
++  if ([error.domain isEqualToString:@"WebKitErrorDomain"] &&
++      (error.code == 102 || error.code == 204)) {
++    return;
++  }
++  NSURL* url = error.userInfo[NSURLErrorFailingURLErrorKey];
++  if (![url isKindOfClass:[NSURL class]]) {
++    url = _webView.URL;
++  }
++  if (url) {
++    helm::ShowWebKitPlayerLoadFailure(_window, url);
++  }
+ }
+ 
++// A new page: its media, if any, makes a new session when it plays.
++- (void)webView:(WKWebView*)webView
++    didCommitNavigation:(WKNavigation*)navigation {
++  if (_media) {
++    _media->End();
++  }
++}
++
++- (void)webView:(WKWebView*)webView
++    didFailProvisionalNavigation:(WKNavigation*)navigation
++                       withError:(NSError*)error {
++  [self showFailure:error];
++}
++
++- (void)webView:(WKWebView*)webView
++    didFailNavigation:(WKNavigation*)navigation
++            withError:(NSError*)error {
++  [self showFailure:error];
++}
++
+ // WKNavigationDelegate: a click that leaves the site opens in Helm.
+ - (void)webView:(WKWebView*)webView
+     decidePolicyForNavigationAction:(WKNavigationAction*)action
+@@ -171,13 +250,16 @@
+ 
+ namespace helm {
+ 
+-void OpenInWebKitPlayer(const GURL& url) {
++void OpenInWebKitPlayer(const GURL& url, content::WebContents* return_to) {
+   NSURL* nsurl = net::NSURLWithGURL(url);
+   if (!nsurl || !url.SchemeIsHTTPOrHTTPS()) {
+     return;
+   }
+-  HelmWebKitPlayer* player = [[HelmWebKitPlayer alloc] initWithURL:nsurl
+-                                                              home:url];
++  SetWebKitPlayerStarted();
++  HelmWebKitPlayer* player =
++      [[HelmWebKitPlayer alloc] initWithURL:nsurl
++                                       home:url
++                                   returnTo:WebKitPlayerReturnTab(return_to)];
+   [OpenPlayers() addObject:player];
+   [NSApp activateIgnoringOtherApps:YES];
+ }
+@@ -186,6 +268,7 @@
+ // store's data is the player's.
+ void GetWebKitPlayerSites(
+     base::OnceCallback<void(std::vector<std::string>)> callback) {
++  SetWebKitPlayerStarted();
+   auto* holder = new base::OnceCallback<void(std::vector<std::string>)>(
+       std::move(callback));
+   [WKWebsiteDataStore.defaultDataStore
+@@ -204,6 +287,7 @@
+ }
+ 
+ void ClearWebKitPlayerData(base::OnceClosure done) {
++  SetWebKitPlayerStarted();
+   auto* holder = new base::OnceClosure(std::move(done));
+   [WKWebsiteDataStore.defaultDataStore
+       removeDataOfTypes:WKWebsiteDataStore.allWebsiteDataTypes
+--- a/chrome/browser/ui/helm/helm_ai_mode.cc
++++ b/chrome/browser/ui/helm/helm_ai_mode.cc
+@@ -16,6 +16,13 @@
+ #include <libproc.h>
+ #include <sys/resource.h>
+ #include <unistd.h>
++
++#include <cstring>
++
++extern "C" {
++// libSystem; base/process/process_info_mac.mm uses it too.
++pid_t responsibility_get_pid_responsible_for_pid(pid_t);
++}
+ #endif
+ 
+ #include "base/functional/bind.h"
+@@ -31,6 +38,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
++#include "chrome/browser/ui/helm/helm_webkit_player.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/webui/top_chrome/webui_contents_preload_manager.h"
+ #include "components/prefs/pref_change_registrar.h"
+@@ -246,6 +254,32 @@
+   }
+   pids.resize(static_cast<size_t>(std::max(count, 0)));
+   pids.push_back(self);
++  // Apple's player runs in WebKit's processes (web content, networking,
++  // GPU). launchd starts them, so they aren't Helm's children, but macOS
++  // makes Helm responsible for them. Each counts once (UI council track 8,
++  // O2).
++  if (WebKitPlayerStarted()) {
++    const pid_t responsible = responsibility_get_pid_responsible_for_pid(self);
++    std::vector<pid_t> all(2048);
++    int total_pids = proc_listallpids(
++        all.data(), static_cast<int>(all.size() * sizeof(pid_t)));
++    if (total_pids >= static_cast<int>(all.size())) {
++      all.resize(static_cast<size_t>(total_pids) + 256);
++      total_pids = proc_listallpids(
++          all.data(), static_cast<int>(all.size() * sizeof(pid_t)));
++    }
++    all.resize(static_cast<size_t>(std::max(total_pids, 0)));
++    constexpr char kWebKit[] = "com.apple.WebKit.";
++    for (pid_t pid : all) {
++      char name[64] = {};
++      if (pid == self || proc_name(pid, name, sizeof(name)) <= 0 ||
++          std::strncmp(name, kWebKit, sizeof(kWebKit) - 1) != 0 ||
++          responsibility_get_pid_responsible_for_pid(pid) != responsible) {
++        continue;
++      }
++      pids.push_back(pid);
++    }
++  }
+   uint64_t total = 0;
+   for (pid_t pid : pids) {
+     rusage_info_v4 info;
+--- a/chrome/browser/ui/helm/helm_ai_mode.h
++++ b/chrome/browser/ui/helm/helm_ai_mode.h
+@@ -33,7 +33,9 @@
+ 
+ // Helm's memory as the speed chat measures it (bench/suite.py): physical
+ // footprint summed over the browser process and every helper it started
+-// (GPU, renderers, extensions, utilities), in bytes. It takes about a
++// (GPU, renderers, extensions, utilities), in bytes. Once Apple's player has
++// started this run, WebKit's processes that macOS holds Helm responsible for
++// count too, each once (bench/suite.py leaves those out). It takes about a
+ // millisecond; call it at most every few seconds. 0 off the Mac.
+ uint64_t HelmFootprintBytes();
+ 
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1387,6 +1387,8 @@
+         "helm/helm_webkit_player_chrome_mac.h",
+         "helm/helm_webkit_player_chrome_mac.mm",
+         "helm/helm_webkit_player_mac.mm",
++        "helm/helm_webkit_player_media_mac.h",
++        "helm/helm_webkit_player_media_mac.mm",
+       ]
+       frameworks = [ "WebKit.framework" ]
+     }
+@@ -1510,6 +1512,13 @@
+     if (enable_captive_portal_detection) {
+       deps += [ "//components/captive_portal/content" ]
+     }
++    # Helm: Apple's player is a media session (helm_webkit_player_media_mac.h).
++    if (is_mac) {
++      deps += [
++        "//services/media_session/public/cpp",
++        "//services/media_session/public/mojom",
++      ]
++    }
+   }
+ }
+ 
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_webkit_player_media_mac.h
+@@ -0,0 +1,124 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_MEDIA_MAC_H_
++#define CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_MEDIA_MAC_H_
++
++#include <optional>
++#include <string>
++#include <vector>
++
++#include "mojo/public/cpp/bindings/receiver.h"
++#include "mojo/public/cpp/bindings/remote.h"
++#include "mojo/public/cpp/bindings/remote_set.h"
++#include "services/media_session/public/cpp/media_metadata.h"
++#include "services/media_session/public/cpp/media_position.h"
++#include "services/media_session/public/mojom/audio_focus.mojom.h"
++#include "services/media_session/public/mojom/media_session.mojom.h"
++
++@class HelmPlayerMediaListener;
++@class WKWebView;
++
++namespace helm {
++
++// What an Apple's player page reports about the media it last played
++// (helm_webkit_player_mac.mm listens for media events in an isolated script
++// world).
++struct WebKitPlayerMediaState {
++  bool playing = false;
++  bool video = false;
++  std::u16string title;
++  std::u16string artist;
++  std::u16string album;
++  // Seconds. 0 while unknown, and for live streams.
++  double duration = 0;
++  double position = 0;
++  double rate = 1;
++};
++
++// Apple's player as one of Helm's media sessions (UI council track 8, O2).
++//
++// WebKit puts the player in Now Playing by itself, but only while no Helm tab
++// has a media session, even a paused one, so a paused tab would keep the
++// media keys from Netflix. As a Chromium media session the player joins the
++// tabs' audio focus list instead: whichever played last owns Now Playing, the
++// media keys and the mini player. Play and pause go through WebKit's own
++// Now Playing controls, which respect the page's media session handlers, as
++// Safari's media keys do.
++class WebKitPlayerMediaSession : public media_session::mojom::MediaSession {
++ public:
++  // `source` names the site, as Now Playing shows it.
++  WebKitPlayerMediaSession(WKWebView* web_view, std::u16string source);
++  WebKitPlayerMediaSession(const WebKitPlayerMediaSession&) = delete;
++  WebKitPlayerMediaSession& operator=(const WebKitPlayerMediaSession&) =
++      delete;
++  ~WebKitPlayerMediaSession() override;
++
++  // The page's media changed. Starting to play takes focus, like a tab.
++  void Update(const WebKitPlayerMediaState& state);
++
++  // The page's media went away: a new page, or the window closing.
++  void End();
++
++  // media_session::mojom::MediaSession:
++  void GetMediaSessionInfo(GetMediaSessionInfoCallback callback) override;
++  void GetDebugInfo(GetDebugInfoCallback callback) override;
++  void StartDucking() override;
++  void StopDucking() override;
++  void Suspend(SuspendType suspend_type) override;
++  void Resume(SuspendType suspend_type) override;
++  void AddObserver(
++      mojo::PendingRemote<media_session::mojom::MediaSessionObserver> observer)
++      override;
++  void PreviousTrack() override;
++  void NextTrack() override;
++  void Seek(base::TimeDelta seek_time) override;
++  void Stop(SuspendType suspend_type) override;
++  void SkipAd() override;
++  void GetMediaImageBitmap(const media_session::MediaImage& image,
++                           int32_t minimum_size_px,
++                           int32_t desired_size_px,
++                           GetMediaImageBitmapCallback callback) override;
++  void SeekTo(base::TimeDelta seek_time) override;
++  void ScrubTo(base::TimeDelta seek_time) override;
++  void EnterPictureInPicture() override;
++  void ExitPictureInPicture() override;
++  void SetAudioSinkId(const std::optional<std::string>& id) override;
++  void ToggleMicrophone() override;
++  void ToggleCamera() override;
++  void HangUp() override;
++  void Raise() override;
++  void SetMute(bool mute) override;
++  void RequestMediaRemoting() override;
++  void PreviousSlide() override;
++  void NextSlide() override;
++  void EnterAutoPictureInPicture() override;
++  void GetVisibility(GetVisibilityCallback callback) override;
++  void SaveVideoFrame() override;
++
++ private:
++  media_session::mojom::MediaSessionInfoPtr Info() const;
++  std::optional<media_session::MediaMetadata> Metadata() const;
++  std::vector<media_session::mojom::MediaSessionAction> Actions() const;
++  std::optional<media_session::MediaPosition> Position() const;
++  void NotifyAll();
++  // Plays or pauses the page's media.
++  void Control(bool play);
++
++  WKWebView* __weak web_view_;
++  HelmPlayerMediaListener* __strong listener_;
++  const std::u16string source_;
++  WebKitPlayerMediaState state_;
++  // Set while the page has media this session stands for.
++  bool present_ = false;
++
++  mojo::Receiver<media_session::mojom::MediaSession> receiver_{this};
++  mojo::Remote<media_session::mojom::AudioFocusManager> focus_manager_;
++  mojo::Remote<media_session::mojom::AudioFocusRequestClient> request_;
++  mojo::RemoteSet<media_session::mojom::MediaSessionObserver> observers_;
++};
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_MEDIA_MAC_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_webkit_player_media_mac.mm
+@@ -0,0 +1,400 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_webkit_player_media_mac.h"
++
++#import <WebKit/WebKit.h>
++
++#include <utility>
++#include <vector>
++
++#include "base/containers/flat_map.h"
++#include "base/functional/callback.h"
++#include "base/functional/callback_helpers.h"
++#include "base/memory/raw_ptr.h"
++#include "base/strings/sys_string_conversions.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/time/time.h"
++#include "content/public/browser/media_session_service.h"
++#include "services/media_session/public/cpp/media_image.h"
++#include "services/media_session/public/cpp/media_metadata.h"
++#include "services/media_session/public/cpp/media_position.h"
++#include "services/media_session/public/cpp/media_session_service.h"
++#include "third_party/skia/include/core/SkBitmap.h"
++
++// WebKit's own Now Playing controls (WKWebViewPrivate.h): the paths Safari's
++// media keys take, so a page's media session handlers run. Used only after
++// respondsToSelector:.
++@interface WKWebView (HelmNowPlaying)
++- (void)_pauseNowPlayingMediaSession:(void (^)(BOOL))completionHandler;
++- (void)_playPredominantOrNowPlayingMediaSession:
++    (void (^)(BOOL))completionHandler;
++@end
++
++namespace {
++
++using media_session::mojom::AudioFocusType;
++using media_session::mojom::MediaAudioVideoState;
++using media_session::mojom::MediaPictureInPictureState;
++using media_session::mojom::MediaPlaybackState;
++using media_session::mojom::MediaSessionAction;
++using media_session::mojom::MediaSessionInfo;
++
++NSString* const kWorld = @"HelmMedia";
++NSString* const kHandler = @"helmMedia";
++
++// Reports the media the page last played: when it plays, pauses, ends, goes
++// away or changes length, rate or volume. Like Chromium's sessions, muted
++// media and clips under 5 seconds don't count, so a muted trailer on a browse
++// page doesn't take the media keys.
++constexpr char kScriptSource[] = R"JS((() => {
++  if (window.__helmMedia) return;
++  let last = null, timer = 0;
++  const counts = m => !!m && m.isConnected && !m.muted && m.volume > 0 &&
++      !(isFinite(m.duration) && m.duration < 5) &&
++      (m.readyState > 0 || !m.paused);
++  const post = () => {
++    timer = 0;
++    const m = last;
++    let md = null;
++    try { md = navigator.mediaSession && navigator.mediaSession.metadata; }
++    catch (e) {}
++    const present = counts(m);
++    window.webkit.messageHandlers.helmMedia.postMessage({
++      present,
++      playing: present && !m.paused && !m.ended,
++      video: present && m instanceof HTMLVideoElement,
++      title: (md && md.title) || document.title || '',
++      artist: (md && md.artist) || '',
++      album: (md && md.album) || '',
++      duration: present && isFinite(m.duration) ? m.duration : 0,
++      position: present ? m.currentTime || 0 : 0,
++      rate: present ? m.playbackRate || 1 : 1,
++    });
++  };
++  const queue = () => { if (!timer) timer = setTimeout(post, 200); };
++  for (const type of ['play', 'playing', 'pause', 'ended', 'emptied',
++                      'durationchange', 'ratechange', 'seeked',
++                      'loadedmetadata', 'volumechange']) {
++    document.addEventListener(type, e => {
++      const m = e.target;
++      if (!(m instanceof HTMLMediaElement)) return;
++      if ((type === 'play' || type === 'playing' || !counts(last)) &&
++          counts(m)) {
++        last = m;
++      }
++      if (m === last) queue();
++    }, true);
++  }
++  window.__helmMedia = {
++    play: () => { if (last) last.play(); },
++    pause: () => { if (last) last.pause(); },
++  };
++})();)JS";
++
++NSString* Script() {
++  return @(kScriptSource);
++}
++
++WKContentWorld* World() {
++  return [WKContentWorld worldWithName:kWorld];
++}
++
++double Number(NSDictionary* body, NSString* key) {
++  id value = body[key];
++  return [value isKindOfClass:[NSNumber class]] ? [value doubleValue] : 0;
++}
++
++std::u16string Text(NSDictionary* body, NSString* key) {
++  id value = body[key];
++  return [value isKindOfClass:[NSString class]]
++             ? base::SysNSStringToUTF16(value)
++             : std::u16string();
++}
++
++}  // namespace
++
++// Passes the page's reports to the session. The content controller keeps it
++// alive; the session detaches it before going away.
++@interface HelmPlayerMediaListener : NSObject <WKScriptMessageHandler>
++- (instancetype)initWithSession:(helm::WebKitPlayerMediaSession*)session;
++- (void)detach;
++@end
++
++@implementation HelmPlayerMediaListener {
++  raw_ptr<helm::WebKitPlayerMediaSession> _session;
++}
++
++- (instancetype)initWithSession:(helm::WebKitPlayerMediaSession*)session {
++  if ((self = [super init])) {
++    _session = session;
++  }
++  return self;
++}
++
++- (void)detach {
++  _session = nullptr;
++}
++
++- (void)userContentController:(WKUserContentController*)controller
++      didReceiveScriptMessage:(WKScriptMessage*)message {
++  if (!_session || !message.frameInfo.isMainFrame ||
++      ![message.body isKindOfClass:[NSDictionary class]]) {
++    return;
++  }
++  NSDictionary* body = message.body;
++  if (!Number(body, @"present")) {
++    _session->End();
++    return;
++  }
++  helm::WebKitPlayerMediaState state;
++  state.playing = Number(body, @"playing");
++  state.video = Number(body, @"video");
++  state.title = Text(body, @"title");
++  state.artist = Text(body, @"artist");
++  state.album = Text(body, @"album");
++  state.duration = Number(body, @"duration");
++  state.position = Number(body, @"position");
++  state.rate = Number(body, @"rate");
++  _session->Update(state);
++}
++
++@end
++
++namespace helm {
++
++WebKitPlayerMediaSession::WebKitPlayerMediaSession(WKWebView* web_view,
++                                                   std::u16string source)
++    : web_view_(web_view), source_(std::move(source)) {
++  listener_ = [[HelmPlayerMediaListener alloc] initWithSession:this];
++  WKUserContentController* controller =
++      web_view.configuration.userContentController;
++  [controller
++      addUserScript:[[WKUserScript alloc]
++                          initWithSource:Script()
++                           injectionTime:WKUserScriptInjectionTimeAtDocumentStart
++                        forMainFrameOnly:YES
++                          inContentWorld:World()]];
++  [controller addScriptMessageHandler:listener_
++                         contentWorld:World()
++                                 name:kHandler];
++  content::GetMediaSessionService().BindAudioFocusManager(
++      focus_manager_.BindNewPipeAndPassReceiver());
++}
++
++WebKitPlayerMediaSession::~WebKitPlayerMediaSession() {
++  End();
++  [listener_ detach];
++  WKWebView* web_view = web_view_;
++  [web_view.configuration.userContentController
++      removeScriptMessageHandlerForName:kHandler
++                           contentWorld:World()];
++}
++
++void WebKitPlayerMediaSession::Update(const WebKitPlayerMediaState& state) {
++  const bool started = state.playing && (!present_ || !state_.playing);
++  state_ = state;
++  present_ = true;
++  if (!request_.is_bound()) {
++    // Media that hasn't played isn't a session yet, as in a tab.
++    if (!state.playing) {
++      return;
++    }
++    media_session::mojom::MediaSessionInfoPtr info = Info();
++    focus_manager_->RequestAudioFocus(
++        request_.BindNewPipeAndPassReceiver(),
++        receiver_.BindNewPipeAndPassRemote(), std::move(info),
++        AudioFocusType::kGain, base::DoNothing());
++    request_.reset_on_disconnect();
++  } else if (started) {
++    // Playing again: back to the top of the list, as a tab does.
++    request_->RequestAudioFocus(Info(), AudioFocusType::kGain,
++                                base::DoNothing());
++  } else {
++    request_->MediaSessionInfoChanged(Info());
++  }
++  NotifyAll();
++}
++
++void WebKitPlayerMediaSession::End() {
++  if (!present_ && !request_.is_bound()) {
++    return;
++  }
++  present_ = false;
++  state_ = WebKitPlayerMediaState();
++  NotifyAll();
++  if (request_.is_bound()) {
++    request_->AbandonAudioFocus();
++    request_.reset();
++  }
++  observers_.Clear();
++  receiver_.reset();
++}
++
++media_session::mojom::MediaSessionInfoPtr WebKitPlayerMediaSession::Info()
++    const {
++  auto info = MediaSessionInfo::New();
++  if (!present_) {
++    info->state = MediaSessionInfo::SessionState::kInactive;
++  } else {
++    info->state = state_.playing ? MediaSessionInfo::SessionState::kActive
++                                 : MediaSessionInfo::SessionState::kSuspended;
++  }
++  info->playback_state =
++      state_.playing ? MediaPlaybackState::kPlaying : MediaPlaybackState::kPaused;
++  info->is_controllable = present_;
++  info->picture_in_picture_state =
++      MediaPictureInPictureState::kNotInPictureInPicture;
++  info->audio_video_states = std::vector<MediaAudioVideoState>{
++      state_.video ? MediaAudioVideoState::kAudioVideo
++                   : MediaAudioVideoState::kAudioOnly};
++  info->ignore_for_active_session = false;
++  return info;
++}
++
++std::optional<media_session::MediaPosition>
++WebKitPlayerMediaSession::Position() const {
++  if (!present_ || state_.duration <= 0) {
++    return std::nullopt;
++  }
++  return media_session::MediaPosition(
++      state_.playing ? state_.rate : 0, base::Seconds(state_.duration),
++      base::Seconds(state_.position), /*end_of_media=*/false);
++}
++
++std::optional<media_session::MediaMetadata>
++WebKitPlayerMediaSession::Metadata() const {
++  if (!present_) {
++    return std::nullopt;
++  }
++  media_session::MediaMetadata metadata;
++  metadata.title = state_.title.empty() ? source_ : state_.title;
++  metadata.artist = state_.artist;
++  metadata.album = state_.album;
++  metadata.source_title = source_;
++  return metadata;
++}
++
++std::vector<MediaSessionAction> WebKitPlayerMediaSession::Actions() const {
++  if (!present_) {
++    return {};
++  }
++  return {MediaSessionAction::kPlay, MediaSessionAction::kPause};
++}
++
++void WebKitPlayerMediaSession::NotifyAll() {
++  for (auto& observer : observers_) {
++    observer->MediaSessionInfoChanged(Info());
++    observer->MediaSessionMetadataChanged(Metadata());
++    observer->MediaSessionActionsChanged(Actions());
++    observer->MediaSessionPositionChanged(Position());
++  }
++}
++
++void WebKitPlayerMediaSession::Control(bool play) {
++  WKWebView* web_view = web_view_;
++  if (!web_view) {
++    return;
++  }
++  WKWebView* __weak weak = web_view;
++  NSString* script = play ? @"window.__helmMedia && window.__helmMedia.play()"
++                          : @"window.__helmMedia && window.__helmMedia.pause()";
++  void (^by_script)(void) = ^{
++    [weak evaluateJavaScript:script
++                     inFrame:nil
++              inContentWorld:World()
++           completionHandler:nil];
++  };
++  void (^done)(BOOL) = ^(BOOL handled) {
++    if (!handled) {
++      by_script();
++    }
++  };
++  if (play && [web_view respondsToSelector:@selector
++                        (_playPredominantOrNowPlayingMediaSession:)]) {
++    [web_view _playPredominantOrNowPlayingMediaSession:done];
++  } else if (!play && [web_view respondsToSelector:@selector
++                                (_pauseNowPlayingMediaSession:)]) {
++    [web_view _pauseNowPlayingMediaSession:done];
++  } else {
++    by_script();
++  }
++}
++
++void WebKitPlayerMediaSession::GetMediaSessionInfo(
++    GetMediaSessionInfoCallback callback) {
++  std::move(callback).Run(Info());
++}
++
++void WebKitPlayerMediaSession::GetDebugInfo(GetDebugInfoCallback callback) {
++  auto info = media_session::mojom::MediaSessionDebugInfo::New();
++  info->name = "Apple's player";
++  info->owner = base::UTF16ToUTF8(source_);
++  std::move(callback).Run(std::move(info));
++}
++
++void WebKitPlayerMediaSession::StartDucking() {}
++void WebKitPlayerMediaSession::StopDucking() {}
++
++void WebKitPlayerMediaSession::Suspend(SuspendType suspend_type) {
++  Control(false);
++}
++
++void WebKitPlayerMediaSession::Resume(SuspendType suspend_type) {
++  Control(true);
++}
++
++void WebKitPlayerMediaSession::AddObserver(
++    mojo::PendingRemote<media_session::mojom::MediaSessionObserver> observer) {
++  mojo::Remote<media_session::mojom::MediaSessionObserver> remote(
++      std::move(observer));
++  remote->MediaSessionInfoChanged(Info());
++  remote->MediaSessionMetadataChanged(Metadata());
++  remote->MediaSessionImagesChanged({});
++  remote->MediaSessionPositionChanged(Position());
++  remote->MediaSessionActionsChanged(Actions());
++  observers_.Add(std::move(remote));
++}
++
++void WebKitPlayerMediaSession::PreviousTrack() {}
++void WebKitPlayerMediaSession::NextTrack() {}
++void WebKitPlayerMediaSession::Seek(base::TimeDelta seek_time) {}
++
++void WebKitPlayerMediaSession::Stop(SuspendType suspend_type) {
++  Control(false);
++}
++
++void WebKitPlayerMediaSession::SkipAd() {}
++
++void WebKitPlayerMediaSession::GetMediaImageBitmap(
++    const media_session::MediaImage& image,
++    int32_t minimum_size_px,
++    int32_t desired_size_px,
++    GetMediaImageBitmapCallback callback) {
++  std::move(callback).Run(SkBitmap());
++}
++
++void WebKitPlayerMediaSession::SeekTo(base::TimeDelta seek_time) {}
++void WebKitPlayerMediaSession::ScrubTo(base::TimeDelta seek_time) {}
++void WebKitPlayerMediaSession::EnterPictureInPicture() {}
++void WebKitPlayerMediaSession::ExitPictureInPicture() {}
++void WebKitPlayerMediaSession::SetAudioSinkId(
++    const std::optional<std::string>& id) {}
++void WebKitPlayerMediaSession::ToggleMicrophone() {}
++void WebKitPlayerMediaSession::ToggleCamera() {}
++void WebKitPlayerMediaSession::HangUp() {}
++void WebKitPlayerMediaSession::Raise() {}
++void WebKitPlayerMediaSession::SetMute(bool mute) {}
++void WebKitPlayerMediaSession::RequestMediaRemoting() {}
++void WebKitPlayerMediaSession::PreviousSlide() {}
++void WebKitPlayerMediaSession::NextSlide() {}
++void WebKitPlayerMediaSession::EnterAutoPictureInPicture() {}
++
++void WebKitPlayerMediaSession::GetVisibility(GetVisibilityCallback callback) {
++  std::move(callback).Run(false);
++}
++
++void WebKitPlayerMediaSession::SaveVideoFrame() {}
++
++}  // namespace helm
