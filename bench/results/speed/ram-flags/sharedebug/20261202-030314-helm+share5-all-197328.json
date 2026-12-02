@@ -1,0 +1,122 @@
+{
+ "round": 2,
+ "host_before": {
+  "load": [
+   10.42,
+   10.82,
+   10.86
+  ],
+  "pressure": 1,
+  "t": 1796160659.8524318,
+  "locked": false,
+  "display_asleep": false
+ },
+ "urls": [
+  "https://en.wikipedia.org/wiki/History_of_the_Internet",
+  "https://en.wikipedia.org/wiki/World_Wide_Web",
+  "https://en.wikipedia.org/wiki/Web_browser"
+ ],
+ "procs_start": [
+  {
+   "url": "https://en.wikipedia.org/wiki/World_Wide_Web",
+   "process": 7
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+   "process": 7
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/Web_browser",
+   "process": 7
+  }
+ ],
+ "t2_raw": {
+  "paused": true,
+  "pause_ms": 3004,
+  "cdp_answer_during_pause_ms": {
+   "B": 0.2,
+   "C": 0.2
+  },
+  "B": {
+   "ticks": 129,
+   "max_gap_before_ms": 21.5,
+   "max_gap_over_pause_ms": 3016.2,
+   "first_tick_after_resume_ms": 0.0
+  },
+  "C": {
+   "ticks": 129,
+   "max_gap_before_ms": 20.9,
+   "max_gap_over_pause_ms": 3014.9,
+   "first_tick_after_resume_ms": 0.0
+  }
+ },
+ "procs_end": [
+  {
+   "url": "https://en.wikipedia.org/wiki/World_Wide_Web#helm-e",
+   "process": 11
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/Web_browser",
+   "process": 7
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/World_Wide_Web",
+   "process": 7
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+   "process": 7
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/History_of_the_Internet#helm-d",
+   "process": 11
+  }
+ ],
+ "t4_raw": {
+  "A": "ok",
+  "B": "ok",
+  "C": "ok"
+ },
+ "host_after": {
+  "load": [
+   10.97,
+   11.36,
+   11.09
+  ],
+  "pressure": 1,
+  "t": 1796160734.1308758,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "variant": "helm+share5-all",
+ "browser": "helm",
+ "switches": [
+  "--enable-features=ProcessPerSiteUpToMainFrameThreshold:ProcessPerSiteMainFrameThreshold/5,MainFrameProcessReuseAllowDevToolsAttached",
+  "--disable-features=ProcessPerSiteForDSE"
+ ],
+ "prefs": null,
+ "app_version": "0.22.5.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "metrics": {
+  "shared_at_start": 1,
+  "wiki_processes_at_start": 1,
+  "t1_rtt_before_ms_max": 1.2,
+  "t1_rtt_attached_ms_max": 1.7,
+  "t1_pass": 1,
+  "t2_paused": 1,
+  "t2_pause_ms": 3004,
+  "t2_tick_gap_before_ms": 21.5,
+  "t2_stall_ms": 3016,
+  "t2_recovery_ms": 0.0,
+  "t2_cdp_answer_ms": 0.2,
+  "t2_pass": 1,
+  "t3a_d_joined_a": 0,
+  "t3b_e_joined_a": 0,
+  "t3b_e_joined_d": 1,
+  "t4_pass": 1
+ },
+ "tag": "ram-flags"
+}

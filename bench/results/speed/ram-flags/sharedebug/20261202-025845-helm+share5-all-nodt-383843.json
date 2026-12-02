@@ -1,0 +1,122 @@
+{
+ "round": 1,
+ "host_before": {
+  "load": [
+   10.51,
+   10.67,
+   10.85
+  ],
+  "pressure": 1,
+  "t": 1796160391.157381,
+  "locked": false,
+  "display_asleep": false
+ },
+ "urls": [
+  "https://en.wikipedia.org/wiki/History_of_the_Internet",
+  "https://en.wikipedia.org/wiki/World_Wide_Web",
+  "https://en.wikipedia.org/wiki/Web_browser"
+ ],
+ "procs_start": [
+  {
+   "url": "https://en.wikipedia.org/wiki/World_Wide_Web",
+   "process": 7
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+   "process": 7
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/Web_browser",
+   "process": 7
+  }
+ ],
+ "t2_raw": {
+  "paused": true,
+  "pause_ms": 3008,
+  "cdp_answer_during_pause_ms": {
+   "B": 0.2,
+   "C": 0.2
+  },
+  "B": {
+   "ticks": 128,
+   "max_gap_before_ms": 21.1,
+   "max_gap_over_pause_ms": 3020.4,
+   "first_tick_after_resume_ms": 19.9
+  },
+  "C": {
+   "ticks": 128,
+   "max_gap_before_ms": 21.1,
+   "max_gap_over_pause_ms": 3019.2,
+   "first_tick_after_resume_ms": 19.9
+  }
+ },
+ "procs_end": [
+  {
+   "url": "https://en.wikipedia.org/wiki/World_Wide_Web#helm-e",
+   "process": 13
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/Web_browser",
+   "process": 7
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/World_Wide_Web",
+   "process": 7
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+   "process": 7
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/History_of_the_Internet#helm-d",
+   "process": 11
+  }
+ ],
+ "t4_raw": {
+  "A": "ok",
+  "B": "ok",
+  "C": "ok"
+ },
+ "host_after": {
+  "load": [
+   10.13,
+   10.43,
+   10.74
+  ],
+  "pressure": 1,
+  "t": 1796160465.143612,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "variant": "helm+share5-all-nodt",
+ "browser": "helm",
+ "switches": [
+  "--enable-features=ProcessPerSiteUpToMainFrameThreshold:ProcessPerSiteMainFrameThreshold/5",
+  "--disable-features=ProcessPerSiteForDSE"
+ ],
+ "prefs": null,
+ "app_version": "0.22.5.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "metrics": {
+  "shared_at_start": 1,
+  "wiki_processes_at_start": 1,
+  "t1_rtt_before_ms_max": 10.6,
+  "t1_rtt_attached_ms_max": 2.0,
+  "t1_pass": 1,
+  "t2_paused": 1,
+  "t2_pause_ms": 3008,
+  "t2_tick_gap_before_ms": 21.1,
+  "t2_stall_ms": 3020,
+  "t2_recovery_ms": 19.9,
+  "t2_cdp_answer_ms": 0.2,
+  "t2_pass": 1,
+  "t3a_d_joined_a": 0,
+  "t3b_e_joined_a": 0,
+  "t3b_e_joined_d": 0,
+  "t4_pass": 1
+ },
+ "tag": "ram-flags"
+}
