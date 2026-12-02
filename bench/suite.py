@@ -1155,13 +1155,19 @@ def free_pct():
     return int(out.strip() or 0)
 
 
-def wait_free(min_pct, timeout):
-    """Wait until free memory recovers to min_pct, so an arm doesn't inherit the swap and
-    compressor load of whatever ran before it. Returns (free % at start, waited s)."""
+def wait_free(min_pct, timeout, max_compressor_mb=None):
+    """Wait until free memory recovers to min_pct and (if given) the compressor occupies at most
+    max_compressor_mb, so an arm doesn't inherit the swap and compressor load of whatever ran
+    before it. kern.memorystatus_level alone isn't enough: on 2026-12-03 it said 52% while
+    physical free was ~130 MB and the compressor held 12-18 GB, and a 1 GiB model was
+    compressed within 2 s even with no browser. Returns (free %, compressor MB, waited s)."""
     t0 = time.monotonic()
-    while free_pct() < min_pct and time.monotonic() - t0 < timeout:
+    def ok():
+        return free_pct() >= min_pct and (max_compressor_mb is None
+                                          or vm_stats()["compressor_mb"] <= max_compressor_mb)
+    while not ok() and time.monotonic() - t0 < timeout:
         time.sleep(15)
-    return free_pct(), round(time.monotonic() - t0)
+    return free_pct(), vm_stats()["compressor_mb"], round(time.monotonic() - t0)
 
 
 def grow_model(args, b):
@@ -1241,9 +1247,17 @@ def cmd_headroom(args):
     with WPR() as wpr:
         for i, vname in rounds(args.variants, args.runs, args.seed):
             h = gate(args)
-            if args.min_free:
-                h["free_pct"], h["free_wait_s"] = wait_free(args.min_free, args.free_wait)
-                log(f"  {vname} #{i}: {h['free_pct']}% free after {h['free_wait_s']} s")
+            if args.min_free or args.max_compressor_gb:
+                h["free_pct"], h["compressor_mb"], h["free_wait_s"] = wait_free(
+                    args.min_free, args.free_wait,
+                    args.max_compressor_gb * 1024 if args.max_compressor_gb else None)
+                log(f"  {vname} #{i}: {h['free_pct']}% free, compressor {h['compressor_mb']} MB "
+                    f"after {h['free_wait_s']} s")
+                if args.max_compressor_gb and h["compressor_mb"] > args.max_compressor_gb * 1024:
+                    log(f"  {vname} #{i}: skipped, the Mac has no spare memory to measure headroom in")
+                    save("headroom-skipped", vname, {"round": i, "host_before": h, "metrics": {},
+                                                     "reason": "compressor above --max-compressor-gb"})
+                    continue
             b, profile, info = None, None, None
             try:
                 if vname != "none":
@@ -2220,6 +2234,8 @@ def main():
     hr.add_argument("--min-free", type=int, default=0,
                     help="before each arm, wait until macOS reports at least this %% of memory free")
     hr.add_argument("--free-wait", type=int, default=1200)
+    hr.add_argument("--max-compressor-gb", type=float, default=0,
+                    help="skip an arm if macOS's compressor still occupies more than this after --free-wait")
     hr.add_argument("--grow-max", type=float, default=22)
     hr.add_argument("--grow-slow", type=float, default=3.0,
                     help="a pass slower than this times the best per-GiB pass means it no longer fits")

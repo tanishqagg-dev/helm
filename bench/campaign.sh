@@ -30,7 +30,7 @@ for b in $benches; do
     footprint10)  $py $here/suite.py longmem --tabs 10 --at 1 5 15 --name footprint --runs 2 --variants $variants $gate ;;
     footprint30)  $py $here/suite.py longmem --tabs 30 --at 1 5 15 --name footprint --runs 2 --variants $variants $gate ;;
     headroom)     $py $here/suite.py headroom --runs 2 --variants none $variants $gate ;;
-    headroom-grow) $py $here/suite.py headroom --grow 0.5 --grow-start 1 --grow-max 22 --min-free 50 --wait-screen 9000 --runs 2 --variants none $variants $gate ;;
+    headroom-grow) $py $here/suite.py headroom --grow 0.5 --grow-start 1 --grow-max 22 --min-free 50 --max-compressor-gb 3 --wait-screen 9000 --runs 2 --variants none $variants $gate ;;
     returncost)   for a in external freeze none; do $py $here/suite.py returncost --action $a --runs 3 --variants $variants $gate; done ;;
     speedometer)  $py $here/suite.py speedometer --runs 5 --variants $variants $gate ;;
     jetstream)    $py $here/suite.py jetstream --runs 5 --variants $variants $gate ;;

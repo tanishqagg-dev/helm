@@ -1,0 +1,158 @@
+{
+ "round": 0,
+ "mode": "grow",
+ "tabs": 0,
+ "pages": null,
+ "before": {
+  "sys": {
+   "free_mb": 134,
+   "compressor_mb": 6797,
+   "compressed_mb": 13070,
+   "wired_mb": 4419,
+   "swap_used_mb": 6127.62,
+   "swapins": 27982188,
+   "swapouts": 37353313,
+   "pressure": 1
+  },
+  "browser": null
+ },
+ "steps": [
+  {
+   "gib": 1.0,
+   "fill_ms": 275.0,
+   "pass1_ms": 200.9,
+   "pass2_ms": 64.6,
+   "resident_pct": 2.0,
+   "ms_per_gib": 64.6,
+   "base_ms_per_gib": 64.6,
+   "sys": {
+    "free_mb": 176,
+    "compressor_mb": 6760,
+    "compressed_mb": 13179,
+    "wired_mb": 4413,
+    "swap_used_mb": 6127.62,
+    "swapins": 27982188,
+    "swapouts": 37353313,
+    "pressure": 1
+   },
+   "browser": null
+  }
+ ],
+ "after": [
+  {
+   "sys": {
+    "free_mb": 133,
+    "compressor_mb": 6592,
+    "compressed_mb": 12697,
+    "wired_mb": 4410,
+    "swap_used_mb": 6127.62,
+    "swapins": 27982188,
+    "swapouts": 37353313,
+    "pressure": 1
+   },
+   "browser": null
+  },
+  {
+   "sys": {
+    "free_mb": 124,
+    "compressor_mb": 6589,
+    "compressed_mb": 12585,
+    "wired_mb": 4417,
+    "swap_used_mb": 6119.62,
+    "swapins": 27982276,
+    "swapouts": 37353313,
+    "pressure": 1
+   },
+   "browser": null
+  },
+  {
+   "sys": {
+    "free_mb": 119,
+    "compressor_mb": 6669,
+    "compressed_mb": 12757,
+    "wired_mb": 4411,
+    "swap_used_mb": 6119.62,
+    "swapins": 27982380,
+    "swapouts": 37353313,
+    "pressure": 1
+   },
+   "browser": null
+  },
+  {
+   "sys": {
+    "free_mb": 125,
+    "compressor_mb": 6720,
+    "compressed_mb": 12868,
+    "wired_mb": 4410,
+    "swap_used_mb": 6119.62,
+    "swapins": 27982400,
+    "swapouts": 37353313,
+    "pressure": 1
+   },
+   "browser": null
+  },
+  {
+   "sys": {
+    "free_mb": 125,
+    "compressor_mb": 6730,
+    "compressed_mb": 12839,
+    "wired_mb": 4415,
+    "swap_used_mb": 6119.62,
+    "swapins": 27982404,
+    "swapouts": 37353313,
+    "pressure": 1
+   },
+   "browser": null
+  },
+  {
+   "sys": {
+    "free_mb": 128,
+    "compressor_mb": 6766,
+    "compressed_mb": 12925,
+    "wired_mb": 4470,
+    "swap_used_mb": 6119.62,
+    "swapins": 27982404,
+    "swapouts": 37353313,
+    "pressure": 1
+   },
+   "browser": null
+  }
+ ],
+ "stopped": "at 1.0 GiB: 2.0% stayed resident, pass 65 ms/GiB (base 65)",
+ "lifecycle": null,
+ "settings_prefs": null,
+ "host_before": {
+  "load": [
+   11.98,
+   12.54,
+   11.16
+  ],
+  "pressure": 2,
+  "t": 1796240129.8661199,
+  "locked": false,
+  "display_asleep": false,
+  "free_pct": 52,
+  "free_wait_s": 15
+ },
+ "host_after": {
+  "load": [
+   10.09,
+   11.91,
+   11.0
+  ],
+  "pressure": 1,
+  "t": 1796240177.626231,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "variant": "none",
+ "browser": null,
+ "metrics": {
+  "model_fits_gib": 0.0,
+  "swap_growth_mb": 0.0,
+  "pressure_max": 1
+ },
+ "tag": "ram-headroom3"
+}
