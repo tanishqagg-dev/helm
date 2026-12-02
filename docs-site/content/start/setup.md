@@ -27,7 +27,7 @@ The first time you open Helm, setup walks you through seven steps in about a min
 | Step | What it does |
 |---|---|
 | **Welcome aboard** | **Set up Helm** starts. **Use defaults** skips straight to the last step. The **Allow Helm services** switch is here too. |
-| **Bring your cargo** | Brings bookmarks, history and extensions from your other browsers, your Arc spaces, and your sign-ins. |
+| **Bring your cargo** | Brings bookmarks, history, search engines and extensions from your other browsers, your Arc spaces, and your sign-ins if you want them. |
 | **Pick your look** | Makes Helm work like Helm, Chrome, Arc or Safari. |
 | **Your AI** | Connects the AI apps you already use to Helm. |
 | **Three tricks** | Try a bang, split view and sleeping tabs. |
@@ -66,7 +66,7 @@ The Arc card lists your spaces. Click **Import from Arc**.
 
 Tick **Also bring your sign-ins from** a browser to stay signed in to the sites you use there. It works with Chrome-family browsers, Firefox and Zen.
 
-- For a Chrome-family browser, macOS asks for your Mac's password once.
+- For a Chrome-family browser, macOS asks for your Mac's password once. Sign-ins are the only thing that asks.
 - You may need to sign in to Google again.
 
 ## Pick your look
