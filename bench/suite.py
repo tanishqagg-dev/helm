@@ -988,6 +988,21 @@ class GrowDone(Exception):
     pass
 
 
+def free_pct():
+    """macOS's free-memory percentage (what memory_pressure prints)."""
+    out = subprocess.run(["sysctl", "-n", "kern.memorystatus_level"], capture_output=True, text=True).stdout
+    return int(out.strip() or 0)
+
+
+def wait_free(min_pct, timeout):
+    """Wait until free memory recovers to min_pct, so an arm doesn't inherit the swap and
+    compressor load of whatever ran before it. Returns (free % at start, waited s)."""
+    t0 = time.monotonic()
+    while free_pct() < min_pct and time.monotonic() - t0 < timeout:
+        time.sleep(15)
+    return free_pct(), round(time.monotonic() - t0)
+
+
 def grow_model(args, b):
     """Grow the stand-in model in --grow steps until it no longer fits. At each size: wait 2 s,
     read how much of the model is still resident (a pass would fault everything back in and
@@ -1065,6 +1080,9 @@ def cmd_headroom(args):
     with WPR() as wpr:
         for i, vname in rounds(args.variants, args.runs, args.seed):
             h = gate(args)
+            if args.min_free:
+                h["free_pct"], h["free_wait_s"] = wait_free(args.min_free, args.free_wait)
+                log(f"  {vname} #{i}: {h['free_pct']}% free after {h['free_wait_s']} s")
             b, profile, info = None, None, None
             try:
                 if vname != "none":
@@ -2020,7 +2038,10 @@ def main():
     hr.add_argument("--max-swap-gb", type=float, default=10)
     hr.add_argument("--grow", type=float, default=0,
                     help="grow mode: add the model in steps of this many GiB until it stops fitting")
-    hr.add_argument("--grow-start", type=float, default=4)
+    hr.add_argument("--grow-start", type=float, default=1)
+    hr.add_argument("--min-free", type=int, default=0,
+                    help="before each arm, wait until macOS reports at least this %% of memory free")
+    hr.add_argument("--free-wait", type=int, default=1200)
     hr.add_argument("--grow-max", type=float, default=22)
     hr.add_argument("--grow-slow", type=float, default=3.0,
                     help="a pass slower than this times the best per-GiB pass means it no longer fits")
