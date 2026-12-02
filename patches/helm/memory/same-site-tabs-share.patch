@@ -1,0 +1,69 @@
+--- a/chrome/common/chrome_features.cc
++++ b/chrome/common/chrome_features.cc
+@@ -1758,13 +1758,10 @@
+ // Note: The "ProcessPerSiteUpToMainFrameThreshold" feature is defined in
+ // //content.
+ 
+-BASE_FEATURE(kProcessPerSiteForDSE,
+-#if BUILDFLAG(IS_ANDROID)
+-             base::FEATURE_DISABLED_BY_DEFAULT
+-#else
+-             base::FEATURE_ENABLED_BY_DEFAULT
+-#endif
+-);
++// Helm: off, so every site's tabs share up to the threshold, not only the
++// search engine's (RAM council item 13; the speed chat measured -20.8% with
++// 12 same-site tabs at threshold 5).
++BASE_FEATURE(kProcessPerSiteForDSE, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ // Disable downloads of unsafe file types over insecure transports if initiated
+ // from a secure page. As of M89, mixed downloads are blocked on all platforms.
+--- a/content/public/common/content_features.cc
++++ b/content/public/common/content_features.cc
+@@ -1077,9 +1077,11 @@
+ );
+ 
+ // Specifies the threshold for `kProcessPerSiteUpToMainFrameThreshold` feature.
++// Helm: 5, not 2 (RAM council item 13): about 45 MB less per tab that joins a
++// process, measured by the speed chat.
+ constexpr base::FeatureParam<int> kProcessPerSiteMainFrameThreshold{
+     &kProcessPerSiteUpToMainFrameThreshold, "ProcessPerSiteMainFrameThreshold",
+-    2};
++    5};
+ 
+ // Specifies the scaling factor for `kProcessPerSiteUpToMainFrameThreshold`
+ // feature. This factor will be multiplied to the calculated size of a top
+--- a/content/common/features.cc
++++ b/content/common/features.cc
+@@ -512,8 +512,12 @@
+ // even when DevTools was ever attached.
+ // This allows developers to test the process sharing mode,
+ // since DevTools normally disables it for the field trial participants.
++// Helm: on (RAM council item 13). Helm's MCP server attaches DevTools to tabs,
++// which would otherwise end sharing for the whole session. The per-process
++// check in render_process_host_impl.cc still keeps a debugged tab's process
++// to itself.
+ BASE_FEATURE(kMainFrameProcessReuseAllowDevToolsAttached,
+-             base::FEATURE_DISABLED_BY_DEFAULT);
++             base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ // When enabled, allows the ReusePrerenderingProcessForMainFrames feature
+ // and the ProcessPerSiteUpToMainFrameThreshold feature to reuse processes
+--- a/content/browser/renderer_host/render_process_host_impl.cc
++++ b/content/browser/renderer_host/render_process_host_impl.cc
+@@ -594,8 +594,13 @@
+           ++main_frame_count;
+         }
+ 
+-        if (DevToolsAgentHost::GetForId(
+-                render_frame_host->GetDevToolsFrameToken().ToString())) {
++        // Helm: attached now, not merely known to DevTools. An agent host
++        // outlives its session, so a tab whose debugger had detached kept
++        // its process to itself until it closed (RAM council item 13).
++        scoped_refptr<DevToolsAgentHost> agent_host =
++            DevToolsAgentHost::GetForId(
++                render_frame_host->GetDevToolsFrameToken().ToString());
++        if (agent_host && agent_host->IsAttached()) {
+           devtools_attached = true;
+         }
+       });
