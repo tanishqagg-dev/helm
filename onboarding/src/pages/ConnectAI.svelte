@@ -1,473 +1,761 @@
 <script lang="ts">
+    import { Spinner } from "@imput/helium-prism";
     import { s } from "../lib/strings";
+    import { scrollFades } from "../lib/scroll";
     import { substituteLocalizedString } from "../lib/i18n";
-    import { currentPage } from "../lib/onboarding-flow";
-    import { helmPrefs, setHelmPref, type AIClient } from "../lib/browser";
+    import * as count from "../lib/counts";
+    import { currentPage, nextPage, summary } from "../lib/onboarding-flow";
+    import {
+        extensionStatus,
+        hasSetupApi,
+        helmConnectAI,
+        helmDisconnectAI,
+        helmGetAIStatus,
+        installExtension,
+        preferences,
+        setHelmPref,
+        WebstoreInstallErrorCode,
+        type AIApp,
+        type AIClient,
+        type AIFailure,
+        type AIStatus,
+    } from "../lib/browser";
+    import { AI_PACKS, type AIPack } from "../lib/ai-packs";
     import { pointOf, react } from "../lib/stage";
+    import { focusStep } from "../lib/focus";
+    import { progress, saved } from "../lib/progress";
+    import { tick } from "svelte";
     import PageHeader from "../components/PageHeader.svelte";
-    import HelmAppIcon from "../components/helm/HelmAppIcon.svelte";
+    import ServicesNeeded from "../components/ServicesNeeded.svelte";
 
     import claudeLogo from "../assets/ai/claude.webp";
     import codexLogo from "../assets/ai/codex.webp";
-    import t3codeLogo from "../assets/ai/t3code.webp";
 
-    // Product names and logos belong to their makers and aren't translated.
-    const CLIENTS: { id: Exclude<AIClient, "none">; name: string; desc: string; logo: string }[] = [
-        { id: "claude", name: "Claude", desc: s.ai.claudeDesc, logo: claudeLogo },
-        { id: "codex", name: "Codex", desc: s.ai.codexDesc, logo: codexLogo },
-        { id: "t3code", name: "T3 Code", desc: s.ai.t3codeDesc, logo: t3codeLogo },
-    ];
-    const HITCH = "Hitch";
+    // Your AI (track 9, O6). Helm supplies its MCP server and extension
+    // packs, nothing else. Nothing is written until a button is pressed: no
+    // silent writes, no prechecks, no terminal, and no app launched.
 
     const visible = $derived($currentPage === "ConnectAI");
-    const chosen = $derived($helmPrefs["helm.ai.client"]);
-    const client = $derived(CLIENTS.find(c => c.id === chosen));
-    const ready = $derived(client
-        ? substituteLocalizedString(s.ai.ready, { client: client.name })
-        : "");
+    const api = hasSetupApi();
 
-    const pick = (id: AIClient, e: Event) => {
-        setHelmPref("helm.ai.client", id);
-        react(id === "none" ? "ai-none" : "ai-pick", pointOf(e));
+    // Product names and logos belong to their makers and aren't translated.
+    const LOGO: Record<string, string | undefined> = {
+        "claude-code": claudeLogo,
+        "claude-desktop": claudeLogo,
+        codex: codexLogo,
+    };
+    // Hitch reads helm.ai.client: the first selected app that maps wins.
+    const CLIENT: Record<string, AIClient | undefined> = {
+        "claude-code": "claude",
+        "claude-desktop": "claude",
+        codex: "codex",
     };
 
-    // Arrow keys move through the options, like any radio group.
-    const onKeys = (e: KeyboardEvent) => {
-        const order: AIClient[] = [...CLIENTS.map(c => c.id), "none"];
-        const dir = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1
-            : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-        if (!dir) return;
-        e.preventDefault();
-        const i = Math.max(0, order.indexOf(chosen));
-        const next = order[(i + dir + order.length) % order.length];
-        pick(next, e);
-        document.querySelector<HTMLElement>(`[data-client="${next}"]`)?.focus();
+    // Dev builds can preview packs with ?packs (see chrome-send-polyfill.ts).
+    const packs: AIPack[] = (import.meta.env.DEV
+        && (globalThis as { __devPacks?: AIPack[] }).__devPacks) || AI_PACKS;
+
+    // ---- status: read only once the step is shown -----------------------
+
+    let status = $state<AIStatus | null>(null);
+    let loading = $state(false);
+    let asked = false;
+
+    $effect(() => {
+        if (!visible || asked || !api) return;
+        asked = true;
+        loading = true;
+        helmGetAIStatus()
+            .then(st => {
+                status = st;
+                if (st.hitch.installed) summary.update(x => ({ ...x, hitch: true }));
+                // P1: what setup connected before a restart keeps its receipt
+                // and Undo, for apps the browser still reports connected.
+                connected = saved.aiConnected.filter(id =>
+                    st.apps.some(a => a.id === id && a.connected));
+                // Focus starts on the first app to pick (P6), unless the
+                // user has already moved on from the title.
+                tick().then(() => {
+                    const title = document.querySelector("#connect-ai-page h2");
+                    if (visible && document.activeElement === title) {
+                        document.querySelector<HTMLElement>("#connect-ai-page [data-autofocus]")?.focus();
+                    }
+                });
+            })
+            .catch(err => console.warn("helm: no AI status", err))
+            .finally(() => (loading = false));
+    });
+
+    const hitch = $derived(status?.hitch.installed ? status.hitch : null);
+    const apps = $derived(status?.apps ?? []);
+    const nameOf = (id: string) => apps.find(a => a.id === id)?.name ?? id;
+
+    // ---- connecting ------------------------------------------------------
+
+    // In the order the user ticked them. Nothing starts selected.
+    let selected = $state<string[]>([]);
+    let connecting = $state(false);
+    let undoing = $state(false);
+    let connected = $state<string[]>([]);
+    let failed = $state<AIFailure[]>([]);
+    let undoFailed = $state<AIFailure[]>([]);
+    let declined = $state(false);
+
+    const selectable = (a: AIApp) => a.installed && !a.connected && !connected.includes(a.id);
+    const toggle = (a: AIApp, e: Event) => {
+        if (!selectable(a)) return;
+        selected = selected.includes(a.id)
+            ? selected.filter(id => id !== a.id)
+            : [...selected, a.id];
+        if (selected.includes(a.id)) react("ai-pick", pointOf(e));
+    };
+
+    const connectLabel = $derived(selected.length
+        ? substituteLocalizedString(s.ai.connect, { apps: count.list(selected.map(nameOf)) })
+        : s.ai.connectNone);
+
+    const connect = async () => {
+        if (!selected.length || connecting) return;
+        connecting = true;
+        failed = [];
+        undoFailed = [];
+        const ids = [...selected];
+        try {
+            const result = await helmConnectAI(ids);
+            connected = [...connected, ...result.connected];
+            progress.update(p => ({ ...p, aiConnected: connected }));
+            failed = result.failed;
+            selected = selected.filter(id => !result.connected.includes(id));
+            const client = ids.filter(id => result.connected.includes(id))
+                .map(id => CLIENT[id]).find(Boolean);
+            if (client) setHelmPref("helm.ai.client", client);
+            summary.update(x => ({ ...x, connected: connected.map(nameOf) }));
+            react(result.connected.length ? "ai-pick" : "import-failed");
+        } catch (err) {
+            failed = ids.map(id => ({ id, error: String(err) }));
+        } finally {
+            connecting = false;
+        }
+    };
+
+    const undo = async () => {
+        if (!connected.length || undoing) return;
+        undoing = true;
+        undoFailed = [];
+        try {
+            const result = await helmDisconnectAI(connected);
+            connected = connected.filter(id => !result.disconnected.includes(id));
+            progress.update(p => ({ ...p, aiConnected: connected }));
+            undoFailed = result.failed;
+            if (!connected.length) setHelmPref("helm.ai.client", "none");
+            summary.update(x => ({ ...x, connected: connected.map(nameOf) }));
+        } catch (err) {
+            undoFailed = connected.map(id => ({ id, error: String(err) }));
+        } finally {
+            undoing = false;
+        }
+    };
+
+    const receipt = $derived(connected.length
+        ? substituteLocalizedString(s.ai.receipt, { apps: count.list(connected.map(nameOf)) })
+        : "");
+
+    // "No AI for now": as prominent as connecting, and it moves on.
+    const noAI = (e: Event) => {
+        declined = true;
+        setHelmPref("helm.ai.client", "none");
+        react("ai-none", pointOf(e));
+        nextPage();
+        focusStep();
+    };
+
+    const mcpReason = $derived(
+        status?.mcp.reason === "no-node" ? s.ai.unavailableNode
+        : status?.mcp.reason === "no-server" ? s.ai.unavailableServer
+        : s.ai.unavailable
+    );
+
+    // ---- extension packs -------------------------------------------------
+
+    const packsOn = $derived(
+        $preferences["services.enabled"] !== false && $preferences["services.ext_proxy"] !== false
+    );
+    let chosenPacks = $state<string[]>([]);
+    type InstallState = "waiting" | "installing" | "installed" | "cancelled" | "failed";
+    let installs = $state<Record<string, InstallState>>({});
+    let installing = $state(false);
+
+    const packExtensions = $derived.by(() => {
+        const seen = new Map<string, string>();
+        for (const pack of packs) {
+            if (!chosenPacks.includes(pack.id)) continue;
+            for (const ext of pack.extensions) seen.set(ext.id, ext.name);
+        }
+        return [...seen].map(([id, name]) => ({ id, name }));
+    });
+
+    // "Install ChatGPT": the packs by name, never a count.
+    const installLabel = $derived(substituteLocalizedString(s.ai.packsInstall, {
+        packs: count.list(packs.filter(p => chosenPacks.includes(p.id)).map(p => p.name)),
+    }));
+
+    const togglePack = (id: string) => {
+        chosenPacks = chosenPacks.includes(id)
+            ? chosenPacks.filter(p => p !== id)
+            : [...chosenPacks, id];
+    };
+
+    // One at a time, so Chromium can ask about each one.
+    const installPacks = async () => {
+        if (installing || !packExtensions.length) return;
+        installing = true;
+        const list = packExtensions;
+        installs = Object.fromEntries(list.map(e => [e.id, "waiting" as InstallState]));
+        for (const ext of list) {
+            if ($extensionStatus[ext.id]) {
+                installs[ext.id] = "installed";
+                continue;
+            }
+            installs[ext.id] = "installing";
+            try {
+                const res = await installExtension(ext.id);
+                installs[ext.id] = res.success ? "installed"
+                    : res.code === WebstoreInstallErrorCode.UserCancelled ? "cancelled" : "failed";
+            } catch {
+                installs[ext.id] = "failed";
+            }
+        }
+        installing = false;
+    };
+
+    const INSTALL_LABEL: Record<InstallState, string> = {
+        waiting: s.ai.extWaiting,
+        installing: s.ai.extInstalling,
+        installed: s.ai.extInstalled,
+        cancelled: s.ai.extCancelled,
+        failed: s.ai.extFailed,
     };
 </script>
 
-<div id="connect-ai-page" class="onboarding-page" class:visible data-page="ConnectAI">
-    <div class="scrollable-page wide" data-scrim>
-        <PageHeader
-            eyebrow={s.ai.eyebrow}
-            title={s.ai.title}
-            subtitle={s.ai.subtitle}
-        />
+{#snippet noAIButton()}
+    <button class="choice" onclick={noAI}>{s.ai.noneTitle}</button>
+{/snippet}
 
-        <!-- svelte-ignore a11y_interactive_supports_focus -->
-        <div
-            class="picker"
-            class:has-choice={!!client}
-            role="radiogroup"
-            aria-label={s.ai.title}
-            onkeydown={onKeys}
-        >
-            <div class="clients">
-                {#each CLIENTS as c, i (c.id)}
-                    <button
-                        class="client"
-                        class:chosen={chosen === c.id}
-                        role="radio"
-                        aria-checked={chosen === c.id}
-                        tabindex={chosen === c.id || (!client && i === 0) ? 0 : -1}
-                        data-client={c.id}
-                        style:--i={i}
-                        onclick={(e) => pick(c.id, e)}
-                    >
-                        <span class="logo">
-                            <img src={c.logo} alt="" width="72" height="72" draggable="false" />
-                        </span>
-                        <span class="name">{c.name}</span>
-                        <span class="desc">{c.desc}</span>
-                        <span class="check" aria-hidden="true">
-                            <svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg>
-                        </span>
-                    </button>
-                {/each}
-            </div>
+<div id="connect-ai-page" class="onboarding-page" class:visible inert={!visible} data-page="ConnectAI">
+    <div class="column" data-scrim>
+        <div class="scrollable-page" use:scrollFades>
+            <PageHeader title={s.ai.title} subtitle={s.ai.subtitle} />
 
-            {#if client}
-                {#key client.id}
-                    <div class="link" aria-live="polite">
-                        <div class="rope" aria-hidden="true">
-                            <img class="node-logo" src={client.logo} alt="" width="40" height="40" />
-                            <svg class="line" viewBox="0 0 100 10" preserveAspectRatio="none">
-                                <path class="cord" pathLength="100" d="M0 5 C20 0 30 10 50 5 S80 0 100 5" />
-                                <path class="signal" pathLength="100" d="M0 5 C20 0 30 10 50 5 S80 0 100 5" />
-                            </svg>
-                            <span class="knot mono">{HITCH}</span>
-                            <svg class="line" viewBox="0 0 100 10" preserveAspectRatio="none">
-                                <path class="cord" pathLength="100" d="M0 5 C20 10 30 0 50 5 S80 10 100 5" />
-                                <path class="signal late" pathLength="100" d="M0 5 C20 10 30 0 50 5 S80 10 100 5" />
-                            </svg>
-                            <span class="node-helm"><HelmAppIcon /></span>
+            <div class="page-content">
+                {#if !api}
+                    <p class="plain">{s.ai.noApi}</p>
+                    <div class="choices">{@render noAIButton()}</div>
+                {:else if loading || !status}
+                    <p class="plain loading" role="status"><Spinner size={16} /> {s.ai.looking}</p>
+                {:else if hitch}
+                    <div class="hitch" role="status">
+                        <span class="dot" class:running={hitch.running} aria-hidden="true"></span>
+                        <div>
+                            <h3>{hitch.running ? s.ai.hitchRunning : s.ai.hitchInstalled}</h3>
+                            <p>{s.ai.hitchBody}</p>
                         </div>
-                        <p class="ready">
-                            {ready}
-                            <span class="soon mono">{s.ai.soonTag}</span>
-                        </p>
                     </div>
-                {/key}
-            {/if}
+                {:else if !status.mcp.available}
+                    <p class="plain">{mcpReason}</p>
+                    <div class="choices">{@render noAIButton()}</div>
+                {:else}
+                    <p class="section-title">{s.ai.appsTitle}</p>
+                    <div class="apps" role="group" aria-label={s.ai.appsTitle}>
+                        {#each apps as app (app.id)}
+                            {@const isConnected = app.connected || connected.includes(app.id)}
+                            {@const first = app.id === apps.find(selectable)?.id}
+                            {@const logo = LOGO[app.id]}
+                            <label
+                                class="app"
+                                class:chosen={selected.includes(app.id)}
+                                class:off={!app.installed}
+                                class:done={isConnected}
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={selected.includes(app.id) || isConnected}
+                                    disabled={!selectable(app)}
+                                    data-autofocus={first || undefined}
+                                    onchange={(e) => toggle(app, e)}
+                                />
+                                <span class="logo" aria-hidden="true">
+                                    {#if logo}<img src={logo} alt="" />{:else}<b>{app.name.charAt(0)}</b>{/if}
+                                </span>
+                                <span class="name">{app.name}</span>
+                                <span class="state">
+                                    {#if !app.installed}
+                                        {s.ai.notInstalled}
+                                    {:else if isConnected}
+                                        {s.ai.connected}
+                                    {:else}
+                                        <span class="tick" aria-hidden="true">
+                                            <svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg>
+                                        </span>
+                                    {/if}
+                                </span>
+                            </label>
+                        {/each}
+                    </div>
 
-            <button
-                class="none"
-                class:chosen={chosen === "none"}
-                role="radio"
-                aria-checked={chosen === "none"}
-                tabindex={chosen === "none" ? 0 : -1}
-                data-client="none"
-                onclick={(e) => pick("none", e)}
-            >
-                <span class="none-title">{s.ai.noneTitle}</span>
-                <span class="none-desc">{s.ai.noneDesc}</span>
-            </button>
+                    <p class="what">{s.ai.what}</p>
+
+                    <div class="choices">
+                        <button
+                            class="choice"
+                            disabled={!selected.length || connecting}
+                            onclick={connect}
+                        >
+                            {#if connecting}<Spinner size={16} />{/if}
+                            {connectLabel}
+                        </button>
+                        {#if !connected.length}
+                            {@render noAIButton()}
+                        {/if}
+                    </div>
+
+                    {#if connected.length}
+                        <p class="receipt" role="status">
+                            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>
+                            <span>{receipt}</span>
+                            <span aria-hidden="true">·</span>
+                            <button class="undo" onclick={undo} disabled={undoing}>{s.ai.undo}</button>
+                        </p>
+                    {/if}
+                    {#each failed as f (f.id)}
+                        <p class="failure" role="alert">
+                            {substituteLocalizedString(s.ai.failed, { app: nameOf(f.id) })}
+                            {#if f.error}<span class="detail">{f.error}</span>{/if}
+                        </p>
+                    {/each}
+                    {#each undoFailed as f (f.id)}
+                        <p class="failure" role="alert">
+                            {substituteLocalizedString(s.ai.undoFailed, { app: nameOf(f.id) })}
+                            {#if f.error}<span class="detail">{f.error}</span>{/if}
+                        </p>
+                    {/each}
+                {/if}
+
+                {#if declined}
+                    <p class="plain">{s.ai.noneDesc}</p>
+                {/if}
+
+                {#if packs.length}
+                    <section class="packs" aria-labelledby="packs-title">
+                        <h3 id="packs-title" class="section-title">{s.ai.packsTitle}</h3>
+                        {#if !packsOn}
+                            <ServicesNeeded message={s.services.neededPacks} also="services.ext_proxy" />
+                        {/if}
+                        {#each packs as pack (pack.id)}
+                            <label class="pack" class:chosen={chosenPacks.includes(pack.id)} class:off={!packsOn}>
+                                <input
+                                    type="checkbox"
+                                    checked={chosenPacks.includes(pack.id)}
+                                    disabled={!packsOn || installing}
+                                    onchange={() => togglePack(pack.id)}
+                                />
+                                <span class="box" aria-hidden="true">
+                                    <svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg>
+                                </span>
+                                <span class="pack-text">
+                                    <span class="name">{pack.name}</span>
+                                    <span class="desc">{pack.desc}</span>
+                                    {#if pack.extensions.length > 1 || pack.extensions[0]?.name !== pack.name}
+                                        <span class="exts">{count.list(pack.extensions.map(x => x.name))}</span>
+                                    {/if}
+                                </span>
+                            </label>
+                        {/each}
+                        <!-- Only once a pack is ticked: no "Install 0 extensions". -->
+                        {#if packExtensions.length || installing}
+                            <button
+                                class="choice install"
+                                disabled={!packsOn || installing}
+                                onclick={installPacks}
+                            >
+                                {#if installing}<Spinner size={16} />{/if}
+                                {installLabel}
+                            </button>
+                            <p class="what">{s.ai.packsConsent}</p>
+                        {/if}
+                        {#if Object.keys(installs).length}
+                            <ul class="installs" aria-live="polite">
+                                {#each Object.entries(installs) as [id, st] (id)}
+                                    <li class={st}>
+                                        <span>{packExtensions.find(x => x.id === id)?.name ?? id}</span>
+                                        <span class="st">{INSTALL_LABEL[st]}</span>
+                                    </li>
+                                {/each}
+                            </ul>
+                        {/if}
+                    </section>
+                {/if}
+            </div>
         </div>
-
-        <p class="safety">{s.ai.safety}</p>
     </div>
 </div>
 
 <style>
-    .wide {
-        max-width: 720px;
-    }
-
-    .picker {
-        width: 100%;
-        margin-top: 30px;
-    }
-
-    .clients {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+    .page-content {
         gap: 12px;
+        align-items: stretch;
+        text-align: left;
     }
 
-    .client {
+    .plain {
+        font-size: 14.5px;
+        color: var(--secondary);
+        text-align: center;
+
+        &.loading {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+    }
+
+    .hitch {
+        display: flex;
+        align-items: flex-start;
+        gap: 14px;
+        padding: 16px 18px;
+        border-radius: 18px;
+        background: rgb(247 245 240 / 0.05);
+        box-shadow: inset 0 0 0 1px rgb(247 245 240 / 0.16);
+
+        & h3 {
+            font-size: 17px;
+            font-weight: 600;
+        }
+
+        & p {
+            margin-top: 4px;
+            font-size: 14px;
+            color: var(--secondary);
+        }
+    }
+
+    .dot {
+        flex: none;
+        width: 10px;
+        height: 10px;
+        margin-top: 7px;
+        border-radius: 50%;
+        background: rgb(247 245 240 / 0.6);
+
+        &.running {
+            background: rgb(120 220 160);
+            box-shadow: 0 0 0 4px rgb(120 220 160 / 0.18);
+        }
+    }
+
+    .apps {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+
+    input[type="checkbox"] {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    .app {
         position: relative;
         display: flex;
-        flex-direction: column;
         align-items: center;
-        gap: 4px;
-        padding: 22px 14px 18px;
-        border-radius: 22px;
-        text-align: center;
+        gap: 12px;
+        padding: 12px 14px;
+        border-radius: 16px;
+        cursor: pointer;
         background: var(--card-bg);
         box-shadow: inset 0 0 0 1px var(--card-line);
-        transition:
-            background-color 0.3s var(--ease-out),
-            box-shadow 0.3s var(--ease-out),
-            opacity 0.3s,
-            transform 0.45s var(--ease-spring);
-        animation: card-in 0.7s var(--ease-out) both;
-        animation-delay: calc(0.3s + var(--i) * 0.07s);
+        transition: background-color 0.25s, box-shadow 0.25s;
 
-        &:active {
-            transform: scale(0.97);
+        &.chosen {
+            background: rgb(247 245 240 / 0.09);
+            box-shadow: inset 0 0 0 1.5px var(--paper);
+        }
+
+        &.off, &.done {
+            cursor: default;
+        }
+
+        &.off .logo, &.off .name {
+            opacity: 0.6;
+        }
+
+        &:has(input:focus-visible) {
+            outline: 2px solid var(--paper);
+            outline-offset: 3px;
+            box-shadow: 0 0 0 7px rgb(31 75 255 / 0.55);
         }
     }
 
     @media (hover: hover) {
-        .client:hover {
+        .app:not(.chosen):not(.off):not(.done):hover {
             background: var(--card-bg-hover);
-            box-shadow: inset 0 0 0 1px var(--card-line-hover);
-
-            & .logo {
-                transform: translateY(-3px) rotate(-3deg);
-            }
         }
     }
 
     .logo {
-        display: block;
-        width: 72px;
-        height: 72px;
-        margin-bottom: 10px;
-        transition: transform 0.5s var(--ease-spring);
-        filter: drop-shadow(0 10px 18px rgb(0 0 0 / 0.45));
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 34px;
+        height: 34px;
 
         & img {
-            display: block;
             width: 100%;
             height: 100%;
+        }
+
+        & b {
+            display: grid;
+            place-items: center;
+            width: 100%;
+            height: 100%;
+            border-radius: 9px;
+            font-size: 16px;
+            font-weight: 650;
+            color: var(--ink);
+            background: var(--paper);
         }
     }
 
     .name {
-        font-size: 18px;
-        font-weight: 620;
-        letter-spacing: -0.02em;
+        flex: 1;
+        font-size: 15.5px;
+        font-weight: 580;
         color: var(--paper);
     }
 
-    .desc {
-        font-size: 13px;
-        line-height: 1.35;
+    .state {
+        flex: none;
+        font-size: 12.5px;
         color: var(--secondary);
     }
 
-    .check {
-        position: absolute;
-        top: 12px;
-        right: 12px;
+    .tick {
         display: grid;
         place-items: center;
         width: 24px;
         height: 24px;
         border-radius: 50%;
-        background: var(--paper);
-        opacity: 0;
-        scale: 0.4;
-        transition: opacity 0.2s, scale 0.4s var(--ease-spring);
+        box-shadow: inset 0 0 0 1.5px rgb(247 245 240 / 0.45);
 
         & svg {
             width: 14px;
             height: 14px;
             fill: none;
             stroke: var(--ink);
-            stroke-width: 2.2;
+            stroke-width: 2.4;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            opacity: 0;
+        }
+    }
+
+    .chosen .tick {
+        background: var(--paper);
+        box-shadow: none;
+
+        & svg {
+            opacity: 1;
+        }
+    }
+
+    .what {
+        font-size: 13px;
+        color: var(--secondary);
+        text-align: center;
+        text-wrap: pretty;
+    }
+
+    /* Connect and "No AI for now": the same size and weight (O6). */
+    .choices {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+        gap: 10px;
+    }
+
+    .choice {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 48px;
+        padding: 0 18px;
+        border-radius: 14px;
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--paper);
+        background: rgb(247 245 240 / 0.08);
+        box-shadow: inset 0 0 0 1.5px rgb(247 245 240 / 0.5);
+        transition: background-color 0.2s, opacity 0.2s;
+
+        &:hover:not(:disabled) {
+            background: rgb(247 245 240 / 0.14);
+        }
+
+        &:disabled {
+            opacity: 0.6;
+        }
+    }
+
+    .receipt {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        font-size: 14.5px;
+        color: var(--paper);
+
+        & svg {
+            width: 18px;
+            height: 18px;
+            fill: none;
+            stroke: rgb(120 220 160);
+            stroke-width: 2.4;
             stroke-linecap: round;
             stroke-linejoin: round;
         }
     }
 
-    .client.chosen {
-        background: rgb(247 245 240 / 0.1);
-        box-shadow: inset 0 0 0 1.5px var(--paper), 0 24px 50px -28px rgb(247 245 240 / 0.5);
-        transform: translateY(-4px);
-
-        & .logo {
-            transform: scale(1.08);
-        }
-
-        & .check {
-            opacity: 1;
-            scale: 1;
-        }
-    }
-
-    /* Once something is picked, the others step back. */
-    .has-choice .client:not(.chosen) {
-        opacity: 0.55;
-    }
-
-    .has-choice .client:not(.chosen):hover {
-        opacity: 0.9;
-    }
-
-    .link {
-        margin-top: 14px;
-        padding: 16px 20px 14px;
-        border-radius: 20px;
-        background: rgb(10 10 12 / 0.55);
-        box-shadow: inset 0 0 0 1px var(--card-line);
-        animation: link-in 0.55s var(--ease-out) both;
-    }
-
-    .rope {
-        display: flex;
-        align-items: center;
-    }
-
-    .node-logo {
-        flex: none;
-        width: 40px;
-        height: 40px;
-        animation: pop 0.5s var(--ease-spring) both;
-    }
-
-    .knot {
-        flex: none;
-        display: inline-grid;
-        place-items: center;
-        height: 30px;
-        padding: 0 12px;
-        border-radius: 999px;
-        font-size: 12.5px;
-        color: var(--paper);
-        box-shadow: inset 0 0 0 1.5px var(--flare);
-        animation: pop 0.5s var(--ease-spring) 0.3s both;
-    }
-
-    .node-helm {
-        flex: none;
-        width: 40px;
-        height: 40px;
-        animation: pop 0.5s var(--ease-spring) 0.6s both;
-
-        & :global(.helm-app-icon) {
-            width: 100%;
-            height: 100%;
-        }
-    }
-
-    .line {
-        flex: 1;
-        height: 14px;
-        margin: 0 6px;
-        overflow: visible;
-
-        & path {
-            fill: none;
-        }
-
-        & .cord {
-            stroke: rgb(247 245 240 / 0.55);
-            stroke-width: 1.4px;
-            stroke-dasharray: 100;
-            stroke-dashoffset: 100;
-            animation: draw 0.5s var(--ease-out) 0.15s forwards;
-        }
-
-        & .signal {
-            stroke: var(--ember);
-            stroke-width: 2.2px;
-            stroke-linecap: round;
-            stroke-dasharray: 8 100;
-            stroke-dashoffset: 8;
-            filter: drop-shadow(0 0 4px var(--ember));
-            animation: signal 1.8s cubic-bezier(0.55, 0, 0.45, 1) 0.9s infinite;
-        }
-
-        & .signal.late {
-            animation-delay: 1.5s;
-        }
-    }
-
-    .line:nth-of-type(2) .cord {
-        animation-delay: 0.45s;
-    }
-
-    .ready {
-        margin-top: 12px;
+    .undo {
+        padding: 2px 6px;
+        border-radius: 6px;
         font-size: 14.5px;
-        line-height: 1.45;
+        font-weight: 600;
         color: var(--paper);
-        text-align: left;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        background: none;
     }
 
-    .soon {
-        display: inline-block;
-        margin-left: 6px;
-        font-size: 10.5px;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-        padding: 2px 8px;
-        border-radius: 999px;
-        color: var(--flare);
-        box-shadow: inset 0 0 0 1px rgb(255 122 26 / 0.5);
-        vertical-align: 1px;
+    .failure {
+        font-size: 13.5px;
+        color: var(--paper);
+        text-align: center;
+
+        & .detail {
+            display: block;
+            color: var(--secondary);
+        }
     }
 
-    .none {
+    .packs {
         display: flex;
-        width: 100%;
-        align-items: baseline;
-        justify-content: space-between;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 14px;
+    }
+
+    .pack {
+        position: relative;
+        display: flex;
+        align-items: flex-start;
         gap: 12px;
-        margin-top: 12px;
-        padding: 12px 18px;
+        padding: 12px 14px;
         border-radius: 16px;
-        text-align: left;
-        background: transparent;
-        box-shadow: inset 0 0 0 1px rgb(247 245 240 / 0.1);
-        transition: background-color 0.3s, box-shadow 0.3s;
+        cursor: pointer;
+        background: var(--card-bg);
+        box-shadow: inset 0 0 0 1px var(--card-line);
 
         &.chosen {
-            background: rgb(247 245 240 / 0.06);
-            box-shadow: inset 0 0 0 1px rgb(247 245 240 / 0.45);
+            box-shadow: inset 0 0 0 1.5px var(--paper);
+        }
+
+        &.off {
+            cursor: default;
+            opacity: 0.6;
+        }
+
+        &:has(input:focus-visible) {
+            outline: 2px solid var(--paper);
+            outline-offset: 3px;
         }
     }
 
-    @media (hover: hover) {
-        .none:hover {
-            background: rgb(247 245 240 / 0.05);
-        }
-    }
+    .box {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 18px;
+        height: 18px;
+        margin-top: 2px;
+        border-radius: 5px;
+        box-shadow: inset 0 0 0 1.5px rgb(247 245 240 / 0.5);
 
-    .none-title {
-        font-size: 15px;
-        font-weight: 560;
-        color: var(--paper);
-    }
-
-    .none-desc {
-        font-size: 13.5px;
-        color: var(--secondary);
-    }
-
-    .safety {
-        margin-top: 14px;
-        font-size: 13px;
-        color: var(--tertiary);
-    }
-
-    @keyframes card-in {
-        from {
+        & svg {
+            width: 13px;
+            height: 13px;
+            fill: none;
+            stroke: var(--ink);
+            stroke-width: 2.4;
+            stroke-linecap: round;
+            stroke-linejoin: round;
             opacity: 0;
-            transform: perspective(700px) rotateX(-30deg) translateY(20px);
         }
     }
 
-    @keyframes link-in {
-        from {
-            opacity: 0;
-            translate: 0 -8px;
-            clip-path: inset(0 0 100% 0 round 20px);
-        }
-        to {
-            clip-path: inset(0 0 0 0 round 20px);
+    .pack.chosen .box {
+        background: var(--paper);
+        box-shadow: none;
+
+        & svg {
+            opacity: 1;
         }
     }
 
-    @keyframes pop {
-        from {
-            opacity: 0;
-            scale: 0.6;
+    .pack-text {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+
+        & .desc, & .exts {
+            font-size: 13px;
+            color: var(--secondary);
         }
     }
 
-    @keyframes draw {
-        to { stroke-dashoffset: 0; }
+    .installs {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+
+        & li {
+            display: flex;
+            justify-content: space-between;
+            font-size: 13.5px;
+            color: var(--paper);
+        }
+
+        & .st {
+            color: var(--secondary);
+        }
     }
 
-    @keyframes signal {
-        from { stroke-dashoffset: 8; }
-        to { stroke-dashoffset: -100; }
-    }
-
-    @media (max-width: 640px) {
-        .clients {
+    @media (max-width: 560px) {
+        .apps {
             grid-template-columns: 1fr;
         }
 
-        .client {
-            flex-direction: row;
-            text-align: left;
-            gap: 14px;
-            padding: 14px;
-        }
-
-        .logo {
-            width: 52px;
-            height: 52px;
-            margin: 0;
-        }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        .client, .link, .node-logo, .knot, .node-helm {
-            animation: none;
-        }
-
-        .line .cord {
-            animation: none;
-            stroke-dashoffset: 0;
-        }
-
-        .line .signal {
-            animation: none;
-            opacity: 0;
+        .choices {
+            grid-auto-flow: row;
         }
     }
 </style>

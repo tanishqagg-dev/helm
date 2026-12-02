@@ -26,6 +26,8 @@
     --paper-press: #e6e2d8;
     --ember: #ff2d3a;
     --signal: #1f4bff;
+    /* Switches and other "on" states: macOS's dark-mode system blue. */
+    --accent: #0a84ff;
     --violet: #7b3bff;
     --flare: #ff7a1a;
     --midnight: #0b0f2a;
@@ -33,10 +35,11 @@
     --font: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
     --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-    /* prism variables */
+    /* prism variables. Secondary and tertiary text hold 4.5:1 on the text
+     * column's surface (track 9, F7); see .column below. */
     --primary: var(--paper);
-    --secondary: rgb(247 245 240 / 0.7);
-    --tertiary: rgb(247 245 240 / 0.46);
+    --secondary: rgb(247 245 240 / 0.78);
+    --tertiary: rgb(247 245 240 / 0.66);
     --white: var(--paper);
     --helium-blue: var(--paper);
     --helium-blue-hover: #ffffff;
@@ -57,22 +60,24 @@
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
     --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
-    /* Distance of the waterline from the bottom of the window. */
-    --waterline: 108px;
-    /* Distance of the fixed navigation buttons from the bottom of the page. */
-    --navigation-bottom-space: 30px;
-    /* The boat's lane: steps never draw into the band above the waterline. */
-    --boat-lane: 84px;
+    /* Track 9, F1 and F6 (the owner's call): setup is centred. A quiet step
+     * indicator sits centred above the text column, Back and Next sit
+     * centred below it, and the column scrolls between them, never under
+     * either. */
+    --header-h: 52px;
+    --nav-bottom: 20px;
+    --nav-height: 48px;
+    --footer-h: calc(var(--nav-bottom) + var(--nav-height) + 14px);
     /* Kept for Helium components that still reference it. */
     --navigation-clearance: 40px;
 
-    --page-scroll-gradient-mask: linear-gradient(
-        to bottom,
-        transparent 0,
-        #000 26px,
-        #000 calc(100% - 48px),
-        transparent 100%
-    );
+    /* The text column's surface (F7): dark enough that every text colour,
+     * focus ring and switch holds 4.5:1 even over pure white liquid with no
+     * scrim (tertiary 5.4:1, secondary 6.9:1, paper 10:1). Measured over
+     * the real liquid: secondary about 9.7:1, tertiary about 7.3:1. */
+    --surface: rgb(11 11 15 / 0.8);
+    --surface-line: rgb(247 245 240 / 0.09);
+
 
     font-family: var(--font);
     font-weight: 420;
@@ -225,29 +230,52 @@ input:focus-visible + .checkbox-control {
     box-shadow: 0 0 0 7px rgb(31 75 255 / 0.55);
 }
 
+/* Headings take focus only so VoiceOver starts reading there (each step
+ * moves focus to its title or first choice): no ring on them. */
+h1[tabindex="-1"]:focus-visible,
+h2[tabindex="-1"]:focus-visible {
+    outline: none;
+    box-shadow: none;
+}
+
 .button.card.selected:focus-visible {
     box-shadow: 0 0 0 7px rgb(31 75 255 / 0.55);
 }
 
-/* Toggles and checkboxes in Helm colours. */
+/* Switches follow the Mac (track 9 review, fix 2): on is the accent track
+ * with a white knob on the right; off is a grey track with the knob on the
+ * left. The accent is macOS's dark-mode blue, 4:1 against the surface. */
 .toggle-button.card {
     align-items: center;
 }
 
 .toggle-button .toggle {
-    background-color: rgb(247 245 240 / 0.18) !important;
-}
-
-.toggle-button .toggle.enabled {
-    background-color: var(--paper) !important;
+    background-color: rgb(247 245 240 / 0.24) !important;
+    box-shadow: inset 0 0 0 1px rgb(247 245 240 / 0.12);
 
     & .runner {
-        background-color: var(--ink) !important;
+        background-color: var(--paper) !important;
+        box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
     }
 }
 
-.toggle-button .runner {
-    background-color: var(--paper) !important;
+.toggle-button .toggle.enabled {
+    background-color: var(--accent) !important;
+    box-shadow: none;
+
+    & .runner {
+        background-color: #fff !important;
+    }
+}
+
+/* Until the browser says what the pref is, show no state at all. */
+.toggle-button.pending .toggle {
+    visibility: hidden;
+}
+
+.toggle-button.pending .toggle,
+.toggle-button.pending .runner {
+    transition: none !important;
 }
 
 label.checkbox .checkbox-control {
@@ -265,27 +293,6 @@ label.checkbox input:checked + .checkbox-control {
     letter-spacing: 0;
 }
 
-.eyebrow {
-    font-family: var(--mono);
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--paper);
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-
-    &::before {
-        content: "";
-        width: 7px;
-        height: 7px;
-        border-radius: 2px;
-        background: var(--ember);
-        box-shadow: 0 0 12px var(--ember);
-    }
-}
-
 /* ---- pages ------------------------------------------------------------ */
 
 .onboarding-page {
@@ -295,12 +302,21 @@ label.checkbox input:checked + .checkbox-control {
     align-items: center;
     text-align: center;
     width: 100%;
-    height: calc(100% - var(--waterline) - var(--boat-lane));
-    top: 0;
+    height: calc(100% - var(--header-h) - var(--footer-h));
+    padding: 4px 16px;
+    box-sizing: border-box;
+    top: var(--header-h);
     left: 0;
     position: absolute;
     visibility: hidden;
     pointer-events: none;
+}
+
+/* Welcome and Cast off have no step indicator or footer. */
+.onboarding-page.full {
+    top: 0;
+    height: 100%;
+    padding-block: 24px;
 }
 
 .onboarding-page.visible {
@@ -362,12 +378,12 @@ main[data-wiping] .onboarding-page:not(.visible) {
     }
 }
 
-/* Reduced motion: a plain crossfade. */
-main.calm .onboarding-page.visible {
+/* Reduced motion: a plain crossfade, once a step has changed. */
+main.calm.moved .onboarding-page.visible {
     animation: calm-in 0.45s ease both;
 }
 
-main.calm .onboarding-page:not(.visible) {
+main.calm.moved .onboarding-page:not(.visible) {
     visibility: visible;
     animation: calm-out 0.3s ease forwards;
 }
@@ -380,17 +396,63 @@ main.calm .onboarding-page:not(.visible) {
     to { opacity: 0; visibility: hidden; }
 }
 
-.scrollable-page {
+/* One consistent surface for each step's text column (F7). The list
+ * scrolls inside it, above the footer, and a focused item always scrolls
+ * fully into view with its ring (F1): see scroll-padding here and the
+ * focusin handler in App.svelte. */
+.column {
+    position: relative;
+    display: flex;
+    flex-direction: column;
     width: 100%;
-    max-width: 620px;
+    max-width: 640px;
     max-height: 100%;
+    min-height: 0;
+    box-sizing: border-box;
+    border-radius: 28px;
+    background: var(--surface);
+    box-shadow:
+        inset 0 0 0 1px var(--surface-line),
+        0 30px 80px -40px rgb(0 0 0 / 0.7);
+
+    &.wide {
+        max-width: 980px;
+    }
+}
+
+.scrollable-page {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
     overflow-x: hidden;
     overflow-y: auto;
     /* room for focus rings and the fades */
-    padding: 30px 12px 44px;
+    padding: 30px 28px 34px;
     box-sizing: border-box;
-    mask-image: var(--page-scroll-gradient-mask);
+    scroll-padding-block: 30px 40px;
+    /* 16 px fades, only at an edge with more beyond it (lib/scroll.ts). */
+    --fade-top: 0px;
+    --fade-bottom: 0px;
+    mask-image: linear-gradient(
+        to bottom,
+        transparent 0,
+        #000 var(--fade-top),
+        #000 calc(100% - var(--fade-bottom)),
+        transparent 100%
+    );
     scrollbar-width: none;
+
+    &.fade-top {
+        --fade-top: 16px;
+    }
+
+    &.fade-bottom {
+        --fade-bottom: 16px;
+    }
+
+    &:not(.fade-top):not(.fade-bottom) {
+        mask-image: none;
+    }
 }
 
 .page-content {
@@ -399,6 +461,25 @@ main.calm .onboarding-page:not(.visible) {
     gap: var(--gap-2);
     margin-top: 28px;
     align-items: center;
+}
+
+/* Small headings inside a step (Defaults' sections, Your AI's packs). */
+.section-title {
+    font-size: 13px;
+    font-weight: 560;
+    letter-spacing: 0.02em;
+    color: var(--secondary);
+    text-align: left;
+    align-self: stretch;
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
 @media (max-width: 600px) {
@@ -413,6 +494,10 @@ main.calm .onboarding-page:not(.visible) {
 
     .scrollable-page {
         padding-inline: 16px;
+    }
+
+    .onboarding-page {
+        padding-inline: 8px;
     }
 
     .action-buttons {

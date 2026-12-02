@@ -38,12 +38,9 @@
         box-shadow: inset 0 0 0 1px rgb(247 245 240 / 0.1);
 
         & h4 {
-            font-family: var(--mono);
-            font-size: 11.5px;
-            font-weight: 500;
-            letter-spacing: 0.12em;
-            text-transform: uppercase;
-            color: var(--tertiary);
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--secondary);
         }
     }
 

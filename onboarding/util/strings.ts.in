@@ -4,7 +4,7 @@ import { platform } from './platform';
 type StringKey = never/* $keys */;
 
 type LoadTimeData = {
-    data?: Record<string, string | boolean>;
+    data?: Record<string, string | boolean | number>;
     getString(key: string): string;
     getBoolean(key: string): boolean;
 };
@@ -73,10 +73,17 @@ const getString = (key: StringKey): string => {
     return string;
 };
 
+const devFlags = import.meta.env.DEV ? new URLSearchParams(location.search) : undefined;
 const DEV_BOOLEANS: Record<string, boolean> = import.meta.env.DEV ? {
     ...(platform.is.macos ? { showMacImportPermissionNotice: true } : {}),
     // Add ?immersive to the dev URL to preview the immersive first run.
-    helmImmersiveSetup: new URLSearchParams(location.search).has("immersive"),
+    helmImmersiveSetup: !!devFlags?.has("immersive"),
+    // chrome://newtab can't load in dev, so Cast off shows its plain backdrop.
+    helmNewTabPreview: false,
+} : {};
+const DEV_INTEGERS: Record<string, number> = import.meta.env.DEV ? {
+    // Track 9's messages (CONTRACT.md). Add ?noapi to try every fallback.
+    ...(devFlags?.has("noapi") ? {} : { helmSetupApi: 1 }),
 } : {};
 export const getBoolean = (key: string): boolean => {
     if (import.meta.env.DEV) {
@@ -84,6 +91,16 @@ export const getBoolean = (key: string): boolean => {
     }
 
     return (loadTimeData ?? globalThis.loadTimeData)?.getBoolean(key) ?? false;
+};
+
+/** An optional load-time integer, or 0 when the browser didn't set it. */
+export const getInteger = (key: string): number => {
+    if (import.meta.env.DEV) {
+        return DEV_INTEGERS[key] ?? 0;
+    }
+
+    const value = (loadTimeData ?? globalThis.loadTimeData)?.data?.[key];
+    return typeof value === 'number' ? value : 0;
 };
 
 export const s = {/* $tree */} as const;

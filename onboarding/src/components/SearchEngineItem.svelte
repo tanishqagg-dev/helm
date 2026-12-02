@@ -17,9 +17,11 @@
         iconPath: string;
         browserId: number;
         isDefault: boolean;
+        /** The step's primary choice, focused when it opens. */
+        autofocus?: boolean;
     };
 
-    let { id, name, desc, iconPath, browserId, isDefault }: Props = $props();
+    let { id, name, desc, iconPath, browserId, isDefault, autofocus = false }: Props = $props();
 
     let brokenIcon = $state(false);
 
@@ -45,7 +47,11 @@
     card
     selected={isDefault}
     aria-label={`${name}. ${s.searchCategories[engineCategory]}${engineCategory === "custom" ? "" : ` ${desc}`}`}
-    aria-pressed={isDefault}
+    role="radio"
+    aria-checked={isDefault}
+    tabindex={isDefault ? 0 : -1}
+    data-engine={browserId}
+    data-autofocus={autofocus || undefined}
     onclick={(e) => {
         setDefaultEngine(browserId);
         react("search-pick", pointOf(e));

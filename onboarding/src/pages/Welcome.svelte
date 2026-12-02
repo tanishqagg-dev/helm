@@ -6,82 +6,97 @@
         Link,
     } from "@imput/helium-prism";
     import { s } from "../lib/strings";
+    import { scrollFades } from "../lib/scroll";
     import { parseLocalizedString } from "../lib/i18n";
-    import { setPref, acceptLatestSchema, finishOnboarding } from "../lib/browser";
-    import { currentPage, markIntroSeen, nextPage } from "../lib/onboarding-flow";
-    import { handoff, introPhase } from "../lib/stage";
+    import { setPref, acceptLatestSchema } from "../lib/browser";
+    import { currentPage, nextPage, skipToEnd, summary } from "../lib/onboarding-flow";
     import { PRIVACY_URL, TERMS_URL } from "../lib/links";
+    import { focusStep } from "../lib/focus";
+    import { stepKeys } from "../lib/keys";
     import HelmGlyph from "../components/helm/HelmGlyph.svelte";
+    import ServicesConsent from "../components/ServicesConsent.svelte";
 
-    let leaving = false;
-    const useDefaults = () => {
-        if (leaving) return;
-        leaving = true;
-        acceptLatestSchema();
-        const ready = (async () => {
-            await setPref('services.user_consented', true);
-            await setPref('completed_onboarding', true);
-        })();
-        // Straight to the new tab: no voyage, the boat just docks.
-        handoff({ story: false, ready, navigate: finishOnboarding });
-    }
+    // Welcome is the first painted frame, buttons working, nothing animating
+    // in (track 9, F3).
 
     const visible = $derived($currentPage === "Welcome");
     const termsParts = parseLocalizedString(s.welcome.terms);
-    // Split the greeting into words so each can unfold on arrival.
-    const words = s.welcome.greeting.split(/(\s+)/).filter(Boolean);
+    let leaving = $state(false);
 
-    const next = () => {
-        markIntroSeen();
+    // Both buttons take Helm services as the switches show them.
+    const consent = async () => {
+        acceptLatestSchema();
+        await setPref("services.user_consented", true);
+    };
+
+    // Straight to Cast off (track 9, O2): no import, no default browser, no
+    // AI and no extensions.
+    const useDefaults = async () => {
+        if (leaving) return;
+        leaving = true;
+        try {
+            await consent();
+            await setPref("completed_onboarding", true);
+        } catch (err) {
+            console.warn("helm: could not save setup choices", err);
+        }
+        summary.update(x => ({ ...x, usedDefaults: true }));
+        leaving = false;
+        skipToEnd();
+        focusStep();
+    };
+
+    const setUp = async () => {
+        if (leaving) return;
+        leaving = true;
+        try {
+            await consent();
+        } catch (err) {
+            console.warn("helm: could not save services consent", err);
+        }
+        summary.update(x => ({ ...x, usedDefaults: false }));
+        leaving = false;
         nextPage();
-        // Land keyboard and screen reader users on the next step's title.
-        setTimeout(() => {
-            document
-                .querySelector<HTMLElement>(".onboarding-page.visible h2")
-                ?.focus({ preventScroll: true });
-        }, 60);
-    }
+        focusStep();
+    };
+
+    // Return with nothing focused means Set up Helm (P6).
+    $effect(() => stepKeys("Welcome", { next: setUp }));
 </script>
 
 <div
     id="welcome-page"
-    class="onboarding-page"
+    class="onboarding-page full"
     class:visible
-    class:launching={$introPhase === "launch"}
-    class:arriving={$introPhase === "arriving"}
     data-page="Welcome"
-    inert={$introPhase === "launch" || !visible}
+    inert={!visible}
 >
-    <div id="welcome-page-container" data-scrim data-scrim-strength="0.5">
-        <div id="welcome-logo-slot" class:landed={$introPhase !== "launch"}>
-            <HelmGlyph />
-        </div>
+    <div class="column" data-scrim data-scrim-strength="0.5">
+        <div class="scrollable-page" use:scrollFades>
+            <div id="welcome-logo">
+                <HelmGlyph />
+            </div>
 
-        <h1 class="greeting">
-            {#each words as word, i}
-                {#if word.trim()}
-                    <span class="word" style:--i={i}>{word}</span>
-                {:else}
-                    {word}
-                {/if}
-            {/each}
-        </h1>
-        <p class="tagline">{s.welcome.tagline}</p>
-        <p class="body">{s.welcome.body}</p>
+            <h1 tabindex="-1">{s.welcome.greeting}</h1>
+            <p class="tagline">{s.welcome.tagline}</p>
+            <p class="body">{s.welcome.body}</p>
 
-        <div id="welcome-buttons" class="action-buttons">
-            <Button onclick={useDefaults}>
-                <IconCheck />
-                {s.button.useDefaults}
-            </Button>
-            <Button primary onclick={next}>
-                <IconArrowRight />
-                {s.button.configure}
-            </Button>
-        </div>
+            <div id="welcome-buttons" class="action-buttons">
+                <Button onclick={useDefaults} disabled={leaving}>
+                    <IconCheck />
+                    {s.button.useDefaults}
+                </Button>
+                <Button primary onclick={setUp} disabled={leaving} data-autofocus>
+                    <IconArrowRight />
+                    {s.button.configure}
+                </Button>
+            </div>
 
-        <div id="welcome-footer">
-            <p>
+            <div id="welcome-services">
+                <ServicesConsent />
+            </div>
+
+            <p id="welcome-terms">
                 {#each termsParts as part}
                     {#if part.kind === "linkPrivacy"}
                         <Link href={PRIVACY_URL}>{part.text}</Link>
@@ -91,62 +106,53 @@
                         {part.text}
                     {/if}
                 {/each}
-                <br />
-                {s.welcome.footer}
             </p>
         </div>
     </div>
 </div>
 
 <style>
-    #welcome-page-container {
+    .column {
+        max-width: 600px;
+    }
+
+    .scrollable-page {
         display: flex;
         flex-direction: column;
         align-items: center;
-        width: 100%;
-        max-width: 640px;
-        padding-inline: 24px;
-        box-sizing: border-box;
+        padding-inline: 36px;
     }
 
-    #welcome-logo-slot {
-        width: 92px;
-        height: 92px;
-        margin-bottom: 22px;
-        opacity: 0;
-
-        &.landed {
-            opacity: 1;
-            transition: opacity 0.15s 0.7s;
-        }
+    #welcome-logo {
+        flex: none;
+        width: 64px;
+        height: 64px;
+        margin-bottom: 20px;
     }
 
-    .greeting {
-        perspective: 600px;
-    }
-
-    .word {
-        display: inline-block;
+    h1 {
+        outline: none;
+        font-size: clamp(40px, 5.2vw, 64px);
     }
 
     .tagline {
-        margin-top: 16px;
-        font-size: clamp(19px, 2vw, 24px);
+        margin-top: 14px;
+        font-size: clamp(18px, 1.8vw, 22px);
         font-weight: 480;
         letter-spacing: -0.015em;
         color: var(--paper);
     }
 
     .body {
-        margin-top: 14px;
-        max-width: 470px;
-        font-size: 16.5px;
+        margin-top: 12px;
+        max-width: 440px;
+        font-size: 16px;
         color: var(--secondary);
         text-wrap: pretty;
     }
 
     #welcome-buttons {
-        margin-top: 30px;
+        margin-top: 26px;
         gap: 10px;
 
         & :global(.button) {
@@ -156,81 +162,22 @@
         }
     }
 
-    #welcome-footer {
+    #welcome-services {
+        width: 100%;
+        max-width: 480px;
         margin-top: 26px;
+    }
 
-        & p {
-            font-size: 12.5px;
-            color: var(--tertiary);
-            line-height: 1.55;
-        }
+    #welcome-terms {
+        margin-top: 18px;
+        font-size: 12.5px;
+        line-height: 1.55;
+        color: var(--tertiary);
 
         & :global(a) {
             font-size: inherit;
             line-height: inherit;
             color: var(--secondary);
-        }
-    }
-
-    /* During the launch everything but the slot waits. */
-    .launching {
-        .greeting, .tagline, .body, #welcome-buttons, #welcome-footer {
-            opacity: 0;
-        }
-    }
-
-    .arriving {
-        .word {
-            animation: unfold 0.9s var(--ease-out) both;
-            animation-delay: calc(0.8s + var(--i) * 0.07s);
-            transform-origin: 50% 100%;
-        }
-
-        .tagline {
-            animation: rise 0.8s var(--ease-out) 0.98s both;
-        }
-
-        .body {
-            animation: rise 0.8s var(--ease-out) 1.08s both;
-        }
-
-        #welcome-buttons {
-            animation: rise 0.8s var(--ease-out) 1.18s both;
-        }
-
-        #welcome-footer {
-            animation: fade 0.8s ease 1.4s both;
-        }
-    }
-
-    @keyframes unfold {
-        from {
-            opacity: 0;
-            transform: rotateX(-95deg) translateY(18%);
-            filter: blur(4px);
-        }
-        to {
-            opacity: 1;
-            transform: none;
-            filter: blur(0);
-        }
-    }
-
-    @keyframes rise {
-        from {
-            opacity: 0;
-            translate: 0 22px;
-            filter: blur(6px);
-        }
-    }
-
-    @keyframes fade {
-        from { opacity: 0; }
-    }
-
-    :global(main.calm) .arriving {
-        .word, .tagline, .body, #welcome-buttons, #welcome-footer {
-            animation: fade 0.6s ease 0.4s both;
         }
     }
 </style>

@@ -4,26 +4,20 @@
     type Props = {
         title: string;
         subtitle: string;
-        eyebrow?: string;
         noTopMargin?: boolean;
-        verticalTitle?: boolean;
-        iconHeight?: string;
         Icon?: Component;
     };
 
     const {
         title,
         subtitle,
-        eyebrow,
         noTopMargin,
         Icon,
     }: Props = $props();
 </script>
 
 <div class="page-header" class:no-top-margin={noTopMargin}>
-    {#if eyebrow}
-        <span class="eyebrow">{eyebrow}</span>
-    {:else if Icon}
+    {#if Icon}
         <div class="header-icon" aria-hidden="true">
             <Icon />
         </div>
@@ -37,8 +31,8 @@
         display: flex;
         align-items: center;
         flex-direction: column;
-        gap: 14px;
-        margin-top: 24px;
+        gap: 12px;
+        margin-top: 4px;
 
         &.no-top-margin {
             margin-top: 0;
@@ -49,8 +43,8 @@
         }
 
         & p {
-            font-size: 17px;
-            max-width: 470px;
+            font-size: 16.5px;
+            max-width: 500px;
             color: var(--secondary);
             text-wrap: pretty;
         }
@@ -59,10 +53,10 @@
     .header-icon {
         display: grid;
         place-items: center;
-        width: 48px;
-        height: 48px;
-        margin-bottom: 4px;
-        border-radius: 15px;
+        width: 46px;
+        height: 46px;
+        margin-bottom: 2px;
+        border-radius: 14px;
         color: var(--paper);
         background: rgb(247 245 240 / 0.07);
         box-shadow: inset 0 0 0 1px rgb(247 245 240 / 0.14);

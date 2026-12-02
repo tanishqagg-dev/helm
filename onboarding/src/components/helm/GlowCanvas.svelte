@@ -3,12 +3,7 @@
     import { get } from "svelte/store";
     import { GlowEngine } from "../../lib/glow/engine";
     import GlowSwatch from "./GlowSwatch.svelte";
-    import {
-        introPhase,
-        reducedMotion,
-        registerGlow,
-        THEMES,
-    } from "../../lib/stage";
+    import { registerGlow, THEMES } from "../../lib/stage";
     import { currentPage } from "../../lib/onboarding-flow";
 
     type Props = { calm: boolean };
@@ -27,13 +22,11 @@
             return;
         }
 
-        // Start on the current step's arrangement; the launch sequence owns
-        // exposure and reveal until it finishes.
+        // The first frame is the settled glow on the current step: no intro
+        // (track 9, F3).
         engine.setTheme(THEMES[get(currentPage)], 0.001);
-        if (get(introPhase) !== "launch") {
-            engine.seed();
-            engine.reveal.radius = 3;
-        }
+        engine.seed();
+        engine.reveal.radius = 3;
         registerGlow(engine);
 
         const onResize = () => engine.resize();

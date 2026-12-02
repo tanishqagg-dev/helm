@@ -31,6 +31,10 @@ action("build") {
     rebase_path("."),
     "--outDir",
     rebase_path(dist_dir),
+
+    # The output folder is outside the app, where Vite doesn't empty it by
+    # default: old bundles would pile up in the pak.
+    "--emptyOutDir",
   ]
 
   inputs = [

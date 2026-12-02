@@ -1,29 +1,30 @@
 <script lang="ts">
     import { Button, IconCheck, Spinner } from "@imput/helium-prism";
     import { s } from "../lib/strings";
-    import { importDiscovery, loadImportableProfiles } from "../lib/browser";
+    import { importDiscovery } from "../lib/browser";
+    import { findBrowsers } from "../lib/cargo";
 
     import ImportNotice from "./ImportNotice.svelte";
 
+    // The consent prompt, said plainly (track 9, F2 and F4): nothing is read
+    // until "Find my browsers". If detection fails, one Retry.
     const busy = $derived(
         $importDiscovery.status === "loading" || $importDiscovery.status === "loaded"
     );
+    const failed = $derived($importDiscovery.status === "error");
 </script>
 
-<ImportNotice title={s.dataImport.promptTitle}>
-    <p>{s.dataImport.promptPermission}</p>
-    {#if $importDiscovery.status === "error"}
-        <p role="alert">{s.dataImport.discoveryError}</p>
-    {/if}
+<ImportNotice title={s.dataImport.promptTitle} role={failed ? "alert" : undefined}>
+    <p>{failed ? s.dataImport.discoveryError : s.dataImport.promptPermission}</p>
 
     {#snippet action()}
-        <Button primary disabled={busy} onclick={loadImportableProfiles}>
+        <Button primary disabled={busy} onclick={findBrowsers} data-autofocus>
             {#if busy}
                 <Spinner size={18} />
-            {:else}
+            {:else if !failed}
                 <IconCheck />
             {/if}
-            {s.dataImport.allow}
+            {failed ? s.dataImport.retry : s.dataImport.allow}
         </Button>
     {/snippet}
 </ImportNotice>

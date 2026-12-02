@@ -5,12 +5,17 @@
     import { substituteLocalizedString } from "../../lib/i18n";
     import { browserIcon } from "../../lib/browser-icon";
     import { pointOf, react } from "../../lib/stage";
+    import { preferences } from "../../lib/browser";
+    import { arc } from "../../lib/cargo";
+    import { progress } from "../../lib/progress";
+    import ServicesNeeded from "../ServicesNeeded.svelte";
+    import { revealTop } from "../../lib/scroll";
     import {
         chosenItems,
         chosenProfiles,
         ITEM_KEYS,
+        profileKey,
         rankedProfiles,
-        retry,
         run,
         shortName,
         startImport,
@@ -40,35 +45,46 @@
         choosing = !choosing;
         if (!choosing) return;
         await tick();
-        itemsEl?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        revealTop(itemsEl);
     };
 
     const profiles = $derived($rankedProfiles);
     const shown = $derived(showAll ? profiles : profiles.slice(0, FIRST));
-    const chosen = $derived(profiles.filter(p => $chosenProfiles.has(p.id)));
-    const phase = $derived($run.phase);
+    // Came across already (now or before a restart): shown as done, never
+    // chosen again (P1). The receipt above says what came across (P3).
+    const imported = $derived(new Set($progress.receipt
+        .flatMap(e => e.kind === "profile" && e.ok ? [e.key] : [])));
+    const isImported = (p: RichProfile) => imported.has(profileKey(p));
+    const chosen = $derived(profiles.filter(p => $chosenProfiles.has(p.id) && !isImported(p)));
+    const left = $derived(profiles.filter(p => !isImported(p)).length);
+    const running = $derived($run.phase === "running");
     const runProfiles = $derived(profiles.filter(p => p.id in $run.profiles));
-    const doneCount = $derived(runProfiles.filter(p => $run.profiles[p.id] === "done").length);
-    const anyFailed = $derived(runProfiles.some(p => $run.profiles[p.id] === "failed"));
 
-    const bringLabel = $derived(chosen.length === 1
+    // Never a count of zero: with nothing chosen, the button says what to do.
+    const bringLabel = $derived(!chosen.length
+        ? s.dataImport.bringNone
+        : chosen.length === 1
         ? substituteLocalizedString(s.dataImport.bringOne, { browser: shortName(chosen[0].name) })
         : substituteLocalizedString(s.dataImport.bringMany, { count: chosen.length }));
 
-    const doneLine = $derived(doneCount === 1
-        ? substituteLocalizedString(s.dataImport.doneOne, {
-            browser: shortName(runProfiles.find(p => $run.profiles[p.id] === "done")!.name),
-        })
-        : substituteLocalizedString(s.dataImport.doneMany, { count: doneCount }));
+    // Extensions download through Helm services (and its extension proxy).
+    const extensionsOn = $derived(
+        $preferences["services.enabled"] !== false && $preferences["services.ext_proxy"] !== false
+    );
+    const canBring = (p: RichProfile, k: ItemKey) =>
+        k === "extensions" ? p.extensions && extensionsOn : supports(p, k);
+    // Someone chose a profile with extensions that can't come across.
+    const extensionsBlocked = $derived(!extensionsOn && chosen.some(p => p.extensions));
 
     // What a profile holds: counts when the browser reports them, otherwise
     // the kinds of data it has.
     const holds = (p: RichProfile) => ITEM_KEYS
-        .filter(k => supports(p, k))
+        .filter(k => canBring(p, k))
         .map(k => p.counts?.[k] !== undefined ? `${p.counts[k]} ${LABEL[k].toLowerCase()}` : LABEL[k])
         .join(" · ");
 
     const toggleProfile = (p: RichProfile, e: Event) => {
+        if (isImported(p)) return;
         chosenProfiles.update(set => {
             const next = new Set(set);
             if (next.has(p.id)) next.delete(p.id);
@@ -84,7 +100,7 @@
         chosenItems.update(items => ({ ...items, [k]: !items[k] }));
 
     // A type is offered only if some chosen profile actually has it.
-    const offered = (k: ItemKey) => chosen.some(p => supports(p, k));
+    const offered = (k: ItemKey) => chosen.some(p => canBring(p, k));
 
     const itemStatus = (p: RichProfile, k: ItemKey): Status | undefined =>
         $run.items[p.id]?.[k] ?? $run.profiles[p.id];
@@ -96,14 +112,22 @@
 </script>
 
 <div class="hub">
-    {#if phase === "idle"}
+    {#if !running}
         <div class="profiles" role="group" aria-label={s.dataImport.title}>
             {#each shown as p, i (p.id)}
                 {@const icon = browserIcon(p.name)}
-                <label class="profile" class:lead={i === 0} class:chosen={$chosenProfiles.has(p.id)} style:--i={i}>
+                {@const done = isImported(p)}
+                <label
+                    class="profile"
+                    class:lead={i === 0}
+                    class:chosen={$chosenProfiles.has(p.id) && !done}
+                    class:imported={done}
+                    style:--i={i}
+                >
                     <input
                         type="checkbox"
-                        checked={$chosenProfiles.has(p.id)}
+                        checked={$chosenProfiles.has(p.id) || done}
+                        disabled={done}
                         onchange={(e) => toggleProfile(p, e)}
                     />
                     <span class="icon" aria-hidden="true">
@@ -111,7 +135,7 @@
                     </span>
                     <span class="who">
                         <span class="name">{shortName(p.name)}{#if p.profileName}<span class="pname">{p.profileName}</span>{/if}</span>
-                        <span class="holds">{holds(p)}</span>
+                        <span class="holds">{done ? s.dataImport.alreadyImported : holds(p)}</span>
                     </span>
                     <span class="tick" aria-hidden="true">
                         <svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg>
@@ -125,7 +149,17 @@
             {/if}
         </div>
 
-        <button class="bring" disabled={!chosen.length} onclick={bring}>
+        {#if extensionsBlocked}
+            <ServicesNeeded message={s.services.neededExtensions} also="services.ext_proxy" />
+        {/if}
+
+        {#if left}
+        <button
+            class="bring"
+            disabled={!chosen.length}
+            onclick={bring}
+            data-autofocus={$arc.status !== "ready" || undefined}
+        >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-5-5m5 5l5-5M5 20h14" /></svg>
             {bringLabel}
         </button>
@@ -157,6 +191,7 @@
                 {/each}
             </div>
         {/if}
+        {/if}
     {:else}
         <div class="progress" aria-live="polite">
             {#each runProfiles as p (p.id)}
@@ -167,14 +202,13 @@
                     <span class="who">
                         <span class="name">{shortName(p.name)}{#if p.profileName}<span class="pname">{p.profileName}</span>{/if}</span>
                         <span class="chips">
-                            {#each ITEM_KEYS.filter(k => supports(p, k) && $chosenItems[k]) as k (k)}
-                                <span class={["chip", itemStatus(p, k)]}>{LABEL[k]}</span>
+                            {#each ITEM_KEYS.filter(k => canBring(p, k) && $chosenItems[k]) as k (k)}
+                                <span class={["chip", `is-${itemStatus(p, k)}`]}>{LABEL[k]}</span>
                             {/each}
                         </span>
                         {#if st === "failed"}
                             <span class="failed-line">
                                 {substituteLocalizedString(s.dataImport.failed, { browser: shortName(p.name) })}
-                                <button class="retry" onclick={() => retry(p.id)}>{s.dataImport.retry}</button>
                             </span>
                         {/if}
                     </span>
@@ -191,19 +225,7 @@
                     </span>
                 </div>
             {/each}
-            {#if phase === "running"}
-                <p class="status">{s.dataImport.importing}</p>
-            {:else if doneCount > 0}
-                <div class="done" class:partial={anyFailed}>
-                    <span class="done-check" aria-hidden="true">
-                        <svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg>
-                    </span>
-                    <span>
-                        <b>{s.dataImport.doneTitle}</b>
-                        {doneLine}
-                    </span>
-                </div>
-            {/if}
+            <p class="status">{s.dataImport.importing}</p>
         </div>
     {/if}
 </div>
@@ -262,6 +284,20 @@
         &.chosen {
             background: rgb(247 245 240 / 0.09);
             box-shadow: inset 0 0 0 1.5px var(--paper);
+        }
+
+        &.imported {
+            cursor: default;
+
+            & .tick {
+                background: rgb(120 220 160);
+                box-shadow: none;
+
+                & svg {
+                    opacity: 1;
+                    scale: 1;
+                }
+            }
         }
 
         &:has(input:focus-visible) {
@@ -543,7 +579,7 @@
         box-shadow: inset 0 0 0 1px rgb(247 245 240 / 0.1);
         transition: color 0.3s, background-color 0.3s;
 
-        &.importing::after {
+        &.is-importing::after {
             content: "";
             position: absolute;
             inset: 0;
@@ -551,10 +587,12 @@
             animation: chip-sheen 1.1s ease-in-out infinite;
         }
 
-        &.done {
-            color: var(--ink);
-            background: var(--paper);
-            box-shadow: none;
+        /* Landed: a quiet label, not a filled pill that reads as a button.
+         * (is-*, so a row's state class never matches a chip's.) */
+        &.is-done {
+            color: var(--paper);
+            background: rgb(120 220 160 / 0.1);
+            box-shadow: inset 0 0 0 1px rgb(120 220 160 / 0.28);
         }
     }
 
@@ -601,64 +639,10 @@
         color: var(--paper);
     }
 
-    .retry {
-        margin-left: 6px;
-        padding: 2px 10px;
-        border-radius: 999px;
-        font-size: 12.5px;
-        color: var(--ink);
-        background: var(--paper);
-    }
-
     .status {
         text-align: center;
         font-size: 13.5px;
         color: var(--secondary);
-    }
-
-    .done {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        padding: 16px;
-        border-radius: 18px;
-        font-size: 14.5px;
-        color: var(--secondary);
-        background: rgb(120 220 160 / 0.08);
-        box-shadow: inset 0 0 0 1px rgb(120 220 160 / 0.3);
-        animation: row-in 0.6s var(--ease-out) both;
-
-        & b {
-            display: block;
-            font-size: 17px;
-            color: var(--paper);
-        }
-
-        &.partial {
-            background: var(--card-bg);
-            box-shadow: inset 0 0 0 1px var(--card-line);
-        }
-    }
-
-    .done-check {
-        flex: none;
-        display: grid;
-        place-items: center;
-        width: 40px;
-        height: 40px;
-        border-radius: 50%;
-        background: rgb(120 220 160);
-        animation: pop 0.6s var(--ease-spring) both;
-
-        & svg {
-            width: 22px;
-            height: 22px;
-            fill: none;
-            stroke: var(--ink);
-            stroke-width: 2.6;
-            stroke-linecap: round;
-            stroke-linejoin: round;
-        }
     }
 
     @keyframes row-in {
@@ -687,11 +671,11 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-        .profile, .items, .done, .ok, .done-check {
+        .profile, .items, .ok {
             animation: none;
         }
 
-        .chip.importing::after {
+        .chip.is-importing::after {
             animation: none;
         }
     }

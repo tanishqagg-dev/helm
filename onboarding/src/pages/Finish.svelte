@@ -1,130 +1,215 @@
 <script lang="ts">
-    import {
-        Button,
-        IconArrowLeft,
-        IconArrowRight,
-    } from "@imput/helium-prism";
+    import { Button, IconArrowLeft, IconArrowRight } from "@imput/helium-prism";
     import { s } from "../lib/strings";
-    import { setPref, finishOnboarding } from "../lib/browser";
-    import { currentPage, previousPage } from "../lib/onboarding-flow";
-    import { boat, handoff, transitioning } from "../lib/stage";
-    import HelmAppIcon from "../components/helm/HelmAppIcon.svelte";
+    import { substituteLocalizedString } from "../lib/i18n";
+    import * as count from "../lib/counts";
+    import { setPref, finishOnboarding, hasNewTabPreview } from "../lib/browser";
+    import { holdTypedAhead, keepDrawing } from "../lib/handoff";
+    import { currentPage, previousPage, summary } from "../lib/onboarding-flow";
+    import { PRESETS } from "../lib/presets";
+    import { reducedMotion } from "../lib/stage";
+    import { focusStep } from "../lib/focus";
+    import { stepKeys } from "../lib/keys";
+    import { clearProgress } from "../lib/progress";
+
+    // Cast off (track 9, H1 to H3): no story. With helmNewTabPreview the
+    // backdrop is the real new tab's first frame, inert, and one small card
+    // sits over it, clear of the new tab's logo and search field. Pressing
+    // Cast off finishes at once; the browser crossfades this frame into the
+    // real new tab over 250 ms, so the page has no exit animation.
 
     const visible = $derived($currentPage === "Finish");
+    const preview = hasNewTabPreview();
     let leaving = $state(false);
-    let waved = false;
+    let castOff = $state<HTMLButtonElement>();
 
-    // Wave goodbye once the boat has sailed to the last mark.
+
+    // Return works at once: the button has focus when the step opens.
     $effect(() => {
-        if (visible && !$transitioning && !waved) {
-            waved = true;
-            setTimeout(() => boat()?.play("hello"), 250);
-        }
-        if (!visible) waved = false;
+        if (!visible) return;
+        const t = setTimeout(() => castOff?.focus({ preventScroll: true }), 60);
+        return () => clearTimeout(t);
     });
 
-    const done = () => {
+    const lines = $derived.by(() => {
+        const x = $summary;
+        const out: string[] = [];
+        if (x.imported.length) {
+            out.push(substituteLocalizedString(s.castoff.imported, { browsers: count.list(x.imported) }));
+        }
+        if (x.arc) {
+            out.push(substituteLocalizedString(s.castoff.arc, {
+                counts: count.list([count.spaces(x.arc.spaces), count.pins(x.arc.pins)]),
+            }));
+        }
+        if (x.signIns.length) {
+            out.push(substituteLocalizedString(s.castoff.signIns, { browsers: count.list(x.signIns) }));
+        }
+        if (x.connected.length) {
+            out.push(substituteLocalizedString(s.castoff.connected, { apps: count.list(x.connected) }));
+        } else if (x.hitch) {
+            out.push(s.castoff.hitch);
+        }
+        const preset = PRESETS.find(p => p.id === x.preset);
+        if (preset) {
+            out.push(substituteLocalizedString(s.castoff.preset, { preset: preset.name }));
+        }
+        return out;
+    });
+
+    const done = async () => {
         if (leaving) return;
         leaving = true;
-        handoff({
-            story: true,
-            ready: setPref('completed_onboarding', true),
-            navigate: finishOnboarding,
-        });
-    }
+        // Keys typed from here on go to the new tab (lib/handoff.ts).
+        holdTypedAhead();
+        try {
+            await setPref("completed_onboarding", true);
+        } catch (err) {
+            console.warn("helm: could not save completed_onboarding", err);
+        }
+        // Setup is done: nothing to resume next time (P1).
+        clearProgress();
+        finishOnboarding();
+        keepDrawing();
+    };
+
+    const back = () => {
+        if (leaving) return;
+        previousPage();
+        focusStep();
+    };
+
+    // Return with nothing focused casts off; ⌘[ goes back (P6).
+    $effect(() => stepKeys("Finish", { next: done, back }));
 </script>
 
 <div
     id="finish-page"
-    class="onboarding-page"
+    class="onboarding-page full"
     class:visible
-    class:leaving-flow={leaving}
+    class:with-preview={preview}
     data-page="Finish"
+    inert={!visible}
 >
-    <div id="finish-page-container" data-scrim data-scrim-strength="0.45">
-        <HelmAppIcon class="finish-icon" />
-        <h1 tabindex="-1">{s.finish.title}</h1>
-        <p>{s.finish.body}</p>
-        <div class="action-buttons">
-            <Button onclick={previousPage} disabled={leaving}>
+
+    <div class="card" data-scrim data-scrim-strength="0.45">
+        <h1 tabindex="-1">{s.castoff.title}</h1>
+        {#if lines.length}
+            <ul class="did">
+                {#each lines as line}
+                    <li>
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>
+                        {line}
+                    </li>
+                {/each}
+            </ul>
+        {:else}
+            <p class="plain">{$summary.usedDefaults ? s.castoff.defaults : s.castoff.nothing}</p>
+        {/if}
+        <p class="settings">{s.castoff.settings}</p>
+        <div class="buttons">
+            <Button onclick={back} disabled={leaving}>
                 <IconArrowLeft />
                 {s.button.back}
             </Button>
-            <Button primary onclick={done} disabled={leaving}>
+            <button class="button primary cast-off" bind:this={castOff} onclick={done} disabled={leaving} data-autofocus>
                 {s.button.letsGo}
                 <IconArrowRight />
-            </Button>
+            </button>
         </div>
     </div>
 </div>
 
 <style>
-    #finish-page-container {
+    #finish-page {
+        justify-content: center;
+    }
+
+    /* Over the new tab, the card sits at the bottom centre, clear of its
+     * logo and search field. */
+    #finish-page.with-preview {
+        justify-content: flex-end;
+        padding-bottom: 32px;
+    }
+
+    .card {
+        position: relative;
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 18px;
-        max-width: 820px;
-        padding-inline: 24px;
+        gap: 12px;
+        width: 100%;
+        max-width: 440px;
+        box-sizing: border-box;
+        padding: 24px 26px 22px;
+        border-radius: 24px;
+        background: var(--surface);
+        box-shadow:
+            inset 0 0 0 1px var(--surface-line),
+            0 30px 80px -30px rgb(0 0 0 / 0.7);
 
         & h1 {
             outline: none;
-        }
-
-        & p {
-            font-size: 18px;
-            max-width: 430px;
-            color: var(--secondary);
-            text-wrap: pretty;
+            font-size: 30px;
+            letter-spacing: -0.03em;
         }
     }
 
-    #finish-page-container :global(.finish-icon) {
-        width: 76px;
-        height: 76px;
-        margin-bottom: 8px;
+    .did {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin: 2px 0 0;
+        padding: 0;
+        list-style: none;
+        text-align: left;
+        align-self: stretch;
+
+        & li {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            font-size: 14.5px;
+            color: var(--paper);
+        }
+
+        & svg {
+            flex: none;
+            width: 16px;
+            height: 16px;
+            margin-top: 2px;
+            fill: none;
+            stroke: rgb(120 220 160);
+            stroke-width: 2.4;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
     }
 
-    .action-buttons {
-        margin-top: 14px;
+    .plain {
+        font-size: 15px;
+        color: var(--paper);
+        text-wrap: pretty;
+    }
+
+    .settings {
+        font-size: 13px;
+        color: var(--secondary);
+    }
+
+    .buttons {
+        display: flex;
         gap: 10px;
+        margin-top: 6px;
 
         & :global(.button) {
-            --size: 48px;
-            padding-inline: 20px;
-            font-size: 16px;
+            --size: 46px;
+            padding-inline: 18px;
+            font-size: 15.5px;
         }
 
-        & :global(.button.primary) {
-            padding-inline: 26px 20px;
-        }
-    }
-
-    .visible #finish-page-container > :global(*) {
-        animation: rise 0.8s var(--ease-out) both;
-    }
-
-    .visible #finish-page-container > :global(:nth-child(2)) { animation-delay: 0.08s; }
-    .visible #finish-page-container > :global(:nth-child(3)) { animation-delay: 0.16s; }
-    .visible #finish-page-container > :global(:nth-child(4)) { animation-delay: 0.24s; }
-
-    .leaving-flow #finish-page-container {
-        opacity: 0;
-        translate: 0 -16px;
-        filter: blur(6px);
-        transition: opacity 0.5s, translate 0.6s var(--ease-out), filter 0.5s;
-    }
-
-    @keyframes rise {
-        from {
-            opacity: 0;
-            translate: 0 18px;
-        }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        .visible #finish-page-container > :global(*) {
-            animation: none;
+        & .cast-off {
+            padding-inline: 24px 18px;
         }
     }
 </style>

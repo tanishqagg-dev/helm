@@ -1,7 +1,18 @@
 import * as cr from './cr';
 import type { DefaultBrowserInfo } from './cr/default_browser_browser_proxy';
 import type { SearchEngine, SearchEnginesInfo } from './cr/search_engines_browser_proxy';
-import { HeliumImportType, type HeliumImportTypes, type ExtensionStatus, type InstallError } from './browser';
+import {
+    HeliumImportType,
+    type AIStatus,
+    type ArcPreview,
+    type BangResolution,
+    type ExtensionStatus,
+    type HeliumImportTypes,
+    type InstallError,
+    type SignInSource,
+} from './browser';
+import { parseBang, resolveBangLocally } from './bangs';
+import type { AIPack } from './ai-packs';
 
 declare namespace globalThis {
     namespace chrome {
@@ -34,14 +45,9 @@ const prefs: Record<string, unknown> = {
     'browser.vertical_right_aligned': false,
     // Helm prefs (stored as helium.helm.* in the browser).
     'helm.ai.client': 'none',
-    'helm.features.autoclean': true,
-    'helm.features.auto_pip': true,
-    'helm.features.command_bar': true,
-    'helm.look.compact': true,
-    'helm.look.ntp_glow': true,
 };
 
-// Dev only: start from stored values, e.g. ?pref.helm.look.compact=false or
+// Dev only: start from stored values, e.g. ?pref.services.bangs=false or
 // ?pref.browser.layout=2, to check pages read getPrefs instead of defaults.
 for (const [key, value] of new URLSearchParams(location.search)) {
     if (!key.startsWith('pref.')) continue;
@@ -172,8 +178,171 @@ const extensionList: ExtensionStatus = {
     mhjfbmdgcfjbbpaeojofohoefgiehjai: true,
 };
 
+// ---- Track 9 fakes (CONTRACT.md, "Track 9 (2026-12-02): new messages") ----
+// URL flags: ?arc (Arc installed), ?hitch (Hitch installed and running),
+// ?nomcp (no MCP: no-node), ?noapi (no helmSetupApi, see strings.ts.in),
+// ?signin-deny (Keychain denied), ?aifail (one app fails to connect),
+// ?packs (sample extension packs on Your AI), ?arc-imported (Arc came across
+// before a restart), ?default-keep (Keep the old default in macOS's prompt),
+// ?fresh (forget saved progress, see progress.ts).
+const flags = new URLSearchParams(location.search);
+const later = (fn: () => void, ms = 300) => setTimeout(fn, ms);
+const reply = (id: string, value: unknown, ms = 300) =>
+    later(() => cr.webUIResponse(id, true, structuredClone(value)), ms);
+
+const arcPreview: ArcPreview = {
+    spaces: [
+        { id: 'sp-work', title: 'Work', icon: '💼', color: '#5b8cff', pins: 14, folders: 3,
+          firstPins: ['Linear', 'Figma', 'GitHub', 'Notion'] },
+        { id: 'sp-home', title: 'Personal', icon: '🏡', color: '#f2a65a', pins: 11, folders: 2,
+          firstPins: ['Gmail', 'Calendar', 'YouTube', 'Spotify'] },
+        { id: 'sp-3', title: '', icon: '🎬', color: '#f25c54', pins: 7, folders: 1,
+          firstPins: ['Letterboxd', 'Are.na', 'Hacker News'] },
+    ],
+    favourites: 8,
+    totals: { spaces: 3, pins: 32, folders: 6 },
+    stopsOn: '2026-12-22',
+    imported: flags.has('arc-imported'),
+};
+
+const signInSources: SignInSource[] = [
+    { id: 'si-chrome', browser: 'Chrome', profile: 'Your Chrome', asksPassword: true },
+    { id: 'si-arc', browser: 'Arc', profile: 'Person 1', asksPassword: true },
+    { id: 'si-brave-work', browser: 'Brave', profile: 'Work', asksPassword: true },
+    { id: 'si-firefox', browser: 'Firefox', profile: 'default release', asksPassword: false },
+    { id: 'si-safari', browser: 'Safari', profile: '', asksPassword: false },
+];
+
+const aiStatus: AIStatus = {
+    hitch: flags.has('hitch')
+        ? { installed: true, running: true }
+        : { installed: false, running: false },
+    mcp: flags.has('nomcp')
+        ? { available: false, reason: 'no-node' }
+        : { available: true, reason: '' },
+    apps: [
+        { id: 'claude-code', name: 'Claude Code', installed: true, connected: false },
+        { id: 'codex', name: 'Codex', installed: true, connected: false },
+        { id: 'claude-desktop', name: 'Claude Desktop', installed: true, connected: false },
+        { id: 'cursor', name: 'Cursor', installed: false, connected: false },
+    ],
+};
+
+// The address bar's list knows more than setup's short table. Without the
+// !bangs list (services or bangs off), it knows nothing.
+const browserBangs: Record<string, { name: string; host: string }> = {
+    imdb: { name: 'IMDb', host: 'www.imdb.com' },
+    mdn: { name: 'MDN Web Docs', host: 'developer.mozilla.org' },
+    wa: { name: 'Wolfram|Alpha', host: 'www.wolframalpha.com' },
+};
+const resolveBang = (text: string): BangResolution | null => {
+    if (!prefs['services.enabled'] || !prefs['services.bangs']) return null;
+    const parsed = parseBang(text);
+    if (!parsed) return null;
+    const extra = browserBangs[parsed.bang.slice(1)];
+    return extra ? { bang: parsed.bang, query: parsed.query, ...extra } : resolveBangLocally(text);
+};
+
+if (flags.has('packs')) {
+    const packs: AIPack[] = [
+        { id: 'dev-core', name: 'Helm Core', desc: 'Page tools for agents.', extensions: [
+            { id: 'aaaabbbbccccddddeeeeffffgggghhhh', name: 'Helm Core' },
+        ] },
+        { id: 'dev-research', name: 'Research', desc: 'Read and cite pages.', extensions: [
+            { id: 'hhhhggggffffeeeeddddccccbbbbaaaa', name: 'Reader' },
+            { id: 'simulateusercancelledxxxxxxxxxxx', name: 'Citations' },
+        ] },
+    ];
+    Object.assign(globalThis, { __devPacks: packs });
+}
+
+const track9 = (msg: string, params: any[]): boolean => {
+    const id: string = params[0];
+    switch (msg) {
+    case 'helmGetArcPreview':
+        reply(id, flags.has('arc') ? arcPreview : null);
+        return true;
+    case 'helmImportArc':
+        // The browser refuses a second import.
+        if (arcPreview.imported) {
+            reply(id, { error: 'Arc already came across.' });
+            return true;
+        }
+        arcPreview.imported = true;
+        reply(id, { spaces: 3, pins: 32, folders: 6, favourites: 8 }, 1400);
+        return true;
+    case 'helmGetSignInSources':
+        reply(id, signInSources);
+        return true;
+    case 'helmImportSignIns': {
+        const source = signInSources.find(x => x.id === params[1]);
+        reply(id, flags.has('signin-deny') && source?.asksPassword
+            ? { error: 'denied' }
+            : source?.browser === 'Safari' ? { error: 'unsupported' }
+            : { imported: 312, skipped: 4 }, 900);
+        return true;
+    }
+    case 'helmApplyPreset': {
+        const values = params[1] as Record<string, unknown>;
+        const rejected: string[] = [];
+        let applied = 0;
+        for (const [name, value] of Object.entries(values)) {
+            const local = name.startsWith('helium.') ? name.slice(7) : name;
+            if (local in prefs) prefs[local] = value;
+            applied++;
+        }
+        later(() => {
+            cr.webUIResponse(id, true, { applied, rejected });
+            cr.webUIListenerCallback('helium-prefs-changed', { ...prefs });
+        });
+        return true;
+    }
+    case 'helmGetAIStatus':
+        reply(id, aiStatus);
+        return true;
+    case 'helmConnectAI': {
+        const ids = params[1] as string[];
+        const failing = flags.has('aifail') ? 'claude-desktop' : '';
+        for (const app of aiStatus.apps) {
+            if (ids.includes(app.id) && app.id !== failing) app.connected = true;
+        }
+        reply(id, {
+            connected: ids.filter(x => x !== failing),
+            failed: ids.includes(failing)
+                ? [{ id: failing, error: "Its settings file is read-only." }]
+                : [],
+        }, 600);
+        return true;
+    }
+    case 'helmDisconnectAI': {
+        const ids = params[1] as string[];
+        for (const app of aiStatus.apps) {
+            if (ids.includes(app.id)) app.connected = false;
+        }
+        reply(id, { disconnected: ids, failed: [] }, 400);
+        return true;
+    }
+    case 'helmResolveBang':
+        reply(id, resolveBang(String(params[1] ?? '')), 120);
+        return true;
+    case 'helmTypedAhead':
+        // Fire and forget: the browser keeps it for the new tab.
+        return true;
+    }
+    return false;
+};
+
 const _send_polyfill = (msg: string, params?: any[]) => {
     console.log(msg, params);
+
+    if (msg.startsWith('helm') && flags.has('noapi')) {
+        // An older browser: an unregistered message is a hard error.
+        alert(`BUG: ${msg} sent without helmSetupApi`);
+        return;
+    }
+    if (track9(msg, params ?? [])) {
+        return;
+    }
 
     if (msg === 'getPrefs') {
         cr.webUIResponse(params![0], true, { ...prefs });
@@ -221,8 +390,11 @@ const _send_polyfill = (msg: string, params?: any[]) => {
     } else if (msg === 'requestDefaultBrowserState') {
         cr.webUIResponse(params![0], true, defaultBrowser);
     } else if (msg === 'setAsDefaultBrowser') {
-        defaultBrowser.isDefault = true;
-        cr.webUIListenerCallback('browser-default-state-changed', structuredClone(defaultBrowser));
+        // macOS's prompt: Use Helm, or (?default-keep) keep the old one.
+        setTimeout(() => {
+            defaultBrowser.isDefault = !flags.has('default-keep');
+            cr.webUIListenerCallback('browser-default-state-changed', structuredClone(defaultBrowser));
+        }, 1200);
     } else if (msg === 'initializeImportDialog') {
         importerListLoaded = true;
         cr.webUIResponse(params![0], true, structuredClone(importerList));

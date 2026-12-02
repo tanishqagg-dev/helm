@@ -1,7 +1,7 @@
-import { platform } from "../platform";
 import { get } from "svelte/store";
+import { platform } from "../platform";
 import { getBoolean } from "../strings";
-import { helmPrefs } from "./prefs";
+import { preferences } from "./prefs";
 
 export * from "./prefs";
 export * from "./profile";
@@ -9,17 +9,32 @@ export * from "./importer";
 export * from "./extensions";
 export * from "./is-default";
 export * from "./search-engines";
+export * from "./helm-setup";
 
 export { setup } from "./setup";
 
 /**
- * The new tab page, told that it's taking over from setup, so it skips its
- * own entrance for what setup already drew. It can't read browser prefs, so
- * the URL also says when the user turned the glow off (see CONTRACT.md).
+ * The new tab look the chosen preset wrote, for the new tab page's URL. On
+ * first run the page hasn't saved it yet, and the framed preview can't read
+ * prefs at all (CONTRACT.md, "Cast off").
  */
-export const newTabFromSetup = () =>
-    "chrome://newtab/#from=setup&theme=dark"
-    + (get(helmPrefs)["helm.look.ntp_glow"] ? "" : "&glow=off");
+const encodeLook = (look: unknown) => encodeURIComponent(JSON.stringify(look ?? {}));
+const newTabLook = () => encodeLook(get(preferences)["helm.ntp.settings"]);
+
+/**
+ * Cast off's backdrop: the real new tab's first frame, inert. `look`
+ * overrides the saved one, for "Preview new tab" on Pick your look.
+ */
+// chrome://newtab is rewritten to the new tab page's own host only for a
+// tab's top-level navigation; in a frame it's an error page.
+export const newTabPreviewUrl = (look?: unknown) =>
+    `chrome://new-tab-page/#preview&s=${look === undefined ? newTabLook() : encodeLook(look)}`;
+
+/**
+ * The new tab page, told that it's taking over from setup, so it skips its
+ * own entrance and draws the look setup chose.
+ */
+export const newTabFromSetup = () => `chrome://newtab/#from=setup&s=${newTabLook()}`;
 
 export const openNewTab = (fromSetup = false) => {
     const url = platform.is.android ? "chrome-native://newtab/"

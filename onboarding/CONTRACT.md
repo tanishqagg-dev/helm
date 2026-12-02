@@ -27,6 +27,13 @@ second prefix. Tell me and I'll change the page to match.
 
 ## New prefs
 
+> **Track 9 (2026-12-02):** setup no longer writes `helm.features.*`,
+> `helm.look.*` or `browser.layout` itself. Pick your look applies a whole
+> "Work like…" preset through `helmApplyPreset` (see the Track 9 section), and
+> Your AI writes `helm.ai.client` as `"claude"`, `"codex"` or `"none"` from
+> the apps the user connects. The table below is kept for the prefs'
+> meanings.
+
 All are profile prefs. "Stored as" is the name to register in C++.
 
 | Page sends | Stored as | Type | Default | Values | Set on |
@@ -116,17 +123,27 @@ plus the search-engine, default-browser and import-data proxies in
 `browser-default-state-changed`, `import-data-status-changed`,
 `extension-state-changed`.
 
-Existing prefs keep their behaviour: `services.user_consented` is set when the
-user leaves the services step or picks "Use defaults", and
-`completed_onboarding` is set on Finish (and by "Use defaults").
+Existing prefs keep their behaviour, with one change from track 9: there's no
+services step any more, so `services.user_consented` is set by either Welcome
+button ("Set up Helm" or "Use defaults"), with the services switches exactly
+as Welcome shows them. `completed_onboarding` is set at Cast off (and by
+"Use defaults").
 
 ## Load-time data
 
 Unchanged: `platform` (string) and `showMacImportPermissionNotice` (bool), plus
-the localized strings. New and optional: `helmImmersiveSetup` (bool), see
-"Immersive first run" below. Leave it unset until the browser side exists.
+the localized strings. Helm adds `helmImmersiveSetup` (bool, see "Immersive
+first run"), and for track 9 `helmSetupApi` (int) and `helmNewTabPreview`
+(bool), see the Track 9 section.
 
 ## Hand-off to the new tab page
+
+> **Superseded by track 9.** Setup no longer draws a copy of the new tab.
+> Cast off shows the real new tab in a frame (`#preview&s=<look>`), and the
+> browser crossfades setup's last frame into the real tab
+> (`#from=setup&s=<look>`). The `theme=dark` and `glow=off` parameters and
+> `NTP_PLACEHOLDER` are gone. See "Cast off" in the Track 9 section. The
+> text below is history.
 
 Setup doesn't cut to the new tab. Its last frame is a copy of the new tab
 page's first frame: `helm/extension/helm-core/newtab.*`, v3, the
@@ -270,21 +287,15 @@ Product names (Claude, Codex, T3 Code, Hitch) live in
 | `public/favicon.png` | 64 px Helm icon from `resources/helm/branding/app_icon/raw.png` | Helm |
 | `src/assets/ai/claude.webp` | Claude app icon (from Claude.app) | Anthropic trademark |
 | `src/assets/ai/codex.webp` | Codex app icon (the cloud in Codex.app's `app.icns`) | OpenAI trademark |
-| `src/assets/ai/t3code.webp` | T3 Code's "T3" mark (its web client's touch icon) | T3 Code / Ping trademark |
-| `src/lib/mascot/vendor/` | Paper Boat: `mascot.js` plus 12 states, from `brand/mascot-svg` | Helm; props are Phosphor icons, MIT (`LICENSE-phosphor.txt`) |
 
-The three AI logos are third-party trademarks, used only to name the product
+The two AI logos are third-party trademarks, used only to name the product
 the user is picking. Treat them like Helium's nonfree browser and
 search-engine icons: they are not GPL, so ship them the same way and check
 each maker's brand rules before release.
 
-The mascot is vendored by `node util/vendor-mascot.mts`. It copies only the
-states the onboarding uses and converts them into element trees, because
-`mascot.js` parses SVG strings with `DOMParser`, which this page's Trusted
-Types policy blocks. Re-run it whenever `brand/mascot-svg` changes. The state
-art needs inline `<style>`; if the page's CSP ever blocks that,
-`src/lib/mascot/index.ts` falls back to a simple placeholder boat
-(`placeholder.ts`).
+The Paper Boat mascot and `util/vendor-mascot.mts` were removed in track 9
+(the owner's F6 call: no boat on the steps). Restore them from git if it comes
+back.
 
 The OFL needs the license to travel with the fonts. For about:credits, add a
 `README.chromium` entry for Geist (https://github.com/vercel/geist-font) next
@@ -313,11 +324,13 @@ password-manager icons. No network requests, remote assets or analytics.
    asked. The default origin is still Helium's (`services.helium.imput.net`,
    see the Helm README), so the wording only becomes true once Helm runs its
    own instance or changes the default.
-3. **Hitch.** The AI step only records a pick. Once Hitch exists, drop the
-   "Coming soon" tag (`AI_SOON_TAG`) and reword `AI_READY` to match what
-   actually happens.
-4. **Logos.** Check Anthropic's, OpenAI's and T3 Code's brand rules for the
-   three icons in `src/assets/ai/`.
+3. **Hitch.** Your AI detects Hitch and writes nothing to AI apps when it's
+   installed. Check the copy against what Hitch actually does once it ships.
+4. **Logos.** Check Anthropic's and OpenAI's brand rules for the two icons in
+   `src/assets/ai/`.
+5. **Extension packs.** `src/lib/ai-packs.ts` lists only extensions whose
+   makers support Chromium browsers other than Chrome. Recheck each ID and
+   that support before a release.
 
 ## Working on it
 
@@ -370,14 +383,17 @@ type ArcPreview = {
   favourites: number;       // Arc's top favourites, every profile
   totals: { spaces: number; pins: number; folders: number };
   stopsOn: string;          // "2026-12-22": Arc for Mac stops working
+  imported: boolean;        // this profile already brought Arc in (P1)
 };
 ```
 
 **`helmImportArc()`** → `{ spaces, pins, folders, favourites }` (numbers) or
 `{ error: string }`. Makes each Arc space a Helm space with its pinned tabs
 and folders (pinned tabs load only when opened), and Arc's favourites become
-Helm favourites. Turns on `helium.helm.spaces.enabled`. One call; no per-space
-choice.
+Helm favourites. One call; no per-space choice. Spaces turn on with the Arc
+preset, not here (they work only with the sidebar). The profile pref
+`helium.helm.setup.arc_imported` records it, and a second call returns
+`{ error: "already-imported" }`, even after a quit.
 
 **`helmGetSignInSources()`** → `SignInSource[]`, for "Also bring your
 sign-ins", asked separately from the import:
@@ -391,9 +407,12 @@ type SignInSource = {
 };
 ```
 
-**`helmImportSignIns(id)`** → `{ imported: number, skipped: number }` or
+**`helmImportSignIns(id)`** → `{ imported: number, skipped: number, sites: number }` or
 `{ error: "denied" | "unreadable" | "unsupported" }`. Copies that profile's
-cookies, so the user stays signed in to sites. `"denied"` means the user
+cookies, so the user stays signed in to sites. `imported` and `skipped`
+count cookies; `sites` counts the sites (registrable domains) they belong to,
+which is what the page shows. Ids are stable across restarts
+(`<browser>:<profile folder>`). `"denied"` means the user
 pressed Deny on macOS's Keychain prompt. Google sign-ins don't survive the
 copy (their sessions are device-bound); the page says "You may need to sign
 in to Google again."
@@ -456,8 +475,11 @@ they're on.
 ### Cast off
 
 Load-time boolean **`helmNewTabPreview`**: the setup page may show
-`chrome://newtab/#preview&s=<look>` in an iframe (the browser allows that
-frame for `chrome://setup` only). `<look>` is
+`chrome://new-tab-page/#preview&s=<look>` in an iframe (the browser allows
+that frame for `chrome://setup` only). It must be the new tab page's own
+host: `chrome://newtab` is rewritten to it only for a tab's own navigation,
+and in a frame it's an error page. Setup loads the frame from Tricks on and
+keeps it across steps (App.svelte), so it has drawn by Cast off. `<look>` is
 `encodeURIComponent(JSON.stringify(prefs["helm.ntp.settings"] ?? {}))`, the
 new tab settings the chosen preset wrote. A framed WebUI page gets no
 `chrome.send` and its storage is partitioned, so it can't read them itself.
@@ -470,3 +492,13 @@ pixels.
 `finishOnboarding`'s URL is `chrome://newtab/#from=setup&s=<look>`, with
 the same `<look>`: on first run the new tab hasn't saved the look yet, and
 this way its first frame already has it.
+
+**`helmTypedAhead(text)`** (no reply): from Cast off's Return until the page
+goes away, the keys typed, held in `lib/handoff.ts`: plain text and
+Backspace only, never with ⌘ or ⌃; composition or a click drops them; a
+trailing `\n` means Return was typed after the text. The browser keeps the
+latest text on the tab for 5 s, and the new tab (opened `#from=setup`)
+takes it once: it puts it in front of anything typed since, in one change,
+and submits when it ends in `\n`. Setup also keeps one invisible pixel
+changing for 300 ms after Cast off, so the browser's read-back of its last
+frame resolves on the next frame.

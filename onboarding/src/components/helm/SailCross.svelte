@@ -3,7 +3,7 @@
     import { GLYPH_PATH, GLYPH_VIEWBOX, PAPER } from "../../lib/helm-glyph";
     import { glow, registerSailCross, type Direction } from "../../lib/stage";
 
-    // The h-sail crosses the screen along the waterline on every step change.
+    // The h-sail crosses the screen above the footer on every step change.
     // One rAF loop drives its position, its motion blur, the page wipe and
     // the wake it pushes into the water, so all four stay locked together.
 
@@ -30,13 +30,14 @@
         }
         const id = ++running;
         const vw = innerWidth, vh = innerHeight;
-        const waterline = parseFloat(
-            getComputedStyle(document.documentElement).getPropertyValue("--waterline")
-        ) || 108;
+        // The footer's top edge is the sail's sea line.
+        const footer = parseFloat(
+            getComputedStyle(document.documentElement).getPropertyValue("--footer-h")
+        ) || 82;
         const H = Math.min(vh * 0.48, 460);
         const W = H;
-        const lineY = vh - waterline;
-        // The glyph's baseline (250.88 / 256) sits on the waterline.
+        const lineY = vh - footer;
+        // The glyph's baseline (250.88 / 256) sits on that line.
         const top = lineY - H * (250.88 / 256);
         const startX = -W * 1.05;
         const endX = vw + W * 0.15;

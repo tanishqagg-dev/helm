@@ -15,40 +15,34 @@ export type Preferences = {
     // 0 classic top tabs, 1 compact, 2 vertical sidebar, 3 dynamic.
     'browser.layout': number,
     'browser.vertical_right_aligned': boolean,
+    // The new tab page's look (helium.helm.ntp.settings, a dict) that the
+    // presets write. Absent until the browser registers it.
+    'helm.ntp.settings'?: Record<string, unknown>,
 } & HelmPreferences;
 
-// Helm's own prefs that setup writes. The handler prepends "helium.", so these
-// are stored as helium.helm.*; see CONTRACT.md. Keep the defaults in sync with
-// C++. Setup no longer writes helm.features.autoclean (uBlock's annoyance
-// lists do that job, always on) or helm.look.vertical_tabs (browser.layout
-// carries the layout).
+// Helm's own pref that setup writes. The handler prepends "helium.", so it's
+// stored as helium.helm.ai.client; see CONTRACT.md. Keep the default in sync
+// with C++. Hitch reads it. Since track 9, setup no longer writes
+// helm.features.* or helm.look.*: presets (helmApplyPreset) carry the look,
+// and the Tricks screen teaches without switches.
 export type AIClient = 'none' | 'claude' | 'codex' | 't3code';
 export type HelmPreferences = {
     'helm.ai.client': AIClient,
-    'helm.features.auto_pip': boolean,
-    'helm.features.command_bar': boolean,
-    // Only meaningful with the vertical layout: the toolbar moves into the
-    // sidebar. Setup writes it only while vertical tabs are chosen, and the
-    // switch starts from the browser's value (getPrefs). Default on.
-    'helm.look.compact': boolean,
-    'helm.look.ntp_glow': boolean,
 };
 
 export const HELM_DEFAULTS: HelmPreferences = {
     'helm.ai.client': 'none',
-    'helm.features.auto_pip': true,
-    'helm.features.command_bar': true,
-    'helm.look.compact': true,
-    'helm.look.ntp_glow': true,
 };
 
 export type PrefKey = keyof Preferences;
 
 const _preferences = writable({} as Preferences);
+const _prefsLoaded = writable(false);
 export const setup = () => {
-    cr.sendWithPromise<Preferences>('getPrefs').then(
-        prefs => _preferences.set(prefs)
-    );
+    cr.sendWithPromise<Preferences>('getPrefs').then(prefs => {
+        _preferences.set(prefs);
+        _prefsLoaded.set(true);
+    });
 
     cr.addWebUiListener(
         'helium-prefs-changed',
@@ -57,12 +51,12 @@ export const setup = () => {
 }
 
 export const preferences = readonly(_preferences);
+/** True once getPrefs has answered, so switches show real values. */
+export const prefsLoaded = readonly(_prefsLoaded);
 
 // Optimistic values for Helm prefs, so the UI answers instantly and still
 // works on a build where the C++ side hasn't registered them yet.
 const _helmLocal = writable<Partial<HelmPreferences>>({});
-
-export const HELIUM_LAYOUT = { classic: 0, compact: 1, vertical: 2, dynamic: 3 } as const;
 
 export const helmPrefs = derived(
     [_preferences, _helmLocal],
@@ -91,28 +85,6 @@ export const setHelmPref = async <Key extends keyof HelmPreferences>(
     }
 };
 
-/**
- * The tab layout lives in Helium's own pref (helium.browser.layout), so the
- * browser switches at once. Like helmPrefs, a local value answers instantly.
- */
-const _layoutLocal = writable<number | null>(null);
-export const layout = derived(
-    [_preferences, _layoutLocal],
-    ([$prefs, $local]) => $local
-        ?? (typeof $prefs?.['browser.layout'] === 'number'
-            ? $prefs['browser.layout']
-            : HELIUM_LAYOUT.classic),
-);
-
-export const setLayout = async (value: number) => {
-    _layoutLocal.set(value);
-    try {
-        await cr.sendWithPromise('setPref', 'browser.layout', value);
-    } catch (err) {
-        console.warn('helm: could not set browser.layout', err);
-    }
-};
-
 export const getHelmPref = <Key extends keyof HelmPreferences>(name: Key) =>
     get(helmPrefs)[name];
 
@@ -126,3 +98,24 @@ export const setPref = async <
 export const acceptLatestSchema = () => {
     chrome.send("acceptLatestSchema");
 }
+
+/**
+ * "Turn on Helm services" from a later step: the same prefs Welcome's
+ * switches write. `also` turns on one service that's off on its own (the
+ * !bangs list, the extension proxy), since services alone wouldn't help.
+ */
+export const turnOnServices = async (
+    also?: 'services.bangs' | 'services.ext_proxy',
+) => {
+    const prefs = get(_preferences);
+    if (!prefs['services.enabled']) {
+        await setPref('services.enabled', true);
+    }
+    if (also && !prefs[also]) {
+        await setPref(also, true);
+    }
+    // Using a service from setup is consent to it, as on Welcome.
+    if (!prefs['services.user_consented']) {
+        await setPref('services.user_consented', true);
+    }
+};

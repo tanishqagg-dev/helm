@@ -10,7 +10,9 @@ import { derived, get, writable } from "svelte/store";
 import * as cr from "./cr";
 import type { BrowserProfile } from "./cr";
 import { importableProfiles, importProfile, preferences, type WhatToImport } from "./browser";
-import { previouslyImportedProfiles } from "./onboarding-flow";
+import { previouslyImportedProfiles, summary } from "./onboarding-flow";
+import { loadSignInSources } from "./cargo";
+import { progress, setReceipt } from "./progress";
 import { react } from "./stage";
 
 export type ItemKey =
@@ -73,6 +75,17 @@ const SHORT_NAMES: Record<string, string> = {
 
 export const shortName = (browser: string) => SHORT_NAMES[browser] ?? browser;
 
+/** Stable across restarts, unlike the importer's ids (P1). */
+export const profileKey = (p: BrowserProfile) => `${p.name}|${p.profileName}`;
+
+/** Came across already, in this run of setup or before a restart. */
+export const wasImported = (p: BrowserProfile) => get(progress).receipt
+    .some(e => e.kind === "profile" && e.key === profileKey(p) && e.ok);
+
+/** "Chrome (Work)": how setup names one profile. */
+export const profileLabel = (p: BrowserProfile) =>
+    p.profileName ? `${shortName(p.name)} (${p.profileName})` : shortName(p.name);
+
 /**
  * Whether a profile has this kind of data and Helm can bring it. Extensions
  * download through Helm services, so they need services and the proxy on.
@@ -107,11 +120,13 @@ export const chosenItems = writable<Record<ItemKey, boolean>>(
 );
 
 // The likeliest profile starts chosen, once, when the list first arrives.
+// Profiles that already came across are never chosen again.
 let seeded = false;
 rankedProfiles.subscribe($ranked => {
     if (seeded || !$ranked.length) return;
     seeded = true;
-    chosenProfiles.set(new Set([$ranked[0].id]));
+    const first = $ranked.find(p => !wasImported(p));
+    chosenProfiles.set(new Set(first ? [first.id] : []));
 });
 
 export type Status = "waiting" | "importing" | "done" | "failed";
@@ -158,10 +173,32 @@ const tasksFor = (p: BrowserProfile, items: Record<ItemKey, boolean>): WhatToImp
 const setProfile = (id: number, status: Status) =>
     run.update(r => ({ ...r, profiles: { ...r.profiles, [id]: status } }));
 
+// What a profile was asked for, as ItemKeys.
+const requested = (p: BrowserProfile, items: Record<ItemKey, boolean>) => {
+    const tasks = tasksFor(p, items) as Record<ItemKey, boolean | undefined>;
+    return ITEM_KEYS.filter(k => tasks[k]);
+};
+
+// P3: what actually came across, kept for the receipt and a restart.
+const record = (p: BrowserProfile, asked: ItemKey[]) => {
+    const r = get(run);
+    const ok = r.profiles[p.id] === "done";
+    const itemFailed = (k: ItemKey) => r.items[p.id]?.[k] === "failed";
+    setReceipt({
+        kind: "profile",
+        key: profileKey(p),
+        label: profileLabel(p),
+        items: ok ? asked.filter(k => !itemFailed(k)) : [],
+        failed: ok ? asked.filter(itemFailed) : asked,
+        ok,
+    });
+};
+
 /** Bring everything from the chosen profiles, one after another. */
 export const startImport = async (onlyIds?: number[]) => {
+    // A profile that already came across never imports twice.
     const profiles = get(rankedProfiles).filter(p =>
-        (onlyIds ?? [...get(chosenProfiles)]).includes(p.id));
+        (onlyIds ?? [...get(chosenProfiles)]).includes(p.id) && !wasImported(p));
     if (!profiles.length || get(importing)) return;
     const items = get(chosenItems);
 
@@ -176,6 +213,7 @@ export const startImport = async (onlyIds?: number[]) => {
     for (const p of profiles) {
         activeProfileId = p.id;
         setProfile(p.id, "importing");
+        const asked = requested(p, items);
         try {
             await importProfile(p.index, tasksFor(p, items));
             setProfile(p.id, "done");
@@ -183,15 +221,27 @@ export const startImport = async (onlyIds?: number[]) => {
                 s.add(p.id);
                 return s;
             });
+            summary.update(s => s.imported.includes(profileLabel(p)) ? s : {
+                ...s,
+                imported: [...s.imported, profileLabel(p)],
+                importedBrowsers: [...s.importedBrowsers, p.name],
+            });
         } catch {
             failed = true;
             setProfile(p.id, "failed");
         }
+        record(p, asked);
     }
     activeProfileId = null;
 
+    // What came across is done: the list offers only what's left.
+    chosenProfiles.update(set => new Set([...set].filter(id => get(run).profiles[id] !== "done")));
     run.update(r => ({ ...r, phase: "done" }));
     react(failed ? "import-failed" : "import-done");
+    // Sign-ins are asked about separately, once something has come across.
+    if (profiles.some(p => get(run).profiles[p.id] === "done")) {
+        loadSignInSources();
+    }
 };
 
 export const retry = (id: number) => startImport([id]);
