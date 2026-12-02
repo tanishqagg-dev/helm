@@ -18,7 +18,7 @@
      _window.collectionBehavior |= NSWindowCollectionBehaviorFullScreenPrimary;
 --- /dev/null
 +++ b/chrome/browser/ui/helm/helm_webkit_player_chrome_mac.h
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,30 @@
 +// Copyright 2026 Overboard
 +// You can use, redistribute, and/or modify this source code under
 +// the terms of the GPL-3.0 license that can be found in the LICENSE file.
@@ -26,24 +26,32 @@
 +#ifndef CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_CHROME_MAC_H_
 +#define CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_CHROME_MAC_H_
 +
++@class NSURL;
 +@class NSWindow;
 +@class WKWebView;
 +
 +namespace helm {
 +
 +// Gives an Apple's player window (helm_webkit_player.h) Helm's title bar:
-+// Back and Forward, the site's host with an "Apple's player" tag, and Open in
-+// Helm. There's no address field: the window plays a site, it isn't a second
++// Back and Forward, the site's host with an "Apple's player" tag, picture in
++// picture (while the page has a video that allows it) and Open in Helm.
++// There's no address field: the window plays a site, it isn't a second
 +// browser. The first player window also shows a one-line note under the bar.
 +// The bar keeps itself alive for as long as `window` does.
 +void StyleWebKitPlayerWindow(NSWindow* window, WKWebView* web_view);
++
++// Shows "<host> didn't load." with Retry under the bar (UI council track 8,
++// S2), for a load of `url` the player saw fail. Retry loads `url` again; any
++// new load takes the line away. For failures Helm detects itself, not a
++// site's own playback errors.
++void ShowWebKitPlayerLoadFailure(NSWindow* window, NSURL* url);
 +
 +}  // namespace helm
 +
 +#endif  // CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_CHROME_MAC_H_
 --- /dev/null
 +++ b/chrome/browser/ui/helm/helm_webkit_player_chrome_mac.mm
-@@ -0,0 +1,422 @@
+@@ -0,0 +1,566 @@
 +// Copyright 2026 Overboard
 +// You can use, redistribute, and/or modify this source code under
 +// the terms of the GPL-3.0 license that can be found in the LICENSE file.
@@ -69,6 +77,37 @@
 +NSToolbarItemIdentifier const kForwardItem = @"helm.player.forward";
 +NSToolbarItemIdentifier const kSiteItem = @"helm.player.site";
 +NSToolbarItemIdentifier const kOpenInHelmItem = @"helm.player.open_in_helm";
++NSToolbarItemIdentifier const kPipItem = @"helm.player.pip";
++
++// Whether the page has a video that allows picture in picture (council
++// track 8, OW: the button shows only then).
++NSString* const kPipSupportedScript =
++    @"[...document.querySelectorAll('video')].some("
++    @"v => v.readyState > 0 && !v.disablePictureInPicture) && "
++    @"document.pictureInPictureEnabled !== false";
++// Puts the playing video (or the first one) in picture in picture, or
++// brings it back. WebKit runs evaluateJavaScript as a user gesture.
++NSString* const kPipToggleScript =
++    @"(() => {"
++    @"  if (document.pictureInPictureElement) {"
++    @"    document.exitPictureInPicture(); return true;"
++    @"  }"
++    @"  const videos = [...document.querySelectorAll('video')].filter("
++    @"      v => v.readyState > 0 && !v.disablePictureInPicture);"
++    @"  const v = videos.find(v => !v.paused) || videos[0];"
++    @"  if (!v) return false;"
++    @"  if (v.webkitSupportsPresentationMode &&"
++    @"      v.webkitSupportsPresentationMode('picture-in-picture')) {"
++    @"    v.webkitSetPresentationMode("
++    @"        v.webkitPresentationMode === 'picture-in-picture' ?"
++    @"            'inline' : 'picture-in-picture');"
++    @"  } else if (v.requestPictureInPicture) {"
++    @"    v.requestPictureInPicture();"
++    @"  }"
++    @"  return true;"
++    @"})()";
++// How often the bar checks for a video while the window shows.
++constexpr NSTimeInterval kPipCheckInterval = 2;
 +
 +NSString* const kTagTitle = @"Apple's player";
 +NSString* const kTagTooltip =
@@ -150,6 +189,7 @@
 +// The title bar of one player window.
 +@interface HelmPlayerChrome : NSObject <NSToolbarDelegate>
 +- (instancetype)initWithWindow:(NSWindow*)window webView:(WKWebView*)webView;
++- (void)showLoadFailure:(NSURL*)url;
 +@end
 +
 +@implementation HelmPlayerChrome {
@@ -161,6 +201,12 @@
 +  BOOL _observing;
 +  // Whether this window has decided about the one-time note.
 +  BOOL _noteDecided;
++  // Picture in picture: checked every few seconds while the window shows.
++  NSTimer* __strong _pipTimer;
++  BOOL _pipSupported;
++  // The Retry strip (council track 8, S2) and the address it retries.
++  NSTitlebarAccessoryViewController* __strong _failure;
++  NSURL* __strong _failedURL;
 +}
 +
 +- (instancetype)initWithWindow:(NSWindow*)window webView:(WKWebView*)webView {
@@ -209,6 +255,8 @@
 +}
 +
 +- (void)stopObserving {
++  [_pipTimer invalidate];
++  _pipTimer = nil;
 +  if (_closeObserver) {
 +    [NSNotificationCenter.defaultCenter removeObserver:_closeObserver];
 +    _closeObserver = nil;
@@ -240,6 +288,13 @@
 +  // Window menu and Mission Control.
 +  window.titleVisibility = NSWindowTitleHidden;
 +  [self update];
++
++  HelmPlayerChrome* __weak weakSelf = self;
++  _pipTimer = [NSTimer scheduledTimerWithTimeInterval:kPipCheckInterval
++                                              repeats:YES
++                                                block:^(NSTimer* timer) {
++                                                  [weakSelf checkPip];
++                                                }];
 +}
 +
 +// The URL of the page that's showing, not one still loading.
@@ -272,7 +327,132 @@
 +                          context:context];
 +    return;
 +  }
++  if ([keyPath isEqualToString:@"loading"]) {
++    WKWebView* webView = _webView;
++    if (webView.loading) {
++      // A new load (or Retry) takes the failure strip away.
++      [self removeAccessory:_failure];
++      _failure = nil;
++    } else {
++      [self checkPip];
++    }
++  }
 +  [self update];
++}
++
++- (void)removeAccessory:(NSTitlebarAccessoryViewController*)accessory {
++  if (!accessory) {
++    return;
++  }
++  if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
++    [accessory removeFromParentViewController];
++    return;
++  }
++  [NSAnimationContext
++      runAnimationGroup:^(NSAnimationContext* context) {
++        context.duration = 0.2;
++        accessory.animator.hidden = YES;
++      }
++      completionHandler:^{
++        [accessory removeFromParentViewController];
++      }];
++}
++
++// One line under the bar with a button at its end, like the note.
++- (NSTitlebarAccessoryViewController*)addStrip:(NSString*)text
++                                        button:(NSString*)title
++                                        action:(SEL)action {
++  NSTextField* label = [NSTextField labelWithString:text];
++  label.font = [NSFont systemFontOfSize:12];
++  label.textColor = NSColor.secondaryLabelColor;
++  label.lineBreakMode = NSLineBreakByTruncatingTail;
++  [label setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
++                                  forOrientation:
++                                      NSLayoutConstraintOrientationHorizontal];
++
++  NSButton* button = [NSButton buttonWithTitle:title target:self action:action];
++  button.controlSize = NSControlSizeSmall;
++  button.font = [NSFont systemFontOfSize:[NSFont systemFontSizeForControlSize:
++                                                     NSControlSizeSmall]];
++  // The text takes the row; the button keeps its own size at the end.
++  [button setContentHuggingPriority:NSLayoutPriorityRequired
++                     forOrientation:NSLayoutConstraintOrientationHorizontal];
++  NSStackView* row = [[NSStackView alloc] init];
++  [row addView:label inGravity:NSStackViewGravityLeading];
++  [row addView:button inGravity:NSStackViewGravityTrailing];
++  row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
++  row.alignment = NSLayoutAttributeCenterY;
++  row.spacing = 12;
++  row.edgeInsets = NSEdgeInsetsMake(0, 14, 0, 10);
++  row.frame = NSMakeRect(0, 0, 600, 32);
++
++  NSTitlebarAccessoryViewController* strip =
++      [[NSTitlebarAccessoryViewController alloc] init];
++  strip.layoutAttribute = NSLayoutAttributeBottom;
++  strip.view = row;
++  [_window addTitlebarAccessoryViewController:strip];
++  return strip;
++}
++
++- (void)showLoadFailure:(NSURL*)url {
++  if (!url) {
++    return;
++  }
++  _failedURL = url;
++  if (_failure) {
++    return;
++  }
++  NSString* host = DisplayHost(url);
++  NSString* text = host.length
++                       ? [NSString stringWithFormat:@"%@ didn't load.", host]
++                       : @"This page didn't load.";
++  _failure = [self addStrip:text button:@"Retry" action:@selector(retry:)];
++}
++
++- (void)retry:(id)sender {
++  NSURL* url = _failedURL;
++  if (url) {
++    [_webView loadRequest:[NSURLRequest requestWithURL:url]];
++  }
++}
++
++- (void)checkPip {
++  NSWindow* window = _window;
++  WKWebView* webView = _webView;
++  if (!webView ||
++      !(window.occlusionState & NSWindowOcclusionStateVisible)) {
++    return;
++  }
++  HelmPlayerChrome* __weak weakSelf = self;
++  [webView evaluateJavaScript:kPipSupportedScript
++                      inFrame:nil
++               inContentWorld:WKContentWorld.defaultClientWorld
++            completionHandler:^(id result, NSError* error) {
++              [weakSelf setPipSupported:[result isKindOfClass:[NSNumber class]] &&
++                                        [result boolValue]];
++            }];
++}
++
++- (void)setPipSupported:(BOOL)supported {
++  if (supported == _pipSupported) {
++    return;
++  }
++  _pipSupported = supported;
++  for (NSToolbarItem* item in _window.toolbar.items) {
++    if ([item.itemIdentifier isEqualToString:kPipItem]) {
++      if (@available(macOS 15.0, *)) {
++        item.hidden = !supported;
++      }
++    }
++  }
++  [_window.toolbar validateVisibleItems];
++}
++
++- (void)togglePip:(id)sender {
++  [_webView evaluateJavaScript:kPipToggleScript
++                       inFrame:nil
++                inContentWorld:WKContentWorld.defaultClientWorld
++             completionHandler:nil];
 +}
 +
 +// The one-time note (council track 8, W3).
@@ -289,59 +469,12 @@
 +            @"elsewhere open in Helm."
 +          : @"This window uses Apple's player, as Safari does. Links to "
 +            @"other sites open in Helm.";
-+  NSTextField* label = [NSTextField labelWithString:text];
-+  label.font = [NSFont systemFontOfSize:12];
-+  label.textColor = NSColor.secondaryLabelColor;
-+  label.lineBreakMode = NSLineBreakByTruncatingTail;
-+  [label setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
-+                                  forOrientation:
-+                                      NSLayoutConstraintOrientationHorizontal];
-+
-+  NSButton* gotIt = [NSButton buttonWithTitle:@"Got it"
-+                                       target:self
-+                                       action:@selector(dismissNote:)];
-+  gotIt.controlSize = NSControlSizeSmall;
-+  gotIt.font = [NSFont systemFontOfSize:[NSFont systemFontSizeForControlSize:
-+                                                    NSControlSizeSmall]];
-+
-+  // The text takes the row; Got it keeps its own size at the end.
-+  [gotIt setContentHuggingPriority:NSLayoutPriorityRequired
-+                    forOrientation:NSLayoutConstraintOrientationHorizontal];
-+  NSStackView* row = [[NSStackView alloc] init];
-+  [row addView:label inGravity:NSStackViewGravityLeading];
-+  [row addView:gotIt inGravity:NSStackViewGravityTrailing];
-+  row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-+  row.alignment = NSLayoutAttributeCenterY;
-+  row.spacing = 12;
-+  row.edgeInsets = NSEdgeInsetsMake(0, 14, 0, 10);
-+  row.frame = NSMakeRect(0, 0, 600, 32);
-+  [row setHuggingPriority:NSLayoutPriorityDefaultLow
-+           forOrientation:NSLayoutConstraintOrientationHorizontal];
-+
-+  _note = [[NSTitlebarAccessoryViewController alloc] init];
-+  _note.layoutAttribute = NSLayoutAttributeBottom;
-+  _note.view = row;
-+  [_window addTitlebarAccessoryViewController:_note];
++  _note = [self addStrip:text button:@"Got it" action:@selector(dismissNote:)];
 +}
 +
 +- (void)dismissNote:(id)sender {
-+  NSTitlebarAccessoryViewController* note = _note;
++  [self removeAccessory:_note];
 +  _note = nil;
-+  if (!note) {
-+    return;
-+  }
-+  if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
-+    [note removeFromParentViewController];
-+    return;
-+  }
-+  [NSAnimationContext
-+      runAnimationGroup:^(NSAnimationContext* context) {
-+        context.duration = 0.2;
-+        note.animator.hidden = YES;
-+      }
-+      completionHandler:^{
-+        [note removeFromParentViewController];
-+      }];
 +}
 +
 +- (void)goBack:(id)sender {
@@ -367,6 +500,9 @@
 +  }
 +  if ([item.itemIdentifier isEqualToString:kForwardItem]) {
 +    return webView.canGoForward;
++  }
++  if ([item.itemIdentifier isEqualToString:kPipItem]) {
++    return _pipSupported;
 +  }
 +  return YES;
 +}
@@ -410,7 +546,7 @@
 +    (NSToolbar*)toolbar {
 +  return @[
 +    kBackItem, kForwardItem, NSToolbarFlexibleSpaceItemIdentifier, kSiteItem,
-+    NSToolbarFlexibleSpaceItemIdentifier, kOpenInHelmItem
++    NSToolbarFlexibleSpaceItemIdentifier, kPipItem, kOpenInHelmItem
 +  ];
 +}
 +
@@ -441,6 +577,16 @@
 +  if ([identifier isEqualToString:kSiteItem]) {
 +    return [self siteItem];
 +  }
++  if ([identifier isEqualToString:kPipItem]) {
++    NSToolbarItem* item = [self buttonItem:kPipItem
++                                    symbol:@"pip.enter"
++                                     title:@"Picture in Picture"
++                                    action:@selector(togglePip:)];
++    if (@available(macOS 15.0, *)) {
++      item.hidden = !_pipSupported;
++    }
++    return item;
++  }
 +  if ([identifier isEqualToString:kOpenInHelmItem]) {
 +    return [self buttonItem:kOpenInHelmItem
 +                     symbol:@"arrow.up.forward.app"
@@ -463,6 +609,12 @@
 +  objc_setAssociatedObject(window, &kChromeKey, chrome,
 +                           OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 +  [chrome install];
++}
++
++void ShowWebKitPlayerLoadFailure(NSWindow* window, NSURL* url) {
++  HelmPlayerChrome* chrome =
++      window ? objc_getAssociatedObject(window, &kChromeKey) : nil;
++  [chrome showLoadFailure:url];
 +}
 +
 +}  // namespace helm
