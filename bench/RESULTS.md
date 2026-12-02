@@ -206,8 +206,19 @@ the build before them:
 | CPU per new tab (n = 4) | 299 ms | 282 ms | −5.6%, real |
 | GPU 15 s after pointer moves on the new tab page (n = 4) | 282 MB (+68) | 203 MB (−12) | **−28%** |
 
-Glow off, reduced motion, Motion Subtle and Motion Off all land at 0 / −2 MB after pointer moves on
-helm-share, so the canvas glow now costs what no glow costs once it settles.
+New tab page GPU process after 20 pointer moves, every arm on its own build, n = 4 each
+(`ram-share`, glowcost):
+
+| new tab page | GPU +3 s | GPU +15 s | GPU at 15 s |
+|---|---|---|---|
+| old CSS glow (helm-ram) | +82 MB | +68 MB | 282 MB |
+| canvas glow (helm-share, as shipped) | +30 MB | −12 MB | 203 MB |
+| glow off (`bg: plain`) | 0 | −2 MB | 201 MB |
+| reduced motion | 0 | −2 MB | 216 MB |
+| Look › Motion Subtle (still glow, bbab69c) | 0 | −2 MB | 219 MB |
+| Look › Motion Off | 0 | −2 MB | 219 MB |
+
+The canvas glow briefly costs 30 MB while it's active. Once it settles it costs what no glow costs.
 
 Debugger behaviour on the build (`sharedebug`, 3 runs): tabs share before any DevTools use; with A's
 debugger on, B and C answer in about 1 ms; a 3 s pause in A stalls B and C for 3 s, then they recover
