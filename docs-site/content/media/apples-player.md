@@ -1,7 +1,7 @@
 ---
 title: Apple's player (Netflix)
 kind: feature
-synonyms: apple's player, sign out of netflix, clear netflix cookies, apple's player sign-ins, open in helm, apples player, netflix, watch netflix, netflix in helm, netflix won't play, netflix not working, netflix error, M7121-1331, fairplay, webkit window, safari engine, play in safari, open in apple's player, netflix sign in, netflix window
+synonyms: apple's player, media keys netflix, now playing netflix, play pause key, netflix picture in picture, netflix didn't load, retry, sign out of netflix, clear netflix cookies, apple's player sign-ins, open in helm, apples player, netflix, watch netflix, netflix in helm, netflix won't play, netflix not working, netflix error, M7121-1331, fairplay, webkit window, safari engine, play in safari, open in apple's player, netflix sign in, netflix window
 origin: helm
 status: shipped
 path: helm://settings/websiteContent
@@ -15,6 +15,8 @@ order: 3
 source: patches/helm/media/apples-player.patch
 source: webui/pages/command.js
 source: patches/helm/media/apples-player-data-and-open-in-helm.patch
+source: patches/helm/media/apples-player-title-bar.patch
+source: patches/helm/media/apples-player-media-focus-footprint.patch
 ---
 
 On a Mac, Netflix only plays its videos in Safari's engine. So Helm opens Netflix in a separate window built on Apple's WebKit, the engine Safari uses. Netflix plays there with Apple's own content protection, FairPlay, so you don't need Widevine.
@@ -23,6 +25,15 @@ On a Mac, Netflix only plays its videos in Safari's engine. So Helm opens Netfli
 
 1. Open a Netflix link, or type `netflix.com` in the address bar. Netflix opens in a window of its own.
 2. Sign in to Netflix in that window. You only need to do it once.
+
+## The window
+
+- The title bar has **Back** and **Forward**, the site's name beside an **Apple's player** tag, and **Open in Helm**. There's no address field.
+- While the page has a video that allows it, a **Picture in Picture** button shows too.
+- The first time the player opens, a line under the bar explains it, such as "This window uses Apple's player so Netflix can play. Links elsewhere open in Helm." Click **Got it** and it doesn't come back.
+- If a page doesn't load, a line says "*site* didn't load." with **Retry**. It goes away on the next load.
+- In full screen, the title bar hides. Move the pointer to the top of the screen to bring it back.
+- Closing the window takes you back to the Helm tab you opened it from, if you haven't switched tabs or windows since.
 
 ## Turn it off
 
@@ -47,9 +58,9 @@ Open the page, press <kbd>⌘E</kbd>, then choose **Open in Apple's player**.
 
 - The window keeps its own sign-ins and cookies, separate from Helm's.
 - Links to other sites open back in a Helm tab.
-- When the player sends a page to Helm, the page stays in Helm, even a Netflix page. The next time you open Netflix in Helm, it goes to the player again.
+- **Open in Helm** sends the page to a Helm tab, and it stays there, even a Netflix page. The next time you open Netflix in Helm, it goes to the player again.
+- The play/pause key and **Now Playing** in Control Center follow whatever played last, a Helm tab or the player. Now Playing shows the show's title, or the site's name. Muted videos and clips under 5 seconds don't take them, so Netflix's silent trailers don't.
 - It has full-screen video, AirPlay, and two-finger swipes to go back and forward.
-- For now it's a plain Mac window with the page's title.
 - The window tells sites it's Safari.
 - It's Apple's WebKit, not Helm, so Helm's extensions don't run there, uBlock Origin included. Helm's site settings, such as [[page-filters]], zoom and permissions, don't apply either.
 - Helm's saved passwords don't fill there. The window only has the sign-ins you made in it.

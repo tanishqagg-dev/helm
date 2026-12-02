@@ -23,5 +23,5 @@ Pop a video out into a small floating window that stays on top while you use oth
 
 ## Good to know
 
-- Helm ignores the setting some sites use to block picture-in-picture (`disablePictureInPicture`). Netflix and Prime Video are among them. Prime Video needs [[site-protected-content|Play protected content]], and Netflix plays in [[apples-player|Apple's player]] rather than a Helm tab.
+- Helm ignores the setting some sites use to block picture-in-picture (`disablePictureInPicture`). Netflix and Prime Video are among them. Prime Video needs [[site-protected-content|Play protected content]], and Netflix plays in [[apples-player|Apple's player]] rather than a Helm tab. That window's title bar has its own **Picture in Picture** button.
 - Helm can also pop a playing video out on its own when you switch tabs. See [[auto-picture-in-picture]].
