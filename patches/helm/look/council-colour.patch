@@ -1134,11 +1134,10 @@
  #include "ui/views/view_utils.h"
  #include "ui/views/widget/tooltip_manager.h"
  #include "ui/views/widget/widget.h"
-@@ -205,7 +241,302 @@
-                              ActionItemEngagedIndicatorStyle::kUnderline)
+@@ -206,6 +242,301 @@
  
  namespace {
-+
+ 
 +// Helm: the toolbar editor's item order (UI council track 3, L1).
 +constexpr char kHelmToolbarOrderPref[] = "helium.helm.look.toolbar_order";
 +constexpr char kHelmAiModeButtonPref[] = "helium.helm.look.ai_mode_button";
@@ -1176,7 +1175,7 @@
 +
 +BEGIN_METADATA(HelmShareButton)
 +END_METADATA
- 
++
 +}  // namespace
 +
 +#if BUILDFLAG(IS_MAC)
@@ -1437,11 +1436,10 @@
  constexpr int kPreferredCompactWidth = 350;
  constexpr int kToolbarFlexOrderOffset = 1000;
  constexpr int kLocationBarFlexOrder = kToolbarFlexOrderOffset + 1;
-@@ -387,7 +718,103 @@
- // ToolbarView, public:
+@@ -388,6 +719,102 @@
  
  DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(ToolbarView, kToolbarElementId);
-+
+ 
 +// Helm (UI council track 6, G4): ties the address field to the active tab.
 +// At rest the field lets presses through to the tab, so this watches the
 +// tab's own mouse events: a click without movement opens the field, a drag
@@ -1476,7 +1474,7 @@
 +      observations_.AddObservation(tab_->parent());
 +    }
 +  }
- 
++
 +  // ui::EventHandler:
 +  void OnMouseEvent(ui::MouseEvent* event) override {
 +    // Only presses on the tab itself; its close and mute buttons keep theirs.
@@ -1630,11 +1628,10 @@
    } else {
      location_bar_ = toolbar_webview_->GetLocationBar();
    }
-@@ -867,6 +1369,16 @@
-       prefs::kShowDynamicNewTabButton, prefs,
+@@ -868,6 +1370,16 @@
        base::BindRepeating(&ToolbarView::UpdateToolbarLayout,
                            base::Unretained(this)));
-+
+ 
 +  helm_toolbar_order_registrar_.Init(prefs);
 +  for (const char* pref : {kHelmToolbarOrderPref, kHelmShareButtonPref,
 +                           kHelmButtonLabelsPref, kHelmAiModeButtonPref}) {
@@ -1644,9 +1641,10 @@
 +                                    base::Unretained(this)));
 +    }
 +  }
- 
++
    show_avatar_button_.Init(
        prefs::kShowAvatarButton, prefs,
+       base::BindRepeating(&ToolbarView::OnShowAvatarButtonChanged,
 @@ -878,7 +1390,7 @@
    if (browser_->GetProfile()->IsRegularProfile() &&
        !base::CommandLine::ForCurrentProcess()->HasSwitch(
@@ -1679,18 +1677,18 @@
    BrowserWindow::FromBrowser(browser())->ToolbarSizeChanged(
        /*is_animating=*/true);
  }
-@@ -1438,6 +1959,11 @@
+@@ -1437,6 +1958,11 @@
+ void ToolbarView::Update(WebContents* tab) {
    if (location_bar_) {
      location_bar_->Update(tab);
-   }
++  }
 +  SetHelmScrolled(HelmTabScrolled(tab), /*animate=*/false);
 +  if (helm_open_in_main_) {
 +    helm_open_in_main_->SetVisible(
 +        helm::IsQuickWindow(browser_->GetSessionID().id()));
-+  }
+   }
  
    if (custom_tab_bar_) {
-     custom_tab_bar_->UpdateContents();
 @@ -1792,21 +2318,36 @@
  
    const bool compact_sidebar =
@@ -1775,7 +1773,7 @@
    const gfx::Insets margin = GetLayoutInsets(LayoutInset::TOOLBAR_INTERIOR_MARGIN);
    auto* controller = HeliumLayoutStateController::From(browser_view_->browser());
    const int leading =
-@@ -1879,65 +2430,183 @@
+@@ -1879,64 +2430,185 @@
    const int trailing = width() - margin.right();
    int gap = GetLayoutConstant(LayoutConstant::kToolbarIconDefaultMargin);
    const int row_height = height() - GetCompactSidebarSecondRowHeight();
@@ -1798,10 +1796,13 @@
 +  };
 +  std::vector<RowItem> items;
 +  for (const helm_toolbar::ItemSpec& item : helm_toolbar::Items()) {
++    if (!item.movable) {
++      continue;
+     }
 +    views::View* const view = GetHelmItemView(item.id);
 +    if (view && view->parent() == this) {
 +      items.push_back({view, item.id});
-     }
++    }
    }
 -  views::View* menu = app_menu_button_ && app_menu_button_->GetVisible()
 -                          ? static_cast<views::View*>(app_menu_button_.get())
@@ -1983,18 +1984,17 @@
 +  int trail_width = 0;
 +  for (views::View* view : trail) {
 +    trail_width += width_of(view);
-   }
++  }
 +  trail_width += gap * std::max(0, static_cast<int>(trail.size()) - 1);
 +  int right = std::max(trailing - trail_width, x);
 +  for (views::View* view : trail) {
 +    const int width = width_of(view);
 +    place(view, right, width);
 +    right += width + gap;
-+  }
+   }
  }
  
- int ToolbarView::GetCompactSidebarSecondRowHeight() const {
-@@ -1960,7 +2629,9 @@
+@@ -1960,7 +2632,9 @@
    }
    auto* vertical =
        tabs::VerticalTabStripStateController::From(browser_view_->browser());
@@ -2005,7 +2005,7 @@
  }
  
  
-@@ -2173,6 +2844,9 @@
+@@ -2173,6 +2847,9 @@
    }
  
    LayoutCommon();
@@ -2015,7 +2015,7 @@
  }
  
  void ToolbarView::LayoutCommon() {
-@@ -2422,8 +3096,206 @@
+@@ -2422,8 +3099,211 @@
            .WithOrder(kTabStripFlexOrder));
  
    InvalidateLayout();
@@ -2101,6 +2101,7 @@
 +views::View* ToolbarView::GetHelmItemView(std::string_view id) {
 +  using Entry = std::pair<std::string_view, views::View*>;
 +  const Entry items[] = {
++      {"sidebar", vertical_tabs_collapse_button_.get()},
 +      {"back", back_.get()},
 +      {"forward", forward_.get()},
 +      {"reload", reload_.get()},
@@ -2180,9 +2181,13 @@
 +  if (!prefs->FindPreference(kHelmToolbarOrderPref)) {
 +    return;
 +  }
-+  // The items this toolbar has, in stock order.
++  // The items this toolbar has, in stock order. The sidebar toggle keeps its
++  // own place (UpdateToolbarLayout).
 +  std::vector<views::View*> present;
 +  for (const helm_toolbar::ItemSpec& item : helm_toolbar::Items()) {
++    if (!item.movable) {
++      continue;
++    }
 +    views::View* const view = GetHelmItemView(item.id);
 +    if (view && view->parent() == this) {
 +      present.push_back(view);
@@ -2222,7 +2227,7 @@
  void ToolbarView::UpdateToolbarLayout() {
    if (!location_bar_) {
      return;
-@@ -2441,6 +3313,7 @@
+@@ -2441,6 +3321,7 @@
        ReorderChildView(vertical_tabs_collapse_button_, target_index);
      }
    }
@@ -2230,7 +2235,7 @@
  
    const int location_bar_margin =
        GetLayoutConstant(LayoutConstant::kLocationBarMargin);
-@@ -2485,6 +3358,146 @@
+@@ -2485,6 +3366,146 @@
    }
  }
  
@@ -2377,7 +2382,7 @@
  bool ToolbarView::IsCompactLayout() const {
    auto* controller =
        HeliumLayoutStateController::From(browser_view_->browser());
-@@ -2815,7 +3828,8 @@
+@@ -2815,7 +3836,8 @@
  }
  
  void ToolbarView::OnShowAvatarButtonChanged() {

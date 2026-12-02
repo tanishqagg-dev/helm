@@ -33,7 +33,7 @@
    if (ui_devtools::UiDevToolsServer::IsUiDevToolsEnabled(
 --- /dev/null
 +++ b/chrome/browser/ui/views/toolbar/helm_toolbar_items.h
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,65 @@
 +// Copyright 2026 Overboard
 +// You can use, redistribute, and/or modify this source code under
 +// the terms of the GPL-3.0 license that can be found in the LICENSE file.
@@ -72,6 +72,9 @@
 +  std::u16string_view name;
 +  // The SF Symbol the palette draws it with.
 +  const char* symbol;
++  // Whether it can change places. The sidebar toggle can be hidden but stays
++  // at the window controls, so it isn't in kOrderPref.
++  bool movable = true;
 +};
 +
 +// Every item, in stock order.
@@ -83,8 +86,8 @@
 +// The item whose "»" command is `command`, or nullptr.
 +const ItemSpec* FindByCommand(int command);
 +
-+// Every item id in the toolbar's order: kOrderPref's known ids first, then
-+// the rest in stock order.
++// Every movable item id in the toolbar's order: kOrderPref's known ids
++// first, then the rest in stock order.
 +std::vector<std::string> Order(const PrefService* prefs);
 +
 +// Whether `item` is switched on (its pref, or true when it has none).
@@ -98,7 +101,7 @@
 +#endif  // CHROME_BROWSER_UI_VIEWS_TOOLBAR_HELM_TOOLBAR_ITEMS_H_
 --- /dev/null
 +++ b/chrome/browser/ui/views/toolbar/helm_toolbar_items.cc
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,110 @@
 +// Copyright 2026 Overboard
 +// You can use, redistribute, and/or modify this source code under
 +// the terms of the GPL-3.0 license that can be found in the LICENSE file.
@@ -117,6 +120,11 @@
 +namespace {
 +
 +constexpr ItemSpec kItems[] = {
++    // The sidebar's collapse button: shown with vertical tabs, always first
++    // (or last with the sidebar on the right), and never in "»" (UI council
++    // track 7, O2).
++    {"sidebar", prefs::kShowVerticalTabsCollapseButton, true, 0, u"Sidebar",
++     "sidebar.left", /*movable=*/false},
 +    {"back", prefs::kShowBackButton, true, IDC_BACK, u"Back", "chevron.left"},
 +    {"forward", prefs::kShowForwardButton, true, IDC_FORWARD, u"Forward",
 +     "chevron.right"},
@@ -176,13 +184,14 @@
 +  if (prefs && prefs->FindPreference(kOrderPref)) {
 +    for (const base::Value& entry : prefs->GetList(kOrderPref)) {
 +      const std::string* id = entry.GetIfString();
-+      if (id && Find(*id) && !std::ranges::contains(order, *id)) {
++      const ItemSpec* const item = id ? Find(*id) : nullptr;
++      if (item && item->movable && !std::ranges::contains(order, *id)) {
 +        order.push_back(*id);
 +      }
 +    }
 +  }
 +  for (const ItemSpec& item : kItems) {
-+    if (!std::ranges::contains(order, item.id)) {
++    if (item.movable && !std::ranges::contains(order, item.id)) {
 +      order.emplace_back(item.id);
 +    }
 +  }
@@ -450,7 +459,7 @@
 +#endif  // CHROME_BROWSER_UI_VIEWS_TOOLBAR_HELM_TOOLBAR_EDITOR_H_
 --- /dev/null
 +++ b/chrome/browser/ui/views/toolbar/helm_toolbar_editor.cc
-@@ -0,0 +1,1699 @@
+@@ -0,0 +1,1730 @@
 +// Copyright 2026 Overboard
 +// You can use, redistribute, and/or modify this source code under
 +// the terms of the GPL-3.0 license that can be found in the LICENSE file.
@@ -847,7 +856,9 @@
 +  views::View* row = nullptr;
 +  int in_row = 0;
 +  for (const helm_toolbar::ItemSpec& item : helm_toolbar::Items()) {
-+    if (!show_all_ && (item.id == "media" || item.id == "pinned")) {
++    // The ones that show by themselves wait for "Show All Items".
++    if (!show_all_ && (item.id == "media" || item.id == "pinned" ||
++                       item.id == "split")) {
 +      continue;
 +    }
 +    if (!editor_->ItemView(std::string(item.id))) {
@@ -1226,7 +1237,8 @@
 +    if (id == "address") {
 +      past_address = true;
 +    }
-+    if (other == view) {
++    const helm_toolbar::ItemSpec* const item = helm_toolbar::Find(id);
++    if (other == view || !item || !item->movable) {
 +      continue;
 +    }
 +    if (compact && id != "address" && !other->bounds().IsEmpty()) {
@@ -1275,7 +1287,7 @@
 +  }
 +  // Already switched on, but they show by themselves (while something plays)
 +  // or not in this layout.
-+  if ((id == "media" || id == "new_tab") &&
++  if ((id == "media" || id == "new_tab" || id == "sidebar") &&
 +      helm_toolbar::IsShown(prefs(), *item)) {
 +    return false;
 +  }
@@ -1512,6 +1524,12 @@
 +  const bool removable =
 +      !drag_->from_palette && item && helm_toolbar::IsRemovable(*item);
 +
++  if (inside && item && !item->movable) {
++    // The sidebar toggle can be dragged off, but not along the bar.
++    Settle(view);
++    HideGhost();
++    return;
++  }
 +  if (inside) {
 +    if (!view->GetVisible()) {
 +      // An item from the palette arrives: room opens for it.
@@ -1807,7 +1825,23 @@
 +}
 +
 +void HelmToolbarEditor::MoveSelected(int direction) {
-+  const std::vector<std::string> ids = VisibleItems();
++  const helm_toolbar::ItemSpec* const selected =
++      helm_toolbar::Find(selected_);
++  if (!selected) {
++    return;
++  }
++  if (!selected->movable) {
++    Announce(NameOf(selected_) + u" stays in its place. It can be removed.");
++    return;
++  }
++  // Only items that can change places count as neighbours.
++  std::vector<std::string> ids;
++  for (const std::string& id : VisibleItems()) {
++    const helm_toolbar::ItemSpec* const item = helm_toolbar::Find(id);
++    if (item && item->movable) {
++      ids.push_back(id);
++    }
++  }
 +  const auto it = std::ranges::find(ids, selected_);
 +  if (it == ids.end()) {
 +    return;
@@ -1940,7 +1974,13 @@
 +}
 +
 +bool HelmToolbarEditor::IsCommandIdEnabled(int command_id) const {
-+  const std::vector<std::string> ids = VisibleItems();
++  std::vector<std::string> ids;
++  for (const std::string& id : VisibleItems()) {
++    const helm_toolbar::ItemSpec* const item = helm_toolbar::Find(id);
++    if (item && item->movable) {
++      ids.push_back(id);
++    }
++  }
 +  const auto it = std::ranges::find(ids, selected_);
 +  switch (command_id) {
 +    case kMoveEarlier:
