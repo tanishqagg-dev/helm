@@ -444,7 +444,11 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
         px[i + 3] = (window.glowMask ? window.glowMask(u, v) : 1) * 255 + Math.random() - .5;
       }
       ctx.putImageData(img, 0, 0);
-      document.getElementById('glow').style.backgroundImage = `url(${c.toDataURL()})`;
+      const url = c.toDataURL();
+      document.getElementById('glow').style.backgroundImage = `url(${url})`;
+      // boot.js paints this before the next new tab's first frame, so its glow
+      // doesn't pop in a moment after the page.
+      try { localStorage.setItem('helm-ntp:glow-poster', url); } catch {}
     };
     if (!poster) {
       poster = new Image();

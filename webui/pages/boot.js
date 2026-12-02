@@ -37,4 +37,9 @@
     history.replaceState(null, '', location.pathname + location.search)
   }
   document.body.dataset.bg = bg
+  // The glow's still frame as the last new tab tinted it (newtab.js
+  // tintPoster), so it's there in the first frame. newtab.js redraws it if the
+  // window colour has changed since.
+  const poster = localStorage.getItem('helm-ntp:glow-poster')
+  if (poster && poster.startsWith('data:image/png')) document.body.style.setProperty('--glow-poster', `url("${poster}")`)
 })()

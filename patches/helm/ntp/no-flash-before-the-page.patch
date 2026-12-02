@@ -1,0 +1,19 @@
+--- a/chrome/browser/ui/color/chrome_color_mixer.cc
++++ b/chrome/browser/ui/color/chrome_color_mixer.cc
+@@ -911,8 +911,14 @@
+       GetToolbarTopSeparatorColorTransform(kColorToolbar,
+                                            ui::kColorFrameInactive);
+   mixer[kColorSettingsWebuiPageBackground] = {ui::kColorSysSurface2};
+-  mixer[kColorWebContentsBackground] =
+-      ui::SetAlpha(kColorNewTabPageBackground, SK_AlphaOPAQUE);
++  // Helm: what a tab shows between opening and its page's first frame.
++  // Chromium uses the theme's new tab surface, but Helm's new tab page
++  // (components/helm_pages/newtab.css --bg) is near-black or paper, so a
++  // themed slate flashed on every new tab. These match it, and they're close
++  // to what an unthemed Chromium shows before an ordinary page paints.
++  mixer[kColorWebContentsBackground] = {
++      dark_mode ? SkColorSetRGB(0x0b, 0x0b, 0x0d)
++                : SkColorSetRGB(0xf7, 0xf5, 0xf0)};
+   mixer[kColorWebContentsBackgroundLetterboxing] =
+       ui::AlphaBlend(kColorWebContentsBackground, SK_ColorBLACK, 0x33);
+   mixer[kColorWindowControlButtonBackgroundActive] = {ui::kColorFrameActive};
