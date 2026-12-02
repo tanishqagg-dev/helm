@@ -1,0 +1,139 @@
+{
+ "opens": [
+  {
+   "anim_end": 601.3999999761581,
+   "trans_end": 0,
+   "waapi_end": 361.1,
+   "still_running": 0,
+   "infinite": 0,
+   "ends": 2,
+   "load": 27.099999964237213,
+   "bg": "plain",
+   "settle": 601.3999999761581
+  },
+  {
+   "anim_end": 606.3999999761581,
+   "trans_end": 0,
+   "waapi_end": 366.1,
+   "still_running": 0,
+   "infinite": 0,
+   "ends": 2,
+   "load": 39.60000002384186,
+   "bg": "plain",
+   "settle": 606.3999999761581
+  },
+  {
+   "anim_end": 374.30000001192093,
+   "trans_end": 0,
+   "waapi_end": 367.4,
+   "still_running": 0,
+   "infinite": 0,
+   "ends": 1,
+   "load": 30.80000001192093,
+   "bg": "plain",
+   "settle": 374.30000001192093
+  },
+  {
+   "anim_end": 582.3999999761581,
+   "trans_end": 0,
+   "waapi_end": 374.6,
+   "still_running": 0,
+   "infinite": 0,
+   "ends": 2,
+   "load": 39.10000002384186,
+   "bg": "plain",
+   "settle": 582.3999999761581
+  },
+  {
+   "anim_end": 639.3000000119209,
+   "trans_end": 2156.900000035763,
+   "waapi_end": 399.9,
+   "still_running": 0,
+   "infinite": 0,
+   "ends": 8,
+   "load": 70.60000002384186,
+   "bg": "plain",
+   "settle": 2156.900000035763
+  },
+  {
+   "anim_end": 610.5,
+   "trans_end": 0,
+   "waapi_end": 370.4,
+   "still_running": 0,
+   "infinite": 0,
+   "ends": 2,
+   "load": 39,
+   "bg": "plain",
+   "settle": 610.5
+  },
+  {
+   "anim_end": 599.6000000238419,
+   "trans_end": 0,
+   "waapi_end": 360.4,
+   "still_running": 0,
+   "infinite": 0,
+   "ends": 2,
+   "load": 34.90000003576279,
+   "bg": "plain",
+   "settle": 599.6000000238419
+  },
+  {
+   "anim_end": 574.8000000119209,
+   "trans_end": 0,
+   "waapi_end": 367.5,
+   "still_running": 0,
+   "infinite": 0,
+   "ends": 2,
+   "load": 31.30000001192093,
+   "bg": "plain",
+   "settle": 574.8000000119209
+  }
+ ],
+ "round": 1,
+ "host_before": {
+  "load": [
+   9.94,
+   12.32,
+   12.74
+  ],
+  "pressure": 1,
+  "t": 1796206280.016958,
+  "locked": false,
+  "display_asleep": false
+ },
+ "host_after": {
+  "load": [
+   13.32,
+   12.94,
+   12.95
+  ],
+  "pressure": 1,
+  "t": 1796206336.9543009,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "settings": {
+  "helium.helm.ntp.settings": {
+   "set": true,
+   "value": {
+    "bg": "plain"
+   }
+  }
+ },
+ "variant": "helm-ntp4+plain",
+ "browser": "helm-ntp4",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.5.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "metrics": {
+  "settle_ms": 599.6000000238419,
+  "first_open_settle_ms": 601.3999999761581,
+  "load_ms": 39,
+  "animation_ends": 2
+ },
+ "tag": "ram-ntp"
+}

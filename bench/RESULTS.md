@@ -251,6 +251,13 @@ n = 4 each: settle 384 vs 392 ms on the default look, 394 vs 397 ms on Plain; lo
 moves, and Plain settles like the default look. Load-event times run higher in this session than in
 the 13:51 one (about 42 vs 39 ms for the same 537e036 build), so compare within a session.
 
+4091700 (whole page in its first frame), interleaved with 471d6eb, n = 4 each: settle **587 vs 379 ms**
+on Aurora and **593 vs 380 ms** on Plain, so later, not earlier. Listing the events by name shows why:
+`aurora-fade` on `.aurora` runs 30 → 375 ms, also on Plain where the aurora isn't shown. Then a new
+`ring-settle` on `.box.in` (the search box) runs about 430 → 590 ms, after autofocus lands once
+`body.primed` is set. First paint 72.4 vs 74.7 ms, load event 41.5 vs 40.3 ms, CPU per new tab 188 vs
+173 ms (all noise).
+
 ### Headroom: no valid run yet
 
 `ram-headroom` used a compressible model (see the correction above). `ram-headroom2` (grow mode,
