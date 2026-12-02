@@ -41,11 +41,7 @@ behaviour and will be updated when these land.
 
 29. ~~**Two names for one layout.**~~ Fixed in 3e5e2a4.
 30. ~~**Command bar layout rows.**~~ Fixed in f8669d1.
-31. **No way to hide the Collapse Tabs button.** The toolbar editor (7a1915b)
-    has no item for it and Settings has no switch, so
-    `helium.browser.show_vertical_tabs_collapse_button` is reachable only
-    through the pref (or an agent). Presets carry it
-    (`experience-preset-format.patch`).
+31. ~~**No way to hide the Collapse Tabs button.**~~ Fixed in e4555a8.
 
 ## Settings that still point at Google or Helium
 

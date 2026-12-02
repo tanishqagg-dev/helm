@@ -18,6 +18,7 @@ source: chrome/browser/global_keyboard_shortcuts_mac.mm
 source: chrome/browser/ui/views/toolbar/toolbar_view.cc
 source: chrome/browser/ui/tabs/vertical_tab_strip_state.h:18
 source: patches/helm/look/apple-native-presets-toolbar.patch
+source: patches/helm/ui/track7-toolbar-editor.patch
 ---
 
 Shrinks the tab sidebar to a narrow strip that shows only each tab's icon, so pages get more room. Expand it again the same way.
@@ -41,4 +42,4 @@ With the switch off, or in any layout other than Vertical, <kbd>⌘S</kbd> saves
 - To peek at the full sidebar without expanding it for good, turn on [[expand-tabs-on-hover|Auto expand tabs on hover]].
 - With the [[compact-sidebar]] on, collapsing the sidebar puts the address bar back in a normal toolbar row across the top.
 - In [[frameless-mode]], <kbd>⌘S</kbd> turns **Always show the sidebar** on and off instead.
-- Settings and the toolbar editor have no switch for the **Collapse Tabs** button. The pref `helium.browser.show_vertical_tabs_collapse_button` hides it, and an AI agent can set it. See [[for-ai-agents]].
+- To hide the **Collapse Tabs** button, choose **View** > **Customize Toolbar…** and drag the **Sidebar** item off the row. Click its **Sidebar** tile in the palette to bring it back. See [[toolbar-buttons]].

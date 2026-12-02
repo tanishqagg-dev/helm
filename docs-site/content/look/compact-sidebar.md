@@ -37,7 +37,7 @@ The address bar and toolbar buttons sit at the top of the tab sidebar, so pages 
 
 - The top of the sidebar gets two rows. The first holds the toolbar buttons, after the window's close, minimise and zoom buttons when the sidebar is on the left. The second holds the address bar, as wide as the sidebar.
 - The first row follows your toolbar order: items before the address field come first, the rest at the end. Arrange it with the toolbar editor. See [[toolbar-buttons]].
-- When the row gets too narrow, optional items give way first, then **Forward**, **Reload** and **Back**. They move into a **»** button, whose menu lists them in order and ends with **Customize Toolbar…**.
+- When the row gets too narrow, items move into a **»** button: first the optional ones (**AI Mode**, **Share**, **New Tab**, **Home**, **Split View** and **Profile**), then **Forward**, **Reload** and **Back**. Its menu lists them in order and ends with **Customize Toolbar…**. The sidebar button, **Extensions** and the **⋯** menu never move there.
 - The page starts at the top of the window, with the same small gap above it as beside it.
 - Address suggestions open at least 560 pixels wide, so they stay readable in a narrow sidebar.
 

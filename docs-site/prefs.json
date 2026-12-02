@@ -2379,6 +2379,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.browser.show_vertical_tabs_collapse_button",
+   "type": "boolean",
+   "default": "true",
+   "values": "Sidebar (the Collapse Tabs button)",
+   "scope": "profile",
+   "page": "pages/toolbar-buttons.html",
+   "title": "Toolbar buttons",
+   "settings_path": "helm://settings/toolbarAndAddress",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
    "name": "helium.browser.show_back_button",
    "type": "boolean",
    "default": "true",
