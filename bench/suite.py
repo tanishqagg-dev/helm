@@ -583,6 +583,106 @@ def cmd_ntpsettle(args):
             f"(first {r['metrics']['first_open_settle_ms']}), load {r['metrics']['load_ms']} ms")
 
 
+class Started:
+    """`with` for a browser that is already running: stops it on exit without starting it again."""
+    def __init__(self, b):
+        self.b = b
+
+    def __enter__(self):
+        return self.b
+
+    def __exit__(self, *exc):
+        return self.b.__exit__(*exc)
+
+
+def cmd_castoff(args):
+    """Setup's Cast off on a fresh profile: time from the click on "Cast off" (after "Use
+    defaults") until chrome://new-tab-page commits in that tab (Page.frameNavigated on the
+    main frame), plus its load event and first contentful paint. /json/list shows the
+    pending URL much sooner, so it can't tell the commit time."""
+    find_btn = ("(() => {{ const b = [...document.querySelectorAll('button')]"
+                ".find(b => b.textContent.trim().includes({0}) && !b.disabled); return !!b; }})()")
+    click_btn = ("(() => {{ const b = [...document.querySelectorAll('button')]"
+                 ".find(b => b.textContent.trim().includes({0}) && !b.disabled); b.click(); return 1; }})()")
+    for i, vname in rounds(args.variants, args.runs, args.seed):
+        h = gate(args)
+        profile = hb.PROFILES / f"castoff-{vname}-{i}"
+        shutil.rmtree(profile, ignore_errors=True)
+        profile.mkdir(parents=True)
+        r = {"round": i, "host_before": h}
+        common = hb.COMMON_SWITCHES
+        hb.COMMON_SWITCHES = [x for x in common if x != "--no-first-run"]   # setup is first run
+        try:
+            b = launch(vname, profile, tag=f"co{i}")
+            b.start()
+        finally:
+            hb.COMMON_SWITCHES = common
+        with Started(b) as b:
+            setup = None
+            for _ in range(150):
+                setup = next((p_ for p_ in b.pages() if p_["url"].startswith("chrome://setup")), None)
+                if setup:
+                    break
+                time.sleep(0.2)
+            if not setup:
+                r["error"] = f"no setup tab: {[p_['url'] for p_ in b.pages()]}"
+            else:
+                s_ = b.attach(setup["targetId"])
+                b.cdp.send("Page.enable", session=s_)
+                b.cdp.send("Page.setLifecycleEventsEnabled", session=s_, enabled=True)
+
+                def wait_btn(text, timeout=20):
+                    q = find_btn.format(json.dumps(text))
+                    end = time.monotonic() + timeout
+                    while time.monotonic() < end:
+                        try:
+                            if b.cdp.js(s_, q, timeout=5):
+                                return True
+                        except (RuntimeError, TimeoutError):
+                            pass
+                        time.sleep(0.1)
+                    return False
+                if not wait_btn("Use defaults"):
+                    r["error"] = "no 'Use defaults' button"
+                else:
+                    b.cdp.js(s_, click_btn.format(json.dumps("Use defaults")))
+                    if not wait_btn("Cast off"):
+                        r["error"] = "no 'Cast off' button; buttons: " + str(b.cdp.js(
+                            s_, "[...document.querySelectorAll('button')].map(b => b.textContent.trim().slice(0, 40))"))
+                    else:
+                        time.sleep(args.pause)
+                        cur = b.cdp.alias.get(s_, s_)
+                        b.cdp.drain()
+                        t0 = time.time()
+                        b.cdp.js(s_, click_btn.format(json.dumps("Cast off")), retry=False)
+                        events, commit, load, fcp = [], None, None, None
+                        end = time.monotonic() + args.timeout
+                        while time.monotonic() < end and (commit is None or load is None or fcp is None):
+                            try:
+                                ev = b.cdp.wait_event(lambda e: e.get("sessionId") == cur, timeout=max(0.1, end - time.monotonic()))
+                            except TimeoutError:
+                                break
+                            p_ = ev.get("params", {})
+                            if ev["method"] == "Page.frameNavigated" and not p_["frame"].get("parentId"):
+                                events.append(("frameNavigated", p_["frame"]["url"], round((ev["_t"] - t0) * 1000, 1)))
+                                if p_["frame"]["url"].startswith("chrome://new-tab-page"):
+                                    commit = ev["_t"]
+                            elif ev["method"] == "Page.lifecycleEvent" and commit is not None:
+                                if p_["name"] == "load" and load is None:
+                                    load = ev["_t"]
+                                if p_["name"] == "firstContentfulPaint" and fcp is None:
+                                    fcp = ev["_t"]
+                        r["events"] = events
+                        r["metrics"] = {k: (round((v - t0) * 1000, 1) if v else None)
+                                        for k, v in (("castoff_to_commit_ms", commit), ("castoff_to_load_ms", load),
+                                                     ("castoff_to_fcp_ms", fcp))}
+            r.update(host_after=host(), **meta(vname, b))
+        shutil.rmtree(profile, ignore_errors=True)
+        r.setdefault("metrics", {})
+        save("castoff", vname, r)
+        log(f"castoff {vname} #{i}: {r['metrics']} {r.get('error', '')}")
+
+
 # --- WPR sessions: memory, idle, tab switch ---------------------------------------------------
 def load_tabs(b, urls, batch=5, timeout=45):
     """Tab 1 in the foreground, the rest as background tabs; batches of `batch`.
@@ -2068,6 +2168,9 @@ def main():
     s = common(sub.add_parser("startup"), runs=15)
     s.add_argument("--mode", choices=["warm", "cold"], default="warm")
     s.add_argument("--gap", type=float, default=2)
+    co = common(sub.add_parser("castoff"), runs=5)
+    co.add_argument("--pause", type=float, default=1.0, help="seconds on the Cast off step before the click")
+    co.add_argument("--timeout", type=float, default=20)
     ns = common(sub.add_parser("ntpsettle"), runs=4)
     ns.add_argument("--opens", type=int, default=8)
     ns.add_argument("--wait", type=float, default=2.5, help="seconds after load before reading")
@@ -2153,7 +2256,7 @@ def main():
 
 # Benchmarks whose numbers are timings (CPU contention changes them), vs memory ones.
 TIMING_BENCHES = {"startup", "newtab", "session", "pageload", "speedometer", "jetstream", "idle",
-                  "longidle", "navchain", "returncost", "firstrun", "glowcost", "headroom", "ntpsettle",
+                  "longidle", "navchain", "returncost", "firstrun", "glowcost", "headroom", "ntpsettle", "castoff",
                   "sharedebug"}
 MARKER_DIR = Path.home() / "Developer/helm-scratch.noindex/speed/bench.active"
 
