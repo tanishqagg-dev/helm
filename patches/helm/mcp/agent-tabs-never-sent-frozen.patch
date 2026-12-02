@@ -1,0 +1,20 @@
+--- a/content/browser/renderer_host/page_lifecycle_state_manager.cc
++++ b/content/browser/renderer_host/page_lifecycle_state_manager.cc
+@@ -231,7 +231,16 @@
+ PageLifecycleStateManager::CalculatePageLifecycleState() {
+   auto state = blink::mojom::PageLifecycleState::New();
+   state->is_in_back_forward_cache = IsInBackForwardCache();
+-  state->is_frozen = IsInBackForwardCache() || frozen_explicitly_;
++  // Helm: a page that's hidden but still painting (a tab being captured, such
++  // as one an AI agent is working in: helm_private_api.cc) is never sent
++  // frozen. Blink rejects freezing a page it treats as visible, which is a
++  // DCHECK in debug builds and leaves this side out of step in release. The
++  // explicit freeze still applies once the page is fully hidden.
++  state->is_frozen =
++      IsInBackForwardCache() ||
++      (frozen_explicitly_ &&
++       frame_tree_visibility_ !=
++           blink::mojom::PageVisibilityState::kHiddenButPainting);
+   state->pagehide_dispatch = pagehide_dispatch_;
+   // If a page is stored in the back-forward cache, or we have already
+   // dispatched/are dispatching pagehide for the page, it should be treated as
