@@ -1,0 +1,321 @@
+{
+ "variant": "helm",
+ "wait_s": 360,
+ "tabs": 10,
+ "dump_ok": true,
+ "processes": {
+  "49083": {
+   "kind": "browser",
+   "allocators_mb": {
+    "global": 429.8
+   }
+  },
+  "49156": {
+   "kind": "gpu",
+   "allocators_mb": {
+    "gpu": 890.0,
+    "iosurface": 408.0,
+    "cc": 90.0,
+    "ioaccelerator": 51.6,
+    "malloc": 40.4,
+    "shared_memory": 9.0,
+    "skia": 0.9
+   }
+  },
+  "49157": {
+   "kind": "utility:NetworkService",
+   "allocators_mb": {
+    "malloc": 12.8,
+    "shared_memory": 0.3,
+    "sqlite": 0.1
+   }
+  },
+  "49174": {
+   "kind": "utility:StorageService",
+   "allocators_mb": {
+    "malloc": 6.4,
+    "site_storage": 1.7,
+    "shared_memory": 0.3,
+    "leveldatabase": 0.0
+   }
+  },
+  "49177": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "cc": 49.5,
+    "malloc": 34.7,
+    "blink_gc": 33.3,
+    "blink_objects": 20.6,
+    "partition_alloc": 13.8,
+    "v8": 8.1,
+    "web_cache": 3.1,
+    "site_storage": 1.7,
+    "shared_memory": 1.5,
+    "skia": 0.4
+   }
+  },
+  "49180": {
+   "kind": "extension",
+   "allocators_mb": {
+    "partition_alloc": 34.6,
+    "v8": 22.4,
+    "malloc": 16.8,
+    "shared_memory": 3.7,
+    "gpu": 3.1,
+    "blink_gc": 1.3,
+    "blink_objects": 0.4
+   }
+  },
+  "49457": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "malloc": 35.8,
+    "partition_alloc": 22.8,
+    "cc": 19.5,
+    "v8": 18.1,
+    "blink_gc": 12.7,
+    "web_cache": 9.6,
+    "blink_objects": 7.1,
+    "shared_memory": 0.7,
+    "site_storage": 0.0
+   }
+  },
+  "49497": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "cc": 40.4,
+    "malloc": 29.8,
+    "blink_gc": 24.6,
+    "v8": 13.0,
+    "blink_objects": 12.7,
+    "partition_alloc": 11.1,
+    "web_cache": 5.2,
+    "shared_memory": 0.8,
+    "site_storage": 0.0
+   }
+  },
+  "49498": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "partition_alloc": 57.9,
+    "malloc": 37.7,
+    "v8": 33.4,
+    "web_cache": 28.8,
+    "blink_gc": 27.1,
+    "cc": 20.2,
+    "blink_objects": 16.2,
+    "shared_memory": 2.2,
+    "gpu": 1.3,
+    "site_storage": 0.0,
+    "skia": 0.0
+   }
+  },
+  "49499": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "malloc": 38.2,
+    "cc": 28.4,
+    "blink_gc": 27.0,
+    "partition_alloc": 23.8,
+    "v8": 19.1,
+    "blink_objects": 15.5,
+    "web_cache": 11.1,
+    "webgl": 1.5,
+    "shared_memory": 1.0,
+    "gpu": 0.1,
+    "site_storage": 0.0,
+    "skia": 0.0
+   }
+  },
+  "49500": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "malloc": 35.1,
+    "blink_gc": 31.9,
+    "cc": 25.6,
+    "blink_objects": 22.4,
+    "v8": 9.0,
+    "partition_alloc": 4.8,
+    "web_cache": 1.7,
+    "shared_memory": 0.7,
+    "site_storage": 0.0
+   }
+  },
+  "49501": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "malloc": 17.7,
+    "v8": 16.2,
+    "partition_alloc": 9.9,
+    "web_cache": 2.6,
+    "blink_gc": 2.0,
+    "blink_objects": 1.2,
+    "shared_memory": 0.8,
+    "site_storage": 0.0
+   }
+  },
+  "49563": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "malloc": 16.8,
+    "v8": 3.1,
+    "partition_alloc": 1.1,
+    "blink_gc": 0.6,
+    "shared_memory": 0.5,
+    "blink_objects": 0.4,
+    "web_cache": 0.0
+   }
+  },
+  "49564": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "malloc": 11.7,
+    "v8": 3.6,
+    "shared_memory": 1.6,
+    "partition_alloc": 1.3,
+    "gpu": 1.0,
+    "blink_gc": 0.8,
+    "blink_objects": 0.4,
+    "web_cache": 0.2,
+    "site_storage": 0.0
+   }
+  },
+  "49565": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "malloc": 34.6,
+    "cc": 21.1,
+    "v8": 19.1,
+    "partition_alloc": 14.9,
+    "blink_gc": 11.6,
+    "web_cache": 7.9,
+    "blink_objects": 5.1,
+    "shared_memory": 0.7,
+    "site_storage": 0.0,
+    "skia": 0.0
+   }
+  },
+  "49682": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "malloc": 43.7,
+    "v8": 30.3,
+    "partition_alloc": 27.4,
+    "cc": 26.7,
+    "blink_gc": 20.2,
+    "web_cache": 14.3,
+    "blink_objects": 10.4,
+    "shared_memory": 0.8,
+    "skia": 0.1,
+    "site_storage": 0.0
+   }
+  },
+  "49684": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "blink_gc": 45.6,
+    "malloc": 44.2,
+    "partition_alloc": 24.6,
+    "cc": 21.3,
+    "blink_objects": 18.7,
+    "v8": 15.1,
+    "web_cache": 14.8,
+    "shared_memory": 0.8,
+    "site_storage": 0.0
+   }
+  },
+  "49685": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "partition_alloc": 85.5,
+    "v8": 49.4,
+    "malloc": 43.5,
+    "web_cache": 38.8,
+    "blink_gc": 24.2,
+    "cc": 22.9,
+    "blink_objects": 16.3,
+    "shared_memory": 1.2,
+    "media": 0.6,
+    "gpu": 0.2,
+    "canvas": 0.0,
+    "site_storage": 0.0
+   }
+  },
+  "49747": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "malloc": 8.2,
+    "v8": 2.9,
+    "partition_alloc": 1.0,
+    "blink_gc": 0.5,
+    "shared_memory": 0.5,
+    "blink_objects": 0.3
+   }
+  },
+  "49750": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "malloc": 9.4,
+    "v8": 3.5,
+    "partition_alloc": 1.4,
+    "blink_gc": 0.7,
+    "shared_memory": 0.5,
+    "blink_objects": 0.4,
+    "web_cache": 0.2,
+    "site_storage": 0.0
+   }
+  },
+  "49753": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "malloc": 8.1,
+    "v8": 3.1,
+    "partition_alloc": 1.4,
+    "blink_gc": 0.6,
+    "shared_memory": 0.5,
+    "blink_objects": 0.3
+   }
+  },
+  "49998": {
+   "kind": "renderer",
+   "allocators_mb": {
+    "malloc": 5.9,
+    "v8": 2.3,
+    "partition_alloc": 0.6,
+    "shared_memory": 0.4,
+    "blink_gc": 0.3,
+    "blink_objects": 0.2
+   }
+  },
+  "50140": {
+   "kind": "utility:AudioService",
+   "allocators_mb": {
+    "malloc": 2.8,
+    "shared_memory": 0.2
+   }
+  },
+  "67961": {
+   "kind": "utility:TracingService",
+   "allocators_mb": {
+    "shared_memory": 4.2,
+    "malloc": 3.0
+   }
+  }
+ },
+ "targets": [
+  "https://www.reddit.com/r/programming/?solution=d6ab0db6e25d4e03d6ab0db6e25d4e03&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c3317d657522809e6486619f42a197d0c147&jsc_orig_r=",
+  "https://www.theguardian.com/international",
+  "https://github.com/torvalds/linux",
+  "https://www.theverge.com/",
+  "https://apnews.com/",
+  "https://edition.cnn.com/",
+  "https://www.bbc.com/news",
+  "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array",
+  "https://en.wikipedia.org/wiki/History_of_the_internet",
+  "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+ ],
+ "browser": "helm",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.5.1"
+}
