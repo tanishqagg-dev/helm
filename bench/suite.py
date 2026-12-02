@@ -522,6 +522,64 @@ def cmd_newtab(args):
             f"url {opens[-1].get('url')}, load {h['load'][0]}")
 
 
+SETTLE_LISTENER = r"""(() => {
+  const s = window.__helmSettle = {animEnd: 0, transEnd: 0, animStart: 0, ends: 0};
+  const on = (type, key) => addEventListener(type, () => {
+    s[key] = Math.max(s[key], performance.now()); if (type !== 'animationstart') s.ends++; }, true);
+  on('animationend', 'animEnd'); on('transitionend', 'transEnd'); on('animationstart', 'animStart');
+})()"""
+
+SETTLE_READ = r"""(() => {
+  const s = window.__helmSettle || {};
+  let waapi = 0, running = 0, infinite = 0;
+  for (const a of document.getAnimations()) {
+    const t = a.effect && a.effect.getComputedTiming();
+    if (!t || a.startTime === null) continue;
+    if (t.endTime === Infinity) { infinite++; continue; }
+    if (a.playState === 'running') running++;
+    waapi = Math.max(waapi, a.startTime + t.endTime);
+  }
+  const nav = performance.getEntriesByType('navigation')[0];
+  return {anim_end: s.animEnd || 0, trans_end: s.transEnd || 0, waapi_end: waapi, still_running: running,
+          infinite, ends: s.ends || 0, load: nav ? nav.loadEventEnd : null,
+          settle: Math.max(s.animEnd || 0, s.transEnd || 0, waapi)};
+})()"""
+
+
+def cmd_ntpsettle(args):
+    """When the new tab page stops moving: the last finite CSS animation or transition end, or
+    Web Animation end, in ms since navigation start (infinite loops excluded). A listener goes in
+    before the page loads (about:blank tab, addScriptToEvaluateOnNewDocument, then navigate),
+    and the result is read --wait s later. First paint doesn't see staggered entrances."""
+    for i, vname in rounds(args.variants, args.runs, args.seed):
+        h = gate(args)
+        profile = run_profile(vname, f"ns{i}")
+        with launch(vname, profile, tag=f"ns{i}") as b:
+            time.sleep(args.settle)
+            opens = []
+            for k in range(args.opens):
+                tid = b.cdp.send("Target.createTarget", url="about:blank")["targetId"]
+                s_ = b.attach(tid)
+                b.cdp.send("Page.enable", session=s_)
+                b.cdp.send("Page.addScriptToEvaluateOnNewDocument", session=s_, source=SETTLE_LISTENER)
+                b.cdp.send("Page.navigate", session=s_, url="chrome://newtab/")
+                wait_ready(b, s_, 20)
+                time.sleep(args.wait)
+                opens.append(b.cdp.js(s_, SETTLE_READ))
+                b.cdp.send("Target.closeTarget", targetId=tid)
+                time.sleep(args.gap)
+            r = {"opens": opens, "round": i, "host_before": h, "host_after": host(), **meta(vname, b)}
+        cleanup_profile(profile)
+        later = opens[1:] or opens
+        r["metrics"] = {"settle_ms": hb.med([o["settle"] for o in later]),
+                        "first_open_settle_ms": opens[0]["settle"] if opens else None,
+                        "load_ms": hb.med([o["load"] for o in later if o.get("load")]),
+                        "animation_ends": hb.med([o["ends"] for o in later])}
+        save("ntpsettle", vname, r)
+        log(f"ntpsettle {vname} #{i}: settle {r['metrics']['settle_ms']} ms "
+            f"(first {r['metrics']['first_open_settle_ms']}), load {r['metrics']['load_ms']} ms")
+
+
 # --- WPR sessions: memory, idle, tab switch ---------------------------------------------------
 def load_tabs(b, urls, batch=5, timeout=45):
     """Tab 1 in the foreground, the rest as background tabs; batches of `batch`.
@@ -2007,6 +2065,11 @@ def main():
     s = common(sub.add_parser("startup"), runs=15)
     s.add_argument("--mode", choices=["warm", "cold"], default="warm")
     s.add_argument("--gap", type=float, default=2)
+    ns = common(sub.add_parser("ntpsettle"), runs=4)
+    ns.add_argument("--opens", type=int, default=8)
+    ns.add_argument("--wait", type=float, default=2.5, help="seconds after load before reading")
+    ns.add_argument("--settle", type=int, default=20)
+    ns.add_argument("--gap", type=float, default=1.5)
     n = common(sub.add_parser("newtab"), runs=4)
     n.add_argument("--tabs", type=int, default=12)
     n.add_argument("--settle", type=int, default=20)
@@ -2087,7 +2150,7 @@ def main():
 
 # Benchmarks whose numbers are timings (CPU contention changes them), vs memory ones.
 TIMING_BENCHES = {"startup", "newtab", "session", "pageload", "speedometer", "jetstream", "idle",
-                  "longidle", "navchain", "returncost", "firstrun", "glowcost", "headroom",
+                  "longidle", "navchain", "returncost", "firstrun", "glowcost", "headroom", "ntpsettle",
                   "sharedebug"}
 MARKER_DIR = Path.home() / "Developer/helm-scratch.noindex/speed/bench.active"
 
