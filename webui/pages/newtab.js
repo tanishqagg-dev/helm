@@ -911,4 +911,6 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // Coming back to an old new tab: refresh what may have changed.
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadMostVisited(); });
   setTimeout(() => document.body.classList.add('settled'), 1600);
+  // After the autofocus has landed: from here on the glow eases to new heights.
+  setTimeout(() => document.body.classList.add('primed'), 400);
 })();
