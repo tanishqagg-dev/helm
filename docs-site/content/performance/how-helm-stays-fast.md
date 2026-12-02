@@ -16,6 +16,8 @@ source: webui/pages/glow.js
 source: patches/helm/memory/fewer-saved-frames.patch
 source: patches/helm/memory/ai-mode.patch
 source: patches/helm/memory/reopened-windows-load-few-tabs.patch
+source: patches/helm/memory/same-site-tabs-share.patch
+source: patches/helm/ntp/glow-follows-motion.patch
 ---
 
 Helm runs the same Chromium engine as Helium, so web pages and JavaScript run at the same speed in both. Where Helm measurably gets ahead is in two places. It puts tabs you aren't using to sleep sooner, and its new tab page opens sooner. Every number on this page comes from Helm's own tests against Helium.
@@ -52,6 +54,7 @@ These landed after the tests above, so the numbers there don't include them yet.
 - When no Helm window has been on screen for 2 seconds, the graphics process empties its caches. Tabs keep their saved pictures, so the window comes back without a blank frame.
 - Together, those two took 55 to 140 MB off release Helm with 30 tabs open, all of it in the graphics process, measured at 1, 5 and 15 minutes. The whole browser used about 3.75 to 3.9 GB then, and 3.1 GB of that was the pages themselves.
 - Reopening a closed window loads only 2 or 3 of its background tabs, not up to 20. The rest load when you click them.
+- Tabs from the same site share one page process, up to 5 tabs a process. Each tab that joins one saves about 45 MB. In Helm's test with 12 tabs from 4 sites, Helm went from 1,735 MB to 1,374 MB at 5 minutes, 21% less. Tabs that are all different sites don't change. See [[same-site-tabs]].
 - [[ai-mode]] empties every cache while a model runs on your Mac.
 
 ## The new tab glow, before and after
@@ -60,7 +63,7 @@ Any animation that covers the whole window makes the Mac redraw the whole window
 
 Together with moving the glow's blur and colour out of page filters and into the glow itself, the graphics work in the first 10 seconds after launch fell from 1.93 s to 0.86 s.
 
-The glow now draws on a small canvas with the Mac's processor, with no WebGL. It looks the same.
+The glow now draws on a small canvas with the Mac's processor, with no WebGL, and its fade and breathing are drawn there too instead of by the page. It looks the same and uses less graphics memory.
 
 ## Good to know
 
