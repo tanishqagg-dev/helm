@@ -164,7 +164,7 @@
   Bring your cargo
 </message>
 <message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_SUBTITLE" desc="Subtitle of the onboarding screen for importing browser data.">
-  Bookmarks, history, passwords and extensions, all in one tap.
+  Bookmarks, history, search engines and extensions in one tap. Sign-ins too, if you want them.
 </message>
 <message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_PROMPT_TITLE" desc="Title of the prompt asking to look for other browsers before showing import options.">
   Look for your old browser
@@ -247,8 +247,8 @@
 <message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_PERM_SAFARI" desc="Explains that macOS must allow Helm to read Safari's data before it can be imported.">
   Safari's data is protected. Allow Helm in System Settings to bring it over.
 </message>
-<message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_PERM_KEYCHAIN" desc="Explains that macOS asks for the Mac's password once so Helm can read passwords saved in Chrome-based browsers.">
-  Chrome-based browsers keep passwords in your Keychain, so macOS asks for your Mac's password once.
+<message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_PERM_KEYCHAIN" desc="Explains that bringing sign-ins (cookies) from a Chrome-based browser makes macOS ask for the Mac's password once, because the browser keeps their key in the Keychain.">
+  Bringing sign-ins from a Chrome-based browser makes macOS ask for your Mac's password once.
 </message>
 <message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_OPEN_SETTINGS" desc="Button that opens macOS System Settings at the privacy pane.">
   Open System Settings
@@ -257,7 +257,7 @@
   What came across
 </message>
 <message name="IDS_HELIUM_ONBOARDING_RECEIPT_LINE" desc="One line of the import receipt. SOURCE is where it came from, such as Chrome (Work) or Arc; WHAT lists what came across, such as bookmarks and history.">
-  <ph name="SOURCE">$1<ex>Chrome (Work)</ex></ph>: <ph name="WHAT">$2<ex>bookmarks, history and passwords</ex></ph>
+  <ph name="SOURCE">$1<ex>Chrome (Work)</ex></ph>: <ph name="WHAT">$2<ex>bookmarks, history and extensions</ex></ph>
 </message>
 <message name="IDS_HELIUM_ONBOARDING_RECEIPT_FAILED_ITEMS" desc="Under an import receipt line: the kinds of data that didn't come across. ITEMS is a list, such as Passwords and autofill.">
   <ph name="ITEMS">$1<ex>Passwords and autofill</ex></ph> didn't come across.
