@@ -1,0 +1,47 @@
+{
+ "round": 4,
+ "host_before": {
+  "load": [
+   11.46,
+   13.4,
+   13.35
+  ],
+  "pressure": 1,
+  "t": 1796234704.231168,
+  "locked": false,
+  "display_asleep": false
+ },
+ "events": [
+  [
+   "frameNavigated",
+   "chrome://new-tab-page/",
+   65.5
+  ]
+ ],
+ "metrics": {
+  "castoff_to_commit_ms": 65.5,
+  "castoff_to_load_ms": 85.3,
+  "castoff_to_fcp_ms": 134.9
+ },
+ "host_after": {
+  "load": [
+   11.46,
+   13.4,
+   13.35
+  ],
+  "pressure": 1,
+  "t": 1796234706.014473,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "variant": "helm-castoff",
+ "browser": "helm-castoff",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.5.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "tag": "castoff"
+}
