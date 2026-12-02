@@ -541,7 +541,7 @@ SETTLE_READ = r"""(() => {
   }
   const nav = performance.getEntriesByType('navigation')[0];
   return {anim_end: s.animEnd || 0, trans_end: s.transEnd || 0, waapi_end: waapi, still_running: running,
-          infinite, ends: s.ends || 0, load: nav ? nav.loadEventEnd : null,
+          infinite, ends: s.ends || 0, load: nav ? nav.loadEventEnd : null, bg: document.body.dataset.bg || null,
           settle: Math.max(s.animEnd || 0, s.transEnd || 0, waapi)};
 })()"""
 
@@ -556,6 +556,8 @@ def cmd_ntpsettle(args):
         profile = run_profile(vname, f"ns{i}")
         with launch(vname, profile, tag=f"ns{i}") as b:
             time.sleep(args.settle)
+            v = variant(vname)
+            applied = apply_settings_prefs(b, v.get("settings_prefs"), v.get("settings_merge"))
             opens = []
             for k in range(args.opens):
                 tid = b.cdp.send("Target.createTarget", url="about:blank")["targetId"]
@@ -568,7 +570,8 @@ def cmd_ntpsettle(args):
                 opens.append(b.cdp.js(s_, SETTLE_READ))
                 b.cdp.send("Target.closeTarget", targetId=tid)
                 time.sleep(args.gap)
-            r = {"opens": opens, "round": i, "host_before": h, "host_after": host(), **meta(vname, b)}
+            r = {"opens": opens, "round": i, "host_before": h, "host_after": host(), "settings": applied,
+                 **meta(vname, b)}
         cleanup_profile(profile)
         later = opens[1:] or opens
         r["metrics"] = {"settle_ms": hb.med([o["settle"] for o in later]),

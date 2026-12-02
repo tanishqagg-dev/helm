@@ -388,5 +388,27 @@
  "helm-ntp2": {
   "browser": "helm-ntp2",
   "note": "out/Release with 537e036 (no aurora height transition before body.primed)"
+ },
+ "helm-ntp3": {
+  "browser": "helm-ntp3",
+  "note": "out/Release with 471d6eb (pre-paint colour matches the look; boot.js in <head>)"
+ },
+ "helm-ntp2+plain": {
+  "browser": "helm-ntp2",
+  "settings_merge": {
+   "helium.helm.ntp.settings": {
+    "bg": "plain"
+   }
+  },
+  "note": "new tab page on the Plain background (the owner's setting)"
+ },
+ "helm-ntp3+plain": {
+  "browser": "helm-ntp3",
+  "settings_merge": {
+   "helium.helm.ntp.settings": {
+    "bg": "plain"
+   }
+  },
+  "note": "new tab page on the Plain background (the owner's setting)"
  }
 }

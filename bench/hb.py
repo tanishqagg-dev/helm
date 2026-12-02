@@ -46,6 +46,7 @@ BROWSERS = {
     "helm-share": APPS / "Helm-share.app",
     "helm-ntp": APPS / "Helm-ntp.app",
     "helm-ntp2": APPS / "Helm-ntp2.app",
+    "helm-ntp3": APPS / "Helm-ntp3.app",
     # Helium re-signed ad-hoc (like local and CI Helm builds), to isolate signing costs.
     "helium-adhoc": APPS / "Helium-adhoc.app",
 }
