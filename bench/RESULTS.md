@@ -118,11 +118,11 @@ direction", not as proof.
 |---|---|---|
 | #7 | MemoryCacheStrongReference total 200 → 15 MB | 30 tabs at 5 min 3,645 vs 3,667 MB: no saving |
 | #2 | MemoryCoordinatorZeroLimit | 30 tabs −3.0% at 5 min, −1.7% at 10 min; GPU −13% early; no speed cost (page load, tab switch, idle all noise). Ships inside AI mode only |
-| #3 | Memory Saver coordinator policy (on Memory Saver aggressive) | −60 / −104 / +8 MB at 1 / 5 / 10 min, all of it GPU purging earlier (481 → 371 MB at 1 min, level at 276 by 10 min); speed noise. Extended to n = 4 with a 15 min point (step 3x) |
+| #3 | Memory Saver coordinator policy (on Memory Saver aggressive) | n = 4: −13 / −61 / −26 MB at 1 / 5 / 10 min, −34 MB at 15 min (n = 2). All of it is GPU purging earlier (−54 / −46 MB at 1 / 5 min, level from 10 min). Speed noise. Below the 80 MB standing bar |
 | #6 | HideDelegatedFrameHostMac | +21 MB at 6 min (+0.6%): no saving |
 | #1 | ScalableFrameEviction off | +13 MB at 6 min: no saving, keep it on |
 | #5 | BFCache 2 entries, 180 s TTL | after 200 s away: 898 → 525 MB (−42%), renderers 6 → 3; back navigation 35 → 104 ms because nothing came back from BFCache (100% → 0%) |
-| #4 | same-site process sharing, threshold 2 vs 5 | invalid, see next section; rerun as 4b |
+| #4 / 4b | same-site process sharing for every site (`ProcessPerSiteForDSE` off) | 12 tabs, 4 sites × 3, n = 2: 1,735 MB at 5 min (Chromium default, 15 renderers) → 1,570 MB at threshold 2 (11 renderers, −9.5%) → 1,374 MB at threshold 5 (7 renderers, −20.8%). Renderer memory 991 → 642 MB (−35%), about 45 MB per tab that joins a process. The first #4 run was invalid (next section) |
 
 ### Same-site process sharing: what it depends on (Chromium 158 source, checked 2026-12-01)
 
@@ -139,10 +139,14 @@ direction", not as proof.
   nothing). Tabs handed to the running browser, like a link from another app, do. `longmem --open
   handoff` opens tabs that way. In a smoke run, 12 tabs from 4 sites ran in 4 processes (7 renderers)
   instead of 14 renderers.
-- With tabs already sharing, a debugger on one tab (smoke runs of `sharedebug`, step 4c):
-  - the other tabs still answer CDP in about 1 ms;
-  - a 3.0 s breakpoint pause stalls their own timers for 3.0 s, and they resume at once;
-  - a new tab never joins a process holding a host;
+- With tabs already sharing, a debugger on one tab (`sharedebug`, step 4c, 3 runs each with
+  `MainFrameProcessReuseAllowDevToolsAttached` on and off, the same in all 6):
+  - the other tabs still answer CDP in 0.9 to 2.0 ms;
+  - a 3.0 s breakpoint pause stalls their own timers for 3.02 s, and they tick again within about
+    20 ms of resume, while CDP calls to them still answer in under 1 ms;
+  - a tab opened while the debugger is attached never joins its process, and neither does a tab
+    opened after detaching (the host outlives the detach). That later tab joins another host-free
+    same-site process with the override on (3/3), and never with it off (0/3);
   - nothing reloads or loses form text.
 
 ### The browser chat's RAM patches (fe819b6 + 1c80ff9 = `helm-ram`), 30 tabs, n = 2
@@ -166,7 +170,32 @@ lower early and 1.5% higher at 15 min, when Helium's GPU process has purged and 
 | helm-ram, CPU-canvas glow | +181 MB | +107 MB |
 
 An earlier note blamed the WebGL context for +68 MB. That figure was the whole pointer-move delta, and
-moving the glow to a CPU canvas didn't change it. The source is still unknown.
+moving the glow to a CPU canvas didn't change it. The CSS arms (`ram-glow2`, helm-ram, n = 4 each,
+every difference clears the rule) found the source:
+
+| new tab page | GPU +3 s | GPU +15 s |
+|---|---|---|
+| normal | +82 MB | +66 MB |
+| no `breathe` animation on `.aurora` | +46 MB | +5 MB |
+| no radial mask on the aurora canvas | +50 MB | +18 MB |
+| neither | +21 MB | −17 MB |
+| glow off (`bg: plain`) | 0 | −2 MB |
+| reduced motion (glow asleep, no breathe) | 0 | −2 MB |
+
+The breathe loop holds the cost that persists. The mask adds to it.
+
+**Helm's GPU gap to Helium at 15 min** (`ram-gpugap`, 30-tab pairs against plain helm-ram, n = 2 per
+switch, n = 8 for helm-ram): GPU process at 15 min with tabs on top 280 → 243 MB (−13%), with solid
+material 280 → 263 MB (−6%). Native frame materials off (280 MB) and Helm motion off with effects 0
+(283 MB) change nothing. None of the four moves total memory beyond ±1%.
+
+### Headroom: no valid run yet
+
+`ram-headroom` used a compressible model (see the correction above). `ram-headroom2` (grow mode,
+2026-12-02 03:41) started 34 s after 30-tab memory runs ended. Before every arm, 5 GB was in swap and
+the compressor held 7.5 to 15 GB, so even with no browser a 4 GiB model stayed only 48 to 64% resident.
+Every arm "fit 0 GiB", which describes the Mac, not the browsers. Headroom now waits for 50% free
+memory before each arm and starts at 1 GiB (9b86bca).
 
 ## Helium vs Helm, release builds (campaigns `final` and `sign`, 2026-12-01)
 
