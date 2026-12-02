@@ -68,15 +68,16 @@
    raw_ptr<PermissionDashboardView> permission_dashboard_view_;
 --- a/chrome/browser/ui/views/tabs/tab.cc
 +++ b/chrome/browser/ui/views/tabs/tab.cc
-@@ -84,6 +84,7 @@
+@@ -84,6 +84,8 @@
  #include "ui/views/bubble/bubble_border.h"
  #include "ui/views/controls/focus_ring.h"
  #include "ui/views/controls/highlight_path_generator.h"
 +#include "ui/views/layout/helm_corner_style.h"
++#include "chrome/browser/ui/views/tabs/common/helm_tab_wake.h"
  #include "ui/views/metadata/view_factory.h"
  #include "ui/views/rect_based_targeting_utils.h"
  #include "ui/views/view.h"
-@@ -537,7 +538,11 @@
+@@ -537,7 +539,11 @@
      favicon_bounds.set_size(icon_->GetPreferredSize());
    }
    icon_->SetBoundsRect(favicon_bounds);
@@ -89,16 +90,63 @@
  
    const int after_title_padding =
        GetLayoutConstant(LayoutConstant::kTabAfterTitlePadding);
-@@ -646,7 +651,7 @@
+@@ -626,6 +632,19 @@
+     if (showing_close_button_) {
+       // Allow the title to overlay the close button's empty border padding.
+       title_right = close_x - after_title_padding;
++    }
++    // Helm: the agent's mark (or its "Needs you" chip) takes the trailing
++    // slot, so the title is never covered. Too narrow for that, the mark
++    // rings the favicon instead.
++    helm_wake_slot_ = gfx::Rect();
++    if (helm_wake_) {
++      constexpr int kMinTitleWidth = 24;
++      const int reserved = HelmTabWake::ReservedWidth(helm_wake_->state());
++      if (reserved > 0 && title_right - reserved - title_left >= kMinTitleWidth) {
++        helm_wake_slot_ =
++            gfx::Rect(title_right - reserved, 0, reserved, height());
++        title_right -= reserved;
++      }
+     }
+     const int title_width = std::max(title_right - title_left, 0);
+     // The Label will automatically center the font's cap height within the
+@@ -646,8 +665,34 @@
        }
      }
    }
 -  title_->SetVisible(show_title);
 +  title_->SetVisible(show_title && !helm_hosts_address);
  
++  if (helm_wake_) {
++    // The tab's visible body: HorizontalTabStyleViews::GetPath's fill, a
++    // detached rounded rect inside the strip's padding.
++    const int top = GetLayoutConstant(LayoutConstant::kTabStripPadding);
++    const int body_height =
++        GetLayoutConstant(LayoutConstant::kTabHeight) - top -
++        GetLayoutConstant(LayoutConstant::kTabstripToolbarOverlap);
++    const gfx::Rect body(4, top, std::max(0, width() - 8),
++                         std::max(0, body_height));
++    helm_wake_->SetBoundsRect(body);
++    helm_wake_->SetCornerRadius(tab_style()->GetTopCornerRadius());
++    if (!helm_wake_slot_.IsEmpty()) {
++      gfx::Rect slot = helm_wake_slot_;
++      slot.Offset(-body.x(), 0);
++      slot.set_y(0);
++      slot.set_height(body.height());
++      helm_wake_->SetMarkBounds(slot, /*around_icon=*/false);
++    } else if (showing_icon_ && icon_->GetVisible()) {
++      gfx::Rect icon = icon_->bounds();
++      icon.Offset(-body.x(), -body.y());
++      helm_wake_->SetMarkBounds(icon, /*around_icon=*/true);
++    } else {
++      helm_wake_->SetMarkBounds(gfx::Rect(), /*around_icon=*/false);
++    }
++  }
++
    if (auto* focus_ring = views::FocusRing::Get(this); focus_ring) {
      focus_ring->DeprecatedLayoutImmediately();
-@@ -992,10 +997,18 @@
+   }
+@@ -992,10 +1037,18 @@
  }
  
  TabSizeInfo Tab::GetTabSizeInfo() const {
@@ -121,7 +169,52 @@
  }
  
  void Tab::SetGroup(std::optional<tab_groups::TabGroupId> group) {
-@@ -1597,7 +1610,14 @@
+@@ -1293,6 +1346,31 @@
+           (1 - static_cast<float>(ideal_delta) /
+                    static_cast<float>(kPinnedTabExtraWidthToRenderAsNormal)) *
+           (ideal_x - bounds->x())));
++}
++
++void Tab::UpdateHelmWake() {
++  // Helm: an agent working in the tab (Helm MCP via
++  // chrome.helmPrivate.setAgentTabState) or waiting on the user.
++  const HelmTabWake::State state =
++      data_.alert_state == tabs::TabAlert::kActorAccessing
++          ? HelmTabWake::State::kWorking
++      : data_.alert_state == tabs::TabAlert::kActorWaitingOnUser
++          ? HelmTabWake::State::kNeedsYou
++          : HelmTabWake::State::kNone;
++  if (!helm_wake_ && state != HelmTabWake::State::kNone) {
++    // Above the tab's content, outside the layout, ignoring events.
++    helm_wake_ = AddChildView(std::make_unique<HelmTabWake>());
++    helm_wake_->SetProperty(views::kViewIgnoredByLayoutKey, true);
++  }
++  if (helm_wake_ && helm_wake_->state() != state) {
++    helm_wake_->SetState(state);
++    InvalidateLayout();
++    GetViewAccessibility().SetDescription(
++        state == HelmTabWake::State::kWorking ? u"Agent working"
++        : state == HelmTabWake::State::kNeedsYou
++            ? u"Agent needs your approval"
++            : std::u16string());
++  }
+ }
+ 
+ void Tab::UpdateIconVisibility() {
+@@ -1341,6 +1419,12 @@
+     // hidden.
+     has_alert_icon = false;
+   }
++  // Helm: an agent's state shows as the tab's wake (HelmTabWake), not as
++  // Chromium's cursor-spark glyph, which the UI council dropped.
++  if (current_alert_state == tabs::TabAlert::kActorAccessing ||
++      current_alert_state == tabs::TabAlert::kActorWaitingOnUser) {
++    has_alert_icon = false;
++  }
+ 
+   is_animating_from_pinned_ &= animating();
+ 
+@@ -1597,7 +1681,14 @@
  
    tabs::TabData old(std::move(data_));
    data_ = tab_data;
@@ -137,3 +230,37 @@
    icon_->SetCanPaintToLayer(controller_->CanPaintThrobberToLayer());
    UpdateTabIconAttention();
    if (tabs::ShouldUpdateAccessibleName(old, data_)) {
+@@ -1623,6 +1714,7 @@
+   const bool did_alert_state_change = previous_alert_state != data_.alert_state;
+   if (did_alert_state_change) {
+     alert_indicator_button_->TransitionToAlertState(data_.alert_state);
++    UpdateHelmWake();
+   }
+ 
+   const bool did_pin_state_change = was_pinned != data_.pinned;
+--- a/chrome/browser/ui/views/tabs/tab.h
++++ b/chrome/browser/ui/views/tabs/tab.h
+@@ -64,6 +64,8 @@
+ //  A View that renders a Tab in a TabStrip.
+ //
+ ///////////////////////////////////////////////////////////////////////////////
++class HelmTabWake;
++
+ class Tab : public gfx::AnimationDelegate,
+             public views::MaskedTargeterDelegate,
+             public views::ViewObserver,
+@@ -316,6 +318,14 @@
+ 
+   raw_ptr<TabIcon> icon_ = nullptr;
+   raw_ptr<AlertIndicatorButton> alert_indicator_button_ = nullptr;
++  // Helm: an agent's state on the tab (UI council round 1, item 5), as on the
++  // sidebar's rows. Made on first use.
++  raw_ptr<HelmTabWake> helm_wake_ = nullptr;
++  // The trailing slot Layout() keeps for the agent's mark, in tab
++  // coordinates; empty when the tab is too narrow and the mark rings the
++  // favicon instead.
++  gfx::Rect helm_wake_slot_;
++  void UpdateHelmWake();
+   raw_ptr<TabCloseButton> close_button_ = nullptr;
+ 
+   raw_ptr<TabTitle> title_;

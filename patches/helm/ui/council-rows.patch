@@ -469,7 +469,7 @@
 +//   trailing slot (around the favicon in the collapsed rail). Reduce Motion
 +//   holds it still.
 +// - Needs you (TabAlert::kActorWaitingOnUser): the row gets an Ember wash
-+//   and edge, and a static "Review" chip in the trailing slot.
++//   and edge, and a static "Needs you" chip in the trailing slot.
  //
  // It covers the whole tab, ignores events and paints into its own layer.
 +// The tab's layout leaves ReservedWidth() free at the end of the title.
@@ -521,7 +521,7 @@
  #endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_TAB_WAKE_H_
 --- a/chrome/browser/ui/views/tabs/common/helm_tab_wake.cc
 +++ b/chrome/browser/ui/views/tabs/common/helm_tab_wake.cc
-@@ -4,77 +4,99 @@
+@@ -4,77 +4,107 @@
  #include "chrome/browser/ui/views/tabs/common/helm_tab_wake.h"
  
  #include <algorithm>
@@ -574,10 +574,11 @@
 +constexpr base::TimeDelta kTurn = base::Milliseconds(1200);
 +// Gap between the title's end and the mark.
 +constexpr int kMarkGap = 6;
-+// The "Review" chip.
++// The "Needs you" chip (it read "Review" until the 2026-12-02 vote:
++// "Review" read as checking finished work).
 +constexpr int kChipHeight = 20;
 +constexpr int kChipPaddingX = 8;
-+constexpr char16_t kReview[] = u"Review";
++constexpr char16_t kNeedsYouText[] = u"Needs you";
  
 -// Ember, oklch(0.66 0.23 25): "needs you".
 -constexpr SkColor kEmber = SkColorSetRGB(0xFF, 0x3D, 0x42);
@@ -617,6 +618,13 @@
 +    SetCanProcessEventsWithinSubtree(false);
    }
  
++  // It turns by layer rotation, never repainting on its own, so a change of
++  // light or dark would otherwise keep the old colour.
++  void OnThemeChanged() override {
++    views::View::OnThemeChanged();
++    SchedulePaint();
++  }
++
    void OnPaint(gfx::Canvas* canvas) override {
 -    const float period = width() / 3.f;
 -    if (period <= 0) {
@@ -663,7 +671,7 @@
  END_METADATA
  
  }  // namespace
-@@ -83,64 +105,46 @@
+@@ -83,64 +113,46 @@
    SetCanProcessEventsWithinSubtree(false);
    SetPaintToLayer();
    layer()->SetFillsBoundsOpaquely(false);
@@ -691,7 +699,7 @@
 +    case State::kWorking:
 +      return kArcSize + kMarkGap;
 +    case State::kNeedsYou:
-+      return gfx::GetStringWidth(kReview, ChipFont()) + 2 * kChipPaddingX +
++      return gfx::GetStringWidth(kNeedsYouText, ChipFont()) + 2 * kChipPaddingX +
 +             kMarkGap;
 +  }
 +  return 0;
@@ -755,7 +763,7 @@
  void HelmTabWake::SetCornerRadius(int radius) {
    if (corner_radius_ != radius) {
      corner_radius_ = radius;
-@@ -148,68 +152,112 @@
+@@ -148,68 +160,112 @@
    }
  }
  
@@ -897,7 +905,7 @@
 +    return;
 +  }
 +  const int chip_width =
-+      gfx::GetStringWidth(kReview, ChipFont()) + 2 * kChipPaddingX;
++      gfx::GetStringWidth(kNeedsYouText, ChipFont()) + 2 * kChipPaddingX;
 +  const gfx::Rect chip(mark_bounds_.right() - chip_width,
 +                       mark_bounds_.CenterPoint().y() - kChipHeight / 2,
 +                       chip_width, kChipHeight);
@@ -906,7 +914,7 @@
 +  chip_flags.setColor(ember);
 +  canvas->DrawRoundRect(gfx::RectF(chip), kChipHeight / 2.f, chip_flags);
 +  const SkColor text = dark ? SkColorSetRGB(0x2B, 0x12, 0x06) : SK_ColorWHITE;
-+  canvas->DrawStringRectWithFlags(kReview, ChipFont(), text, chip,
++  canvas->DrawStringRectWithFlags(kNeedsYouText, ChipFont(), text, chip,
 +                                  gfx::Canvas::TEXT_ALIGN_CENTER |
 +                                      gfx::Canvas::NO_SUBPIXEL_RENDERING);
 +}
