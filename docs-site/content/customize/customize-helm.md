@@ -42,7 +42,7 @@ At the bottom of **Look**, **Reset** puts Helm's look back to its defaults:
 It leaves these alone:
 
 - The tab rows (**New tabs open**, **After closing a tab, go to**, **Archive unused tabs**, **Swipe a tab to**). They're how Helm behaves, not how it looks.
-- Your toolbar order. The toolbar editor has its own **Restore default toolbar**. See [[toolbar-buttons]].
+- Your toolbar order. The toolbar editor has its own **Reset**. See [[toolbar-buttons]].
 - The on/off switches, such as **Command bar** and **Toolbar in the sidebar**.
 
 1. Click **Reset** next to **Reset appearance**.

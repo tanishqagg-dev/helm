@@ -17,6 +17,7 @@ source: chrome/browser/ui/browser_ui_prefs.cc:163
 source: chrome/browser/profiles/profile_impl.cc:436
 source: chrome/browser/ui/cocoa/accelerators_cocoa.mm:100
 source: patches/helm/settings/home-button-and-frameless-pins.patch
+source: patches/helm/ui/track7-toolbar-editor.patch
 ---
 
 Adds a house button to the toolbar that takes you to the new tab page or to a page you choose.
@@ -24,10 +25,10 @@ Adds a house button to the toolbar that takes you to the new tab page or to a pa
 ## Steps
 
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Toolbar & address** in the sidebar.
-2. Under **Toolbar**, click **Customize Toolbar…**.
-3. Turn on **Home**.
+2. Next to **Toolbar buttons**, click **Customize Toolbar…**.
+3. Click **Home** in the palette at the foot of the window, then click **Done**.
 
-4. Under **Home button**, which appears once the button is on, next to **Opens**, pick **New tab page** or **A page**.
+4. Back in **Toolbar & address**, under **Home button**, which appears once the button is on, next to **Opens**, pick **New tab page** or **A page**.
 5. For **A page**, type its address in **Address**. Helm adds `https://` for you, so `example.com` is saved as `https://example.com/`.
 
 ## Good to know

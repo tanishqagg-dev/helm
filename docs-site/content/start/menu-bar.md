@@ -22,6 +22,7 @@ source: chrome/browser/ui/cocoa/tab_menu_bridge.h
 source: patches/helium/macos/clean-main-menu.patch
 source: patches/helm/core/free-cmd-e-cmd-j.patch
 source: patches/helm/look/apple-native-presets-toolbar.patch
+source: patches/helm/ui/track7-toolbar-editor.patch
 ---
 
 Every menu in Helm's Mac menu bar, from left to right, with each item's shortcut. Use it to find the exact menu path for something.
@@ -101,7 +102,7 @@ macOS adds its own items at the end of the Edit menu, such as **Start Dictation�
 | **Customize Touch Bar** | | For Macs with a Touch Bar. |
 | **Show Sidebar** / **Hide Sidebar** | | Helm only. Named for what it will do. See [[collapse-sidebar]]. |
 | **Reset Sidebar Width** | | Helm only. Puts the sidebar back to its default width. |
-| **Customize Toolbar…** | | Helm only. Opens the toolbar editor in Settings. See [[toolbar-buttons]]. |
+| **Customize Toolbar…** | | Helm only. Opens the toolbar editor on the window. See [[toolbar-buttons]]. |
 | **Stop** | <kbd>⌘.</kbd> | |
 | **Reload This Page** | <kbd>⌘R</kbd> | |
 | **Force Reload This Page** | <kbd>⌘⇧R</kbd> | Hold ⇧. Reloads without the cache. |

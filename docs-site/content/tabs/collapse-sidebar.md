@@ -41,4 +41,4 @@ With the switch off, or in any layout other than Vertical, <kbd>⌘S</kbd> saves
 - To peek at the full sidebar without expanding it for good, turn on [[expand-tabs-on-hover|Auto expand tabs on hover]].
 - With the [[compact-sidebar]] on, collapsing the sidebar puts the address bar back in a normal toolbar row across the top.
 - In [[frameless-mode]], <kbd>⌘S</kbd> turns **Always show the sidebar** on and off instead.
-- To hide the **Collapse Tabs** button, use the toolbar editor. See [[toolbar-buttons]].
+- Settings and the toolbar editor have no switch for the **Collapse Tabs** button. The pref `helium.browser.show_vertical_tabs_collapse_button` hides it, and an AI agent can set it. See [[for-ai-agents]].
