@@ -227,6 +227,24 @@ at once; D, opened while A is attached, gets its own process; nothing reloads or
 same flags and no `IsAttached()` change never lets it join (`ram-share2`, D closed first, because
 Chromium prefers a foreground process and D's was visible).
 
+### New tab page: when it stops moving (`ntpsettle`, campaign `ram-ntp`, 2026-12-02)
+
+The owner said new tabs felt flashy and slow. First paint was already ahead of Helium, so `ntpsettle`
+measures the end instead. It records the last finite CSS animation, transition or Web Animation end,
+in ms since navigation start, ignoring infinite loops. Three Release builds, interleaved, n = 4 each:
+
+| | 07:58 (helm-share) | 13:43 (01cc46e: no slate flash, cached glow still, 120 ms fade) | 13:48 (537e036: no height transition before load) |
+|---|---|---|---|
+| page stops moving | 1,116 ms | 1,120 ms | **386 ms (−65%)** |
+| CPU per new tab | 273 ms | 274 ms | **167 ms (−39%)** |
+| new tab first paint | 70.3 ms | 70.5 ms | 78.0 ms (noise) |
+| new tab load event | 32.4 ms | 34.5 ms | 38.7 ms (+6 ms, real) |
+
+Every new tab ran a 1.1 s height transition on `.aurora`, because the search box's autofocus lands
+after the first frame and `body:has(.box:focus-within)` makes the glow taller. 537e036 lets the height
+ease only after `body.primed`, 400 ms after load. The slate pre-paint flash that 01cc46e fixes happens
+before the renderer paints, so these numbers can't see it.
+
 ### Headroom: no valid run yet
 
 `ram-headroom` used a compressible model (see the correction above). `ram-headroom2` (grow mode,
