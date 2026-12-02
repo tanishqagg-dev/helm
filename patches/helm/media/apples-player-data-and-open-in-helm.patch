@@ -312,21 +312,6 @@
  
    webui::SetupWebUIDataSource(html_source, kSettingsResources,
                                IDR_SETTINGS_SETTINGS_HTML);
---- a/chrome/browser/ui/BUILD.gn
-+++ b/chrome/browser/ui/BUILD.gn
-@@ -1383,7 +1383,11 @@
-     ]
-     # Helm: Apple's player (helm_webkit_player.h) is a WKWebView window.
-     if (is_mac) {
--      sources += [ "helm/helm_webkit_player_mac.mm" ]
-+      sources += [
-+        "helm/helm_webkit_player_chrome_mac.h",
-+        "helm/helm_webkit_player_chrome_mac.mm",
-+        "helm/helm_webkit_player_mac.mm",
-+      ]
-       frameworks = [ "WebKit.framework" ]
-     }
-     deps = [
 --- /dev/null
 +++ b/chrome/browser/ui/webui/settings/helm_player_data_handler.h
 @@ -0,0 +1,45 @@
