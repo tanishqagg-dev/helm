@@ -259,12 +259,27 @@ body.settled .tile, body.settled .card { animation: none; }
   /* Helm's rule: fades stay, travel stops. The glow still fades in. */
   .aurora { animation: aurora-fade 360ms cubic-bezier(0.2, 0, 0, 1) both !important; animation-duration: 360ms !important; }
 }
-/* Look > Motion (helm_motion.h; newtab.js sets data-motion). Subtle is the
-   same as Reduce motion above. Off: nothing animates, not even the glow's
-   fade. */
-:root[data-motion] *, :root[data-motion] *::before, :root[data-motion] *::after {
+/* Look > Motion (helm_motion.h; newtab.js sets data-motion).
+   Subtle: fades stay, nothing moves, as in Helm's own views. Each moving
+   transition keeps only its colour and opacity parts, and each moving
+   keyframe becomes a fade. */
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+:root[data-motion="subtle"] .aurora { animation: aurora-fade 360ms cubic-bezier(0.2, 0, 0, 1) both; transition: opacity .5s var(--ease); }
+:root[data-motion="subtle"] .aurora canvas.swell, :root[data-motion="subtle"] .aurora canvas.flare,
+:root[data-motion="subtle"] .box:focus-within, :root[data-motion="subtle"] .att.reading::after { animation: none; }
+:root[data-motion="subtle"] .box { transition: box-shadow .25s, border-radius .15s; }
+:root[data-motion="subtle"] .send { transition: opacity .2s; }
+:root[data-motion="subtle"] .att { animation: fade-in .2s both; }
+:root[data-motion="subtle"] .att.leaving { animation: fade-out .22s var(--ease) both; }
+:root[data-motion="subtle"] .tile, :root[data-motion="subtle"] .card, :root[data-motion="subtle"] .in,
+:root[data-motion="subtle"] .pop, :root[data-motion="subtle"] dialog.dlg[open] { animation-name: fade-in; }
+:root[data-motion="subtle"] body.settled .tile, :root[data-motion="subtle"] body.settled .card { animation: none; }
+:root[data-motion="subtle"] .tile .ic, :root[data-motion="subtle"] .panel, :root[data-motion="subtle"] .page { transition: none; }
+:root[data-motion="subtle"] .toast { transition: opacity .25s var(--ease); }
+/* Off: nothing animates, not even the glow's fade. */
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after {
   animation-duration: 0s !important; animation-delay: 0s !important; transition-duration: 0s !important; }
-:root[data-motion="subtle"] .aurora { animation: aurora-fade 360ms cubic-bezier(0.2, 0, 0, 1) both !important; animation-duration: 360ms !important; }
 :root[data-motion="off"] .aurora { animation: none !important; }
 
 /* Real favicons sit in the same spot as the brand marks. */
