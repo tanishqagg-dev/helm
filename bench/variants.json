@@ -410,5 +410,18 @@
    }
   },
   "note": "new tab page on the Plain background (the owner's setting)"
+ },
+ "helm-ntp4": {
+  "browser": "helm-ntp4",
+  "note": "out/Release with 4091700 (whole page in its first frame, no entrances)"
+ },
+ "helm-ntp4+plain": {
+  "browser": "helm-ntp4",
+  "settings_merge": {
+   "helium.helm.ntp.settings": {
+    "bg": "plain"
+   }
+  },
+  "note": "new tab page on Plain"
  }
 }
