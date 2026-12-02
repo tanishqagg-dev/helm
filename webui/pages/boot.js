@@ -53,6 +53,23 @@ const helmBoot = () => {
     : mode === 'mine' ? (localStorage.getItem('helm-ntp:shortcuts') ? count('shortcuts') + 1 : room) : 0
   const rows = Math.ceil(Math.min(tiles, room) / 6)
   if (rows) document.body.style.setProperty('--tiles-room', `${rows * 92}px`)
+  // The last tiles newtab.js drew, put in as the parser reaches <nav
+  // class="tiles">, so the first frame has the whole page: logo, search box
+  // and shortcuts together. newtab.js keeps them if nothing changed.
+  const lastTiles = rows ? localStorage.getItem('helm-ntp:tiles-html') : null
+  if (lastTiles) {
+    const fill = () => {
+      const nav = document.querySelector('nav.tiles')
+      if (!nav) return false
+      nav.innerHTML = lastTiles
+      window.helmBootTiles = lastTiles
+      return true
+    }
+    if (!fill()) {
+      const parsed = new MutationObserver(() => { if (fill()) parsed.disconnect() })
+      parsed.observe(document.body, { childList: true, subtree: true })
+    }
+  }
   const poster = localStorage.getItem('helm-ntp:glow-poster')
   if (poster && poster.startsWith('data:image/png')) document.body.style.setProperty('--glow-poster', `url("${poster}")`)
 }

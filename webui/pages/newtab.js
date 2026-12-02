@@ -210,17 +210,28 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   }
   host.on('bookmarks-changed', () => { if (settings.mode === 'folder') loadFolder(); });
   const list = () => (settings.mode === 'mine' ? shortcuts : settings.mode === 'most' ? mostVisited : settings.mode === 'folder' ? folderSites : []);
+  let tilesSig = window.helmBootTiles ? localStorage.getItem('helm-ntp:tiles-sig') : null;
   function renderTiles() {
     const mine = settings.mode === 'mine', room = settings.rows * PER_ROW;
     const items = list().slice(0, room);
     const canAdd = mine && shortcuts.length < room;
     tiles.hidden = settings.mode === 'hidden' || settings.layout === 'minimal';
-    tiles.innerHTML = items.map((s, i) => `
+    const html = items.map((s, i) => `
       <div class="tile" style="--i:${i}" data-i="${i}"${mine ? ' draggable="true"' : ''}>
         <a class="hit" href="${esc(s.url)}" data-i="${i}"${mine ? ' draggable="false"' : ''} title="${esc(s.full || s.name)}\n${esc(hostOf(s.url))}"><span class="ic">${favicon(s.url, s.name)}</span><span class="name">${esc(s.name)}</span></a>
         ${settings.mode === 'folder' ? '' : `<button type="button" class="more" data-i="${i}" aria-label="More actions for ${esc(s.name)}" aria-haspopup="menu" aria-expanded="false">${ICON.dots}</button>`}
       </div>`).join('') + (canAdd ? `
       <div class="tile add" style="--i:${items.length}"><button type="button" class="hit" data-add><span class="ic">${ICON.plus}</span><span class="name">Add shortcut</span></button></div>` : '');
+    // The same tiles as on screen (boot.js drew the last ones before the
+    // first frame) stay untouched, so their icons don't reload. Different
+    // ones swap at once. Only tiles arriving on an empty row fade in (.fresh).
+    const sig = JSON.stringify([settings.mode, canAdd, items.map(s => [s.url, s.name])]);
+    if (sig === tilesSig) return;
+    const empty = !tiles.children.length;
+    tilesSig = sig;
+    tiles.innerHTML = html;
+    tiles.classList.toggle('fresh', empty);
+    try { localStorage.setItem('helm-ntp:tiles-html', html); localStorage.setItem('helm-ntp:tiles-sig', sig); } catch {}
   }
   // Your own shortcuts reorder: drag one onto another, or ⌥ and an arrow key.
   let dragFrom = -1;

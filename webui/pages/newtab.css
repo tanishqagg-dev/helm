@@ -98,7 +98,10 @@ body.dragging .aurora { height: calc(60vh + 70px); }
 .box:hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--ring) 45%, transparent), 0 1px 2px rgb(0 0 0 / .12); }
 .box:focus-within { box-shadow: 0 0 0 2px var(--ring), 0 12px 32px -14px var(--shadow); }
 @media (prefers-reduced-motion: no-preference) {
-  .box:focus-within { animation: ring-settle 160ms ease-out; }
+  /* Not for the autofocus as the page opens: only once it has (.primed). */
+  body.primed .box:focus-within { animation: ring-settle 160ms ease-out; }
+  /* Its focus ring is simply there as the page opens, too. */
+  body:not(.primed) .box { transition: none; }
   @keyframes ring-settle {
     from { box-shadow: -1px 0 0 2px var(--ring), 1px 0 0 2px oklch(from var(--ring) l c calc(h + 29)), 0 12px 32px -14px var(--shadow); }
   }
@@ -171,7 +174,10 @@ body.dragging .dropzone { opacity: 1; }
 /* Until newtab.js draws the shortcuts, the rows boot.js expects keep their
    room. */
 .tiles:empty { min-height: var(--tiles-room, 0px); }
-.tile { position: relative; width: 92px; height: 92px; border-radius: 12px; transition: background-color .2s; animation: fade-in .12s var(--ease) both; }
+.tile { position: relative; width: 92px; height: 92px; border-radius: 12px; transition: background-color .2s; }
+/* Tiles boot.js drew are there in the first frame; ones arriving later on an
+   empty row fade in. */
+body:not(.settled) .tiles.fresh .tile { animation: fade-in .12s var(--ease) both; }
 .tile:hover, .tile:focus-within { background: var(--tile-hover); }
 .tile .hit { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 9px; padding-top: 14px; border-radius: inherit; }
 .tile .ic { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--tile-ic); box-shadow: inset 0 0 0 1px var(--hair); transition: transform .4s var(--spring); }
@@ -259,10 +265,10 @@ body[data-bg="paper"] .toast button { color: #8ea4ff; }
 
 /* ---- arrival (once; later re-renders don't replay it) ---- */
 body.settled .tile, body.settled .card { animation: none; }
-/* New tabs open many times a day, so the page is there at once: a 120 ms fade,
-   no rise, no stagger. The 0.8 s rise with staggered tiles kept the page
-   settling for a second, which read as slow. */
-.in { animation: fade-in .12s var(--ease) both; }
+/* New tabs open many times a day, so the page is simply there: the logo,
+   search box and shortcuts are all in the first frame (boot.js), with no
+   entrance. The 0.8 s rise with staggered tiles kept the page settling for a
+   second, and even a 120 ms fade left the box alone in the first frame. */
 /* Opacity and transform stay on the compositor; a blur here was redrawn
    every frame for every tile. */
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
