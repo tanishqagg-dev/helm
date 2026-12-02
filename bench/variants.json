@@ -341,5 +341,16 @@
    "helium.browser.layout": 0
   },
   "note": "GPU gap: tabs on top instead of the sidebar (default 2)"
+ },
+ "helm-share": {
+  "browser": "helm-share",
+  "note": "out/Release with same-site-tabs-share.patch (5bdc417): DSE off, threshold 5, override on, IsAttached() check"
+ },
+ "helm-share+aimode": {
+  "browser": "helm-share",
+  "settings_prefs": {
+   "helium.helm.ai_mode": true
+  },
+  "note": "helm-share with AI mode on"
  }
 }

@@ -43,6 +43,7 @@ BROWSERS = {
     "helm-dev": Path.home() / "Developer/helm/build/src/out/Default/Helm.app",
     # Release Helm with the RAM council's first patches (fewer saved frames, AI mode), 2026-12-01.
     "helm-ram": APPS / "Helm-ram.app",
+    "helm-share": APPS / "Helm-share.app",
     # Helium re-signed ad-hoc (like local and CI Helm builds), to isolate signing costs.
     "helium-adhoc": APPS / "Helium-adhoc.app",
 }
