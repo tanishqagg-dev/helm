@@ -1,0 +1,65 @@
+{
+ "round": 2,
+ "gl_before": {
+  "gl": "on",
+  "w": 300,
+  "h": 150
+ },
+ "gl_after": {
+  "gl": "on",
+  "w": 300,
+  "h": 150
+ },
+ "settings": {
+  "helium.helm.ntp.settings": {
+   "set": true,
+   "value": {
+    "bg": "plain"
+   }
+  }
+ },
+ "page": {
+  "bg": "plain",
+  "css": false,
+  "reduced": false
+ },
+ "host_before": {
+  "load": [
+   11.74,
+   14.02,
+   13.97
+  ],
+  "pressure": 1,
+  "t": 1796166000.9394019,
+  "locked": false,
+  "display_asleep": false
+ },
+ "host_after": {
+  "load": [
+   10.98,
+   13.41,
+   13.74
+  ],
+  "pressure": 1,
+  "t": 1796166064.6327438,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "variant": "helm-ram+plain",
+ "browser": "helm-ram",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.5.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "metrics": {
+  "gpu_mb_before": 202.2,
+  "gpu_mb_3s_after_pointer": 202.2,
+  "gpu_mb_15s_after_pointer": 200.6,
+  "gpu_mb_delta_3s": 0.0,
+  "gpu_mb_delta_15s": -1.6
+ },
+ "tag": "ram-glow2"
+}
