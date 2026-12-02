@@ -1,0 +1,294 @@
+{
+ "round": 0,
+ "tabs": 10,
+ "load_seconds": 3.0478272089999905,
+ "pages": [
+  {
+   "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+   "title": "History of the internet - Wikipedia",
+   "readyState": "complete",
+   "visibility": "visible",
+   "timeOrigin": 1796181288371.3,
+   "clockOffset": -309623737,
+   "fcp": 240,
+   "lcp": 240,
+   "responseStart": 47,
+   "dcl": 202.30000001192093,
+   "load": 245.30000001192093,
+   "status": 200,
+   "resources": 44,
+   "transfer": 872190,
+   "textLength": 156270,
+   "requested": "https://en.wikipedia.org/wiki/History_of_the_Internet",
+   "loaded": true
+  },
+  {
+   "error": "Runtime.evaluate: Execution context was destroyed.",
+   "requested": "https://github.com/torvalds/linux",
+   "loaded": true
+  },
+  {
+   "error": "Runtime.evaluate: Execution context was destroyed.",
+   "requested": "https://www.theguardian.com/international",
+   "loaded": true
+  },
+  {
+   "error": "Runtime.evaluate: Execution context was destroyed.",
+   "requested": "https://edition.cnn.com/",
+   "loaded": true
+  },
+  {
+   "error": "Runtime.evaluate: Execution context was destroyed.",
+   "requested": "https://www.reddit.com/r/programming/",
+   "loaded": true
+  },
+  {
+   "error": "Runtime.evaluate: Execution context was destroyed.",
+   "requested": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array",
+   "loaded": true
+  },
+  {
+   "error": "Runtime.evaluate: Execution context was destroyed.",
+   "requested": "https://www.bbc.com/news",
+   "loaded": true
+  },
+  {
+   "error": "Runtime.evaluate: Execution context was destroyed.",
+   "requested": "https://www.theverge.com/",
+   "loaded": true
+  },
+  {
+   "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+   "title": "Me at the zoo - YouTube",
+   "readyState": "complete",
+   "visibility": "hidden",
+   "timeOrigin": 1796181288980.9,
+   "clockOffset": -0.199951171875,
+   "fcp": null,
+   "lcp": null,
+   "responseStart": 46.40000003576279,
+   "dcl": 756.6000000238419,
+   "load": 846.6000000238419,
+   "status": 200,
+   "resources": 35,
+   "transfer": 4012663,
+   "textLength": 11,
+   "requested": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+   "loaded": true
+  },
+  {
+   "url": "https://apnews.com/",
+   "title": "Associated Press News: Breaking News, Latest Headlines and Videos | AP News",
+   "readyState": "complete",
+   "visibility": "hidden",
+   "timeOrigin": 1796181288992.8,
+   "clockOffset": -309625509.60009766,
+   "fcp": null,
+   "lcp": null,
+   "responseStart": 86.19999998807907,
+   "dcl": 785.4000000357628,
+   "load": 1529.1000000238419,
+   "status": 200,
+   "resources": 91,
+   "transfer": 865986,
+   "textLength": 19698,
+   "requested": "https://apnews.com/",
+   "loaded": true
+  }
+ ],
+ "memory": {
+  "bytes": 1746898008,
+  "by_kind": {
+   "browser": 165300072,
+   "gpu": 243385832,
+   "utility:NetworkService": 23332040,
+   "utility:StorageService": 10535992,
+   "renderer": 1222913960,
+   "extension": 81430112
+  },
+  "resident_bytes": 3382198272,
+  "counts": {
+   "browser": 1,
+   "gpu": 1,
+   "utility:NetworkService": 1,
+   "utility:StorageService": 1,
+   "renderer": 17,
+   "extension": 1
+  },
+  "pressure": 1,
+  "samples": [
+   1745292328,
+   1746898008,
+   1751485528
+  ]
+ },
+ "memory_after_switches": {
+  "bytes": 2162873088,
+  "by_kind": {
+   "browser": 169166744,
+   "gpu": 517654016,
+   "utility:NetworkService": 24773808,
+   "utility:StorageService": 10617912,
+   "renderer": 1344401848,
+   "extension": 84608608,
+   "utility:AudioService": 11650152
+  },
+  "resident_bytes": 3801497600,
+  "counts": {
+   "browser": 1,
+   "gpu": 1,
+   "utility:NetworkService": 1,
+   "utility:StorageService": 1,
+   "renderer": 17,
+   "extension": 1,
+   "utility:AudioService": 1
+  },
+  "pressure": 1,
+  "samples": [
+   2162873088
+  ]
+ },
+ "idle": {
+  "seconds": 120,
+  "total": {
+   "cpu_ms": 10957.797458333334,
+   "interrupt_wakeups": 20100,
+   "idle_wakeups": 0,
+   "energy_j": 5.376571425
+  },
+  "rate": {
+   "cpu_pct": 9.131497881944444,
+   "wakeups_per_s": 167.5,
+   "power_mw": 44.804761875000004
+  },
+  "by_kind": {
+   "browser": {
+    "cpu_ms": 211.378416666667,
+    "interrupt_wakeups": 1443,
+    "idle_wakeups": 0,
+    "energy_j": 0.114104588
+   },
+   "gpu": {
+    "cpu_ms": 5721.974,
+    "interrupt_wakeups": 13848,
+    "idle_wakeups": 0,
+    "energy_j": 2.943953718
+   },
+   "utility:NetworkService": {
+    "cpu_ms": 22.038541666666745,
+    "interrupt_wakeups": 76,
+    "idle_wakeups": 0,
+    "energy_j": 0.015755904
+   },
+   "utility:StorageService": {
+    "cpu_ms": 4.466374999999992,
+    "interrupt_wakeups": 51,
+    "idle_wakeups": 0,
+    "energy_j": 0.002174789
+   },
+   "renderer": {
+    "cpu_ms": 4979.808041666667,
+    "interrupt_wakeups": 4621,
+    "idle_wakeups": 0,
+    "energy_j": 2.2887174159999994
+   },
+   "extension": {
+    "cpu_ms": 18.132083333333252,
+    "interrupt_wakeups": 61,
+    "idle_wakeups": 0,
+    "energy_j": 0.01186501
+   }
+  }
+ },
+ "switches": [],
+ "switch_histograms": {
+  "Browser.Tabs.TabShowReason.BothTabSwitchingAndBfcache": {
+   "count": 30,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3": {
+   "count": 30,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.FrozenState.Loaded_Frozen": {
+   "count": 26,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.FrozenState.Loaded_Unfrozen": {
+   "count": 4,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TabSwitchResult3.NoSavedFrames_Loaded": {
+   "count": 30,
+   "mean": 0.0
+  },
+  "Browser.Tabs.TotalSwitchDuration3": {
+   "count": 30,
+   "mean": 54.13333333333333
+  },
+  "Browser.Tabs.TotalSwitchDuration3.FrozenState.Loaded_Frozen": {
+   "count": 26,
+   "mean": 54.0
+  },
+  "Browser.Tabs.TotalSwitchDuration3.FrozenState.Loaded_Unfrozen": {
+   "count": 4,
+   "mean": 55.0
+  },
+  "Browser.Tabs.TotalSwitchDuration3.NoSavedFrames_Loaded": {
+   "count": 30,
+   "mean": 54.13333333333333
+  }
+ },
+ "host_before": {
+  "load": [
+   5.2,
+   4.85,
+   5.52
+  ],
+  "pressure": 1,
+  "t": 1796181279.1417952,
+  "locked": false,
+  "display_asleep": false
+ },
+ "host_after": {
+  "load": [
+   4.95,
+   4.81,
+   5.34
+  ],
+  "pressure": 1,
+  "t": 1796181499.52568,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "variant": "helm-share",
+ "browser": "helm-share",
+ "prefs": null,
+ "app_version": "0.22.5.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "metrics": {
+  "memory_mb": 1665.9717636108398,
+  "renderers": 17,
+  "processes": 22,
+  "idle_cpu_pct": 9.131497881944444,
+  "idle_wakeups_per_s": 167.5,
+  "idle_power_mw": 44.804761875000004,
+  "tab_switch_ms": 54.13333333333333,
+  "tab_switch_inpage_ms": 20.8687744140625,
+  "bad_pages": 8
+ },
+ "bad_pages": [
+  "https://github.com/torvalds/linux",
+  "https://www.theguardian.com/international",
+  "https://edition.cnn.com/",
+  "https://www.reddit.com/r/programming/",
+  "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array",
+  "https://www.bbc.com/news",
+  "https://www.theverge.com/",
+  "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+ ],
+ "tag": "ram-share"
+}
