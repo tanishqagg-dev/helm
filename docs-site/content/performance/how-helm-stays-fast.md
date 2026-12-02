@@ -63,7 +63,7 @@ Any animation that covers the whole window makes the Mac redraw the whole window
 
 Together with moving the glow's blur and colour out of page filters and into the glow itself, the graphics work in the first 10 seconds after launch fell from 1.93 s to 0.86 s.
 
-The glow now draws on a small canvas with the Mac's processor, with no WebGL, and its fade and breathing are drawn there too instead of by the page. It looks the same and uses less graphics memory. In Helm's test, 15 seconds after moving the pointer on a new tab, the graphics process used 203 MB with the new glow and 282 MB with the old one, 79 MB less. That's about what a plain background costs once it settles. With **Motion** set to **Subtle** or **Off**, it measured the same as no glow.
+The glow now draws on a small canvas with the Mac's processor, with no WebGL, and its fade and breathing are drawn there too instead of by the page. It looks the same and uses less graphics memory. In Helm's test, 15 seconds after moving the pointer on a new tab, the graphics process used 203 MB with the new glow and 282 MB with the old one, 79 MB less. That's about what a plain background costs once it settles. Right after the pointer moves, the new glow briefly adds 30 MB, against 82 MB for the old one. With **Motion** set to **Subtle** or **Off**, it measured the same as no glow.
 
 ## Good to know
 
