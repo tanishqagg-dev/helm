@@ -1,7 +1,7 @@
 ---
 title: Let AI agents control Helm
 kind: setting
-synonyms: allow ai agents, ai access, agent access, remote debugging, let claude control helm, let codex use my tabs, stop the agent, an ai agent is controlling helm, always allow, remove an app, trusted apps, revoke agent access, agent permission, mcp access
+synonyms: needs you, agent needs you, agent tab mark, allow ai agents, ai access, agent access, remote debugging, let claude control helm, let codex use my tabs, stop the agent, an ai agent is controlling helm, always allow, remove an app, trusted apps, revoke agent access, agent permission, mcp access
 origin: helm
 status: shipped
 path: helm://settings/system
@@ -17,6 +17,7 @@ source: patches/helm/mcp/agent-prefs-allowlist.patch
 source: patches/helm/mcp/agent-tab-state-api.patch
 source: patches/helm/ui/agent-wake.patch
 source: patches/helm/ui/council-rows.patch
+source: patches/helm/ui/track6-address-in-tab.patch
 ---
 
 With this switch on, AI apps on your Mac, such as Claude Code, Codex or Cursor using Helm MCP, can use your everyday Helm: your tabs and the sites you're signed in to. Helm asks you before each app connects.
@@ -42,7 +43,11 @@ Helm can't check that an app really is what it says. Allow it only if you just s
 
 A bar across the window says "An AI agent is controlling Helm". Click **Stop** to turn **Let AI agents control Helm** off and disconnect every agent at once.
 
-While an agent works in a tab, a small turning arc shows at the end of the tab's row. The tab keeps running at full speed in the background: Helm doesn't slow it down or put it to sleep. When the agent waits for you, for example on a CAPTCHA, a two-factor code or a sign-in approval, the row turns a soft Ember (orange-red) with a **Review** label. Screen readers hear "Agent working" or "Agent needs your approval".
+While an agent works in a tab, a small turning arc shows at the end of the tab. The tab keeps running at full speed in the background. Helm doesn't slow it down or put it to sleep.
+
+When the agent waits for you, for example on a CAPTCHA, a two-factor code or a sign-in approval, the tab turns a soft Ember (orange-red), with an Ember edge and a **Needs you** label. Screen readers hear "Agent working" or "Agent needs your approval".
+
+This works in the sidebar and with tabs on top. A pinned tab, or a tab too narrow for the label, shows the state around its icon instead.
 
 ## Remove an app you always allowed
 
