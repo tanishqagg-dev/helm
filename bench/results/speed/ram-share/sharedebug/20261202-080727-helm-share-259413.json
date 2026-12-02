@@ -1,0 +1,119 @@
+{
+ "round": 1,
+ "host_before": {
+  "load": [
+   5.45,
+   8.63,
+   11.7
+  ],
+  "pressure": 1,
+  "t": 1796178913.1831949,
+  "locked": false,
+  "display_asleep": false
+ },
+ "urls": [
+  "https://en.wikipedia.org/wiki/History_of_the_Internet",
+  "https://en.wikipedia.org/wiki/World_Wide_Web",
+  "https://en.wikipedia.org/wiki/Web_browser"
+ ],
+ "procs_start": [
+  {
+   "url": "https://en.wikipedia.org/wiki/Web_browser",
+   "process": 7
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/World_Wide_Web",
+   "process": 7
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+   "process": 7
+  }
+ ],
+ "t2_raw": {
+  "paused": true,
+  "pause_ms": 3005,
+  "cdp_answer_during_pause_ms": {
+   "B": 0.5,
+   "C": 0.4
+  },
+  "B": {
+   "ticks": 128,
+   "max_gap_before_ms": 21.7,
+   "max_gap_over_pause_ms": 3017.7,
+   "first_tick_after_resume_ms": 0.1
+  },
+  "C": {
+   "ticks": 129,
+   "max_gap_before_ms": 21.8,
+   "max_gap_over_pause_ms": 3017.7,
+   "first_tick_after_resume_ms": 0.3
+  }
+ },
+ "procs_end": [
+  {
+   "url": "https://en.wikipedia.org/wiki/World_Wide_Web",
+   "process": 7
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/History_of_the_internet",
+   "process": 7
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/History_of_the_Internet#helm-d",
+   "process": 11
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/Web_browser",
+   "process": 7
+  },
+  {
+   "url": "https://en.wikipedia.org/wiki/World_Wide_Web#helm-e",
+   "process": 11
+  }
+ ],
+ "t4_raw": {
+  "A": "ok",
+  "B": "ok",
+  "C": "ok"
+ },
+ "host_after": {
+  "load": [
+   6.12,
+   8.14,
+   11.26
+  ],
+  "pressure": 1,
+  "t": 1796178986.862716,
+  "locked": false,
+  "display_asleep": false,
+  "build": null,
+  "own_build": null
+ },
+ "variant": "helm-share",
+ "browser": "helm-share",
+ "switches": [],
+ "prefs": null,
+ "app_version": "0.22.5.1",
+ "product": "Chrome/158.0.8127.88",
+ "cdp_reconnects": 0,
+ "metrics": {
+  "shared_at_start": 1,
+  "wiki_processes_at_start": 1,
+  "t1_rtt_before_ms_max": 1.0,
+  "t1_rtt_attached_ms_max": 1.2,
+  "t1_pass": 1,
+  "t2_paused": 1,
+  "t2_pause_ms": 3005,
+  "t2_tick_gap_before_ms": 21.8,
+  "t2_stall_ms": 3018,
+  "t2_recovery_ms": 0.3,
+  "t2_cdp_answer_ms": 0.5,
+  "t2_pass": 1,
+  "t3a_d_joined_a": 0,
+  "t3b_e_joined_a": 0,
+  "t3b_e_joined_d": 1,
+  "t4_pass": 1
+ },
+ "tag": "ram-share"
+}
