@@ -58,8 +58,9 @@ window.mountGlow = function mountGlow(canvas, options = {}) {
   // blurPx: a blur in CSS pixels, applied to every blob. tint: [r, g, b] to
   // multiply each pixel's luminance by, or null for the glow's own colours.
   // mask: fade the edges with glowMask. breathe: the slow vertical swell.
-  // motion: Helm's Look > Motion, 'system', 'subtle' (no breathing) or 'off'
-  // (still, like Reduce motion).
+  // motion: Helm's Look > Motion (helm_motion.h). 'system' drifts and
+  // breathes; 'subtle' and 'off' are still, like Reduce motion: the drift
+  // sweeps, and Subtle keeps only fades.
   const o = { sat: 1, gain: 1, drift: 1, lean: 1, zoom: 1, ox: 0, oy: 0, mirror: false, scale: 0.6, blurPx: 0, tint: null, mask: false, breathe: false, motion: 'system', ...options };
   const spec = window.HELM_GLOW;
   const n = spec.centers.length;
@@ -82,12 +83,12 @@ window.mountGlow = function mountGlow(canvas, options = {}) {
     return true;
   };
   const mouse = { x: .5, y: .5, tx: .5, ty: .5 };
-  // Reduce motion, or Helm's Motion off: the poster or the last frame stays.
-  // Both can change while the page is open.
+  // Reduce motion, or Helm's Motion at Subtle or Off: the poster or the last
+  // frame stays. Both can change while the page is open.
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  let still = reduced.matches || o.motion === 'off';
+  let still = reduced.matches || o.motion !== 'system';
   const restill = () => {
-    still = reduced.matches || o.motion === 'off';
+    still = reduced.matches || o.motion !== 'system';
     if (still) awakeUntil = 0;
   };
   reduced.addEventListener('change', restill);

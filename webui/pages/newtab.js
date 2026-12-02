@@ -531,7 +531,8 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // tabs are vertical.
   const ICON_PREF = 'helium.helm.look.app_icon', COMPACT_PREF = 'helium.helm.look.compact', LAYOUT_PREF = 'helium.browser.layout';
   const GLOW_PREF = 'helium.helm.look.ntp_glow', GRAY_PREF = 'browser.theme.is_grayscale2', STYLE_PREF = 'helium.helm.look.style';
-  // Look > Motion: 0 System, 1 Subtle (the glow doesn't breathe), 2 Off (it's still).
+  // Look > Motion: 0 System, 1 Subtle (fades only, like Reduce motion), 2 Off
+  // (nothing animates). <html data-motion> carries it to newtab.css.
   const MOTION_PREF = 'helium.helm.look.motion';
   let glowMotion = 'system';
   const helm = { ready: false, icon: 'glow', vertical: false, compact: false };
@@ -539,6 +540,8 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     try {
       const prefs = await host.getPrefs([ICON_PREF, COMPACT_PREF, LAYOUT_PREF, GLOW_PREF, GRAY_PREF, STYLE_PREF, SETTINGS_PREF, MOTION_PREF]);
       glowMotion = ['system', 'subtle', 'off'][prefs[MOTION_PREF]] || 'system';
+      if (glowMotion === 'system') delete document.documentElement.dataset.motion;
+      else document.documentElement.dataset.motion = glowMotion;
       glow?.set({ motion: glowMotion });
       // A preset or Settings changed the options: follow them. Before the
       // pref has anything, it starts from this page's own copy.

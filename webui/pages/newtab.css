@@ -259,6 +259,13 @@ body.settled .tile, body.settled .card { animation: none; }
   /* Helm's rule: fades stay, travel stops. The glow still fades in. */
   .aurora { animation: aurora-fade 360ms cubic-bezier(0.2, 0, 0, 1) both !important; animation-duration: 360ms !important; }
 }
+/* Look > Motion (helm_motion.h; newtab.js sets data-motion). Subtle is the
+   same as Reduce motion above. Off: nothing animates, not even the glow's
+   fade. */
+:root[data-motion] *, :root[data-motion] *::before, :root[data-motion] *::after {
+  animation-duration: 0s !important; animation-delay: 0s !important; transition-duration: 0s !important; }
+:root[data-motion="subtle"] .aurora { animation: aurora-fade 360ms cubic-bezier(0.2, 0, 0, 1) both !important; animation-duration: 360ms !important; }
+:root[data-motion="off"] .aurora { animation: none !important; }
 
 /* Real favicons sit in the same spot as the brand marks. */
 img.fav { width: 24px; height: 24px; border-radius: 4px; }
