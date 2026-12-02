@@ -1,0 +1,2357 @@
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -1754,6 +1754,9 @@
+                              base::ListValue().Append("netflix.com"));
+   // Trackers blocked in Apple's player (helm_webkit_player_rules_mac.h).
+   registry->RegisterBooleanPref("helm.webkit_player.block_trackers", true);
++  // What setup's Your AI wrote into AI apps' settings, so it can be undone
++  // exactly (helm_ai_connect.h).
++  registry->RegisterDictionaryPref("helm.ai.connections");
+   ChromeContentBrowserClient::RegisterLocalStatePrefs(registry);
+ #if BUILDFLAG(CHROME_FOR_TESTING)
+   chrome_for_testing::RegisterPrefs(registry);
+--- a/chrome/browser/ui/helm/BUILD.gn
++++ b/chrome/browser/ui/helm/BUILD.gn
+@@ -10,3 +10,29 @@
+   deps = [ "//base" ]
+   public_deps = [ "//ui/gfx/geometry" ]
+ }
++
++# Setup's Your AI (UI council track 9): adds Helm's MCP server to the AI apps
++# the user picks, with a receipt so it can be undone exactly.
++source_set("helm_ai_connect") {
++  sources = [
++    "helm_ai_connect.cc",
++    "helm_ai_connect.h",
++  ]
++  public_deps = [ "//base" ]
++  deps = [ "//components/prefs" ]
++  if (is_mac) {
++    sources += [ "helm_ai_connect_mac.mm" ]
++    frameworks = [ "AppKit.framework" ]
++  }
++}
++
++source_set("unit_tests") {
++  testonly = true
++  sources = [ "helm_ai_connect_unittest.cc" ]
++  deps = [
++    ":helm_ai_connect",
++    "//base",
++    "//base/test:test_support",
++    "//testing/gtest",
++  ]
++}
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_ai_connect.h
+@@ -0,0 +1,142 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_AI_CONNECT_H_
++#define CHROME_BROWSER_UI_HELM_HELM_AI_CONNECT_H_
++
++#include <optional>
++#include <string>
++#include <string_view>
++#include <vector>
++
++#include "base/files/file_path.h"
++#include "base/functional/callback.h"
++#include "base/values.h"
++
++class PrefService;
++
++namespace helm {
++
++// Setup's "Your AI" step. Helm brings no AI of its own: it adds its MCP server
++// to AI apps the user already has, and takes it out again.
++//
++// Helm writes one entry, named `helm`, into each picked app's own MCP config,
++// and keeps a receipt of exactly what it wrote where. Disconnecting removes
++// exactly that. An entry Helm didn't write, or one the user has changed since,
++// is never touched.
++//
++// The receipt is Local State's helm.ai.connections, a dict keyed by app id:
++//   {file, created, entry}             for the JSON configs, `entry` being
++//                                      the value of mcpServers.helm;
++//   {file, created, block, separator}  for Codex, `block` being the TOML text
++//                                      Helm appended and `separator` the line
++//                                      breaks it put before it.
++// `created` says Helm made the file.
++//
++// Errors are short strings for the page: "not-installed", "unreadable" (Helm
++// can't parse the config, so it won't write it), "write-failed", "not-helms"
++// (the entry is the user's), "changed" (the user edited Helm's entry),
++// "no-node", "no-server", "unknown-app".
++
++inline constexpr char kAIConnectionsPref[] = "helm.ai.connections";
++
++// App ids, as the page sends them.
++inline constexpr char kClaudeCodeId[] = "claude-code";
++inline constexpr char kCodexId[] = "codex";
++inline constexpr char kClaudeDesktopId[] = "claude-desktop";
++inline constexpr char kCursorId[] = "cursor";
++
++// How an app starts Helm's MCP server: `node` runs `script`, which drives the
++// Helm app at `helm_app` (passed as HELM_PATH).
++struct McpLaunch {
++  base::FilePath node;
++  base::FilePath script;
++  base::FilePath helm_app;
++};
++
++using AIResultCallback = base::OnceCallback<void(base::DictValue)>;
++
++// The async functions do their file work on the thread pool and call back on
++// the calling (UI) sequence. Bind `callback` to a WeakPtr if its owner can go
++// away first. `local_state` is g_browser_process->local_state().
++
++// {hitch: {installed, running}, mcp: {available, reason},
++//  apps: [{id, name, installed, connected}]}, `reason` being "", "no-node" or
++// "no-server". `connected` means the app's config has a `helm` entry, whoever
++// wrote it. Hitch brings Helm's tools itself, so the page doesn't offer
++// connecting when it's installed; the apps are reported either way. May run
++// `node --version` on the candidates until one is 22 or newer.
++void GetAIStatus(AIResultCallback callback);
++
++// {connected: [id], failed: [{id, error}]}. When the server can't start, does
++// nothing and fails every id with "no-node" or "no-server". Refuses apps that
++// aren't installed. An id whose config already has someone else's `helm`
++// entry is reported connected and left alone.
++void ConnectAI(PrefService* local_state,
++               std::vector<std::string> ids,
++               AIResultCallback callback);
++
++// {disconnected: [id], failed: [{id, error}]}. Works whether or not the app
++// is still installed.
++//
++// ConnectAI and DisconnectAI run one at a time, in the order they were
++// called, so each starts from the receipt the one before saved.
++void DisconnectAI(PrefService* local_state,
++                  std::vector<std::string> ids,
++                  AIResultCallback callback);
++
++// The blocking cores of ConnectAI and DisconnectAI, for tests. `home` is the
++// user's home directory, every config path is under it. `receipt` is the
++// receipt dict, updated in place. They don't check that apps are installed or
++// that the server can start; ConnectAI does that first.
++base::DictValue ConnectAppsBlocking(const base::FilePath& home,
++                                    const McpLaunch& launch,
++                                    const std::vector<std::string>& ids,
++                                    base::DictValue& receipt);
++base::DictValue DisconnectAppsBlocking(const base::FilePath& home,
++                                       const std::vector<std::string>& ids,
++                                       base::DictValue& receipt);
++
++// Whether the app's config has a `helm` MCP server, whoever wrote it.
++bool IsConnectedBlocking(const base::FilePath& home, std::string_view id);
++
++// The app's MCP config under `home`, or an empty path for an unknown id.
++base::FilePath ConfigPathForApp(const base::FilePath& home,
++                                std::string_view id);
++
++// The TOML Helm appends to Codex's config.toml.
++std::string CodexBlock(const McpLaunch& launch);
++
++// `value` as a quoted TOML basic string (also valid JSON).
++std::string TomlBasicString(std::string_view value);
++
++// The major version in `node --version`'s output ("v22.11.0").
++std::optional<int> ParseNodeMajorVersion(std::string_view output);
++
++// Where node may be, in the order Helm tries them: Homebrew, /usr/local,
++// Volta, then the newest version nvm, mise and asdf have installed. Only the
++// version managers' paths are checked for existence here.
++std::vector<base::FilePath> NodeCandidates(const base::FilePath& home);
++
++// Detection, in helm_ai_connect_mac.mm. Elsewhere nothing is installed and
++// there's no server.
++
++// From the file system and Launch Services only; launches nothing.
++bool IsAppInstalledBlocking(const base::FilePath& home, std::string_view id);
++bool IsHitchInstalledBlocking();
++// UI thread: NSRunningApplication follows launches and quits through the main
++// run loop.
++bool IsHitchRunning();
++// UI thread. The running Helm.app.
++base::FilePath HelmAppPath();
++// The server script in `helm_app`, else $HELM_MCP_SCRIPT (for development),
++// else an empty path.
++base::FilePath FindMcpScriptBlocking(const base::FilePath& helm_app);
++// The first of NodeCandidates() that is node 22 or newer, else an empty path.
++// Runs `node --version`, so the thread must allow waiting on a process.
++base::FilePath FindNodeBlocking(const base::FilePath& home);
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_AI_CONNECT_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_ai_connect.cc
+@@ -0,0 +1,1087 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_ai_connect.h"
++
++#include <algorithm>
++#include <utility>
++
++#include "base/containers/circular_deque.h"
++#include "base/files/file_enumerator.h"
++#include "base/files/file_util.h"
++#include "base/files/important_file_writer.h"
++#include "base/functional/bind.h"
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
++#include "base/no_destructor.h"
++#include "base/sequence_checker.h"
++#include "base/strings/strcat.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
++#include "base/strings/stringprintf.h"
++#include "base/task/task_traits.h"
++#include "base/task/thread_pool.h"
++#include "base/version.h"
++#include "build/build_config.h"
++#include "components/prefs/pref_service.h"
++
++namespace helm {
++
++namespace {
++
++// Errors, as the page reads them.
++constexpr char kNotInstalled[] = "not-installed";
++constexpr char kUnreadable[] = "unreadable";
++constexpr char kWriteFailed[] = "write-failed";
++constexpr char kNotHelms[] = "not-helms";
++constexpr char kChanged[] = "changed";
++constexpr char kNoNode[] = "no-node";
++constexpr char kNoServer[] = "no-server";
++constexpr char kUnknownApp[] = "unknown-app";
++
++// Receipt keys.
++constexpr char kFile[] = "file";
++constexpr char kCreated[] = "created";
++constexpr char kEntry[] = "entry";
++constexpr char kBlock[] = "block";
++constexpr char kSeparator[] = "separator";
++
++constexpr char kMcpServers[] = "mcpServers";
++constexpr char kServersTable[] = "mcp_servers";
++constexpr char kHelm[] = "helm";
++
++// Claude Code's config also holds its history, so it can run to megabytes.
++constexpr size_t kMaxConfigSize = 64 * 1024 * 1024;
++
++// The user is waiting on these: setup's AI step shows a spinner.
++constexpr base::TaskTraits kFileTraits = {
++    base::MayBlock(), base::TaskPriority::USER_BLOCKING,
++    base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN};
++// GetAIStatus and ConnectAI also wait on `node --version`.
++constexpr base::TaskTraits kNodeTraits = {
++    base::MayBlock(), base::WithBaseSyncPrimitives(),
++    base::TaskPriority::USER_BLOCKING,
++    base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN};
++
++enum class Format { kJson, kToml };
++
++struct App {
++  std::string_view id;
++  std::string_view name;
++  // The app's MCP config, under the home directory.
++  base::FilePath::StringViewType config;
++  Format format;
++  // Claude Code's entries name their transport; the others assume stdio.
++  bool typed;
++};
++
++constexpr App kApps[] = {
++    {kClaudeCodeId, "Claude Code", FILE_PATH_LITERAL(".claude.json"),
++     Format::kJson, true},
++    {kCodexId, "Codex", FILE_PATH_LITERAL(".codex/config.toml"), Format::kToml,
++     false},
++    {kClaudeDesktopId, "Claude Desktop",
++     FILE_PATH_LITERAL(
++         "Library/Application Support/Claude/claude_desktop_config.json"),
++     Format::kJson, false},
++    {kCursorId, "Cursor", FILE_PATH_LITERAL(".cursor/mcp.json"), Format::kJson,
++     false},
++};
++
++const App* FindApp(std::string_view id) {
++  for (const App& app : kApps) {
++    if (id == app.id) {
++      return &app;
++    }
++  }
++  return nullptr;
++}
++
++std::vector<std::string> Unique(const std::vector<std::string>& ids) {
++  std::vector<std::string> unique;
++  for (const std::string& id : ids) {
++    if (!std::ranges::contains(unique, id)) {
++      unique.push_back(id);
++    }
++  }
++  return unique;
++}
++
++base::DictValue Failure(std::string_view id, std::string_view error) {
++  return base::DictValue().Set("id", id).Set("error", error);
++}
++
++// Files.
++
++enum class FileState { kMissing, kPresent, kUnreadable };
++
++FileState ReadTextFile(const base::FilePath& path, std::string& text) {
++  text.clear();
++  if (!base::PathExists(path)) {
++    return FileState::kMissing;
++  }
++  if (base::DirectoryExists(path) ||
++      !base::ReadFileToStringWithMaxSize(path, &text, kMaxConfigSize)) {
++    return FileState::kUnreadable;
++  }
++  return FileState::kPresent;
++}
++
++bool WriteTextFile(const base::FilePath& path, std::string_view text) {
++  if (!base::CreateDirectory(path.DirName())) {
++    return false;
++  }
++  // Dotfile managers link these files into place. Write the file the link
++  // points to, so the link stays.
++  base::FilePath target = path;
++  if (base::IsLink(path)) {
++    const base::FilePath real = base::MakeAbsoluteFilePath(path);
++    if (!real.empty()) {
++      target = real;
++    }
++  }
++  return base::ImportantFileWriter::WriteFileAtomically(target, text);
++}
++
++// The receipt entry for `app` if it says exactly what Helm wrote. One that
++// doesn't (Local State edited by hand) can't be undone exactly, so it's
++// dropped.
++const base::DictValue* ValidReceipt(base::DictValue& receipt, const App& app) {
++  const base::DictValue* mine = receipt.FindDict(app.id);
++  bool valid = mine && mine->FindString(kFile) != nullptr;
++  if (valid && app.format == Format::kJson) {
++    valid = mine->FindDict(kEntry) != nullptr;
++  } else if (valid) {
++    const std::string* block = mine->FindString(kBlock);
++    valid = block && !block->empty() && mine->FindString(kSeparator) != nullptr;
++  }
++  if (!valid) {
++    receipt.Remove(app.id);
++    return nullptr;
++  }
++  return mine;
++}
++
++// JSON configs.
++
++// Escapes for JSON strings and TOML basic strings, which agree.
++void AppendQuoted(std::string_view value, std::string& out) {
++  out += '"';
++  for (const char c : value) {
++    switch (c) {
++      case '"':
++        out += "\\\"";
++        break;
++      case '\\':
++        out += "\\\\";
++        break;
++      case '\b':
++        out += "\\b";
++        break;
++      case '\f':
++        out += "\\f";
++        break;
++      case '\n':
++        out += "\\n";
++        break;
++      case '\r':
++        out += "\\r";
++        break;
++      case '\t':
++        out += "\\t";
++        break;
++      default: {
++        const unsigned char byte = static_cast<unsigned char>(c);
++        if (byte < 0x20 || byte == 0x7f) {
++          base::StringAppendF(&out, "\\u%04x", byte);
++        } else {
++          out += c;
++        }
++      }
++    }
++  }
++  out += '"';
++}
++
++bool AppendJson(const base::Value& value, size_t depth, std::string& out);
++
++// These write JSON the way JSON.stringify(value, null, 2) does, which is how
++// Claude Code, Claude Desktop and Cursor write these files. base::JSONWriter
++// indents by three spaces, keeps lists on one line and escapes '<'.
++bool AppendDict(const base::DictValue& dict, size_t depth, std::string& out) {
++  if (dict.empty()) {
++    out += "{}";
++    return true;
++  }
++  out += '{';
++  bool first = true;
++  for (const auto [key, item] : dict) {
++    out += first ? "\n" : ",\n";
++    first = false;
++    out.append((depth + 1) * 2, ' ');
++    AppendQuoted(key, out);
++    out += ": ";
++    if (!AppendJson(item, depth + 1, out)) {
++      return false;
++    }
++  }
++  out += '\n';
++  out.append(depth * 2, ' ');
++  out += '}';
++  return true;
++}
++
++bool AppendList(const base::ListValue& list, size_t depth, std::string& out) {
++  if (list.empty()) {
++    out += "[]";
++    return true;
++  }
++  out += '[';
++  bool first = true;
++  for (const base::Value& item : list) {
++    out += first ? "\n" : ",\n";
++    first = false;
++    out.append((depth + 1) * 2, ' ');
++    if (!AppendJson(item, depth + 1, out)) {
++      return false;
++    }
++  }
++  out += '\n';
++  out.append(depth * 2, ' ');
++  out += ']';
++  return true;
++}
++
++bool AppendJson(const base::Value& value, size_t depth, std::string& out) {
++  if (value.is_dict()) {
++    return AppendDict(value.GetDict(), depth, out);
++  }
++  if (value.is_list()) {
++    return AppendList(value.GetList(), depth, out);
++  }
++  if (value.is_string()) {
++    AppendQuoted(value.GetString(), out);
++    return true;
++  }
++  // Numbers parsed from these files come back as they were: big integers
++  // (timestamps) are doubles in base::Value, and stay integers here.
++  std::optional<std::string> scalar = base::WriteJsonWithOptions(
++      value, base::OPTIONS_OMIT_DOUBLE_TYPE_PRESERVATION);
++  if (!scalar) {
++    return false;
++  }
++  out += *scalar;
++  return true;
++}
++
++struct JsonFile {
++  FileState state = FileState::kMissing;
++  base::DictValue root;
++};
++
++// Strict JSON only: a file with comments or trailing commas is the user's
++// handiwork, and writing it back would lose them.
++JsonFile ReadJsonFile(const base::FilePath& path) {
++  JsonFile file;
++  std::string text;
++  file.state = ReadTextFile(path, text);
++  // An empty file is an empty config.
++  if (file.state != FileState::kPresent ||
++      base::TrimWhitespaceASCII(text, base::TRIM_ALL).empty()) {
++    return file;
++  }
++  std::optional<base::DictValue> root =
++      base::JSONReader::ReadDict(text, base::JSON_PARSE_RFC);
++  if (!root) {
++    file.state = FileState::kUnreadable;
++    return file;
++  }
++  file.root = std::move(*root);
++  return file;
++}
++
++bool WriteJsonFile(const base::FilePath& path, const base::DictValue& root) {
++  std::string text;
++  if (!AppendDict(root, 0, text)) {
++    return false;
++  }
++  text += '\n';
++  return WriteTextFile(path, text);
++}
++
++bool HasJsonHelm(const base::DictValue& root) {
++  const base::DictValue* servers = root.FindDict(kMcpServers);
++  return servers && servers->contains(kHelm);
++}
++
++base::DictValue JsonEntry(const App& app, const McpLaunch& launch) {
++  base::DictValue entry;
++  if (app.typed) {
++    entry.Set("type", "stdio");
++  }
++  entry.Set("command", launch.node.AsUTF8Unsafe());
++  entry.Set("args", base::ListValue().Append(launch.script.AsUTF8Unsafe()));
++  entry.Set("env",
++            base::DictValue().Set("HELM_PATH", launch.helm_app.AsUTF8Unsafe()));
++  return entry;
++}
++
++// Returns the error, or "" once the app has a `helm` entry.
++std::string ConnectJson(const App& app,
++                        const base::FilePath& path,
++                        const McpLaunch& launch,
++                        base::DictValue& receipt) {
++  JsonFile file = ReadJsonFile(path);
++  if (file.state == FileState::kUnreadable) {
++    return kUnreadable;
++  }
++  const base::Value* servers = file.root.Find(kMcpServers);
++  if (servers && !servers->is_dict()) {
++    return kUnreadable;
++  }
++  base::DictValue entry = JsonEntry(app, launch);
++  bool created = file.state == FileState::kMissing;
++  if (const base::Value* current =
++          servers ? servers->GetDict().Find(kHelm) : nullptr) {
++    const base::DictValue* mine = ValidReceipt(receipt, app);
++    // Someone else's entry, or Helm's that the user has changed since. Either
++    // way it's theirs now, and the app is connected.
++    if (!mine || *current != *mine->FindDict(kEntry)) {
++      return std::string();
++    }
++    if (*current == entry) {
++      return std::string();
++    }
++    // Helm's, untouched, but written before Helm or node moved: rewrite it.
++    created = mine->FindBool(kCreated).value_or(false);
++  }
++  file.root.EnsureDict(kMcpServers)->Set(kHelm, entry.Clone());
++  if (!WriteJsonFile(path, file.root)) {
++    return kWriteFailed;
++  }
++  receipt.Set(app.id, base::DictValue()
++                          .Set(kFile, path.AsUTF8Unsafe())
++                          .Set(kCreated, created)
++                          .Set(kEntry, std::move(entry)));
++  return std::string();
++}
++
++std::string DisconnectJson(const App& app,
++                           const base::FilePath& home,
++                           base::DictValue& receipt) {
++  const base::DictValue* mine = ValidReceipt(receipt, app);
++  if (!mine) {
++    // Helm wrote nothing here, so there's nothing of Helm's to remove.
++    JsonFile file = ReadJsonFile(home.Append(app.config));
++    if (file.state == FileState::kUnreadable) {
++      return kUnreadable;
++    }
++    return HasJsonHelm(file.root) ? kNotHelms : std::string();
++  }
++  const base::FilePath path =
++      base::FilePath::FromUTF8Unsafe(*mine->FindString(kFile));
++  const bool created = mine->FindBool(kCreated).value_or(false);
++  JsonFile file = ReadJsonFile(path);
++  if (file.state == FileState::kUnreadable) {
++    return kUnreadable;
++  }
++  base::DictValue* servers = file.root.FindDict(kMcpServers);
++  const base::Value* current = servers ? servers->Find(kHelm) : nullptr;
++  if (!current) {
++    // Already gone.
++    receipt.Remove(app.id);
++    return std::string();
++  }
++  if (*current != *mine->FindDict(kEntry)) {
++    return kChanged;
++  }
++  servers->Remove(kHelm);
++  // A file Helm made, holding nothing but Helm's entry, goes back to empty.
++  // Otherwise an emptied mcpServers stays: Helm may not have added it.
++  if (created && servers->empty() && file.root.size() == 1) {
++    file.root.clear();
++  }
++  if (!WriteJsonFile(path, file.root)) {
++    return kWriteFailed;
++  }
++  receipt.Remove(app.id);
++  return std::string();
++}
++
++// Codex's TOML.
++//
++// No TOML library: Helm only appends a block of text and takes the same text
++// out again. It does need to know whether the file already has a `helm`
++// server, since a second one would stop Codex from reading its config. That
++// takes a small scan that knows tables, dotted and quoted keys, and strings
++// and arrays that span lines.
++
++enum class TomlHelm {
++  kAbsent,
++  kPresent,
++  // There's no `helm` server, but `mcp_servers` is an inline table or an
++  // array of tables, which a [mcp_servers.helm] table can't extend. Also
++  // returned for anything the scan doesn't follow.
++  kBlocked,
++};
++
++void SkipBlanks(std::string_view text, size_t& i) {
++  while (i < text.size() && (text[i] == ' ' || text[i] == '\t')) {
++    ++i;
++  }
++}
++
++void SkipLine(std::string_view text, size_t& i) {
++  while (i < text.size() && text[i] != '\n') {
++    ++i;
++  }
++}
++
++// Skips the string starting at text[i], a quote. False if it never closes.
++bool SkipTomlString(std::string_view text, size_t& i) {
++  const char quote = text[i];
++  const bool basic = quote == '"';
++  const std::string_view triple = basic ? "\"\"\"" : "'''";
++  if (text.substr(i, 3) == triple) {
++    i += 3;
++    while (i < text.size()) {
++      if (basic && text[i] == '\\') {
++        i += 2;
++        continue;
++      }
++      if (text.substr(i, 3) == triple) {
++        i += 3;
++        // Up to two more quotes belong to the string.
++        for (int extra = 0; extra < 2 && i < text.size() && text[i] == quote;
++             ++extra) {
++          ++i;
++        }
++        return true;
++      }
++      ++i;
++    }
++    return false;
++  }
++  ++i;
++  while (i < text.size() && text[i] != '\n') {
++    if (basic && text[i] == '\\') {
++      i += 2;
++      continue;
++    }
++    if (text[i] == quote) {
++      ++i;
++      return true;
++    }
++    ++i;
++  }
++  return false;
++}
++
++// Reads the dotted key at text[i] into `key`, leaving `i` on `stop`.
++bool ReadTomlKey(std::string_view text,
++                 size_t& i,
++                 char stop,
++                 std::vector<std::string>& key) {
++  key.clear();
++  while (true) {
++    SkipBlanks(text, i);
++    if (i >= text.size()) {
++      return false;
++    }
++    const size_t start = i;
++    if (text[i] == '"' || text[i] == '\'') {
++      if (text.substr(i, 3) == "\"\"\"" || text.substr(i, 3) == "'''" ||
++          !SkipTomlString(text, i)) {
++        return false;
++      }
++      key.emplace_back(text.substr(start + 1, i - start - 2));
++    } else {
++      while (i < text.size() && (base::IsAsciiAlphaNumeric(text[i]) ||
++                                 text[i] == '_' || text[i] == '-')) {
++        ++i;
++      }
++      if (i == start) {
++        return false;
++      }
++      key.emplace_back(text.substr(start, i - start));
++    }
++    SkipBlanks(text, i);
++    if (i < text.size() && text[i] == '.') {
++      ++i;
++      continue;
++    }
++    return i < text.size() && text[i] == stop;
++  }
++}
++
++// Skips the value at text[i] to the end of its line. Arrays and inline tables
++// may span lines.
++bool SkipTomlValue(std::string_view text, size_t& i) {
++  int depth = 0;
++  while (i < text.size()) {
++    const char c = text[i];
++    if (c == '"' || c == '\'') {
++      if (!SkipTomlString(text, i)) {
++        return false;
++      }
++      continue;
++    }
++    if (c == '#') {
++      SkipLine(text, i);
++      continue;
++    }
++    if (c == '\n' && depth == 0) {
++      return true;
++    }
++    if (c == '[' || c == '{') {
++      ++depth;
++    } else if (c == ']' || c == '}') {
++      --depth;
++    }
++    ++i;
++  }
++  return depth == 0;
++}
++
++bool IsHelmKey(const std::vector<std::string>& key) {
++  return key.size() >= 2 && key[0] == kServersTable && key[1] == kHelm;
++}
++
++TomlHelm FindTomlHelm(std::string_view text) {
++  if (base::StartsWith(text, "\xEF\xBB\xBF")) {
++    text.remove_prefix(3);
++  }
++  std::vector<std::string> table;
++  std::vector<std::string> key;
++  bool blocked = false;
++  size_t i = 0;
++  while (i < text.size()) {
++    // Each pass starts a line.
++    while (i < text.size() &&
++           (text[i] == ' ' || text[i] == '\t' || text[i] == '\r')) {
++      ++i;
++    }
++    if (i == text.size()) {
++      break;
++    }
++    if (text[i] == '\n') {
++      ++i;
++      continue;
++    }
++    if (text[i] == '#') {
++      SkipLine(text, i);
++      continue;
++    }
++    if (text[i] == '[') {
++      const bool array = text.substr(i, 2) == "[[";
++      i += array ? 2 : 1;
++      if (!ReadTomlKey(text, i, ']', table)) {
++        return TomlHelm::kBlocked;
++      }
++      ++i;
++      if (array) {
++        if (i == text.size() || text[i] != ']') {
++          return TomlHelm::kBlocked;
++        }
++        ++i;
++        blocked |= table.size() == 1 && table[0] == kServersTable;
++      }
++      if (IsHelmKey(table)) {
++        return TomlHelm::kPresent;
++      }
++      SkipLine(text, i);
++      continue;
++    }
++    if (!ReadTomlKey(text, i, '=', key)) {
++      return TomlHelm::kBlocked;
++    }
++    const size_t value_start = ++i;
++    if (!SkipTomlValue(text, i)) {
++      return TomlHelm::kBlocked;
++    }
++    std::vector<std::string> path = table;
++    path.insert(path.end(), key.begin(), key.end());
++    if (IsHelmKey(path)) {
++      return TomlHelm::kPresent;
++    }
++    if (path.size() == 1 && path[0] == kServersTable) {
++      // mcp_servers = { ... }: the servers are all inline.
++      if (text.substr(value_start, i - value_start).find(kHelm) !=
++          std::string_view::npos) {
++        return TomlHelm::kPresent;
++      }
++      blocked = true;
++    }
++  }
++  return blocked ? TomlHelm::kBlocked : TomlHelm::kAbsent;
++}
++
++// What goes between the end of the file and Helm's block: one blank line, and
++// nothing at the top of an empty file.
++std::string CodexSeparator(std::string_view text) {
++  if (text.empty() || base::EndsWith(text, "\n\n")) {
++    return std::string();
++  }
++  return base::EndsWith(text, "\n") ? "\n" : "\n\n";
++}
++
++// Takes Helm's block, found at `at`, out of `text` along with the separator
++// Helm put before it, so the file reads as it did before Helm wrote to it.
++void RemoveBlock(std::string& text,
++                 size_t at,
++                 std::string_view block,
++                 std::string_view separator) {
++  size_t start = at;
++  const size_t end = at + block.size();
++  if (!separator.empty() && start >= separator.size() &&
++      std::string_view(text).substr(start - separator.size(),
++                                    separator.size()) == separator) {
++    start -= separator.size();
++    // The user has added lines after Helm's block: keep the line break that
++    // ends the line before it.
++    if (end < text.size() && start > 0 && text[start - 1] != '\n') {
++      ++start;
++    }
++  }
++  text.erase(start, end - start);
++}
++
++std::string ConnectToml(const App& app,
++                        const base::FilePath& path,
++                        const McpLaunch& launch,
++                        base::DictValue& receipt) {
++  std::string text;
++  const FileState state = ReadTextFile(path, text);
++  if (state == FileState::kUnreadable) {
++    return kUnreadable;
++  }
++  const std::string block = CodexBlock(launch);
++  if (const base::DictValue* mine = ValidReceipt(receipt, app)) {
++    const std::string& written = *mine->FindString(kBlock);
++    const size_t at = text.find(written);
++    if (at != std::string::npos) {
++      if (written == block) {
++        return std::string();
++      }
++      // Helm's, untouched, but written before Helm or node moved: replace it
++      // where it is.
++      text.replace(at, written.size(), block);
++      if (!WriteTextFile(path, text)) {
++        return kWriteFailed;
++      }
++      base::DictValue updated = mine->Clone();
++      updated.Set(kBlock, block);
++      receipt.Set(app.id, std::move(updated));
++      return std::string();
++    }
++  }
++  switch (FindTomlHelm(text)) {
++    case TomlHelm::kPresent:
++      // The user's, or Helm's edited since: theirs either way.
++      return std::string();
++    case TomlHelm::kBlocked:
++      return kUnreadable;
++    case TomlHelm::kAbsent:
++      break;
++  }
++  const std::string separator = CodexSeparator(text);
++  base::StrAppend(&text, {separator, block});
++  if (!WriteTextFile(path, text)) {
++    return kWriteFailed;
++  }
++  receipt.Set(app.id, base::DictValue()
++                          .Set(kFile, path.AsUTF8Unsafe())
++                          .Set(kCreated, state == FileState::kMissing)
++                          .Set(kBlock, block)
++                          .Set(kSeparator, separator));
++  return std::string();
++}
++
++std::string DisconnectToml(const App& app,
++                           const base::FilePath& home,
++                           base::DictValue& receipt) {
++  std::string text;
++  const base::DictValue* mine = ValidReceipt(receipt, app);
++  if (!mine) {
++    if (ReadTextFile(home.Append(app.config), text) == FileState::kUnreadable) {
++      return kUnreadable;
++    }
++    return FindTomlHelm(text) == TomlHelm::kPresent ? kNotHelms : std::string();
++  }
++  const base::FilePath path =
++      base::FilePath::FromUTF8Unsafe(*mine->FindString(kFile));
++  if (ReadTextFile(path, text) == FileState::kUnreadable) {
++    return kUnreadable;
++  }
++  const std::string& block = *mine->FindString(kBlock);
++  const size_t at = text.find(block);
++  if (at == std::string::npos) {
++    if (FindTomlHelm(text) == TomlHelm::kPresent) {
++      return kChanged;
++    }
++    // Already gone.
++    receipt.Remove(app.id);
++    return std::string();
++  }
++  RemoveBlock(text, at, block, *mine->FindString(kSeparator));
++  if (!WriteTextFile(path, text)) {
++    return kWriteFailed;
++  }
++  receipt.Remove(app.id);
++  return std::string();
++}
++
++// Node.
++
++// The node binary of the newest version a version manager has installed
++// under `root`, as root/<version>/bin/node. nvm names versions "v22.3.0",
++// mise and asdf "22.3.0"; other names ("lts") are skipped.
++std::optional<base::FilePath> NewestInstalledNode(const base::FilePath& root) {
++  std::optional<base::FilePath> newest;
++  base::Version newest_version;
++  base::FileEnumerator versions(root, /*recursive=*/false,
++                                base::FileEnumerator::DIRECTORIES);
++  for (base::FilePath dir = versions.Next(); !dir.empty();
++       dir = versions.Next()) {
++    std::string name = dir.BaseName().AsUTF8Unsafe();
++    if (base::StartsWith(name, "v")) {
++      name.erase(0, 1);
++    }
++    const base::Version version(name);
++    const base::FilePath node =
++        dir.Append(FILE_PATH_LITERAL("bin")).Append(FILE_PATH_LITERAL("node"));
++    if (!version.IsValid() || !base::PathExists(node)) {
++      continue;
++    }
++    if (!newest || newest_version < version) {
++      newest = node;
++      newest_version = version;
++    }
++  }
++  return newest;
++}
++
++// The async layer.
++
++// Runs ConnectAI and DisconnectAI one at a time on the UI thread. Each reads
++// the receipt when it starts and saves it when it's done, so two at once
++// would lose one's changes.
++class OperationQueue {
++ public:
++  // Runs the closure it's given once it's done.
++  using Operation = base::OnceCallback<void(base::OnceClosure)>;
++
++  static OperationQueue& Get() {
++    static base::NoDestructor<OperationQueue> queue;
++    return *queue;
++  }
++
++  void Add(Operation operation) {
++    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++    pending_.push_back(std::move(operation));
++    if (!running_) {
++      RunNext();
++    }
++  }
++
++ private:
++  friend class base::NoDestructor<OperationQueue>;
++  OperationQueue() = default;
++
++  void RunNext() {
++    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++    running_ = !pending_.empty();
++    if (!running_) {
++      return;
++    }
++    Operation next = std::move(pending_.front());
++    pending_.pop_front();
++    std::move(next).Run(
++        base::BindOnce(&OperationQueue::RunNext, base::Unretained(this)));
++  }
++
++  bool running_ = false;
++  base::circular_deque<Operation> pending_;
++  SEQUENCE_CHECKER(sequence_checker_);
++};
++
++struct Outcome {
++  base::DictValue result;
++  base::DictValue receipt;
++};
++
++void SaveAndReply(PrefService* local_state,
++                  AIResultCallback callback,
++                  base::OnceClosure done,
++                  Outcome outcome) {
++  local_state->SetDict(kAIConnectionsPref, std::move(outcome.receipt));
++  std::move(callback).Run(std::move(outcome.result));
++  std::move(done).Run();
++}
++
++base::DictValue StatusOnPool(const base::FilePath& helm_app) {
++  const base::FilePath home = base::GetHomeDir();
++  std::string_view reason;
++  if (FindMcpScriptBlocking(helm_app).empty()) {
++    reason = kNoServer;
++  } else if (FindNodeBlocking(home).empty()) {
++    reason = kNoNode;
++  }
++  base::ListValue apps;
++  for (const App& app : kApps) {
++    apps.Append(base::DictValue()
++                    .Set("id", app.id)
++                    .Set("name", app.name)
++                    .Set("installed", IsAppInstalledBlocking(home, app.id))
++                    .Set("connected", IsConnectedBlocking(home, app.id)));
++  }
++  return base::DictValue()
++      .Set("hitch", base::DictValue()
++                        .Set("installed", IsHitchInstalledBlocking())
++                        .Set("running", false))
++      .Set("mcp", base::DictValue()
++                      .Set("available", reason.empty())
++                      .Set("reason", reason))
++      .Set("apps", std::move(apps));
++}
++
++void ReplyWithStatus(AIResultCallback callback, base::DictValue status) {
++  status.FindDict("hitch")->Set("running", IsHitchRunning());
++  std::move(callback).Run(std::move(status));
++}
++
++Outcome ConnectOnPool(const std::vector<std::string>& ids,
++                      const base::FilePath& helm_app,
++                      base::DictValue receipt) {
++  const base::FilePath home = base::GetHomeDir();
++  McpLaunch launch;
++  launch.helm_app = helm_app;
++  launch.script = FindMcpScriptBlocking(helm_app);
++  std::string_view unavailable;
++  if (launch.script.empty()) {
++    unavailable = kNoServer;
++  } else {
++    launch.node = FindNodeBlocking(home);
++    if (launch.node.empty()) {
++      unavailable = kNoNode;
++    }
++  }
++  base::ListValue failed;
++  std::vector<std::string> ready;
++  for (const std::string& id : Unique(ids)) {
++    if (!unavailable.empty()) {
++      failed.Append(Failure(id, unavailable));
++    } else if (!FindApp(id)) {
++      failed.Append(Failure(id, kUnknownApp));
++    } else if (!IsAppInstalledBlocking(home, id)) {
++      failed.Append(Failure(id, kNotInstalled));
++    } else {
++      ready.push_back(id);
++    }
++  }
++  base::DictValue result = ConnectAppsBlocking(home, launch, ready, receipt);
++  for (base::Value& failure : *result.FindList("failed")) {
++    failed.Append(std::move(failure));
++  }
++  result.Set("failed", std::move(failed));
++  return {std::move(result), std::move(receipt)};
++}
++
++void StartConnect(PrefService* local_state,
++                  std::vector<std::string> ids,
++                  base::FilePath helm_app,
++                  AIResultCallback callback,
++                  base::OnceClosure done) {
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, kNodeTraits,
++      base::BindOnce(&ConnectOnPool, std::move(ids), std::move(helm_app),
++                     local_state->GetDict(kAIConnectionsPref).Clone()),
++      base::BindOnce(&SaveAndReply, base::Unretained(local_state),
++                     std::move(callback), std::move(done)));
++}
++
++Outcome DisconnectOnPool(const std::vector<std::string>& ids,
++                         base::DictValue receipt) {
++  base::DictValue result =
++      DisconnectAppsBlocking(base::GetHomeDir(), ids, receipt);
++  return {std::move(result), std::move(receipt)};
++}
++
++void StartDisconnect(PrefService* local_state,
++                     std::vector<std::string> ids,
++                     AIResultCallback callback,
++                     base::OnceClosure done) {
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, kFileTraits,
++      base::BindOnce(&DisconnectOnPool, std::move(ids),
++                     local_state->GetDict(kAIConnectionsPref).Clone()),
++      base::BindOnce(&SaveAndReply, base::Unretained(local_state),
++                     std::move(callback), std::move(done)));
++}
++
++}  // namespace
++
++void GetAIStatus(AIResultCallback callback) {
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, kNodeTraits, base::BindOnce(&StatusOnPool, HelmAppPath()),
++      base::BindOnce(&ReplyWithStatus, std::move(callback)));
++}
++
++void ConnectAI(PrefService* local_state,
++               std::vector<std::string> ids,
++               AIResultCallback callback) {
++  OperationQueue::Get().Add(
++      base::BindOnce(&StartConnect, base::Unretained(local_state),
++                     std::move(ids), HelmAppPath(), std::move(callback)));
++}
++
++void DisconnectAI(PrefService* local_state,
++                  std::vector<std::string> ids,
++                  AIResultCallback callback) {
++  OperationQueue::Get().Add(
++      base::BindOnce(&StartDisconnect, base::Unretained(local_state),
++                     std::move(ids), std::move(callback)));
++}
++
++base::DictValue ConnectAppsBlocking(const base::FilePath& home,
++                                    const McpLaunch& launch,
++                                    const std::vector<std::string>& ids,
++                                    base::DictValue& receipt) {
++  base::ListValue connected;
++  base::ListValue failed;
++  for (const std::string& id : Unique(ids)) {
++    const App* app = FindApp(id);
++    std::string error = kUnknownApp;
++    if (app) {
++      const base::FilePath path = home.Append(app->config);
++      error = app->format == Format::kToml
++                  ? ConnectToml(*app, path, launch, receipt)
++                  : ConnectJson(*app, path, launch, receipt);
++    }
++    if (error.empty()) {
++      connected.Append(id);
++    } else {
++      failed.Append(Failure(id, error));
++    }
++  }
++  return base::DictValue()
++      .Set("connected", std::move(connected))
++      .Set("failed", std::move(failed));
++}
++
++base::DictValue DisconnectAppsBlocking(const base::FilePath& home,
++                                       const std::vector<std::string>& ids,
++                                       base::DictValue& receipt) {
++  base::ListValue disconnected;
++  base::ListValue failed;
++  for (const std::string& id : Unique(ids)) {
++    const App* app = FindApp(id);
++    std::string error = kUnknownApp;
++    if (app) {
++      error = app->format == Format::kToml
++                  ? DisconnectToml(*app, home, receipt)
++                  : DisconnectJson(*app, home, receipt);
++    }
++    if (error.empty()) {
++      disconnected.Append(id);
++    } else {
++      failed.Append(Failure(id, error));
++    }
++  }
++  return base::DictValue()
++      .Set("disconnected", std::move(disconnected))
++      .Set("failed", std::move(failed));
++}
++
++bool IsConnectedBlocking(const base::FilePath& home, std::string_view id) {
++  const App* app = FindApp(id);
++  if (!app) {
++    return false;
++  }
++  const base::FilePath path = home.Append(app->config);
++  if (app->format == Format::kToml) {
++    std::string text;
++    return ReadTextFile(path, text) == FileState::kPresent &&
++           FindTomlHelm(text) == TomlHelm::kPresent;
++  }
++  const JsonFile file = ReadJsonFile(path);
++  return file.state == FileState::kPresent && HasJsonHelm(file.root);
++}
++
++base::FilePath ConfigPathForApp(const base::FilePath& home,
++                                std::string_view id) {
++  const App* app = FindApp(id);
++  return app ? home.Append(app->config) : base::FilePath();
++}
++
++std::string CodexBlock(const McpLaunch& launch) {
++  return base::StrCat(
++      {"# Added by Helm. Remove it in Helm's Settings > AI.\n",
++       "[mcp_servers.helm]\n",
++       "command = ", TomlBasicString(launch.node.AsUTF8Unsafe()), "\n",
++       "args = [", TomlBasicString(launch.script.AsUTF8Unsafe()), "]\n",
++       "env = { HELM_PATH = ", TomlBasicString(launch.helm_app.AsUTF8Unsafe()),
++       " }\n"});
++}
++
++std::string TomlBasicString(std::string_view value) {
++  std::string quoted;
++  AppendQuoted(value, quoted);
++  return quoted;
++}
++
++std::optional<int> ParseNodeMajorVersion(std::string_view output) {
++  output = base::TrimWhitespaceASCII(output, base::TRIM_ALL);
++  if (base::StartsWith(output, "v")) {
++    output.remove_prefix(1);
++  }
++  int major = 0;
++  if (!base::StringToInt(output.substr(0, output.find('.')), &major) ||
++      major < 0) {
++    return std::nullopt;
++  }
++  return major;
++}
++
++std::vector<base::FilePath> NodeCandidates(const base::FilePath& home) {
++  std::vector<base::FilePath> candidates = {
++      base::FilePath(FILE_PATH_LITERAL("/opt/homebrew/bin/node")),
++      base::FilePath(FILE_PATH_LITERAL("/usr/local/bin/node")),
++      home.Append(FILE_PATH_LITERAL(".volta/bin/node")),
++  };
++  for (const base::FilePath::CharType* manager :
++       {FILE_PATH_LITERAL(".nvm/versions/node"),
++        FILE_PATH_LITERAL(".local/share/mise/installs/node"),
++        FILE_PATH_LITERAL(".asdf/installs/nodejs")}) {
++    if (std::optional<base::FilePath> node =
++            NewestInstalledNode(home.Append(manager))) {
++      candidates.push_back(*node);
++    }
++  }
++  return candidates;
++}
++
++#if !BUILDFLAG(IS_MAC)
++// Helm ships on the Mac only: elsewhere nothing is found.
++bool IsAppInstalledBlocking(const base::FilePath& home, std::string_view id) {
++  return false;
++}
++bool IsHitchInstalledBlocking() {
++  return false;
++}
++bool IsHitchRunning() {
++  return false;
++}
++base::FilePath HelmAppPath() {
++  return base::FilePath();
++}
++base::FilePath FindMcpScriptBlocking(const base::FilePath& helm_app) {
++  return base::FilePath();
++}
++base::FilePath FindNodeBlocking(const base::FilePath& home) {
++  return base::FilePath();
++}
++#endif
++
++}  // namespace helm
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_ai_connect_mac.mm
+@@ -0,0 +1,179 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_ai_connect.h"
++
++#import <AppKit/AppKit.h>
++#include <fcntl.h>
++#include <signal.h>
++#include <unistd.h>
++
++#include <array>
++#include <initializer_list>
++
++#include "base/apple/bundle_locations.h"
++#include "base/environment.h"
++#include "base/files/file_util.h"
++#include "base/files/scoped_file.h"
++#include "base/posix/eintr_wrapper.h"
++#include "base/process/launch.h"
++#include "base/process/process.h"
++#include "base/time/time.h"
++
++namespace helm {
++
++namespace {
++
++// Helm's server needs node 22 or newer.
++constexpr int kMinNodeMajorVersion = 22;
++// `node --version` answers in well under a second; this only caps a broken
++// install.
++constexpr base::TimeDelta kNodeVersionTimeout = base::Seconds(5);
++
++NSString* const kHitchBundleId = @"company.overboard.hitch";
++
++// Asks Launch Services, which knows every app the user has, wherever it is.
++bool HasApp(NSString* bundle_id) {
++  @autoreleasepool {
++    return [NSWorkspace.sharedWorkspace
++               URLForApplicationWithBundleIdentifier:bundle_id] != nil;
++  }
++}
++
++bool IsExecutable(const base::FilePath& path) {
++  return access(path.value().c_str(), X_OK) == 0 &&
++         !base::DirectoryExists(path);
++}
++
++bool AnyExecutable(std::initializer_list<base::FilePath> paths) {
++  for (const base::FilePath& path : paths) {
++    if (IsExecutable(path)) {
++      return true;
++    }
++  }
++  return false;
++}
++
++// What `node --version` prints, or nothing if it fails or takes longer than
++// kNodeVersionTimeout.
++std::optional<std::string> NodeVersionOutput(const base::FilePath& node) {
++  base::ScopedFD read_end;
++  base::ScopedFD write_end;
++  if (!base::CreatePipe(&read_end, &write_end)) {
++    return std::nullopt;
++  }
++  base::LaunchOptions options;
++  options.fds_to_remap.emplace_back(write_end.get(), STDOUT_FILENO);
++  // Node is someone else's code: privacy prompts it causes shouldn't be
++  // Helm's.
++  options.disclaim_responsibility = true;
++  const std::vector<std::string> argv = {node.value(), "--version"};
++  const base::Process process = base::LaunchProcess(argv, options);
++  write_end.reset();
++  if (!process.IsValid()) {
++    return std::nullopt;
++  }
++  int exit_code = -1;
++  if (!process.WaitForExitWithTimeout(kNodeVersionTimeout, &exit_code)) {
++    kill(process.Pid(), SIGKILL);
++    process.WaitForExitWithTimeout(base::Seconds(1), nullptr);
++    return std::nullopt;
++  }
++  if (exit_code != 0) {
++    return std::nullopt;
++  }
++  // Node has exited, so the pipe holds all it wrote. Don't wait for more:
++  // anything it left running could keep the pipe open.
++  if (fcntl(read_end.get(), F_SETFL, O_NONBLOCK) != 0) {
++    return std::nullopt;
++  }
++  std::array<char, 64> buffer;
++  const ssize_t size =
++      HANDLE_EINTR(read(read_end.get(), buffer.data(), buffer.size()));
++  if (size <= 0) {
++    return std::nullopt;
++  }
++  return std::string(buffer.data(), static_cast<size_t>(size));
++}
++
++}  // namespace
++
++bool IsAppInstalledBlocking(const base::FilePath& home, std::string_view id) {
++  if (id == kClaudeCodeId) {
++    return AnyExecutable({home.Append(".local/bin/claude"),
++                          home.Append(".claude/local/claude"),
++                          base::FilePath("/opt/homebrew/bin/claude"),
++                          base::FilePath("/usr/local/bin/claude")}) ||
++           base::DirectoryExists(home.Append(".claude"));
++  }
++  if (id == kCodexId) {
++    return HasApp(@"com.openai.codex") ||
++           AnyExecutable({base::FilePath("/opt/homebrew/bin/codex"),
++                          base::FilePath("/usr/local/bin/codex")}) ||
++           base::DirectoryExists(home.Append(".codex"));
++  }
++  if (id == kClaudeDesktopId) {
++    return HasApp(@"com.anthropic.claudefordesktop");
++  }
++  if (id == kCursorId) {
++    return HasApp(@"com.todesktop.230313mzl4w4u92") ||
++           base::DirectoryExists(home.Append(".cursor"));
++  }
++  return false;
++}
++
++bool IsHitchInstalledBlocking() {
++  return HasApp(kHitchBundleId);
++}
++
++bool IsHitchRunning() {
++  return [NSRunningApplication
++             runningApplicationsWithBundleIdentifier:kHitchBundleId]
++             .count > 0;
++}
++
++base::FilePath HelmAppPath() {
++  // The outer bundle is Helm.app even when Helm was opened through an app
++  // shortcut, whose bundle would be the main one.
++  return base::apple::OuterBundlePath();
++}
++
++base::FilePath FindMcpScriptBlocking(const base::FilePath& helm_app) {
++  if (!helm_app.empty()) {
++    const base::FilePath bundled =
++        helm_app.Append("Contents/Resources/helm-mcp/helm-mcp.mjs");
++    if (base::PathExists(bundled)) {
++      return bundled;
++    }
++  }
++  // A development build has no server in its bundle; point this at
++  // helm/mcp's build.
++  const std::optional<std::string> dev =
++      base::Environment::Create()->GetVar("HELM_MCP_SCRIPT");
++  if (dev && !dev->empty()) {
++    const base::FilePath script(*dev);
++    if (script.IsAbsolute() && base::PathExists(script) &&
++        !base::DirectoryExists(script)) {
++      return script;
++    }
++  }
++  return base::FilePath();
++}
++
++base::FilePath FindNodeBlocking(const base::FilePath& home) {
++  for (const base::FilePath& node : NodeCandidates(home)) {
++    if (!IsExecutable(node)) {
++      continue;
++    }
++    const std::optional<std::string> output = NodeVersionOutput(node);
++    const std::optional<int> major =
++        output ? ParseNodeMajorVersion(*output) : std::nullopt;
++    if (major && *major >= kMinNodeMajorVersion) {
++      return node;
++    }
++  }
++  return base::FilePath();
++}
++
++}  // namespace helm
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_ai_connect_unittest.cc
+@@ -0,0 +1,543 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_ai_connect.h"
++
++#include <initializer_list>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
++#include "base/files/scoped_temp_dir.h"
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
++#include "base/strings/strcat.h"
++#include "base/strings/string_util.h"
++#include "base/values.h"
++#include "testing/gtest/include/gtest/gtest.h"
++
++namespace helm {
++
++namespace {
++
++base::DictValue ParseDict(std::string_view json) {
++  std::optional<base::DictValue> dict =
++      base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
++  if (!dict) {
++    ADD_FAILURE() << "Not a JSON dict: " << json;
++    return base::DictValue();
++  }
++  return std::move(*dict);
++}
++
++base::ListValue Ids(std::initializer_list<std::string_view> ids) {
++  base::ListValue list;
++  for (std::string_view id : ids) {
++    list.Append(id);
++  }
++  return list;
++}
++
++base::ListValue Failures(
++    std::initializer_list<std::pair<std::string_view, std::string_view>>
++        failures) {
++  base::ListValue list;
++  for (const auto& [id, error] : failures) {
++    list.Append(base::DictValue().Set("id", id).Set("error", error));
++  }
++  return list;
++}
++
++void ExpectResult(const base::DictValue& result,
++                  std::string_view done_key,
++                  base::ListValue done,
++                  base::ListValue failed) {
++  EXPECT_EQ(result, base::DictValue()
++                        .Set(done_key, std::move(done))
++                        .Set("failed", std::move(failed)));
++}
++
++class HelmAIConnectTest : public testing::Test {
++ protected:
++  void SetUp() override {
++    ASSERT_TRUE(temp_.CreateUniqueTempDir());
++    home_ = temp_.GetPath();
++    launch_.node = base::FilePath(FILE_PATH_LITERAL("/opt/homebrew/bin/node"));
++    launch_.helm_app =
++        base::FilePath(FILE_PATH_LITERAL("/Applications/Helm.app"));
++    launch_.script = launch_.helm_app.AppendASCII(
++        "Contents/Resources/helm-mcp/helm-mcp.mjs");
++  }
++
++  base::FilePath PathOf(std::string_view id) const {
++    return ConfigPathForApp(home_, id);
++  }
++
++  void WriteConfig(std::string_view id, std::string_view text) {
++    ASSERT_TRUE(base::CreateDirectory(PathOf(id).DirName()));
++    ASSERT_TRUE(base::WriteFile(PathOf(id), text));
++  }
++
++  std::string ReadConfig(std::string_view id) const {
++    std::string text;
++    EXPECT_TRUE(base::ReadFileToString(PathOf(id), &text)) << id;
++    return text;
++  }
++
++  base::DictValue ReadJsonConfig(std::string_view id) const {
++    return ParseDict(ReadConfig(id));
++  }
++
++  base::DictValue Connect(const std::vector<std::string>& ids) {
++    return ConnectAppsBlocking(home_, launch_, ids, receipt_);
++  }
++
++  base::DictValue Disconnect(const std::vector<std::string>& ids) {
++    return DisconnectAppsBlocking(home_, ids, receipt_);
++  }
++
++  // The mcpServers.helm Helm writes for `launch_`. Claude Code's says it
++  // talks over stdio.
++  base::DictValue Entry(bool typed) const {
++    base::DictValue entry;
++    if (typed) {
++      entry.Set("type", "stdio");
++    }
++    return std::move(entry)
++        .Set("command", launch_.node.AsUTF8Unsafe())
++        .Set("args", base::ListValue().Append(launch_.script.AsUTF8Unsafe()))
++        .Set("env", base::DictValue().Set("HELM_PATH",
++                                          launch_.helm_app.AsUTF8Unsafe()));
++  }
++
++  base::ScopedTempDir temp_;
++  base::FilePath home_;
++  McpLaunch launch_;
++  base::DictValue receipt_;
++};
++
++TEST_F(HelmAIConnectTest, ClaudeCodeKeepsEverythingElse) {
++  constexpr char kOriginal[] = R"json({
++    "numStartups": 412,
++    "firstStartTime": "2025-06-01T10:00:00.000Z",
++    "cachedChangelogFetchedAt": 1757000000000,
++    "lastCost": 1.25,
++    "autoUpdates": false,
++    "tipsHistory": {"memory-command": 3},
++    "projects": {
++      "/Users/me/code": {
++        "mcpServers": {},
++        "allowedTools": ["Bash(ls:*)"],
++        "lastPrompt": "fix the <b> tags"
++      }
++    },
++    "mcpServers": {
++      "github": {"type": "http", "url": "https://api.githubcopilot.com/mcp/"}
++    }
++  })json";
++  WriteConfig(kClaudeCodeId, kOriginal);
++
++  ExpectResult(Connect({kClaudeCodeId}), "connected", Ids({kClaudeCodeId}),
++               base::ListValue());
++  base::DictValue written = ReadJsonConfig(kClaudeCodeId);
++  const base::DictValue* helm = written.FindDictByDottedPath("mcpServers.helm");
++  ASSERT_TRUE(helm);
++  EXPECT_EQ(*helm, Entry(/*typed=*/true));
++  written.FindDict("mcpServers")->Remove("helm");
++  EXPECT_EQ(written, ParseDict(kOriginal));
++  // Written as Claude Code writes it: two spaces, and '<' left alone.
++  const std::string text = ReadConfig(kClaudeCodeId);
++  EXPECT_TRUE(base::StartsWith(text, "{\n  \"autoUpdates\": false,\n"));
++  EXPECT_NE(text.find("\"fix the <b> tags\""), std::string::npos);
++  EXPECT_NE(text.find("\"cachedChangelogFetchedAt\": 1757000000000,"),
++            std::string::npos);
++  EXPECT_TRUE(IsConnectedBlocking(home_, kClaudeCodeId));
++
++  EXPECT_EQ(receipt_, base::DictValue().Set(
++                          kClaudeCodeId,
++                          base::DictValue()
++                              .Set("file", PathOf(kClaudeCodeId).AsUTF8Unsafe())
++                              .Set("created", false)
++                              .Set("entry", Entry(/*typed=*/true))));
++
++  ExpectResult(Disconnect({kClaudeCodeId}), "disconnected",
++               Ids({kClaudeCodeId}), base::ListValue());
++  EXPECT_EQ(ReadJsonConfig(kClaudeCodeId), ParseDict(kOriginal));
++  EXPECT_TRUE(receipt_.empty());
++  EXPECT_FALSE(IsConnectedBlocking(home_, kClaudeCodeId));
++}
++
++TEST_F(HelmAIConnectTest, ClaudeDesktopAndCursorKeepEverythingElse) {
++  constexpr char kDesktop[] =
++      R"json({"globalShortcut": "Alt+Space",
++          "preferences": {"menuBarEnabled": true}})json";
++  constexpr char kCursor[] =
++      R"json({"mcpServers": {"linear": {"url": "https://mcp.linear.app/sse"}}})json";
++  WriteConfig(kClaudeDesktopId, kDesktop);
++  WriteConfig(kCursorId, kCursor);
++
++  ExpectResult(Connect({kClaudeDesktopId, kCursorId}), "connected",
++               Ids({kClaudeDesktopId, kCursorId}), base::ListValue());
++  for (std::string_view id : {kClaudeDesktopId, kCursorId}) {
++    SCOPED_TRACE(id);
++    const base::DictValue written = ReadJsonConfig(id);
++    const base::DictValue* helm =
++        written.FindDictByDottedPath("mcpServers.helm");
++    ASSERT_TRUE(helm);
++    EXPECT_EQ(*helm, Entry(/*typed=*/false));
++    EXPECT_TRUE(IsConnectedBlocking(home_, id));
++  }
++
++  ExpectResult(Disconnect({kClaudeDesktopId, kCursorId}), "disconnected",
++               Ids({kClaudeDesktopId, kCursorId}), base::ListValue());
++  // Claude Desktop's config keeps the mcpServers Helm added; everything else
++  // is as it was.
++  base::DictValue desktop = ParseDict(kDesktop);
++  desktop.Set("mcpServers", base::DictValue());
++  EXPECT_EQ(ReadJsonConfig(kClaudeDesktopId), desktop);
++  EXPECT_EQ(ReadJsonConfig(kCursorId), ParseDict(kCursor));
++  EXPECT_TRUE(receipt_.empty());
++}
++
++TEST_F(HelmAIConnectTest, CreatesMissingFilesAndLeavesThemEmpty) {
++  const std::vector<std::string> all = {kClaudeCodeId, kCodexId,
++                                        kClaudeDesktopId, kCursorId};
++  ExpectResult(Connect(all), "connected",
++               Ids({kClaudeCodeId, kCodexId, kClaudeDesktopId, kCursorId}),
++               base::ListValue());
++
++  EXPECT_EQ(ReadConfig(kClaudeCodeId), R"json({
++  "mcpServers": {
++    "helm": {
++      "args": [
++        "/Applications/Helm.app/Contents/Resources/helm-mcp/helm-mcp.mjs"
++      ],
++      "command": "/opt/homebrew/bin/node",
++      "env": {
++        "HELM_PATH": "/Applications/Helm.app"
++      },
++      "type": "stdio"
++    }
++  }
++}
++)json");
++  for (std::string_view id : {kClaudeDesktopId, kCursorId}) {
++    EXPECT_EQ(ReadJsonConfig(id),
++              base::DictValue().Set(
++                  "mcpServers",
++                  base::DictValue().Set("helm", Entry(/*typed=*/false))))
++        << id;
++  }
++  EXPECT_EQ(ReadConfig(kCodexId), CodexBlock(launch_));
++  EXPECT_EQ(*receipt_.FindDict(kCodexId),
++            base::DictValue()
++                .Set("file", PathOf(kCodexId).AsUTF8Unsafe())
++                .Set("created", true)
++                .Set("block", CodexBlock(launch_))
++                .Set("separator", ""));
++  for (const std::string& id : all) {
++    EXPECT_EQ(receipt_.FindBoolByDottedPath(id + ".created"), true) << id;
++  }
++
++  ExpectResult(Disconnect(all), "disconnected",
++               Ids({kClaudeCodeId, kCodexId, kClaudeDesktopId, kCursorId}),
++               base::ListValue());
++  // Helm doesn't delete files, even ones it made.
++  EXPECT_EQ(ReadConfig(kClaudeCodeId), "{}\n");
++  EXPECT_EQ(ReadConfig(kClaudeDesktopId), "{}\n");
++  EXPECT_EQ(ReadConfig(kCursorId), "{}\n");
++  EXPECT_EQ(ReadConfig(kCodexId), "");
++  EXPECT_TRUE(receipt_.empty());
++}
++
++TEST_F(HelmAIConnectTest, CodexRestoresTheFileExactly) {
++  struct Case {
++    const char* original;
++    const char* separator;
++  };
++  const Case kCases[] = {
++      {"model = \"o3\"\n", "\n"},
++      {"model = \"o3\"", "\n\n"},
++      {"model = \"o3\"\n\n", ""},
++      {"[mcp_servers.github]\n"
++       "command = \"npx\"\n"
++       "args = [\n"
++       "  \"-y\",\n"
++       "  \"@modelcontextprotocol/server-github\",\n"
++       "]\n",
++       "\n"},
++  };
++  for (const Case& test : kCases) {
++    SCOPED_TRACE(test.original);
++    WriteConfig(kCodexId, test.original);
++
++    ExpectResult(Connect({kCodexId}), "connected", Ids({kCodexId}),
++                 base::ListValue());
++    EXPECT_EQ(ReadConfig(kCodexId), base::StrCat({test.original, test.separator,
++                                                  CodexBlock(launch_)}));
++    EXPECT_TRUE(IsConnectedBlocking(home_, kCodexId));
++    EXPECT_EQ(receipt_,
++              base::DictValue().Set(
++                  kCodexId, base::DictValue()
++                                .Set("file", PathOf(kCodexId).AsUTF8Unsafe())
++                                .Set("created", false)
++                                .Set("block", CodexBlock(launch_))
++                                .Set("separator", test.separator)));
++
++    ExpectResult(Disconnect({kCodexId}), "disconnected", Ids({kCodexId}),
++                 base::ListValue());
++    EXPECT_EQ(ReadConfig(kCodexId), test.original);
++    EXPECT_FALSE(IsConnectedBlocking(home_, kCodexId));
++    EXPECT_TRUE(receipt_.empty());
++  }
++}
++
++TEST_F(HelmAIConnectTest, CodexKeepsLinesAddedAfterHelmsBlock) {
++  WriteConfig(kCodexId, "model = \"o3\"");
++  Connect({kCodexId});
++  ASSERT_TRUE(base::AppendToFile(PathOf(kCodexId),
++                                 "\n[profiles.fast]\nmodel = \"o4-mini\"\n"));
++
++  ExpectResult(Disconnect({kCodexId}), "disconnected", Ids({kCodexId}),
++               base::ListValue());
++  EXPECT_EQ(ReadConfig(kCodexId),
++            "model = \"o3\"\n\n[profiles.fast]\nmodel = \"o4-mini\"\n");
++}
++
++TEST_F(HelmAIConnectTest, NeverTouchesTheUsersHelmEntry) {
++  constexpr char kCursor[] =
++      R"json({"mcpServers": {"helm": {"command": "x"}}})json";
++  constexpr char kCodex[] = "[mcp_servers.helm]\ncommand = \"x\"\n";
++  WriteConfig(kCursorId, kCursor);
++  WriteConfig(kCodexId, kCodex);
++
++  // It's connected, by the user.
++  ExpectResult(Connect({kCursorId, kCodexId}), "connected",
++               Ids({kCursorId, kCodexId}), base::ListValue());
++  EXPECT_EQ(ReadConfig(kCursorId), kCursor);
++  EXPECT_EQ(ReadConfig(kCodexId), kCodex);
++  EXPECT_TRUE(receipt_.empty());
++
++  ExpectResult(Disconnect({kCursorId, kCodexId}), "disconnected",
++               base::ListValue(),
++               Failures({{kCursorId, "not-helms"}, {kCodexId, "not-helms"}}));
++  EXPECT_EQ(ReadConfig(kCursorId), kCursor);
++  EXPECT_EQ(ReadConfig(kCodexId), kCodex);
++}
++
++TEST_F(HelmAIConnectTest, FindsCodexHelmServersWrittenAnyWay) {
++  const char* const kPresent[] = {
++      "[ mcp_servers . \"helm\" ]\ncommand = \"x\"\n",
++      "[mcp_servers.helm.env]\nHELM_PATH = \"x\"\n",
++      "[mcp_servers]\nhelm = { command = \"x\" }\n",
++      "[mcp_servers]\nhelm.command = \"x\"\n",
++      "mcp_servers.helm.command = \"x\"\n",
++      "mcp_servers = { helm = { command = \"x\" } }\n",
++  };
++  for (const char* text : kPresent) {
++    SCOPED_TRACE(text);
++    WriteConfig(kCodexId, text);
++    EXPECT_TRUE(IsConnectedBlocking(home_, kCodexId));
++    ExpectResult(Connect({kCodexId}), "connected", Ids({kCodexId}),
++                 base::ListValue());
++    EXPECT_EQ(ReadConfig(kCodexId), text);
++  }
++
++  const char* const kAbsent[] = {
++      "notes = \"\"\"\n[mcp_servers.helm]\n\"\"\"\n",
++      "title = \"[mcp_servers.helm]\" # [mcp_servers.helm]\n",
++      "# [mcp_servers.helm]\n",
++      "[mcp_servers.helmet]\ncommand = \"x\"\n",
++  };
++  for (const char* text : kAbsent) {
++    SCOPED_TRACE(text);
++    WriteConfig(kCodexId, text);
++    EXPECT_FALSE(IsConnectedBlocking(home_, kCodexId));
++  }
++}
++
++TEST_F(HelmAIConnectTest, WontAddATableCodexCouldNotRead) {
++  // Inline servers can't be extended by a [mcp_servers.helm] table.
++  constexpr char kInline[] = "mcp_servers = { github = { command = \"x\" } }\n";
++  WriteConfig(kCodexId, kInline);
++  ExpectResult(Connect({kCodexId}), "connected", base::ListValue(),
++               Failures({{kCodexId, "unreadable"}}));
++  EXPECT_EQ(ReadConfig(kCodexId), kInline);
++  EXPECT_TRUE(receipt_.empty());
++}
++
++TEST_F(HelmAIConnectTest, LeavesAnEditedHelmEntryAlone) {
++  Connect({kCursorId, kCodexId});
++
++  base::DictValue cursor = ReadJsonConfig(kCursorId);
++  cursor.FindDictByDottedPath("mcpServers.helm")
++      ->Set("args", base::ListValue().Append("--verbose"));
++  const std::string cursor_text = base::WriteJson(cursor).value();
++  WriteConfig(kCursorId, cursor_text);
++  std::string codex_text = ReadConfig(kCodexId);
++  base::ReplaceFirstSubstringAfterOffset(&codex_text, 0, "args = [",
++                                         "args = [\"--verbose\", ");
++  WriteConfig(kCodexId, codex_text);
++
++  ExpectResult(Disconnect({kCursorId, kCodexId}), "disconnected",
++               base::ListValue(),
++               Failures({{kCursorId, "changed"}, {kCodexId, "changed"}}));
++  EXPECT_EQ(ReadConfig(kCursorId), cursor_text);
++  EXPECT_EQ(ReadConfig(kCodexId), codex_text);
++  EXPECT_TRUE(receipt_.FindDict(kCursorId));
++  EXPECT_TRUE(receipt_.FindDict(kCodexId));
++
++  // They're the user's now: connecting again leaves them be.
++  ExpectResult(Connect({kCursorId, kCodexId}), "connected",
++               Ids({kCursorId, kCodexId}), base::ListValue());
++  EXPECT_EQ(ReadConfig(kCursorId), cursor_text);
++  EXPECT_EQ(ReadConfig(kCodexId), codex_text);
++}
++
++TEST_F(HelmAIConnectTest, ForgetsAnEntryTheUserRemoved) {
++  Connect({kCursorId, kCodexId});
++  WriteConfig(kCursorId, R"json({"mcpServers": {}})json");
++  WriteConfig(kCodexId, "model = \"o3\"\n");
++
++  ExpectResult(Disconnect({kCursorId, kCodexId}), "disconnected",
++               Ids({kCursorId, kCodexId}), base::ListValue());
++  EXPECT_EQ(ReadConfig(kCursorId), R"json({"mcpServers": {}})json");
++  EXPECT_EQ(ReadConfig(kCodexId), "model = \"o3\"\n");
++  EXPECT_TRUE(receipt_.empty());
++}
++
++TEST_F(HelmAIConnectTest, DoesNotWriteJsonItCannotParse) {
++  constexpr char kTrailingComma[] =
++      R"json({"mcpServers": {"a": {"url": "x"}},})json";
++  constexpr char kComment[] = "// Cursor\n{\"mcpServers\": {}}\n";
++  constexpr char kServersNotADict[] = R"json({"mcpServers": []})json";
++  WriteConfig(kClaudeDesktopId, kTrailingComma);
++  WriteConfig(kCursorId, kComment);
++  WriteConfig(kClaudeCodeId, kServersNotADict);
++
++  ExpectResult(Connect({kClaudeDesktopId, kCursorId, kClaudeCodeId}),
++               "connected", base::ListValue(),
++               Failures({{kClaudeDesktopId, "unreadable"},
++                         {kCursorId, "unreadable"},
++                         {kClaudeCodeId, "unreadable"}}));
++  EXPECT_EQ(ReadConfig(kClaudeDesktopId), kTrailingComma);
++  EXPECT_EQ(ReadConfig(kCursorId), kComment);
++  EXPECT_EQ(ReadConfig(kClaudeCodeId), kServersNotADict);
++  EXPECT_TRUE(receipt_.empty());
++  EXPECT_FALSE(IsConnectedBlocking(home_, kCursorId));
++}
++
++TEST_F(HelmAIConnectTest, ReconnectingUpdatesHelmsOwnEntry) {
++  constexpr char kCodex[] = "model = \"o3\"\n";
++  WriteConfig(kCodexId, kCodex);
++  Connect({kCursorId, kCodexId});
++
++  // node moved.
++  launch_.node = base::FilePath(FILE_PATH_LITERAL("/usr/local/bin/node"));
++  ExpectResult(Connect({kCursorId, kCodexId}), "connected",
++               Ids({kCursorId, kCodexId}), base::ListValue());
++  const base::DictValue cursor = ReadJsonConfig(kCursorId);
++  ASSERT_TRUE(cursor.FindDictByDottedPath("mcpServers.helm"));
++  EXPECT_EQ(*cursor.FindDictByDottedPath("mcpServers.helm"),
++            Entry(/*typed=*/false));
++  EXPECT_EQ(ReadConfig(kCodexId),
++            base::StrCat({kCodex, "\n", CodexBlock(launch_)}));
++  ASSERT_TRUE(receipt_.FindDictByDottedPath("cursor.entry"));
++  EXPECT_EQ(*receipt_.FindDictByDottedPath("cursor.entry"),
++            Entry(/*typed=*/false));
++  EXPECT_EQ(receipt_.FindBoolByDottedPath("cursor.created"), true);
++  ASSERT_TRUE(receipt_.FindStringByDottedPath("codex.block"));
++  EXPECT_EQ(*receipt_.FindStringByDottedPath("codex.block"),
++            CodexBlock(launch_));
++
++  ExpectResult(Disconnect({kCursorId, kCodexId}), "disconnected",
++               Ids({kCursorId, kCodexId}), base::ListValue());
++  EXPECT_EQ(ReadConfig(kCursorId), "{}\n");
++  EXPECT_EQ(ReadConfig(kCodexId), kCodex);
++}
++
++TEST_F(HelmAIConnectTest, EscapesCodexPaths) {
++  launch_.node = base::FilePath(FILE_PATH_LITERAL("/Users/me/.volta/bin/node"));
++  launch_.helm_app =
++      base::FilePath(FILE_PATH_LITERAL("/Users/me/My \"Apps\"/Helm Beta.app"));
++  launch_.script =
++      launch_.helm_app.AppendASCII("Contents/Resources/helm-mcp/helm-mcp.mjs");
++  EXPECT_EQ(CodexBlock(launch_),
++            "# Added by Helm. Remove it in Helm's Settings > AI.\n"
++            "[mcp_servers.helm]\n"
++            "command = \"/Users/me/.volta/bin/node\"\n"
++            "args = [\"/Users/me/My \\\"Apps\\\"/Helm Beta.app/Contents/"
++            "Resources/helm-mcp/helm-mcp.mjs\"]\n"
++            "env = { HELM_PATH = \"/Users/me/My \\\"Apps\\\"/Helm Beta.app\" "
++            "}\n");
++  EXPECT_EQ(TomlBasicString("C:\\Helm\t\"x\""), "\"C:\\\\Helm\\t\\\"x\\\"\"");
++
++  ExpectResult(Connect({kCodexId}), "connected", Ids({kCodexId}),
++               base::ListValue());
++  EXPECT_TRUE(IsConnectedBlocking(home_, kCodexId));
++  ExpectResult(Disconnect({kCodexId}), "disconnected", Ids({kCodexId}),
++               base::ListValue());
++  EXPECT_EQ(ReadConfig(kCodexId), "");
++}
++
++TEST_F(HelmAIConnectTest, UnknownAndRepeatedIds) {
++  ExpectResult(Connect({"vscode", kCursorId, kCursorId}), "connected",
++               Ids({kCursorId}), Failures({{"vscode", "unknown-app"}}));
++  ExpectResult(Disconnect({"vscode", kCursorId}), "disconnected",
++               Ids({kCursorId}), Failures({{"vscode", "unknown-app"}}));
++  EXPECT_FALSE(IsConnectedBlocking(home_, "vscode"));
++}
++
++TEST_F(HelmAIConnectTest, DisconnectingWhatWasNeverConnected) {
++  ExpectResult(Disconnect({kClaudeCodeId, kCodexId}), "disconnected",
++               Ids({kClaudeCodeId, kCodexId}), base::ListValue());
++  EXPECT_FALSE(base::PathExists(PathOf(kClaudeCodeId)));
++  EXPECT_FALSE(base::PathExists(PathOf(kCodexId)));
++}
++
++TEST_F(HelmAIConnectTest, PicksTheNewestNodeEachManagerInstalled) {
++  const auto install = [&](std::string_view version_dir) {
++    const base::FilePath node =
++        home_.AppendASCII(version_dir).AppendASCII("bin/node");
++    ASSERT_TRUE(base::CreateDirectory(node.DirName()));
++    ASSERT_TRUE(base::WriteFile(node, ""));
++  };
++  install(".nvm/versions/node/v9.11.2");
++  install(".nvm/versions/node/v20.18.0");
++  install(".nvm/versions/node/v22.3.0");
++  // A version with no binary in it is skipped.
++  ASSERT_TRUE(
++      base::CreateDirectory(home_.AppendASCII(".nvm/versions/node/v24.0.0")));
++  install(".local/share/mise/installs/node/22.1.0");
++  install(".local/share/mise/installs/node/lts");
++
++  std::vector<base::FilePath> in_home;
++  for (const base::FilePath& node : NodeCandidates(home_)) {
++    if (home_.IsParent(node)) {
++      in_home.push_back(node);
++    }
++  }
++  EXPECT_EQ(in_home,
++            (std::vector<base::FilePath>{
++                home_.AppendASCII(".volta/bin/node"),
++                home_.AppendASCII(".nvm/versions/node/v22.3.0/bin/node"),
++                home_.AppendASCII(
++                    ".local/share/mise/installs/node/22.1.0/bin/node")}));
++}
++
++TEST(HelmAIConnectNodeTest, ParsesNodeVersions) {
++  EXPECT_EQ(ParseNodeMajorVersion("v22.11.0\n"), 22);
++  EXPECT_EQ(ParseNodeMajorVersion("v18.20.4"), 18);
++  EXPECT_EQ(ParseNodeMajorVersion("v23.0.0-nightly20241001"), 23);
++  EXPECT_FALSE(ParseNodeMajorVersion("").has_value());
++  EXPECT_FALSE(ParseNodeMajorVersion("node: command not found").has_value());
++}
++
++}  // namespace
++
++}  // namespace helm
+--- a/chrome/test/BUILD.gn
++++ b/chrome/test/BUILD.gn
+@@ -2713,6 +2713,7 @@
+     "//chrome/browser/trusted_vault:unit_tests",
+     "//chrome/browser/ttc/core:unit_tests",
+     "//chrome/browser/ui:unit_tests",
++    "//chrome/browser/ui/helm:unit_tests",
+     "//chrome/browser/ui/autofill:unit_tests",
+     "//chrome/browser/ui/autofill/payments:unit_tests",
+     "//chrome/browser/ui/blocked_content:unit_tests",
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -708,6 +708,14 @@
+     outputs = [ "{{bundle_resources_dir}}/{{source_file_part}}" ]
+   }
+ 
++  # Helm's MCP server, one file (helm/mcp, copied in by devutils/shared.sh).
++  # Setup's Your AI registers it with the AI apps the user picks
++  # (chrome/browser/ui/helm/helm_ai_connect.h).
++  bundle_data("helm_mcp_server") {
++    sources = [ "//components/helm_mcp/helm-mcp.mjs" ]
++    outputs = [ "{{bundle_resources_dir}}/helm-mcp/{{source_file_part}}" ]
++  }
++
+   bundle_data("chrome_resources") {
+     sources = [
+       "$root_out_dir/$chrome_mac_bundle_id.manifest",
+@@ -716,6 +724,7 @@
+     outputs = [ "{{bundle_resources_dir}}/{{source_file_part}}" ]
+     public_deps = [
+       ":chrome_app_icon",
++      ":helm_mcp_server",
+       ":chrome_app_strings",
+       ":chrome_asset_catalog",
+       "//components/policy:chrome_manifest_bundle",
+--- a/chrome/browser/ui/webui/BUILD.gn
++++ b/chrome/browser/ui/webui/BUILD.gn
+@@ -812,6 +812,7 @@
+     "//chrome/browser:browser_process",
+     "//chrome/browser/extensions",
+     "//chrome/browser/profiles",
++    "//chrome/browser/ui/helm:helm_ai_connect",
+     "//chrome/browser/ui/helm:helm_commands",
+     "//chrome/browser/ui/webui/settings",
+     "//components/tabs:public",
+--- a/chrome/browser/ui/webui/onboarding/helm_setup_handler.cc
++++ b/chrome/browser/ui/webui/onboarding/helm_setup_handler.cc
+@@ -22,6 +22,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/search_engines/template_url_service_factory.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/helm/helm_ai_connect.h"
+ #include "chrome/browser/ui/helm/helm_arc_import.h"  // nogncheck
+ #include "chrome/common/importer/helm_arc_sidebar.h"
+ #include "components/omnibox/browser/autocomplete_input.h"
+@@ -34,12 +35,6 @@
+ 
+ #if BUILDFLAG(IS_MAC)
+ #include "chrome/browser/importer/helm_cookie_import.h"  // nogncheck
+-#endif
+-
+-// TODO(helm): drop this switch once helm_ai_connect lands (setup track 9).
+-#define HELM_AI_CONNECT 0
+-#if HELM_AI_CONNECT
+-#include "chrome/browser/ui/helm/helm_ai_connect.h"  // nogncheck
+ #endif
+ 
+ namespace {
+@@ -458,10 +453,8 @@
+       weak_factory_.GetWeakPtr(), callback_id);
+ }
+ 
+-#if HELM_AI_CONNECT
+ void HelmSetupHandler::HandleGetAIStatus(const base::ListValue& args) {
+-  helm::GetAIStatus(g_browser_process->local_state(),
+-                    ResolveDict(args[0].GetString()));
++  helm::GetAIStatus(ResolveDict(args[0].GetString()));
+ }
+ 
+ void HelmSetupHandler::HandleConnectAI(const base::ListValue& args) {
+@@ -473,38 +466,8 @@
+   helm::DisconnectAI(g_browser_process->local_state(), IdsOf(args),
+                      ResolveDict(args[0].GetString()));
+ }
+-#else
+-void HelmSetupHandler::HandleGetAIStatus(const base::ListValue& args) {
+-  Resolve(args[0].GetString(),
+-          base::Value(base::DictValue()
+-                          .Set("hitch", base::DictValue()
+-                                            .Set("installed", false)
+-                                            .Set("running", false))
+-                          .Set("mcp", base::DictValue()
+-                                          .Set("available", false)
+-                                          .Set("reason", "no-server"))
+-                          .Set("apps", base::ListValue())));
+-}
+ 
+-void HelmSetupHandler::HandleConnectAI(const base::ListValue& args) {
+-  base::ListValue failed;
+-  for (const std::string& id : IdsOf(args)) {
+-    failed.Append(base::DictValue().Set("id", id).Set("error", "no-server"));
+-  }
+-  Resolve(args[0].GetString(),
+-          base::Value(base::DictValue()
+-                          .Set("connected", base::ListValue())
+-                          .Set("failed", std::move(failed))));
+-}
+ 
+-void HelmSetupHandler::HandleDisconnectAI(const base::ListValue& args) {
+-  Resolve(args[0].GetString(),
+-          base::Value(base::DictValue()
+-                          .Set("disconnected", base::ListValue())
+-                          .Set("failed", base::ListValue())));
+-}
+-#endif
+-
+ // Tricks ---------------------------------------------------------------------
+ 
+ // What the address bar would do with "!yt cats", from the same bang list.
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -363,6 +363,9 @@
+   // Helm: the AI agents that may connect without asking (Settings > System
+   // lists them and removes them; the token hashes are never shown).
+   (*s_allowlist)["helm.agents.trusted"] = settings_api::PrefType::kList;
++  // Helm: the AI apps setup connected (helm_ai_connect.h). Settings > System
++  // lists them; disconnecting goes through SystemHandler, never a pref write.
++  (*s_allowlist)["helm.ai.connections"] = settings_api::PrefType::kDictionary;
+   // Helm: Settings > Profiles > Open sites in a profile edits the rules and
+   // reads the profiles' names.
+   (*s_allowlist)["helm.profile_routes"] = settings_api::PrefType::kList;
+--- a/chrome/browser/ui/webui/settings/BUILD.gn
++++ b/chrome/browser/ui/webui/settings/BUILD.gn
+@@ -393,6 +393,7 @@
+     deps += [
+       "//chrome/browser/default_browser",
+       "//chrome/browser/profiles:gaia_info_update_service",
++      "//chrome/browser/ui/helm:helm_ai_connect",
+       "//chrome/browser/ui/startup/default_browser_prompt",
+       "//chrome/browser/ui/webui:profile_helper",
+     ]
+--- a/chrome/browser/ui/webui/settings/system_handler.h
++++ b/chrome/browser/ui/webui/settings/system_handler.h
+@@ -5,6 +5,7 @@
+ #ifndef CHROME_BROWSER_UI_WEBUI_SETTINGS_SYSTEM_HANDLER_H_
+ #define CHROME_BROWSER_UI_WEBUI_SETTINGS_SYSTEM_HANDLER_H_
+ 
++#include "base/memory/weak_ptr.h"
+ #include "chrome/browser/ui/webui/settings/settings_page_ui_handler.h"
+ 
+ namespace content {
+@@ -33,6 +34,12 @@
+  private:
+   // Handler for the "showProxySettings" message. No args.
+   void HandleShowProxySettings(const base::ListValue& args);
++
++  // Helm: "helmDisconnectAI" [callback, app id]. Removes Helm's MCP server
++  // from an AI app that setup connected, exactly as setup's Undo does.
++  void HandleHelmDisconnectAI(const base::ListValue& args);
++
++  base::WeakPtrFactory<SystemHandler> weak_factory_{this};
+ };
+ 
+ }  // namespace settings
+--- a/chrome/browser/ui/webui/settings/system_handler.cc
++++ b/chrome/browser/ui/webui/settings/system_handler.cc
+@@ -4,12 +4,17 @@
+ 
+ #include "chrome/browser/ui/webui/settings/system_handler.h"
+ 
++#include <string>
++#include <utility>
++#include <vector>
++
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/metrics/user_metrics.h"
+ #include "base/metrics/user_metrics_action.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/gpu/gpu_mode_manager.h"
++#include "chrome/browser/ui/helm/helm_ai_connect.h"
+ #include "chrome/browser/ui/webui/settings/settings_utils.h"
+ #include "content/public/browser/web_ui.h"
+ #include "content/public/browser/web_ui_data_source.h"
+@@ -32,6 +37,10 @@
+       "showProxySettings",
+       base::BindRepeating(&SystemHandler::HandleShowProxySettings,
+                           base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmDisconnectAI",
++      base::BindRepeating(&SystemHandler::HandleHelmDisconnectAI,
++                          base::Unretained(this)));
+ }
+ 
+ void SystemHandler::HandleShowProxySettings(const base::ListValue& args) {
+@@ -39,4 +48,24 @@
+   settings_utils::ShowNetworkProxySettings(web_ui()->GetWebContents());
+ }
+ 
++void SystemHandler::HandleHelmDisconnectAI(const base::ListValue& args) {
++  AllowJavascript();
++  const std::string callback_id = args[0].GetString();
++  std::vector<std::string> ids;
++  if (args.size() > 1 && args[1].is_string()) {
++    ids.push_back(args[1].GetString());
++  }
++  helm::DisconnectAI(
++      g_browser_process->local_state(), std::move(ids),
++      base::BindOnce(
++          [](base::WeakPtr<SystemHandler> handler, std::string callback_id,
++             base::DictValue result) {
++            if (handler) {
++              handler->ResolveJavascriptCallback(base::Value(callback_id),
++                                                 base::Value(std::move(result)));
++            }
++          },
++          weak_factory_.GetWeakPtr(), callback_id));
++}
++
+ }  // namespace settings
+--- a/chrome/browser/resources/settings/system_page/system_page_browser_proxy.ts
++++ b/chrome/browser/resources/settings/system_page/system_page_browser_proxy.ts
+@@ -5,6 +5,7 @@
+ /** @fileoverview Handles interprocess communication for the system page. */
+ 
+ // clang-format on
++import {sendWithPromise} from 'chrome://resources/js/cr.js';
+ import {loadTimeData} from '../i18n_setup.js';
+ // clang-format off
+ 
+@@ -20,8 +21,19 @@
+    *     started Chrome.
+    */
+   wasHardwareAccelerationEnabledAtStartup(): boolean;
++
++  /**
++   * Helm: removes Helm's MCP server from an AI app that setup connected
++   * (helm_ai_connect.h). Resolves with {disconnected: [], failed: []}.
++   */
++  helmDisconnectAI(id: string): Promise<HelmDisconnectResult>;
+ }
+ 
++export interface HelmDisconnectResult {
++  disconnected: string[];
++  failed: Array<{id: string, error: string}>;
++}
++
+ export class SystemPageBrowserProxyImpl implements SystemPageBrowserProxy {
+   openKeyboardShortcutsSettings() {
+     chrome.send('openKeyboardShortcutsSettings');
+@@ -35,6 +47,10 @@
+     return loadTimeData.getBoolean('hardwareAccelerationEnabledAtStartup');
+   }
+ 
++  helmDisconnectAI(id: string): Promise<HelmDisconnectResult> {
++    return sendWithPromise('helmDisconnectAI', id);
++  }
++
+   static getInstance(): SystemPageBrowserProxy {
+     return instance || (instance = new SystemPageBrowserProxyImpl());
+   }
+--- a/chrome/browser/resources/settings/system_page/system_page.ts
++++ b/chrome/browser/resources/settings/system_page/system_page.ts
+@@ -103,6 +103,8 @@
+       proxyOverrideRulesPref_: {type: Object},
+       hardwareAccelerationModeEnabledPref_: {type: Object},
+       helmTrustedAgentsPref_: {type: Object},
++      helmAIConnectionsPref_: {type: Object},
++      helmAIError_: {type: String},
+       // <if expr="is_win">
+       isolationStateEnabledPref_: {type: Object},
+       // </if>
+@@ -150,8 +152,47 @@
+               undefined, {day: 'numeric', month: 'short', year: 'numeric'}) :
+           '',
+     }));
++  }
++
++  // Helm: AI apps that setup connected to Helm MCP (helm.ai.connections, a
++  // dict keyed by app id). Disconnecting removes exactly what setup wrote.
++  protected accessor helmAIConnectionsPref_:
++      chrome.settingsPrivate.PrefObject<Record<string, unknown>>|undefined;
++  protected accessor helmAIError_: string = '';
++
++  private static readonly HELM_AI_APPS: Record<string, string> = {
++    'claude-code': 'Claude Code',
++    'codex': 'Codex',
++    'claude-desktop': 'Claude Desktop',
++    'cursor': 'Cursor',
++  };
++
++  protected helmAIConnections_(): Array<{id: string, name: string}> {
++    const value = this.helmAIConnectionsPref_?.value;
++    return Object.keys(value && typeof value === 'object' ? value : {})
++        .map(id => ({
++               id,
++               name: SettingsSystemPageElement.HELM_AI_APPS[id] || id,
++             }));
+   }
+ 
++  protected async onHelmDisconnectAIClick_(e: Event) {
++    const id = (e.currentTarget as HTMLElement).dataset['id'];
++    if (!id) {
++      return;
++    }
++    this.helmAIError_ = '';
++    const result =
++        await SystemPageBrowserProxyImpl.getInstance().helmDisconnectAI(id);
++    const failed = result.failed.find(f => f.id === id);
++    if (failed) {
++      const name = SettingsSystemPageElement.HELM_AI_APPS[id] || id;
++      this.helmAIError_ = failed.error === 'changed' ?
++          `${name}'s Helm entry was edited since setup, so Helm left it.` :
++          `Couldn't disconnect ${name}.`;
++    }
++  }
++
+   protected onHelmForgetAgentClick_(e: Event) {
+     const index = Number((e.currentTarget as HTMLElement).dataset['index']);
+     const list = this.helmTrustedAgentsPref_?.value;
+@@ -167,6 +208,7 @@
+ 
+     this.mirrorPrefs({
+       'helm.agents.trusted': 'helmTrustedAgentsPref_',
++      'helm.ai.connections': 'helmAIConnectionsPref_',
+       'proxy': 'proxyPref_',
+       'proxy_override_rules': 'proxyOverrideRulesPref_',
+       'hardware_acceleration_mode.enabled':
+--- a/chrome/browser/resources/settings/system_page/system_page.html.ts
++++ b/chrome/browser/resources/settings/system_page/system_page.html.ts
+@@ -52,6 +52,19 @@
+         Remove
+       </cr-button>
+     </div>`)}
++  ${this.helmAIConnections_().map(app => html`
++    <div class="settings-box continuation">
++      <div class="start">
++        <div>${app.name}</div>
++        <div class="secondary">Uses Helm MCP · connected in setup</div>
++      </div>
++      <cr-button data-id="${app.id}" @click="${this.onHelmDisconnectAIClick_}">
++        Disconnect
++      </cr-button>
++    </div>`)}
++  ${this.helmAIError_ ? html`
++    <div class="settings-box continuation secondary">${this.helmAIError_}</div>
++  ` : ''}
+ <if expr="is_win">
+   ${this.showProcessIsolationSetting_ ? html`
+     <div class="hr"></div>

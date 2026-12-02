@@ -32,6 +32,17 @@ helm_onboarding() {
 # components/helm_core and generate its BUILD.gn (every file becomes a pak
 # resource) and extension_ids.h. patches/helm/core/helm-core-component.patch
 # registers it as a hidden component extension, like Helium's extstore_fixups.
+# Helm: Helm's MCP server (mcp/, bundled by esbuild into one file) goes into
+# components/helm_mcp, which chrome/BUILD.gn puts in Helm.app's Resources/
+# helm-mcp. Setup's Your AI registers it with the AI apps the user picks.
+helm_mcp_server() {
+  local src="$_root_dir/mcp" dest="$_src_dir/components/helm_mcp"
+  if [ ! -f "$src/dist/helm-mcp.mjs" ]; then
+    (cd "$src" && npm ci --no-audit --no-fund && node build.mjs) || return
+  fi
+  mkdir -p "$dest" && cp "$src/dist/helm-mcp.mjs" "$dest/helm-mcp.mjs"
+}
+
 # Helm: native WebUI pages (webui/<page>) become components/helm_<page>, each
 # with a generated BUILD.gn that packs every file into helm_<page>_resources.pak.
 helm_webui_sources() {
@@ -123,6 +134,7 @@ prepare_sources() {
 
   helm_onboarding || return
   helm_core_sources || return
+  helm_mcp_server || return
   helm_webui_sources || return
 
   python3 "$_main_repo/utils/patches.py" apply "$_src_dir" "$_main_repo/patches" "$_root_dir/patches"

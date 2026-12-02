@@ -72,8 +72,12 @@ const helmBoot = () => {
   const count = key => { try { return (JSON.parse(localStorage.getItem('helm-ntp:' + key) || 'null') || []).length } catch { return 0 } }
   const mode = saved.mode || 'most'
   const room = (saved.rows || 1) * 6
+  // Nothing saved yet (first run, or setup's framed preview, whose storage
+  // is its own): assume one row of most-visited sites, so the preview and the
+  // first new tab after it put the logo in the same place.
+  const most = localStorage.getItem('helm-ntp:most') === null ? 6 : count('most')
   const tiles = mode === 'hidden' || saved.layout === 'minimal' ? 0
-    : mode === 'most' ? count('most') : mode === 'folder' ? count('folder-sites')
+    : mode === 'most' ? most : mode === 'folder' ? count('folder-sites')
     : mode === 'mine' ? (localStorage.getItem('helm-ntp:shortcuts') ? count('shortcuts') + 1 : room) : 0
   const rows = Math.ceil(Math.min(tiles, room) / 6)
   if (rows) document.body.style.setProperty('--tiles-room', `${rows * 92}px`)

@@ -31,6 +31,7 @@ ___helium_setup_presetup() {
     python3 "$_main_repo/utils/prune_binaries.py" --keep-build-dependencies "$_src_dir" "$_main_repo/pruning.list"
     helm_onboarding
     helm_core_sources
+    helm_mcp_server
     helm_webui_sources
     helm_ublock_lists
     helium_resources
