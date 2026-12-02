@@ -168,6 +168,9 @@ body.dragging .dropzone { opacity: 1; }
 .tiles { display: flex; flex-wrap: wrap; justify-content: center; max-width: 552px; margin-top: 30px; }
 .tiles.two { max-width: 552px; }
 .tiles[hidden] { display: none; }
+/* Until newtab.js draws the shortcuts, the rows boot.js expects keep their
+   room. */
+.tiles:empty { min-height: var(--tiles-room, 0px); }
 .tile { position: relative; width: 92px; height: 92px; border-radius: 12px; transition: background-color .2s; animation: fade-in .12s var(--ease) both; }
 .tile:hover, .tile:focus-within { background: var(--tile-hover); }
 .tile .hit { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 9px; padding-top: 14px; border-radius: inherit; }

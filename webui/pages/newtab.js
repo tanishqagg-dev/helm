@@ -92,7 +92,9 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   const resolveBg = () => (settings.bg === 'auto' ? (nativeStyle ? 'plain' : scheme() === 'light' ? 'paper' : 'aurora') : settings.bg);
   let shortcuts = store.get('shortcuts', DEFAULT_SHORTCUTS.map(s => ({ ...s })));
   // Most visited comes from the browser; sites you hide stay hidden.
-  let mostVisited = [];
+  // The last list shown, so the first frame has its tiles: arriving a moment
+  // later, they pushed the centred logo and search box up by a row.
+  let mostVisited = store.get('most', []);
   let hidden = store.get('hidden', []);
   let glow = null;
   // Customise's options also live in a pref (helium.helm.ntp.settings), so
@@ -167,6 +169,9 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
       // One per site, and never two tiles with the same name.
       .filter(x => { const k = siteOf(hostOf(x.url)), n = 'n:' + x.name.toLowerCase(); return !seen.has(k) && !seen.has(n) && seen.add(k) && seen.add(n); })
       .slice(0, MOST);
+    // Redraw only if the list changed, so the tiles' fade doesn't play twice.
+    if (JSON.stringify(mostVisited) === JSON.stringify(store.get('most', []))) return;
+    store.set('most', mostVisited);
     if (settings.mode === 'most') renderTiles();
   }
 
@@ -193,12 +198,14 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   const tiles = $('.tiles');
   // Shortcuts from a bookmarks folder (UI council track 6, G5, like Safari's
   // Favourites): its sites in its order, read-only here.
-  let folderSites = [];
+  let folderSites = store.get('folder-sites', []);
   async function loadFolder() {
     try {
       const r = await host.folderSites(settings.folder);
       folderSites = (r?.sites || []).map(s => ({ url: s.url, name: s.title || hostOf(s.url), full: s.title }));
     } catch { folderSites = []; }
+    if (JSON.stringify(folderSites) === JSON.stringify(store.get('folder-sites', []))) return;
+    store.set('folder-sites', folderSites);
     if (settings.mode === 'folder') renderTiles();
   }
   host.on('bookmarks-changed', () => { if (settings.mode === 'folder') loadFolder(); });
@@ -837,7 +844,14 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
 
   box.addEventListener('submit', e => { e.preventDefault(); sel >= 0 && opts[sel] ? act(opts[sel]) : go(); });
   input.addEventListener('input', () => { say('helm-keystroke'); update(); buildSuggest(); });
-  input.addEventListener('focus', buildSuggest);
+  // The search box's autofocus doesn't open Recent searches: a list popping
+  // open on every new tab read as a flash. A click in the box, Tab into it, or
+  // the down arrow opens it.
+  const openedAt = performance.now();
+  let userInput = false;
+  for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { userInput = true; }, { capture: true, passive: true });
+  input.addEventListener('focus', () => { if (userInput || performance.now() - openedAt > 1000) buildSuggest(); });
+  input.addEventListener('pointerdown', () => { if (suggest.hidden) setTimeout(buildSuggest, 0); });
   input.addEventListener('blur', () => setTimeout(() => { if (!box.contains(document.activeElement)) closeSuggest(); }, 0));
   input.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown') { e.preventDefault(); suggest.hidden ? buildSuggest() : move(1); }
@@ -906,7 +920,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   } else {
     applyBg(); update(); syncPanel();
   }
-  applyLook(); loadMostVisited(); loadHelmPrefs(); loadSections(); refreshTabs();
+  applyLook(); renderTiles(); loadMostVisited(); loadHelmPrefs(); loadSections(); refreshTabs();
   if (settings.mode === 'folder') loadFolder();
   // Coming back to an old new tab: refresh what may have changed.
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadMostVisited(); });

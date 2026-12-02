@@ -1,8 +1,11 @@
-// Runs as the body starts parsing, before the first paint: picks the
-// background the page will draw (the saved one, or Paper in light mode and
-// Aurora in dark), so the new tab never flashes the wrong look. With your own
-// photo, its 32 px preview paints at once and newtab.js swaps in the full one.
-(() => {
+// Runs from <head>, which holds back the first paint, and applies itself the
+// moment <body> exists: picks the background the page will draw (the saved
+// one, or Paper in light mode and Aurora in dark), so the new tab never
+// flashes the wrong look. (From inside <body>, Chrome could paint the half-read
+// page while it fetched this script: Aurora's near-black, then a 0.4 s fade to
+// Plain.) With your own photo, its 32 px preview paints at once and newtab.js
+// swaps in the full one.
+const helmBoot = () => {
   let saved = {}
   try { saved = JSON.parse(localStorage.getItem('helm-ntp:settings') || '{}') || {} } catch {}
   const light = matchMedia('(prefers-color-scheme: light)').matches
@@ -40,6 +43,27 @@
   // The glow's still frame as the last new tab tinted it (newtab.js
   // tintPoster), so it's there in the first frame. newtab.js redraws it if the
   // window colour has changed since.
+  // Room for the shortcut rows before newtab.js draws them, so the centred
+  // logo and search box don't move up when they arrive (6 to a row, 92 px).
+  const count = key => { try { return (JSON.parse(localStorage.getItem('helm-ntp:' + key) || 'null') || []).length } catch { return 0 } }
+  const mode = saved.mode || 'most'
+  const room = (saved.rows || 1) * 6
+  const tiles = mode === 'hidden' || saved.layout === 'minimal' ? 0
+    : mode === 'most' ? count('most') : mode === 'folder' ? count('folder-sites')
+    : mode === 'mine' ? (localStorage.getItem('helm-ntp:shortcuts') ? count('shortcuts') + 1 : room) : 0
+  const rows = Math.ceil(Math.min(tiles, room) / 6)
+  if (rows) document.body.style.setProperty('--tiles-room', `${rows * 92}px`)
   const poster = localStorage.getItem('helm-ntp:glow-poster')
   if (poster && poster.startsWith('data:image/png')) document.body.style.setProperty('--glow-poster', `url("${poster}")`)
-})()
+}
+if (document.body) {
+  helmBoot()
+} else {
+  // A microtask after the parser adds <body>, so before any frame is drawn.
+  const watch = new MutationObserver(() => {
+    if (!document.body) return
+    watch.disconnect()
+    helmBoot()
+  })
+  watch.observe(document.documentElement, { childList: true })
+}

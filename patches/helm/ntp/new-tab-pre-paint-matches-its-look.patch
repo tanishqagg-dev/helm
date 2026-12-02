@@ -1,0 +1,155 @@
+--- a/chrome/browser/ui/views/frame/contents_web_view.cc
++++ b/chrome/browser/ui/views/frame/contents_web_view.cc
+@@ -4,20 +4,32 @@
+ 
+ #include "chrome/browser/ui/views/frame/contents_web_view.h"
+ 
++#include <algorithm>
++#include <cmath>
++#include <optional>
++#include <string>
++
+ #include "base/debug/dump_without_crashing.h"
+ #include "build/build_config.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/views/animations/common_animation_values.h"
+ #include "chrome/browser/ui/views/frame/safe_invoke/safe_invoke.h"
+ #include "chrome/browser/ui/views/frame/web_contents_close_handler.h"
+ #include "chrome/browser/ui/views/status_bubble_views.h"
++#include "chrome/common/webui_url_constants.h"
++#include "components/prefs/pref_service.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "components/web_modal/web_contents_modal_dialog_manager.h"
+ #include "content/public/browser/render_widget_host_view.h"
+ #include "content/public/browser/web_contents.h"
++#include "content/public/common/url_constants.h"
+ #include "third_party/blink/public/common/input/web_input_event.h"
+ #include "third_party/skia/include/core/SkColor.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/color/color_id.h"
++#include "ui/gfx/color_conversions.h"
++#include "ui/gfx/color_utils.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/compositor/layer_solid_color.h"
+ #include "ui/compositor/layer_tree_owner.h"
+@@ -158,6 +170,10 @@
+ 
+ void ContentsWebView::SetWebContents(content::WebContents* web_contents) {
+   views::WebView::SetWebContents(web_contents);
++  // Helm: a new tab page brings its own pre-paint colour.
++  if (GetWidget()) {
++    UpdateBackgroundColor();
++  }
+   if (web_contents == nullptr) {
+     status_bubble_.reset();
+     holder()->SetProperty(views::kIsBlockedByModalKey, false);
+@@ -206,11 +222,107 @@
+   }
+ }
+ #endif
++
++namespace {
++
++// CSS color-mix(in oklch, `a` `weight`, `b`), as Blink computes it: a hue is
++// powerless at chroma 0.02 or less (blink/.../color.cc
++// kAchromaticChromaThreshold), and the other colour's hue is used.
++SkColor MixInOklch(SkColor a, SkColor b, float weight) {
++  const auto to_lch = [](SkColor c) {
++    const auto [x, y, z] = gfx::SRGBToXYZD50(
++        SkColorGetR(c) / 255.f, SkColorGetG(c) / 255.f, SkColorGetB(c) / 255.f);
++    const auto [l, oa, ob] = gfx::XYZD50ToOklab(x, y, z);
++    return gfx::LabToLch(l, oa, ob);
++  };
++  auto [l1, c1, h1] = to_lch(a);
++  auto [l2, c2, h2] = to_lch(b);
++  constexpr float kAchromatic = 0.02f;
++  if (c1 <= kAchromatic) {
++    h1 = h2;
++  }
++  if (c2 <= kAchromatic) {
++    h2 = h1;
++  }
++  // The shorter way round.
++  if (h1 - h2 > 180.f) {
++    h1 -= 360.f;
++  } else if (h1 - h2 < -180.f) {
++    h1 += 360.f;
++  }
++  const auto [l, oa, ob] =
++      gfx::LchToLab(l1 * weight + l2 * (1 - weight),
++                    c1 * weight + c2 * (1 - weight),
++                    h1 * weight + h2 * (1 - weight));
++  const auto [x, y, z] = gfx::OklabToXYZD50(l, oa, ob, /*gamut_map=*/true);
++  const auto [r, g, bl] = gfx::XYZD50ToSRGB(x, y, z);
++  const auto channel = [](float v) {
++    return static_cast<U8CPU>(std::clamp(std::lround(v * 255.f), 0L, 255L));
++  };
++  return SkColorSetRGB(channel(r), channel(g), channel(bl));
++}
++
++// Helm: what a new tab page shows before its first frame is the page's own
++// background (components/helm_pages/newtab.css --bg) for the look its
++// settings pick. A single pre-paint colour left Plain's tinted grey blinking
++// in after near-black.
++std::optional<SkColor> HelmNewTabPrePaintColor(content::WebContents* contents,
++                                               const ui::ColorProvider* colors,
++                                               bool dark) {
++  if (!contents) {
++    return std::nullopt;
++  }
++  const GURL& url = contents->GetVisibleURL();
++  if (!url.SchemeIs(content::kChromeUIScheme) ||
++      url.host() != chrome::kChromeUINewTabHost) {
++    return std::nullopt;
++  }
++  PrefService* prefs =
++      Profile::FromBrowserContext(contents->GetBrowserContext())->GetPrefs();
++  std::string bg = "auto";
++  if (prefs->FindPreference("helium.helm.ntp.settings")) {
++    if (const std::string* saved =
++            prefs->GetDict("helium.helm.ntp.settings").FindString("bg")) {
++      bg = *saved;
++    }
++  }
++  const bool native = prefs->FindPreference("helium.helm.look.style") &&
++                      prefs->GetInteger("helium.helm.look.style") == 1;
++  const bool ink = prefs->FindPreference("browser.theme.is_grayscale2") &&
++                   prefs->GetBoolean("browser.theme.is_grayscale2");
++  // boot.js: Automatic is Plain in the Apple native style, else Aurora in
++  // dark and Paper in light.
++  if (bg != "aurora" && bg != "plain" && bg != "paper" && bg != "photo") {
++    bg = native ? "plain" : dark ? "aurora" : "paper";
++  }
++  if (bg == "paper" || (!dark && bg != "photo")) {
++    return ink && bg == "plain" ? SkColorSetRGB(0xf4, 0xf4, 0xf3)
++                                : SkColorSetRGB(0xf7, 0xf5, 0xf0);
++  }
++  if (bg == "plain") {
++    // color-mix(in oklch, var(--color-sys-primary) 7%, #141417).
++    const SkColor base = SkColorSetRGB(0x14, 0x14, 0x17);
++    return ink ? base
++               : MixInOklch(colors->GetColor(ui::kColorSysPrimary), base, 0.07f);
++  }
++  return SkColorSetRGB(0x0b, 0x0b, 0x0d);
++}
+ 
++}  // namespace
++
+ void ContentsWebView::UpdateBackgroundColor() {
+-  const SkColor color = GetColorProvider()->GetColor(
++  SkColor color = GetColorProvider()->GetColor(
+       is_letterboxing() ? kColorWebContentsBackgroundLetterboxing
+                         : kColorWebContentsBackground);
++  if (!is_letterboxing() && GetWidget()) {
++    // The window's own colour mode, as its colours show it.
++    const bool dark = color_utils::IsDark(
++        GetColorProvider()->GetColor(ui::kColorSysBase));
++    if (std::optional<SkColor> ntp =
++            HelmNewTabPrePaintColor(web_contents(), GetColorProvider(), dark)) {
++      color = *ntp;
++    }
++  }
+   // `color` must be opaque, see RenderWidgetHostView::SetBackgroundColor() for
+   // details.
+   // TODO(crbug.com/456309057): Update this to be a CHECK.
