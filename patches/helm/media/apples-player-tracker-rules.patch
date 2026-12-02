@@ -1,0 +1,885 @@
+--- a/chrome/browser/ui/helm/helm_webkit_player_mac.mm
++++ b/chrome/browser/ui/helm/helm_webkit_player_mac.mm
+@@ -13,11 +13,13 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "base/functional/bind.h"
+ #include "base/functional/callback.h"
+ #include "base/strings/sys_string_conversions.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/ui/helm/helm_webkit_player_chrome_mac.h"
+ #include "chrome/browser/ui/helm/helm_webkit_player_media_mac.h"
++#include "chrome/browser/ui/helm/helm_webkit_player_rules_mac.h"
+ #include "net/base/apple/url_conversions.h"
+ #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+ #include "url/gurl.h"
+@@ -72,6 +74,8 @@
+   // The page's media as one of Helm's media sessions: Now Playing, the media
+   // keys and the mini player.
+   std::unique_ptr<helm::WebKitPlayerMediaSession> _media;
++  // Set once the window has closed.
++  BOOL _closed;
+ }
+ 
+ - (instancetype)initWithURL:(NSURL*)url
+@@ -125,12 +129,24 @@
+                forKeyPath:@"title"
+                   options:NSKeyValueObservingOptionNew
+                   context:nullptr];
+-    [_webView loadRequest:[NSURLRequest requestWithURL:url]];
++    // Trackers are blocked from the first page on (UI council track 8, U1).
++    HelmWebKitPlayer* __weak weakSelf = self;
++    NSURLRequest* request = [NSURLRequest requestWithURL:url];
++    helm::AttachWebKitPlayerRules(config.userContentController,
++                                  base::BindOnce(^{
++                                    [weakSelf loadFirstPage:request];
++                                  }));
+     [_window makeKeyAndOrderFront:nil];
+   }
+   return self;
+ }
+ 
++- (void)loadFirstPage:(NSURLRequest*)request {
++  if (!_closed) {
++    [_webView loadRequest:request];
++  }
++}
++
+ - (void)observeValueForKeyPath:(NSString*)keyPath
+                       ofObject:(id)object
+                         change:(NSDictionary<NSKeyValueChangeKey, id>*)change
+@@ -153,6 +169,7 @@
+   _webView.navigationDelegate = nil;
+   _webView.UIDelegate = nil;
+   [_webView stopLoading];
++  _closed = YES;
+   _media.reset();
+   helm::ReturnFromWebKitPlayer(_returnTo);
+   [OpenPlayers() removeObject:self];
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1389,6 +1389,10 @@
+         "helm/helm_webkit_player_mac.mm",
+         "helm/helm_webkit_player_media_mac.h",
+         "helm/helm_webkit_player_media_mac.mm",
++        "helm/helm_webkit_player_rules.cc",
++        "helm/helm_webkit_player_rules.h",
++        "helm/helm_webkit_player_rules_mac.h",
++        "helm/helm_webkit_player_rules_mac.mm",
+       ]
+       frameworks = [ "WebKit.framework" ]
+     }
+@@ -1512,11 +1516,14 @@
+     if (enable_captive_portal_detection) {
+       deps += [ "//components/captive_portal/content" ]
+     }
+-    # Helm: Apple's player is a media session (helm_webkit_player_media_mac.h).
++    # Helm: Apple's player is a media session (helm_webkit_player_media_mac.h)
++    # and blocks trackers with rules from uBlock's lists
++    # (helm_webkit_player_rules_mac.h).
+     if (is_mac) {
+       deps += [
+         "//services/media_session/public/cpp",
+         "//services/media_session/public/mojom",
++        "//third_party/ublock",
+       ]
+     }
+   }
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -1752,6 +1752,8 @@
+   registry->RegisterBooleanPref("helm.webkit_player.note_seen", false);
+   registry->RegisterListPref("helm.webkit_player.sites",
+                              base::ListValue().Append("netflix.com"));
++  // Trackers blocked in Apple's player (helm_webkit_player_rules_mac.h).
++  registry->RegisterBooleanPref("helm.webkit_player.block_trackers", true);
+   ChromeContentBrowserClient::RegisterLocalStatePrefs(registry);
+ #if BUILDFLAG(CHROME_FOR_TESTING)
+   chrome_for_testing::RegisterPrefs(registry);
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -310,7 +310,8 @@
+         "helium.helm.bookmarks.icons_only", "helium.helm.spaces.enabled",
+         "helium.helm.tabs.peek_offsite", "helium.helm.tabs.quick_window",
+         "helium.helm.look.address_in_tab", "helium.helm.ai_mode",
+-        "helm.widevine.enabled", "helm.webkit_player.enabled"}) {
++        "helm.widevine.enabled", "helm.webkit_player.enabled",
++        "helm.webkit_player.block_trackers"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kBoolean;
+   }
+   for (const char* key :
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -2329,6 +2329,14 @@
+          'Google\'s Widevine module from Google\'s servers. It\'s closed ' +
+          'source and Helm can\'t inspect it. Netflix also needs a ' +
+          'signature Helm doesn\'t have yet'},
++    // Trackers in Apple's player (helm.webkit_player.block_trackers,
++    // helm_webkit_player_rules_mac.h). Last in the group, so it sits just
++    // above "Sign-ins in Apple's player".
++    {pref: 'helm.webkit_player.block_trackers', group: 'content.drm',
++     label: 'Block trackers in Apple\'s player',
++     sub: 'Uses the rules from Helm\'s ad blocker lists (EasyPrivacy and ' +
++         'uBlock\'s privacy filters) that Apple\'s WebKit can apply. ' +
++         'Netflix\'s own servers are never blocked'},
+     {pref: 'helium.helm.bookmarks.icons_only', group: 'toolbar.bookmarks',
+      label: 'Icons only', sub: 'Bookmarks show their icons without names',
+      when: v => v['bookmark_bar.visibility_state'] !== 2},
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_webkit_player_rules.h
+@@ -0,0 +1,41 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_RULES_H_
++#define CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_RULES_H_
++
++#include <cstddef>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace helm {
++
++struct WebKitRules {
++  // A WebKit content blocker (the JSON WKContentRuleListStore compiles).
++  std::string json;
++  // Rules in it, including the ones that never block `never_block`.
++  size_t count = 0;
++  // Filters left out because WebKit can't express them.
++  size_t skipped = 0;
++};
++
++// Writes the network filters in `lists` (uBlock Origin / Adblock Plus syntax,
++// as Helm's ad blocker uses them) as WebKit content blocker rules for Apple's
++// player (UI council track 8, U1).
++//
++// Only what WebKit can express is kept: plain and wildcard patterns, the |
++// and || anchors, the ^ separator, first- and third-party, resource types,
++// domain= and match-case. Cosmetic filters, scriptlets, regular expressions,
++// redirects and the other uBlock-only options are left out, and so is any
++// filter that would block whole pages. Exceptions (@@) follow every block,
++// and the last rules make sure nothing on a `never_block` host or its
++// subdomains is ever blocked.
++WebKitRules ConvertFiltersToWebKitRules(
++    const std::vector<std::string_view>& lists,
++    const std::vector<std::string>& never_block);
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_RULES_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_webkit_player_rules.cc
+@@ -0,0 +1,431 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_webkit_player_rules.h"
++
++#include <algorithm>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace helm {
++
++namespace {
++
++// Any scheme, then the host or one of its subdomains, as || means.
++constexpr std::string_view kHostAnchor = "^[^:]+://+([^:/]+\\.)?";
++// A character that can't be part of a host or path word: Adblock's ^.
++constexpr std::string_view kSeparator = "[^a-zA-Z0-9_.%-]";
++// WebKit compiles at most 150,000 rules into one list.
++constexpr size_t kMaxRules = 150000;
++
++struct Rule {
++  std::string url_filter;
++  bool case_sensitive = false;
++  // "first-party" or "third-party", or empty for both.
++  std::string load_type;
++  std::vector<std::string> resource_types;
++  // Frames only (Adblock's subdocument).
++  bool child_frames = false;
++  std::vector<std::string> if_domains;
++  std::vector<std::string> unless_domains;
++};
++
++bool IsPrintableAscii(std::string_view text) {
++  return std::all_of(text.begin(), text.end(), [](char c) {
++    return c >= 0x20 && c <= 0x7e;
++  });
++}
++
++std::string Lower(std::string_view text) {
++  std::string out(text);
++  for (char& c : out) {
++    if (c >= 'A' && c <= 'Z') {
++      c = static_cast<char>(c - 'A' + 'a');
++    }
++  }
++  return out;
++}
++
++std::string_view Trim(std::string_view text) {
++  while (!text.empty() && (text.front() == ' ' || text.front() == '\t' ||
++                           text.front() == '\r')) {
++    text.remove_prefix(1);
++  }
++  while (!text.empty() && (text.back() == ' ' || text.back() == '\t' ||
++                           text.back() == '\r')) {
++    text.remove_suffix(1);
++  }
++  return text;
++}
++
++std::vector<std::string_view> Split(std::string_view text, char separator) {
++  std::vector<std::string_view> parts;
++  size_t start = 0;
++  while (start <= text.size()) {
++    const size_t end = text.find(separator, start);
++    const std::string_view part = Trim(text.substr(
++        start, end == std::string_view::npos ? std::string_view::npos
++                                             : end - start));
++    if (!part.empty()) {
++      parts.push_back(part);
++    }
++    if (end == std::string_view::npos) {
++      break;
++    }
++    start = end + 1;
++  }
++  return parts;
++}
++
++// WebKit's resource type for an Adblock one, or nothing if WebKit has none.
++std::optional<std::string_view> ResourceType(std::string_view name) {
++  if (name == "script") {
++    return "script";
++  }
++  if (name == "image" || name == "img") {
++    return "image";
++  }
++  if (name == "stylesheet" || name == "css") {
++    return "style-sheet";
++  }
++  if (name == "font") {
++    return "font";
++  }
++  if (name == "media") {
++    return "media";
++  }
++  if (name == "ping" || name == "beacon") {
++    return "ping";
++  }
++  if (name == "xmlhttprequest" || name == "xhr" || name == "websocket" ||
++      name == "other") {
++    return "raw";
++  }
++  return std::nullopt;
++}
++
++bool AddDomains(std::string_view list, Rule& rule) {
++  for (std::string_view entry : Split(list, '|')) {
++    const bool negated = entry.front() == '~';
++    if (negated) {
++      entry.remove_prefix(1);
++    }
++    // uBlock's example.* entities and regular expressions have no WebKit
++    // form.
++    if (entry.empty() || !IsPrintableAscii(entry) ||
++        entry.find_first_of("*/") != std::string_view::npos) {
++      return false;
++    }
++    (negated ? rule.unless_domains : rule.if_domains)
++        .push_back("*" + Lower(entry));
++  }
++  // WebKit takes if-domain or unless-domain, not both.
++  return rule.if_domains.empty() || rule.unless_domains.empty();
++}
++
++// Fills `rule` from a filter's $options. False if any option has no WebKit
++// form, which leaves the whole filter out.
++bool ParseOptions(std::string_view options, Rule& rule) {
++  for (std::string_view option : Split(options, ',')) {
++    const bool negated = option.front() == '~';
++    const std::string name = Lower(negated ? option.substr(1) : option);
++    if (name == "third-party" || name == "3p") {
++      rule.load_type = negated ? "first-party" : "third-party";
++    } else if (name == "first-party" || name == "1p") {
++      rule.load_type = negated ? "third-party" : "first-party";
++    } else if (negated) {
++      // ~script and the like: everything but a type.
++      return false;
++    } else if (name == "important") {
++      // WebKit has no priorities; exceptions still win.
++    } else if (name == "match-case") {
++      rule.case_sensitive = true;
++    } else if (name == "subdocument" || name == "frame") {
++      rule.child_frames = true;
++    } else if (std::optional<std::string_view> type = ResourceType(name)) {
++      if (std::find(rule.resource_types.begin(), rule.resource_types.end(),
++                    *type) == rule.resource_types.end()) {
++        rule.resource_types.emplace_back(*type);
++      }
++    } else if (name.starts_with("domain=") || name.starts_with("from=")) {
++      const size_t equals = option.find('=');
++      if (!AddDomains(option.substr(equals + 1), rule)) {
++        return false;
++      }
++    } else {
++      // document, popup, redirect, removeparam, csp and the rest.
++      return false;
++    }
++  }
++  return true;
++}
++
++// The url-filter regular expressions for an Adblock pattern, in WebKit's
++// subset. A ^ at the end can also mean the end of the address, which needs a
++// second expression. Empty if WebKit can't express the pattern.
++std::vector<std::string> PatternToFilters(std::string_view pattern) {
++  std::string out;
++  size_t i = 0;
++  // Still inside the host after ||.
++  bool in_host = false;
++  if (pattern.starts_with("||")) {
++    out = kHostAnchor;
++    i = 2;
++    in_host = true;
++  } else if (pattern.starts_with("|")) {
++    out = "^";
++    i = 1;
++  }
++  bool end_separator = false;
++  for (; i < pattern.size(); ++i) {
++    const char c = pattern[i];
++    const bool last = i + 1 == pattern.size();
++    switch (c) {
++      case '*':
++        if (!out.ends_with(".*")) {
++          out += ".*";
++        }
++        in_host = false;
++        break;
++      case '^':
++        if (last && in_host) {
++          // After a host the address always goes on with a port or a path.
++          out += "[:/]";
++        } else if (last) {
++          end_separator = true;
++        } else {
++          out += kSeparator;
++        }
++        in_host = false;
++        break;
++      case '|':
++        if (!last) {
++          return {};
++        }
++        out += "$";
++        break;
++      case '.':
++      case '+':
++      case '?':
++      case '(':
++      case ')':
++      case '[':
++      case ']':
++      case '$':
++        out += '\\';
++        out += c;
++        if (c == '?') {
++          in_host = false;
++        }
++        break;
++      case '\\':
++      case '{':
++      case '}':
++        return {};
++      default:
++        if (c < 0x20 || c > 0x7e) {
++          return {};
++        }
++        if (c == '/' || c == ':') {
++          in_host = false;
++        }
++        out += c;
++    }
++  }
++  if (out.empty() || out == "^") {
++    out = ".*";
++  }
++  if (end_separator) {
++    return {out + std::string(kSeparator), out + "$"};
++  }
++  return {out};
++}
++
++void ParseFilter(std::string_view line,
++                 std::vector<Rule>& blocks,
++                 std::vector<Rule>& exceptions,
++                 size_t& skipped) {
++  line = Trim(line);
++  if (line.empty() || line.front() == '!' || line.front() == '[') {
++    return;
++  }
++  // Cosmetic filters and scriptlets.
++  for (std::string_view marker : {"##", "#@#", "#?#", "#$#", "#%#", "#+"}) {
++    if (line.find(marker) != std::string_view::npos) {
++      return;
++    }
++  }
++  const bool exception = line.starts_with("@@");
++  if (exception) {
++    line.remove_prefix(2);
++  }
++  std::string_view pattern = line;
++  std::string_view options;
++  if (const size_t dollar = line.rfind('$');
++      dollar != std::string_view::npos) {
++    pattern = line.substr(0, dollar);
++    options = line.substr(dollar + 1);
++  }
++  Rule rule;
++  // Regular expressions, and options WebKit can't follow.
++  if ((pattern.size() > 1 && pattern.front() == '/' &&
++       pattern.back() == '/') ||
++      (!options.empty() && !ParseOptions(options, rule))) {
++    ++skipped;
++    return;
++  }
++  // A block with no pattern and no limits would block everything.
++  if (!exception && (pattern.empty() || pattern == "*") &&
++      rule.if_domains.empty() && rule.resource_types.empty() &&
++      !rule.child_frames) {
++    ++skipped;
++    return;
++  }
++  const std::vector<std::string> filters = PatternToFilters(pattern);
++  if (filters.empty()) {
++    ++skipped;
++    return;
++  }
++  for (const std::string& filter : filters) {
++    std::vector<Rule>& into = exception ? exceptions : blocks;
++    // Frames are WebKit documents in child frames: their own rule when the
++    // filter names other types too.
++    if (rule.child_frames && !rule.resource_types.empty()) {
++      Rule frames = rule;
++      frames.url_filter = filter;
++      frames.resource_types = {"document"};
++      into.push_back(std::move(frames));
++      Rule others = rule;
++      others.url_filter = filter;
++      others.child_frames = false;
++      into.push_back(std::move(others));
++      continue;
++    }
++    Rule each = rule;
++    each.url_filter = filter;
++    if (each.child_frames) {
++      each.resource_types = {"document"};
++    }
++    into.push_back(std::move(each));
++  }
++}
++
++void AppendJsonString(std::string& out, std::string_view text) {
++  out += '"';
++  for (char c : text) {
++    if (c == '"' || c == '\\') {
++      out += '\\';
++    }
++    out += c;
++  }
++  out += '"';
++}
++
++void AppendJsonList(std::string& out,
++                    std::string_view key,
++                    const std::vector<std::string>& values) {
++  out += ',';
++  AppendJsonString(out, key);
++  out += ":[";
++  for (size_t i = 0; i < values.size(); ++i) {
++    if (i) {
++      out += ',';
++    }
++    AppendJsonString(out, values[i]);
++  }
++  out += ']';
++}
++
++void AppendRule(std::string& out, const Rule& rule, std::string_view action) {
++  if (out.size() > 1) {
++    out += ',';
++  }
++  out += "{\"trigger\":{\"url-filter\":";
++  AppendJsonString(out, rule.url_filter);
++  if (rule.case_sensitive) {
++    out += ",\"url-filter-is-case-sensitive\":true";
++  }
++  if (!rule.load_type.empty()) {
++    AppendJsonList(out, "load-type", {rule.load_type});
++  }
++  if (!rule.resource_types.empty()) {
++    AppendJsonList(out, "resource-type", rule.resource_types);
++  }
++  if (rule.child_frames) {
++    AppendJsonList(out, "load-context", {"child-frame"});
++  }
++  if (!rule.if_domains.empty()) {
++    AppendJsonList(out, "if-domain", rule.if_domains);
++  }
++  if (!rule.unless_domains.empty()) {
++    AppendJsonList(out, "unless-domain", rule.unless_domains);
++  }
++  out += "},\"action\":{\"type\":";
++  AppendJsonString(out, action);
++  out += "}}";
++}
++
++std::string EscapeHost(std::string_view host) {
++  std::string out;
++  for (char c : host) {
++    if (c == '.') {
++      out += '\\';
++    }
++    out += c;
++  }
++  return out;
++}
++
++}  // namespace
++
++WebKitRules ConvertFiltersToWebKitRules(
++    const std::vector<std::string_view>& lists,
++    const std::vector<std::string>& never_block) {
++  std::vector<Rule> blocks;
++  std::vector<Rule> exceptions;
++  WebKitRules result;
++  for (std::string_view list : lists) {
++    size_t start = 0;
++    while (start < list.size()) {
++      size_t end = list.find('\n', start);
++      if (end == std::string_view::npos) {
++        end = list.size();
++      }
++      ParseFilter(list.substr(start, end - start), blocks, exceptions,
++                  result.skipped);
++      start = end + 1;
++    }
++  }
++
++  // Room for every exception and the never-block rules; blocks past WebKit's
++  // limit are left out.
++  const size_t room = kMaxRules - std::min(kMaxRules, exceptions.size() +
++                                                          never_block.size());
++  if (blocks.size() > room) {
++    result.skipped += blocks.size() - room;
++    blocks.resize(room);
++  }
++
++  std::string& json = result.json;
++  json = "[";
++  for (const Rule& rule : blocks) {
++    AppendRule(json, rule, "block");
++  }
++  for (const Rule& rule : exceptions) {
++    AppendRule(json, rule, "ignore-previous-rules");
++  }
++  for (const std::string& host : never_block) {
++    Rule rule;
++    rule.url_filter =
++        std::string(kHostAnchor) + EscapeHost(Lower(host)) + "[:/]";
++    AppendRule(json, rule, "ignore-previous-rules");
++  }
++  json += "]";
++  result.count = blocks.size() + exceptions.size() + never_block.size();
++  return result;
++}
++
++}  // namespace helm
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_webkit_player_rules_mac.h
+@@ -0,0 +1,34 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_RULES_MAC_H_
++#define CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_RULES_MAC_H_
++
++#include "base/functional/callback_forward.h"
++
++@class WKUserContentController;
++
++namespace helm {
++
++// Blocks trackers in Apple's player (UI council track 8, U1) while Local
++// State's helm.webkit_player.block_trackers is on, the default.
++//
++// The rules come from the tracker lists Helm's ad blocker ships (EasyPrivacy
++// and uBlock filters – Privacy), converted by helm_webkit_player_rules.h and
++// compiled by WebKit once, about a second and a half. The compiled list is
++// kept in WebKit's rule store under a name that changes with the lists, so a
++// Helm update with new lists compiles again and the old one is removed.
++// Netflix's own hosts are never blocked.
++//
++// Adds the rules to `controller` and keeps it in step with the switch for as
++// long as it lives. `ready` runs once the first page can load: right away if
++// the rules are compiled or the switch is off, after a store lookup (a few
++// milliseconds) if they're on disk. While they're compiling for the first
++// time the page doesn't wait; the rules join when they're done.
++void AttachWebKitPlayerRules(WKUserContentController* controller,
++                             base::OnceClosure ready);
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_RULES_MAC_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_webkit_player_rules_mac.mm
+@@ -0,0 +1,239 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_webkit_player_rules_mac.h"
++
++#import <WebKit/WebKit.h>
++
++#include <iterator>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++#include "base/functional/bind.h"
++#include "base/functional/callback.h"
++#include "base/hash/hash.h"
++#include "base/logging.h"
++#include "base/no_destructor.h"
++#include "base/strings/stringprintf.h"
++#include "base/strings/sys_string_conversions.h"
++#include "base/task/thread_pool.h"
++#include "chrome/browser/browser_process.h"
++#include "chrome/browser/ui/helm/helm_webkit_player_rules.h"
++#include "components/prefs/pref_change_registrar.h"
++#include "components/prefs/pref_service.h"
++#include "third_party/ublock/resources/grit/ublock_resources.h"
++#include "ui/base/resource/resource_bundle.h"
++
++namespace helm {
++
++namespace {
++
++constexpr char kPref[] = "helm.webkit_player.block_trackers";
++// Change when the converter writes different rules for the same lists.
++constexpr char kConverterVersion[] = "1";
++NSString* const kPrefix = @"helm-trackers-";
++
++// Netflix's own hosts (UI council track 8, U1). Its sign-in and playback
++// need them, and the tracker lists name some of its logging addresses.
++constexpr const char* kNeverBlock[] = {"netflix.com", "nflxvideo.net",
++                                       "nflximg.net", "nflxext.com",
++                                       "nflxso.net"};
++
++// The tracker lists Helm's ad blocker ships.
++constexpr int kLists[] = {
++    IDR_UBLOCK_ASSETS_THIRDPARTIES_EASYLIST_EASYPRIVACY_TXT,
++    IDR_UBLOCK_ASSETS_UBLOCK_PRIVACY_MIN_TXT,
++};
++
++WebKitRules Convert(std::vector<std::string> lists) {
++  const std::vector<std::string_view> views(lists.begin(), lists.end());
++  const std::vector<std::string> never_block(std::begin(kNeverBlock),
++                                             std::end(kNeverBlock));
++  return ConvertFiltersToWebKitRules(views, never_block);
++}
++
++class TrackerRules {
++ public:
++  static TrackerRules& Get() {
++    static base::NoDestructor<TrackerRules> rules;
++    return *rules;
++  }
++
++  TrackerRules(const TrackerRules&) = delete;
++  TrackerRules& operator=(const TrackerRules&) = delete;
++
++  void Attach(WKUserContentController* controller, base::OnceClosure ready) {
++    [controllers_ addObject:controller];
++    if (!Enabled()) {
++      std::move(ready).Run();
++      return;
++    }
++    switch (stage_) {
++      case Stage::kReady:
++        [controller addContentRuleList:list_];
++        std::move(ready).Run();
++        return;
++      case Stage::kIdle:
++        waiting_.push_back(std::move(ready));
++        Start();
++        return;
++      case Stage::kLookingUp:
++        waiting_.push_back(std::move(ready));
++        return;
++      case Stage::kCompiling:
++      case Stage::kFailed:
++        std::move(ready).Run();
++        return;
++    }
++  }
++
++ private:
++  friend class base::NoDestructor<TrackerRules>;
++
++  enum class Stage { kIdle, kLookingUp, kCompiling, kReady, kFailed };
++
++  TrackerRules() : controllers_([NSHashTable weakObjectsHashTable]) {
++    PrefService* local_state = g_browser_process->local_state();
++    if (local_state && local_state->FindPreference(kPref)) {
++      registrar_.Init(local_state);
++      registrar_.Add(kPref, base::BindRepeating(&TrackerRules::OnPrefChanged,
++                                                base::Unretained(this)));
++    }
++  }
++  ~TrackerRules() = default;
++
++  bool Enabled() const {
++    PrefService* local_state = g_browser_process->local_state();
++    return local_state && local_state->FindPreference(kPref) &&
++           local_state->GetBoolean(kPref);
++  }
++
++  void OnPrefChanged() {
++    if (Enabled() && stage_ == Stage::kIdle) {
++      Start();
++    }
++    Apply();
++  }
++
++  // Looks for rules compiled from these lists, and compiles them if there
++  // are none.
++  void Start() {
++    stage_ = Stage::kLookingUp;
++    ui::ResourceBundle& bundle = ui::ResourceBundle::GetSharedInstance();
++    std::string identifier = base::SysNSStringToUTF8(kPrefix) + "v" +
++                             kConverterVersion;
++    lists_.clear();
++    for (int id : kLists) {
++      lists_.push_back(bundle.LoadDataResourceString(id));
++      identifier += base::StringPrintf("-%08x", base::PersistentHash(
++                                                     lists_.back()));
++    }
++    identifier_ = identifier;
++    [WKContentRuleListStore.defaultStore
++        lookUpContentRuleListForIdentifier:base::SysUTF8ToNSString(identifier)
++                         completionHandler:^(WKContentRuleList* list,
++                                             NSError* error) {
++                           TrackerRules::Get().OnLookedUp(list);
++                         }];
++  }
++
++  void OnLookedUp(WKContentRuleList* list) {
++    if (list) {
++      lists_.clear();
++      Ready(list);
++      return;
++    }
++    // A first compile takes a second or two: pages don't wait for it.
++    stage_ = Stage::kCompiling;
++    RunWaiting();
++    base::ThreadPool::PostTaskAndReplyWithResult(
++        FROM_HERE, {base::TaskPriority::USER_VISIBLE},
++        base::BindOnce(&Convert, std::move(lists_)),
++        base::BindOnce(&TrackerRules::OnConverted, base::Unretained(this)));
++    lists_.clear();
++  }
++
++  void OnConverted(WebKitRules rules) {
++    NSString* identifier = base::SysUTF8ToNSString(identifier_);
++    [WKContentRuleListStore.defaultStore
++        compileContentRuleListForIdentifier:identifier
++                     encodedContentRuleList:base::SysUTF8ToNSString(rules.json)
++                          completionHandler:^(WKContentRuleList* list,
++                                              NSError* error) {
++                            TrackerRules::Get().OnCompiled(list, error);
++                          }];
++  }
++
++  void OnCompiled(WKContentRuleList* list, NSError* error) {
++    if (!list) {
++      stage_ = Stage::kFailed;
++      LOG(ERROR) << "Apple's player: the tracker rules didn't compile: "
++                 << base::SysNSStringToUTF8(error.localizedDescription);
++      return;
++    }
++    Ready(list);
++    // Rules compiled from older lists aren't needed any more.
++    NSString* current = base::SysUTF8ToNSString(identifier_);
++    WKContentRuleListStore* store = WKContentRuleListStore.defaultStore;
++    [store getAvailableContentRuleListIdentifiers:^(NSArray<NSString*>* ids) {
++      for (NSString* each in ids) {
++        if ([each hasPrefix:kPrefix] && ![each isEqualToString:current]) {
++          [store removeContentRuleListForIdentifier:each
++                                  completionHandler:^(NSError* ignored){
++                                  }];
++        }
++      }
++    }];
++  }
++
++  void Ready(WKContentRuleList* list) {
++    list_ = list;
++    stage_ = Stage::kReady;
++    Apply();
++    RunWaiting();
++  }
++
++  // Puts every open player in step with the switch.
++  void Apply() {
++    if (!list_) {
++      return;
++    }
++    const bool on = Enabled();
++    for (WKUserContentController* controller in controllers_) {
++      if (on) {
++        [controller addContentRuleList:list_];
++      } else {
++        [controller removeContentRuleList:list_];
++      }
++    }
++  }
++
++  void RunWaiting() {
++    std::vector<base::OnceClosure> waiting;
++    waiting.swap(waiting_);
++    for (base::OnceClosure& ready : waiting) {
++      std::move(ready).Run();
++    }
++  }
++
++  Stage stage_ = Stage::kIdle;
++  WKContentRuleList* __strong list_;
++  NSHashTable<WKUserContentController*>* __strong controllers_;
++  std::vector<base::OnceClosure> waiting_;
++  // The list texts, between loading and converting.
++  std::vector<std::string> lists_;
++  std::string identifier_;
++  PrefChangeRegistrar registrar_;
++};
++
++}  // namespace
++
++void AttachWebKitPlayerRules(WKUserContentController* controller,
++                             base::OnceClosure ready) {
++  TrackerRules::Get().Attach(controller, std::move(ready));
++}
++
++}  // namespace helm

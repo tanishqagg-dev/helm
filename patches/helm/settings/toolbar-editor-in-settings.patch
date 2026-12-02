@@ -1,0 +1,87 @@
+--- a/chrome/browser/ui/webui/settings/appearance_handler.h
++++ b/chrome/browser/ui/webui/settings/appearance_handler.h
+@@ -40,6 +40,8 @@
+                       const base::ListValue& args);
+   // Opens the Customize Chrome side panel.
+   void OpenCustomizeChrome(const base::ListValue& args);
++  // Helm: puts the window's toolbar into edit mode (helm_commands.h).
++  void HelmCustomizeToolbarOnWindow(const base::ListValue& args);
+   // Opens the Customize Chrome side panel to the toolbar section.
+   void OpenCustomizeChromeToolbarSection(const base::ListValue& args);
+   // Reset toolbar pinning to the default settings.
+--- a/chrome/browser/ui/webui/settings/appearance_handler.cc
++++ b/chrome/browser/ui/webui/settings/appearance_handler.cc
+@@ -58,7 +58,12 @@
+       "openCustomizeChromeToolbarSection",
+       base::BindRepeating(&AppearanceHandler::OpenCustomizeChromeToolbarSection,
+                           base::Unretained(this)));
++  // Helm: edit the toolbar on the window (UI council track 7, C2).
+   web_ui()->RegisterMessageCallback(
++      "helmCustomizeToolbarOnWindow",
++      base::BindRepeating(&AppearanceHandler::HelmCustomizeToolbarOnWindow,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
+       "resetPinnedToolbarActions",
+       base::BindRepeating(&AppearanceHandler::ResetPinnedToolbarActions,
+                           base::Unretained(this)));
+@@ -91,6 +96,16 @@
+   chrome::ExecuteCommand(browser, IDC_SHOW_CUSTOMIZE_CHROME_SIDE_PANEL);
+ }
+ 
++void AppearanceHandler::HelmCustomizeToolbarOnWindow(
++    const base::ListValue& args) {
++  BrowserWindowInterface* browser =
++      GlobalBrowserCollection::GetInstance()->GetLastActiveBrowser();
++  if (!browser) {
++    return;
++  }
++  chrome::ExecuteCommand(browser, IDC_HELM_CUSTOMIZE_TOOLBAR);
++}
++
+ void AppearanceHandler::OpenCustomizeChromeToolbarSection(
+     const base::ListValue& args) {
+   BrowserWindowInterface* browser =
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -227,8 +227,8 @@
+ 
+   ${g.before === 'toolbarSheet' ? html`
+     <div class="look-row" id="toolbar">
+-      <div class="look-label"><span search-hint="toolbar buttons order hide show customize">Toolbar buttons</span><small>Choose and order the buttons. Also in View › Customize Toolbar….</small></div>
+-      <cr-button @click="${this.onToolbarSheetClick_}">Customize Toolbar…</cr-button>
++      <div class="look-label"><span search-hint="toolbar buttons order hide show customize edit window">Toolbar buttons</span><small>Arrange the toolbar on the window itself. View › Customize Toolbar… opens the same editor.</small></div>
++      <cr-button @click="${this.onToolbarOnWindowClick_}">Customize Toolbar…</cr-button>
+     </div>` : ''}
+ 
+   ${g.before === 'shortcutsLink' ? html`
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -651,7 +651,7 @@
+    fallback: true},
+   {id: 'extensions', label: 'Extensions',
+    pref: 'helium.browser.show_extensions_button', fallback: true},
+-  {id: 'pinned', label: 'Pinned extensions', pref: '', fallback: true,
++  {id: 'pinned', label: 'Pinned actions', pref: '', fallback: true,
+    note: 'Pin them from the Extensions menu'},
+   {id: 'media', label: 'Media controls',
+    pref: 'helium.browser.show_media_button', fallback: true,
+@@ -2612,10 +2612,19 @@
+     OpenWindowProxyImpl.getInstance().openUrl('chrome://newtab/#customise');
+   }
+ 
++  // The sheet stays, unreachable for now, as the keyboard fallback if the
++  // window editor's keyboard path doesn't hold up (UI council track 7, C2).
+   protected onToolbarSheetClick_() {
+     this.toolbarSheetOpen_ = true;
+   }
+ 
++  // Edits the toolbar on the window itself (UI council track 7, C2): the one
++  // way in from Settings, as from View › Customize Toolbar… and the bars'
++  // right-click menu.
++  protected onToolbarOnWindowClick_() {
++    chrome.send('helmCustomizeToolbarOnWindow');
++  }
++
+   protected onToolbarSheetClose_() {
+     this.toolbarSheetOpen_ = false;
+   }
