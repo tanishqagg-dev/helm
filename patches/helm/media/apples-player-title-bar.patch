@@ -1,0 +1,468 @@
+--- a/chrome/browser/ui/helm/helm_webkit_player_mac.mm
++++ b/chrome/browser/ui/helm/helm_webkit_player_mac.mm
+@@ -13,6 +13,7 @@
+ 
+ #include "base/functional/callback.h"
+ #include "base/strings/sys_string_conversions.h"
++#include "chrome/browser/ui/helm/helm_webkit_player_chrome_mac.h"
+ #include "net/base/apple/url_conversions.h"
+ #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+ #include "url/gurl.h"
+@@ -94,6 +95,7 @@
+     _window.releasedWhenClosed = NO;
+     _window.delegate = self;
+     _window.contentView = _webView;
++    helm::StyleWebKitPlayerWindow(_window, _webView);
+     _window.title = @"Apple's player";
+     _window.tabbingMode = NSWindowTabbingModeDisallowed;
+     _window.collectionBehavior |= NSWindowCollectionBehaviorFullScreenPrimary;
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_webkit_player_chrome_mac.h
+@@ -0,0 +1,22 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_CHROME_MAC_H_
++#define CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_CHROME_MAC_H_
++
++@class NSWindow;
++@class WKWebView;
++
++namespace helm {
++
++// Gives an Apple's player window (helm_webkit_player.h) Helm's title bar:
++// Back and Forward, the site's host with an "Apple's player" tag, and Open in
++// Helm. There's no address field: the window plays a site, it isn't a second
++// browser. The first player window also shows a one-line note under the bar.
++// The bar keeps itself alive for as long as `window` does.
++void StyleWebKitPlayerWindow(NSWindow* window, WKWebView* web_view);
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_WEBKIT_PLAYER_CHROME_MAC_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_webkit_player_chrome_mac.mm
+@@ -0,0 +1,422 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_webkit_player_chrome_mac.h"
++
++#import <Cocoa/Cocoa.h>
++#import <WebKit/WebKit.h>
++#import <objc/runtime.h>
++
++#include "chrome/browser/browser_process.h"
++#include "chrome/browser/ui/helm/helm_webkit_player.h"
++#include "components/prefs/pref_service.h"
++#include "net/base/apple/url_conversions.h"
++#include "url/gurl.h"
++
++namespace {
++
++// Local State: set once the first player window has shown its note.
++constexpr char kNoteSeenPref[] = "helm.webkit_player.note_seen";
++
++NSToolbarItemIdentifier const kBackItem = @"helm.player.back";
++NSToolbarItemIdentifier const kForwardItem = @"helm.player.forward";
++NSToolbarItemIdentifier const kSiteItem = @"helm.player.site";
++NSToolbarItemIdentifier const kOpenInHelmItem = @"helm.player.open_in_helm";
++
++NSString* const kTagTitle = @"Apple's player";
++NSString* const kTagTooltip =
++    @"Apple's player plays protected video with Apple's technology, as "
++    @"Safari does. It keeps its own sign-in, separate from Helm's.";
++
++// The key the bar is stored under on its window.
++char kChromeKey;
++
++// What the bar calls the site: its host, without "www.". It stays ASCII
++// (punycode), so a look-alike domain can't pass as the real one.
++NSString* DisplayHost(NSURL* url) {
++  NSString* host = url.host.lowercaseString;
++  if ([host hasPrefix:@"www."] && host.length > 4) {
++    host = [host substringFromIndex:4];
++  }
++  return host ?: @"";
++}
++
++bool IsNetflix(NSString* host) {
++  return [host isEqualToString:@"netflix.com"] ||
++         [host hasSuffix:@".netflix.com"];
++}
++
++PrefService* LocalState() {
++  PrefService* local_state = g_browser_process
++                                 ? g_browser_process->local_state()
++                                 : nullptr;
++  return local_state && local_state->FindPreference(kNoteSeenPref)
++             ? local_state
++             : nullptr;
++}
++
++}  // namespace
++
++// The small "Apple's player" capsule beside the host.
++@interface HelmPlayerTag : NSView
++- (instancetype)initWithTitle:(NSString*)title;
++@end
++
++@implementation HelmPlayerTag {
++  NSTextField* __strong _label;
++}
++
++- (instancetype)initWithTitle:(NSString*)title {
++  if ((self = [super initWithFrame:NSZeroRect])) {
++    _label = [NSTextField labelWithString:title];
++    _label.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
++    _label.textColor = NSColor.secondaryLabelColor;
++    _label.translatesAutoresizingMaskIntoConstraints = NO;
++    [self addSubview:_label];
++    [NSLayoutConstraint activateConstraints:@[
++      [_label.leadingAnchor constraintEqualToAnchor:self.leadingAnchor
++                                           constant:7],
++      [_label.trailingAnchor constraintEqualToAnchor:self.trailingAnchor
++                                            constant:-7],
++      [_label.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
++      [self.heightAnchor constraintEqualToConstant:18],
++    ]];
++    [_label setContentCompressionResistancePriority:NSLayoutPriorityRequired
++                                     forOrientation:
++                                         NSLayoutConstraintOrientationHorizontal];
++  }
++  return self;
++}
++
++// A capsule in the system's quiet fill, resolved for light and dark.
++- (void)drawRect:(NSRect)dirtyRect {
++  const NSRect bounds = self.bounds;
++  const CGFloat radius = NSHeight(bounds) / 2;
++  [[NSColor quaternaryLabelColor] setFill];
++  [[NSBezierPath bezierPathWithRoundedRect:bounds
++                                   xRadius:radius
++                                   yRadius:radius] fill];
++}
++
++@end
++
++// The title bar of one player window.
++@interface HelmPlayerChrome : NSObject <NSToolbarDelegate>
++- (instancetype)initWithWindow:(NSWindow*)window webView:(WKWebView*)webView;
++@end
++
++@implementation HelmPlayerChrome {
++  NSWindow* __weak _window;
++  WKWebView* __weak _webView;
++  NSTextField* __strong _host;
++  NSTitlebarAccessoryViewController* __strong _note;
++  id __strong _closeObserver;
++  BOOL _observing;
++  // Whether this window has decided about the one-time note.
++  BOOL _noteDecided;
++}
++
++- (instancetype)initWithWindow:(NSWindow*)window webView:(WKWebView*)webView {
++  if ((self = [super init])) {
++    _window = window;
++    _webView = webView;
++
++    _host = [NSTextField labelWithString:@""];
++    _host.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
++    _host.textColor = NSColor.labelColor;
++    // If the host is too long, keep its end: that's the part that says
++    // whose site it is.
++    _host.lineBreakMode = NSLineBreakByTruncatingHead;
++    [_host setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
++                                    forOrientation:
++                                        NSLayoutConstraintOrientationHorizontal];
++
++    // The player observes the title; these keep Back, Forward and the host
++    // current. The host comes from the committed page.
++    for (NSString* key in [self observedKeys]) {
++      [webView addObserver:self
++                forKeyPath:key
++                   options:NSKeyValueObservingOptionNew
++                   context:&kChromeKey];
++    }
++    _observing = YES;
++
++    HelmPlayerChrome* __weak weakSelf = self;
++    _closeObserver = [NSNotificationCenter.defaultCenter
++        addObserverForName:NSWindowWillCloseNotification
++                    object:window
++                     queue:nil
++                usingBlock:^(NSNotification* notification) {
++                  [weakSelf stopObserving];
++                }];
++  }
++  return self;
++}
++
++- (void)dealloc {
++  [self stopObserving];
++}
++
++- (NSArray<NSString*>*)observedKeys {
++  return @[ @"URL", @"loading", @"canGoBack", @"canGoForward" ];
++}
++
++- (void)stopObserving {
++  if (_closeObserver) {
++    [NSNotificationCenter.defaultCenter removeObserver:_closeObserver];
++    _closeObserver = nil;
++  }
++  if (!_observing) {
++    return;
++  }
++  _observing = NO;
++  WKWebView* webView = _webView;
++  for (NSString* key in [self observedKeys]) {
++    [webView removeObserver:self forKeyPath:key context:&kChromeKey];
++  }
++}
++
++- (void)install {
++  NSWindow* window = _window;
++  NSToolbar* toolbar =
++      [[NSToolbar alloc] initWithIdentifier:@"HelmWebKitPlayer"];
++  toolbar.delegate = self;
++  toolbar.displayMode = NSToolbarDisplayModeIconOnly;
++  toolbar.allowsUserCustomization = NO;
++  toolbar.autosavesConfiguration = NO;
++  if (@available(macOS 13.0, *)) {
++    toolbar.centeredItemIdentifiers = [NSSet setWithObject:kSiteItem];
++  }
++  window.toolbar = toolbar;
++  window.toolbarStyle = NSWindowToolbarStyleUnifiedCompact;
++  // The host in the bar names the window. The page title still reaches the
++  // Window menu and Mission Control.
++  window.titleVisibility = NSWindowTitleHidden;
++  [self update];
++}
++
++// The URL of the page that's showing, not one still loading.
++- (NSURL*)committedURL {
++  WKWebView* webView = _webView;
++  return webView.backForwardList.currentItem.URL ?: webView.URL;
++}
++
++- (void)update {
++  NSString* host = DisplayHost([self committedURL]);
++  _host.stringValue = host;
++  _host.hidden = host.length == 0;
++  _host.toolTip = host.length ? host : nil;
++  [_window.toolbar validateVisibleItems];
++  // The note names the site, so it waits for the first address.
++  if (!_noteDecided && host.length) {
++    _noteDecided = YES;
++    [self maybeShowNoteForHost:host];
++  }
++}
++
++- (void)observeValueForKeyPath:(NSString*)keyPath
++                      ofObject:(id)object
++                        change:(NSDictionary<NSKeyValueChangeKey, id>*)change
++                       context:(void*)context {
++  if (context != &kChromeKey) {
++    [super observeValueForKeyPath:keyPath
++                         ofObject:object
++                           change:change
++                          context:context];
++    return;
++  }
++  [self update];
++}
++
++// The one-time note (council track 8, W3).
++- (void)maybeShowNoteForHost:(NSString*)host {
++  PrefService* local_state = LocalState();
++  if (!local_state || local_state->GetBoolean(kNoteSeenPref)) {
++    return;
++  }
++  local_state->SetBoolean(kNoteSeenPref, true);
++
++  NSString* text =
++      IsNetflix(host)
++          ? @"This window uses Apple's player so Netflix can play. Links "
++            @"elsewhere open in Helm."
++          : @"This window uses Apple's player, as Safari does. Links to "
++            @"other sites open in Helm.";
++  NSTextField* label = [NSTextField labelWithString:text];
++  label.font = [NSFont systemFontOfSize:12];
++  label.textColor = NSColor.secondaryLabelColor;
++  label.lineBreakMode = NSLineBreakByTruncatingTail;
++  [label setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
++                                  forOrientation:
++                                      NSLayoutConstraintOrientationHorizontal];
++
++  NSButton* gotIt = [NSButton buttonWithTitle:@"Got it"
++                                       target:self
++                                       action:@selector(dismissNote:)];
++  gotIt.controlSize = NSControlSizeSmall;
++  gotIt.font = [NSFont systemFontOfSize:[NSFont systemFontSizeForControlSize:
++                                                    NSControlSizeSmall]];
++
++  // The text takes the row; Got it keeps its own size at the end.
++  [gotIt setContentHuggingPriority:NSLayoutPriorityRequired
++                    forOrientation:NSLayoutConstraintOrientationHorizontal];
++  NSStackView* row = [[NSStackView alloc] init];
++  [row addView:label inGravity:NSStackViewGravityLeading];
++  [row addView:gotIt inGravity:NSStackViewGravityTrailing];
++  row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
++  row.alignment = NSLayoutAttributeCenterY;
++  row.spacing = 12;
++  row.edgeInsets = NSEdgeInsetsMake(0, 14, 0, 10);
++  row.frame = NSMakeRect(0, 0, 600, 32);
++  [row setHuggingPriority:NSLayoutPriorityDefaultLow
++           forOrientation:NSLayoutConstraintOrientationHorizontal];
++
++  _note = [[NSTitlebarAccessoryViewController alloc] init];
++  _note.layoutAttribute = NSLayoutAttributeBottom;
++  _note.view = row;
++  [_window addTitlebarAccessoryViewController:_note];
++}
++
++- (void)dismissNote:(id)sender {
++  NSTitlebarAccessoryViewController* note = _note;
++  _note = nil;
++  if (!note) {
++    return;
++  }
++  if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
++    [note removeFromParentViewController];
++    return;
++  }
++  [NSAnimationContext
++      runAnimationGroup:^(NSAnimationContext* context) {
++        context.duration = 0.2;
++        note.animator.hidden = YES;
++      }
++      completionHandler:^{
++        [note removeFromParentViewController];
++      }];
++}
++
++- (void)goBack:(id)sender {
++  [_webView goBack];
++}
++
++- (void)goForward:(id)sender {
++  [_webView goForward];
++}
++
++// Opens what the player shows in a Helm tab. The player window stays open.
++- (void)openInHelm:(id)sender {
++  const GURL url = net::GURLWithNSURL([self committedURL]);
++  if (url.SchemeIsHTTPOrHTTPS()) {
++    helm::OpenInHelm(url);
++  }
++}
++
++- (BOOL)validateToolbarItem:(NSToolbarItem*)item {
++  WKWebView* webView = _webView;
++  if ([item.itemIdentifier isEqualToString:kBackItem]) {
++    return webView.canGoBack;
++  }
++  if ([item.itemIdentifier isEqualToString:kForwardItem]) {
++    return webView.canGoForward;
++  }
++  return YES;
++}
++
++- (NSToolbarItem*)buttonItem:(NSToolbarItemIdentifier)identifier
++                      symbol:(NSString*)symbol
++                       title:(NSString*)title
++                      action:(SEL)action {
++  NSToolbarItem* item =
++      [[NSToolbarItem alloc] initWithItemIdentifier:identifier];
++  item.image = [NSImage imageWithSystemSymbolName:symbol
++                         accessibilityDescription:title];
++  item.label = title;
++  item.paletteLabel = title;
++  item.toolTip = title;
++  item.target = self;
++  item.action = action;
++  item.bordered = YES;
++  return item;
++}
++
++- (NSToolbarItem*)siteItem {
++  NSToolbarItem* item = [[NSToolbarItem alloc] initWithItemIdentifier:kSiteItem];
++  HelmPlayerTag* tag = [[HelmPlayerTag alloc] initWithTitle:kTagTitle];
++  tag.toolTip = kTagTooltip;
++
++  NSStackView* site = [NSStackView stackViewWithViews:@[ _host, tag ]];
++  site.orientation = NSUserInterfaceLayoutOrientationHorizontal;
++  site.alignment = NSLayoutAttributeCenterY;
++  site.spacing = 8;
++  [site.widthAnchor constraintLessThanOrEqualToConstant:420].active = YES;
++  item.view = site;
++  item.label = kTagTitle;
++  item.paletteLabel = kTagTitle;
++  item.bordered = NO;
++  return item;
++}
++
++// NSToolbarDelegate:
++- (NSArray<NSToolbarItemIdentifier>*)toolbarDefaultItemIdentifiers:
++    (NSToolbar*)toolbar {
++  return @[
++    kBackItem, kForwardItem, NSToolbarFlexibleSpaceItemIdentifier, kSiteItem,
++    NSToolbarFlexibleSpaceItemIdentifier, kOpenInHelmItem
++  ];
++}
++
++- (NSArray<NSToolbarItemIdentifier>*)toolbarAllowedItemIdentifiers:
++    (NSToolbar*)toolbar {
++  return [self toolbarDefaultItemIdentifiers:toolbar];
++}
++
++- (NSToolbarItem*)toolbar:(NSToolbar*)toolbar
++        itemForItemIdentifier:(NSToolbarItemIdentifier)identifier
++    willBeInsertedIntoToolbar:(BOOL)flag {
++  if ([identifier isEqualToString:kBackItem]) {
++    NSToolbarItem* item = [self buttonItem:kBackItem
++                                    symbol:@"chevron.left"
++                                     title:@"Back"
++                                    action:@selector(goBack:)];
++    item.navigational = YES;
++    return item;
++  }
++  if ([identifier isEqualToString:kForwardItem]) {
++    NSToolbarItem* item = [self buttonItem:kForwardItem
++                                    symbol:@"chevron.right"
++                                     title:@"Forward"
++                                    action:@selector(goForward:)];
++    item.navigational = YES;
++    return item;
++  }
++  if ([identifier isEqualToString:kSiteItem]) {
++    return [self siteItem];
++  }
++  if ([identifier isEqualToString:kOpenInHelmItem]) {
++    return [self buttonItem:kOpenInHelmItem
++                     symbol:@"arrow.up.forward.app"
++                      title:@"Open in Helm"
++                     action:@selector(openInHelm:)];
++  }
++  return nil;
++}
++
++@end
++
++namespace helm {
++
++void StyleWebKitPlayerWindow(NSWindow* window, WKWebView* web_view) {
++  if (!window || !web_view) {
++    return;
++  }
++  HelmPlayerChrome* chrome = [[HelmPlayerChrome alloc] initWithWindow:window
++                                                              webView:web_view];
++  objc_setAssociatedObject(window, &kChromeKey, chrome,
++                           OBJC_ASSOCIATION_RETAIN_NONATOMIC);
++  [chrome install];
++}
++
++}  // namespace helm
