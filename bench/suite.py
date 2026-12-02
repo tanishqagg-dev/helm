@@ -1802,7 +1802,7 @@ def cmd_sharedebug(args):
       2. A paused at a breakpoint for --pause s: how long B's and C's own timers stall, how soon
          after resume they tick again, and whether DevTools calls to B and C still answer.
       3. D (same site) opened while A's debugger is on: does it join A's process? Then after
-         detaching everything, E: does it join A's process, or D's?
+         detaching everything and closing D, E: does it join A's process?
       4. A, B and C kept their page (marker), form text and process: no crash, no reload.
     """
     wiki = [s_["url"] for s_ in SITES["repeat"] if "wikipedia" in s_["url"]][:3]
@@ -1923,10 +1923,19 @@ def cmd_sharedebug(args):
                 pd = tab_processes(b) or []
                 proc_d = next((p_["process"] for p_ in pd if p_["url"].endswith("#helm-d")), None)
                 m["t3a_d_joined_a"] = int(P is not None and proc_d == P)
-                # 3b. everything detached, then E
+                # 3b. everything detached, D closed, then E. Chromium prefers a foreground
+                # process among eligible ones (FindReusableProcessHostForSiteInstance), and D's
+                # was the visible tab, so with D open E went to D whatever A's state was. With D
+                # gone, A's process is the only same-site candidate: E joins it only if a
+                # detached debugger no longer blocks reuse.
                 b.cdp.send("Debugger.disable", session=sA)
                 for s_ in (sA, sB, sC):
                     b.cdp.send("Target.detachFromTarget", sessionId=b.cdp.alias.get(s_, s_))
+                d_tab = next((p_["targetId"] for p_ in b.pages() if p_["url"].endswith("#helm-d")), None)
+                if d_tab:
+                    b.cdp.send("Target.closeTarget", targetId=d_tab)
+                    time.sleep(2)
+                r["d_closed"] = bool(d_tab)
                 open_by_handoff(b, [wiki[1] + "#helm-e"], gap=args.load_wait)
                 pe = tab_processes(b) or []
                 proc_e = next((p_["process"] for p_ in pe if p_["url"].endswith("#helm-e")), None)
