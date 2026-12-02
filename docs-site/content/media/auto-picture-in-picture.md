@@ -27,4 +27,4 @@ When a video is playing and you switch to another tab, Helm moves the video into
 
 ## Good to know
 
-- To stop it on every site at once, turn off setup's "Pop videos out when you switch tabs" switch (`helium.helm.features.auto_pip`). With it on, the site setting above decides.
+- To stop it on every site at once, pick **Don't allow sites to enter picture-in-picture automatically** above. The pref `helium.helm.features.auto_pip` also turns it off everywhere, and an AI agent can set it. Setup no longer has a switch for it.

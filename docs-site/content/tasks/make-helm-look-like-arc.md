@@ -23,6 +23,8 @@ Arc keeps the tabs, the address bar and the buttons in one sidebar and gives the
 4. For even less, under **Showing and hiding**, turn on **Hide the sidebar and toolbar until you need them**: the sidebar hides until you move the pointer to the edge of the window.
 5. To work like Arc in one step, click the **Arc** card under **Look** > **Work like…**. See [[presets]].
 
+Coming from Arc? On Helm's first run, setup's **Bring your cargo** step imports your Arc spaces, pinned tabs and favourites. See [[setup]].
+
 ## Good to know
 
 - Helm also borrows Arc's **Clear** button, newest tabs on top, swipe to close, and the ⌘T search card. See [[clear-todays-tabs]] and [[new-tab-search-card]].

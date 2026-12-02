@@ -66,6 +66,7 @@ Helm is Chromium with Helium's changes on top, plus Helm's own. This page lists 
 | <kbd>⌘E</kbd> opens the command bar. | [[command-bar]] |
 | <kbd>⌘J</kbd> opens the agent panel for your own AI. | [[agent-panel]] |
 | An MCP server lets Claude Code, Codex, Cursor and other agents use Helm and change its settings. | [[helm-mcp]] |
+| Setup brings your browsers' data, Arc spaces and sign-ins, and connects your AI apps to Helm. | [[setup]] |
 | **Let AI agents control Helm** in Settings, with a prompt before each app connects and a Stop button while one does. | [[let-ai-agents-control-helm]] |
 | WebMCP is on, so sites can offer tools to your agents. | [[webmcp]] |
 | Full-page screenshots, and hiding parts of pages, from the command bar. | [[full-page-screenshot]], [[hide-distractions]] |

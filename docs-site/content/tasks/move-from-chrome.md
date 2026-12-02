@@ -12,6 +12,8 @@ source: chrome/browser/ui/cocoa/main_menu_builder.mm
 
 Bring your bookmarks and history over from Chrome or another browser, then make Helm your default. Passwords don't come across: Helm can't save passwords yet.
 
+On Helm's first run, setup's **Bring your cargo** step does most of this, including your sign-ins. See [[setup]]. Later, or to do it by hand:
+
 ## Steps
 
 1. Quit Chrome, so its data isn't locked.

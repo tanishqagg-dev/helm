@@ -293,6 +293,10 @@ class Renderer:
             cur = len(line) - len(line.lstrip())
             m = re.match(r"\s*(\d+\.|[-*])\s+(.*)", line)
             if m and cur == indent:
+                # A numbered list and a bullet list next to each other are two
+                # lists, not one.
+                if m.group(1)[0].isdigit() != ordered:
+                    break
                 items.append([m.group(2)])
                 i += 1
             elif m and cur > indent:

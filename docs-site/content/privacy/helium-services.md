@@ -5,16 +5,16 @@ origin: helium
 status: shipped
 path: helm://settings/privacy/services
 menu: Settings > Privacy and security > Helm services
-default: All on, once you finish setup
+default: On. Setup's first screen shows Allow Helm services, on, before anything runs.
 helm: Helm keeps Helium's services and still sends them to Helium's server, services.helium.imput.net. Browser updates come from Helm's own feed on GitHub.
-pref: helium.services.user_consented | boolean | false | true once you finish the services step in setup. Until then Helm contacts none of these services.
+pref: helium.services.user_consented | boolean | false | true once you continue past setup's first screen, with either button. Until then Helm contacts none of these services.
 pref: helium.services.enabled | boolean | true | Allow connecting to Helm services
 pref: helium.services.ext_proxy | boolean | true | Proxy extension downloads and updates
 pref: helium.services.bangs | boolean | true | Allow downloading the !bangs list
 pref: helium.services.browser_updates | boolean | true | Allow automatic browser updates
 pref: helium.services.ublock_assets | boolean | true | Allow downloading filter lists for uBlock Origin
 pref: helium.services.origin_override | string | "" | Your own services server. Empty = https://services.helium.imput.net
-related: crash-reports, block-ads, install-extensions, site-protected-content
+related: setup, crash-reports, block-ads, install-extensions, site-protected-content
 order: 60
 source: chrome/browser/resources/settings/privacy_page/services_page.html
 source: chrome/browser/resources/settings/privacy_page/services_page.ts
@@ -27,6 +27,7 @@ source: components/spellcheck/spellcheck_build_features.gni:17
 source: patches/helm/core/rebrand-helium-to-helm.patch
 source: helium-chromium/patches/helium/core/component-updates.patch
 source: patches/helm/media/play-protected-content.patch
+source: onboarding/src/components/ServicesConsent.svelte
 ---
 
 Helm services are the web services Helm uses for extension downloads, !bangs, uBlock Origin filter lists and updates. They run on Helium's server at `services.helium.imput.net` unless you set your own, and Helm contacts none of them until you finish setup.

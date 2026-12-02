@@ -11,6 +11,7 @@ source: mcp/LOGINS.md
 source: mcp/src/tools/data.ts
 source: patches/helm/search/search-engines-api.patch
 source: patches/helm/mcp/agent-tab-state-api.patch
+source: patches/helm/onboarding/ai-connect.patch
 ---
 
 Helm's MCP server lets an AI agent on your Mac, such as Claude Code, Codex, Cursor or Claude Desktop, use Helm: open tabs, read pages, click and type, and change Helm's settings. It's the first part of Hitch, Helm's bridge to your AI.
@@ -52,6 +53,7 @@ The agent can't add logins, can't send one to a different site, and can't run it
 ## Good to know
 
 - While an agent works in a tab, Helm marks the tab and keeps it running in the background. See [[let-ai-agents-control-helm]].
-- Setup takes a terminal for now. The one-tap version comes with Hitch. See [[connect-your-ai]].
+- Setup's **Your AI** step adds the server to Claude Code, Codex, Claude Desktop or Cursor for you, with no Terminal. For other apps, add it yourself. See [[setup]] and [[connect-your-ai]].
+- The server ships inside Helm, at `Helm.app/Contents/Resources/helm-mcp`.
 - Pref names and values for the `prefs` tool are on each setting's page and in [the pref reference](pref-reference.html). See [[for-ai-agents]].
 - Over HTTP, the server only listens on your own Mac (127.0.0.1).

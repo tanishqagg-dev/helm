@@ -18,6 +18,7 @@ source: patches/helm/mcp/agent-tab-state-api.patch
 source: patches/helm/ui/agent-wake.patch
 source: patches/helm/ui/council-rows.patch
 source: patches/helm/ui/track6-address-in-tab.patch
+source: patches/helm/onboarding/ai-connect.patch
 ---
 
 With this switch on, AI apps on your Mac, such as Claude Code, Codex or Cursor using Helm MCP, can use your everyday Helm: your tabs and the sites you're signed in to. Helm asks you before each app connects.
@@ -48,6 +49,10 @@ While an agent works in a tab, a small turning arc shows at the end of the tab. 
 When the agent waits for you, for example on a CAPTCHA, a two-factor code or a sign-in approval, the tab turns a soft Ember (orange-red), with an Ember edge and a **Needs you** label. Screen readers hear "Agent working" or "Agent needs your approval".
 
 This works in the sidebar and with tabs on top. A pinned tab, or a tab too narrow for the label, shows the state around its icon instead.
+
+## Disconnect an app setup connected
+
+Apps that setup's **Your AI** step connected are listed under **Let AI agents control Helm** in **Settings** > **System**, marked "Uses Helm MCP · connected in setup". Click **Disconnect** next to one to remove exactly what setup wrote to that app's settings. See [[setup]].
 
 ## Remove an app you always allowed
 

@@ -17,6 +17,7 @@ source: chrome/browser/importer/importer_list.cc:232
 source: chrome/browser/importer/importer_list.cc:257
 source: chrome/common/importer/chrome_importer_utils.cc:192
 source: chrome/browser/importer/extensions_import_helpers.cc:39
+source: patches/helm/importer/arc-sidebar-reader.patch
 ---
 
 Copies bookmarks, browsing history and extensions from another browser on your Mac into your current Helm profile. Passwords and autofill data are never imported.
@@ -44,7 +45,7 @@ You can open the same dialog from the menu bar: **Helm** > **Import Bookmarks an
 ## Good to know
 
 - Only browsers installed on your Mac appear in **From:**, and only the items that browser has show as boxes.
-- Arc's sidebar (pinned tabs, folders and top apps) comes in as bookmarks.
+- Arc's sidebar (pinned tabs, folders and top apps) comes in as bookmarks here. Setup's **Bring your cargo** step can bring Arc's spaces as Helm spaces instead, and your sign-ins too. See [[setup]].
 - Imported extensions install again from the Chrome Web Store, so they need **Proxy extension downloads and updates** on in Helm services.
 - After a bookmark import, the dialog offers **Show bookmarks bar**.
 - To import a bookmarks file someone exported, see [[import-bookmarks-html]].
