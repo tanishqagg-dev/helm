@@ -189,6 +189,33 @@ switch, n = 8 for helm-ram): GPU process at 15 min with tabs on top 280 → 243 
 material 280 → 263 MB (−6%). Native frame materials off (280 MB) and Helm motion off with effects 0
 (283 MB) change nothing. None of the four moves total memory beyond ±1%.
 
+### Built: same-site sharing and the canvas glow (`helm-share`, campaign `ram-share`, 2026-12-02)
+
+out/Release with same-site-tabs-share.patch (5bdc417): `ProcessPerSiteForDSE` off, threshold 5,
+`MainFrameProcessReuseAllowDevToolsAttached` on, and the per-process check asks `IsAttached()` instead of
+whether an agent host exists. Also the canvas-drawn glow (9b406b0, bbab69c). Compared against helm-ram,
+the build before them:
+
+| | helm-ram | helm-share | |
+|---|---|---|---|
+| 12 same-site tabs (4 sites × 3), total at 5 min (n = 2) | 1,424 MB, 15 renderers | 1,116 MB, 7 renderers | **−21.6%** |
+| same, renderer memory at 5 min | 972 MB | 653 MB | −33% |
+| page load geomean, 10 sites (n = 4) | 315 ms | 318 ms | noise |
+| tab switch, 10 tabs (n = 3) | 57.3 ms | 55.6 ms | noise |
+| new tab first paint (n = 4) | 77.1 ms | 79.5 ms | noise |
+| CPU per new tab (n = 4) | 299 ms | 282 ms | −5.6%, real |
+| GPU 15 s after pointer moves on the new tab page (n = 4) | 282 MB (+68) | 203 MB (−12) | **−28%** |
+
+Glow off, reduced motion, Motion Subtle and Motion Off all land at 0 / −2 MB after pointer moves on
+helm-share, so the canvas glow now costs what no glow costs once it settles.
+
+Debugger behaviour on the build (`sharedebug`, 3 runs): tabs share before any DevTools use; with A's
+debugger on, B and C answer in about 1 ms; a 3 s pause in A stalls B and C for 3 s, then they recover
+at once; D, opened while A is attached, gets its own process; nothing reloads or loses form text.
+**After the detach, a new same-site tab joins A's own process** on helm-share. Release Helm with the
+same flags and no `IsAttached()` change never lets it join (`ram-share2`, D closed first, because
+Chromium prefers a foreground process and D's was visible).
+
 ### Headroom: no valid run yet
 
 `ram-headroom` used a compressible model (see the correction above). `ram-headroom2` (grow mode,
