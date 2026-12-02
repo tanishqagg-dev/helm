@@ -61,6 +61,8 @@ h1, h2, p { margin: 0; }
 /* Once the glow draws, its own faded edges would show the poster behind them. */
 .aurora canvas[data-gl="on"] { background-image: none !important; }
 body[data-bg="plain"] .aurora { opacity: 0; }
+/* Nothing fades in where the glow isn't shown. */
+:root body:is([data-bg="plain"], [data-bg="photo"]) .aurora { animation: none; }
 body[data-bg="paper"] .aurora { opacity: .5; mix-blend-mode: multiply; height: calc(30vh + 70px); }
 body:has(.box:focus-within) .aurora { height: calc(42vh + 70px); }
 /* The height only eases once the page has opened (newtab.js adds .primed):
@@ -98,10 +100,11 @@ body.dragging .aurora { height: calc(60vh + 70px); }
 .box:hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--ring) 45%, transparent), 0 1px 2px rgb(0 0 0 / .12); }
 .box:focus-within { box-shadow: 0 0 0 2px var(--ring), 0 12px 32px -14px var(--shadow); }
 @media (prefers-reduced-motion: no-preference) {
-  /* Not for the autofocus as the page opens: only once it has (.primed). */
-  body.primed .box:focus-within { animation: ring-settle 160ms ease-out; }
-  /* Its focus ring is simply there as the page opens, too. */
-  body:not(.primed) .box { transition: none; }
+  /* Only for focus you gave it (.interacted: a pointer or key in the page), not
+     the autofocus, which can land a few hundred ms in and kept the page
+     moving after everything else had stopped. Its ring is simply there too. */
+  body.interacted .box:focus-within { animation: ring-settle 160ms ease-out; }
+  body:not(.interacted) .box { transition: none; }
   @keyframes ring-settle {
     from { box-shadow: -1px 0 0 2px var(--ring), 1px 0 0 2px oklch(from var(--ring) l c calc(h + 29)), 0 12px 32px -14px var(--shadow); }
   }

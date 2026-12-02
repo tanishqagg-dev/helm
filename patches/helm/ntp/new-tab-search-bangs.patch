@@ -1,0 +1,43 @@
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
+@@ -40,6 +40,7 @@
+ #include "components/history/core/browser/top_sites.h"
+ #include "components/keyed_service/core/service_access_type.h"
+ #include "components/prefs/pref_service.h"
++#include "components/omnibox/browser/autocomplete_input.h"
+ #include "components/search_engines/template_url.h"
+ #include "components/search_engines/template_url_starter_pack_data.h"
+ #include "components/search_engines/util.h"
+@@ -302,6 +303,32 @@
+           ? template_url_service_->GetTemplateURLForKeyword(
+                 base::UTF8ToUTF16(args[1].GetString()))
+           : nullptr;
++  // Helium's bangs, as the address bar reads them: "!yt cats" or "cats !yt"
++  // searches YouTube, and "!yt" alone opens it.
++  if (!site) {
++    std::u16string rest;
++    const std::u16string token = base::ToLowerASCII(
++        AutocompleteInput::SplitKeywordFromInput(text, true, &rest));
++    if (token.size() > 1 && token[0] == u'!') {
++      if (const TemplateURL* bang =
++              template_url_service_->GetTemplateURLForKeyword(token);
++          bang && bang->bang_id()) {
++        site = bang;
++        text = rest;
++        if (text.empty()) {
++          const GURL home(bang->url_ref().ReplaceSearchTerms(
++              TemplateURLRef::SearchTermsArgs(std::u16string()),
++              template_url_service_->search_terms_data()));
++          if (home.is_valid()) {
++            web_ui()->GetWebContents()->GetController().LoadURL(
++                home.GetWithEmptyPath(), content::Referrer(),
++                ui::PAGE_TRANSITION_GENERATED, std::string());
++          }
++          return;
++        }
++      }
++    }
++  }
+   if (site && site->url_ref().SupportsReplacement(
+                   template_url_service_->search_terms_data())) {
+     url = GURL(site->url_ref().ReplaceSearchTerms(

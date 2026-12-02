@@ -860,7 +860,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // the down arrow opens it.
   const openedAt = performance.now();
   let userInput = false;
-  for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { userInput = true; }, { capture: true, passive: true });
+  for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { userInput = true; document.body.classList.add('interacted'); }, { capture: true, passive: true });
   input.addEventListener('focus', () => { if (userInput || performance.now() - openedAt > 1000) buildSuggest(); });
   input.addEventListener('pointerdown', () => { if (suggest.hidden) setTimeout(buildSuggest, 0); });
   input.addEventListener('blur', () => setTimeout(() => { if (!box.contains(document.activeElement)) closeSuggest(); }, 0));
