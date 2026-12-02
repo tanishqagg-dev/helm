@@ -245,6 +245,12 @@ after the first frame and `body:has(.box:focus-within)` makes the glow taller. 5
 ease only after `body.primed`, 400 ms after load. The slate pre-paint flash that 01cc46e fixes happens
 before the renderer paints, so these numbers can't see it.
 
+471d6eb (pre-paint colour matches the look, boot.js in `<head>`), interleaved with 537e036 after 14:26,
+n = 4 each: settle 384 vs 392 ms on the default look, 394 vs 397 ms on Plain; load event 42.5 vs
+42.2 ms; first paint 82.4 vs 74.7 ms (noise, p = 0.35); CPU per new tab 191 vs 191 ms. Nothing new
+moves, and Plain settles like the default look. Load-event times run higher in this session than in
+the 13:51 one (about 42 vs 39 ms for the same 537e036 build), so compare within a session.
+
 ### Headroom: no valid run yet
 
 `ram-headroom` used a compressible model (see the correction above). `ram-headroom2` (grow mode,
