@@ -1,0 +1,1036 @@
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1370,6 +1370,8 @@
+       "helm/helm_ai_mode.h",
+       "helm/helm_appearance_presets.cc",
+       "helm/helm_appearance_presets.h",
++      "helm/helm_arc_import.cc",
++      "helm/helm_arc_import.h",
+       "helm/helm_profile_routes_throttle.cc",
+       "helm/helm_profile_routes_throttle.h",
+       "helm/helm_spaces.cc",
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_arc_import.h
+@@ -0,0 +1,47 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_ARC_IMPORT_H_
++#define CHROME_BROWSER_UI_HELM_HELM_ARC_IMPORT_H_
++
++#include "base/values.h"
++
++class BrowserWindowInterface;
++
++namespace content {
++class WebContents;
++}  // namespace content
++
++namespace helm {
++
++struct ArcSidebar;
++
++// Arc rescue (UI council track 9, O5): Arc for Mac stops working on
++// 22 December 2026, so setup brings its spaces, pinned tabs, folders and
++// favourites into Helm.
++
++// Setup's preview of what an import would bring, in Arc's order (the shape
++// is `ArcPreview` in components/helium_onboarding/CONTRACT.md).
++base::DictValue ArcPreviewOf(const ArcSidebar& sidebar);
++
++// Brings `sidebar` into `browser`:
++//  - Arc's favourites, from every Arc profile, become pinned tabs (Helm's
++//    favourites), skipping pages already pinned there.
++//  - Each space becomes a Helm space: a tab group named and coloured like the
++//    space, whose pinned pages (helium.helm.spaces.pins) are the space's
++//    pinned tabs in Arc's order, folders flattened in place. The group holds
++//    one tab, the first pin; Spaces brings the rest back when the space is
++//    shown.
++// Every tab it adds stays unloaded until it's opened. `setup` (the setup
++// page's tab) joins the first space, so the new tab it becomes after Cast off
++// isn't left on its own in a space of its own. Doesn't turn Spaces on: the
++// Arc preset does, and Spaces works only with the sidebar. Returns
++// `{spaces, pins, folders, favourites}`.
++base::DictValue ImportArcSidebar(BrowserWindowInterface* browser,
++                                 content::WebContents* setup,
++                                 const ArcSidebar& sidebar);
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_ARC_IMPORT_H_
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_arc_import.cc
+@@ -0,0 +1,253 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/helm/helm_arc_import.h"
++
++#include <optional>
++#include <set>
++#include <string>
++#include <vector>
++
++#include "base/strings/stringprintf.h"
++#include "base/strings/utf_string_conversions.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_tabrestore.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/common/importer/helm_arc_sidebar.h"
++#include "chrome/common/webui_url_constants.h"
++#include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
++#include "components/tab_groups/tab_group_color.h"
++#include "components/tab_groups/tab_group_id.h"
++#include "components/tab_groups/tab_group_visual_data.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_entry.h"
++#include "content/public/browser/web_contents.h"
++#include "third_party/skia/include/core/SkColor.h"
++#include "url/gurl.h"
++
++namespace helm {
++
++namespace {
++
++constexpr char kPinsPref[] = "helium.helm.spaces.pins";
++constexpr size_t kFirstPins = 4;
++
++// A pinned page, with the folder it sat in.
++struct Pin {
++  GURL url;
++  std::u16string title;
++  std::u16string folder;
++};
++
++std::u16string TitleOf(const ArcNode& node) {
++  if (!node.title.empty() || !node.url.is_valid()) {
++    return node.title;
++  }
++  return base::UTF8ToUTF16(node.url.host());
++}
++
++// Pinned pages in Arc's order, each folder's pages where the folder was.
++// Counts the folders on the way.
++void Flatten(const std::vector<ArcNode>& nodes,
++             const std::u16string& folder,
++             std::vector<Pin>& pins,
++             int& folders) {
++  for (const ArcNode& node : nodes) {
++    if (node.url.is_valid()) {
++      pins.push_back({node.url, TitleOf(node), folder});
++    } else {
++      ++folders;
++      Flatten(node.children, node.title, pins, folders);
++    }
++  }
++}
++
++// Arc's favourites from every Arc profile, the default profile first, each
++// page once.
++std::vector<Pin> Favourites(const ArcSidebar& sidebar) {
++  std::vector<Pin> pins;
++  int folders = 0;
++  for (const auto& [profile, nodes] : sidebar.favourites) {
++    Flatten(nodes, std::u16string(), pins, folders);
++  }
++  std::set<GURL> seen;
++  std::erase_if(pins, [&seen](const Pin& pin) {
++    return !seen.insert(pin.url).second;
++  });
++  return pins;
++}
++
++std::string CssOf(SkColor color) {
++  return base::StringPrintf("#%02x%02x%02x", SkColorGetR(color),
++                            SkColorGetG(color), SkColorGetB(color));
++}
++
++// The tab group colour nearest Arc's space colour, by hue.
++tab_groups::TabGroupColorId GroupColorOf(std::optional<SkColor> color) {
++  using Id = tab_groups::TabGroupColorId;
++  if (!color) {
++    return Id::kGrey;
++  }
++  SkScalar hsv[3];
++  SkColorToHSV(*color, hsv);
++  if (hsv[1] < 0.15f || hsv[2] < 0.2f) {
++    return Id::kGrey;
++  }
++  const float hue = hsv[0];
++  if (hue < 15 || hue >= 345) {
++    return Id::kRed;
++  }
++  if (hue < 45) {
++    return Id::kOrange;
++  }
++  if (hue < 70) {
++    return Id::kYellow;
++  }
++  if (hue < 165) {
++    return Id::kGreen;
++  }
++  if (hue < 200) {
++    return Id::kCyan;
++  }
++  if (hue < 255) {
++    return Id::kBlue;
++  }
++  if (hue < 290) {
++    return Id::kPurple;
++  }
++  return Id::kPink;
++}
++
++GURL PageOf(content::WebContents* contents) {
++  if (contents->GetLastCommittedURL().is_valid()) {
++    return contents->GetLastCommittedURL();
++  }
++  content::NavigationEntry* entry =
++      contents->GetController().GetVisibleEntry();
++  return entry ? entry->GetURL() : GURL();
++}
++
++}  // namespace
++
++base::DictValue ArcPreviewOf(const ArcSidebar& sidebar) {
++  base::ListValue spaces;
++  int total_pins = 0;
++  int total_folders = 0;
++  for (const ArcSpace& space : sidebar.spaces) {
++    std::vector<Pin> pins;
++    int folders = 0;
++    Flatten(space.pinned, std::u16string(), pins, folders);
++    base::ListValue first;
++    for (const ArcNode& node : space.pinned) {
++      if (first.size() == kFirstPins) {
++        break;
++      }
++      first.Append(TitleOf(node));
++    }
++    total_pins += pins.size();
++    total_folders += folders;
++    spaces.Append(base::DictValue()
++                      .Set("id", space.id)
++                      .Set("title", space.title)
++                      .Set("icon", space.icon)
++                      .Set("color", space.color ? CssOf(*space.color) : "")
++                      .Set("pins", static_cast<int>(pins.size()))
++                      .Set("folders", folders)
++                      .Set("firstPins", std::move(first)));
++  }
++  const int space_count = static_cast<int>(spaces.size());
++  return base::DictValue()
++      .Set("spaces", std::move(spaces))
++      .Set("favourites", static_cast<int>(Favourites(sidebar).size()))
++      .Set("totals", base::DictValue()
++                         .Set("spaces", space_count)
++                         .Set("pins", total_pins)
++                         .Set("folders", total_folders))
++      .Set("stopsOn", "2026-12-22");
++}
++
++base::DictValue ImportArcSidebar(BrowserWindowInterface* browser,
++                                 content::WebContents* setup,
++                                 const ArcSidebar& sidebar) {
++  TabStripModel* model = browser->GetTabStripModel();
++  PrefService* prefs = browser->GetProfile()->GetPrefs();
++
++  // Favourites: pinned tabs, after the ones already there.
++  std::set<GURL> pinned;
++  for (int i = 0; i < model->IndexOfFirstNonPinnedTab(); ++i) {
++    pinned.insert(PageOf(model->GetWebContentsAt(i)));
++  }
++  int favourites = 0;
++  for (const Pin& pin : Favourites(sidebar)) {
++    if (pinned.insert(pin.url).second) {
++      chrome::AddDeferredTab(browser, pin.url, pin.title,
++                             model->IndexOfFirstNonPinnedTab(), /*pin=*/true);
++      ++favourites;
++    }
++  }
++
++  int spaces = 0;
++  int total_pins = 0;
++  int total_folders = 0;
++  std::optional<tab_groups::TabGroupId> first_space;
++  if (model->SupportsTabGroups()) {
++    ScopedDictPrefUpdate pins_update(prefs, kPinsPref);
++    for (const ArcSpace& space : sidebar.spaces) {
++      std::vector<Pin> pins;
++      int folders = 0;
++      Flatten(space.pinned, std::u16string(), pins, folders);
++      // A group needs a tab: the first pin, or a new tab page for a space
++      // with none. Unloaded until the space is shown.
++      content::WebContents* contents = chrome::AddDeferredTab(
++          browser,
++          pins.empty() ? GURL(chrome::kChromeUINewTabURL) : pins[0].url,
++          pins.empty() ? std::u16string() : pins[0].title, model->count(),
++          /*pin=*/false);
++      const int index = contents ? model->GetIndexOfWebContents(contents)
++                                 : TabStripModel::kNoTab;
++      if (index == TabStripModel::kNoTab) {
++        continue;
++      }
++      const tab_groups::TabGroupId group = model->AddToNewGroup({index});
++      model->ChangeTabGroupVisuals(
++          group, tab_groups::TabGroupVisualData(space.title,
++                                                GroupColorOf(space.color)));
++      base::ListValue list;
++      for (const Pin& pin : pins) {
++        base::DictValue entry;
++        entry.Set("url", pin.url.spec());
++        entry.Set("title", pin.title);
++        if (!pin.folder.empty()) {
++          entry.Set("folder", pin.folder);
++        }
++        list.Append(std::move(entry));
++      }
++      pins_update->Set(group.token().ToString(), std::move(list));
++      if (!first_space) {
++        first_space = group;
++      }
++      ++spaces;
++      total_pins += pins.size();
++      total_folders += folders;
++    }
++  }
++
++  if (first_space && setup) {
++    const int index = model->GetIndexOfWebContents(setup);
++    if (index != TabStripModel::kNoTab && !model->IsTabPinned(index) &&
++        !model->GetTabGroupForTab(index).has_value()) {
++      model->AddToExistingGroup({index}, *first_space, /*add_to_end=*/true);
++    }
++  }
++
++  return base::DictValue()
++      .Set("spaces", spaces)
++      .Set("pins", total_pins)
++      .Set("folders", total_folders)
++      .Set("favourites", favourites);
++}
++
++}  // namespace helm
+--- a/chrome/browser/ui/webui/BUILD.gn
++++ b/chrome/browser/ui/webui/BUILD.gn
+@@ -791,10 +791,12 @@
+ 
+ source_set("onboarding") {
+   sources = [
++    "onboarding/helm_setup_handler.cc",
+     "onboarding/onboarding_handler.cc",
+     "onboarding/onboarding_page_ui.cc",
+   ]
+   public = [
++    "onboarding/helm_setup_handler.h",
+     "onboarding/onboarding_handler.h",
+     "onboarding/onboarding_page_ui.h",
+   ]
+@@ -816,9 +818,12 @@
+     "//components/helium_onboarding:generated_resources",
+     "//components/helium_onboarding:localized_strings",
+     "//components/helium_services",
++    "//components/omnibox/browser",
+     "//components/push_messaging",
++    "//components/search_engines",
+     "//extensions/common",
+     "//ui/webui",
++    "//url",
+   ]
+ }
+ 
+--- /dev/null
++++ b/chrome/browser/ui/webui/onboarding/helm_setup_handler.h
+@@ -0,0 +1,91 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_WEBUI_ONBOARDING_HELM_SETUP_HANDLER_H_
++#define CHROME_BROWSER_UI_WEBUI_ONBOARDING_HELM_SETUP_HANDLER_H_
++
++#include <map>
++#include <optional>
++#include <string>
++#include <vector>
++
++#include "base/files/file_path.h"
++#include "base/functional/callback.h"
++#include "base/memory/raw_ptr.h"
++#include "base/memory/weak_ptr.h"
++#include "base/values.h"
++#include "content/public/browser/web_ui_message_handler.h"
++
++class Profile;
++
++namespace helm {
++struct ArcSidebar;
++}  // namespace helm
++
++// Helm's messages for setup (UI council track 9), next to Helium's
++// OnboardingMessageHandler: the Arc preview and import, sign-in import, the
++// "Work like…" presets, Your AI and the bangs demo. Every message is in
++// components/helium_onboarding/CONTRACT.md ("Track 9"), and the page sends
++// them only when load-time `helmSetupApi` says they're here. Nothing reads
++// another app's data until the page asks, which it does only after the user
++// tapped "Find my browsers" (or opened Your AI, for the AI status).
++class HelmSetupHandler : public content::WebUIMessageHandler {
++ public:
++  // Load-time `helmSetupApi`: bump it when the contract changes.
++  static constexpr int kApiVersion = 1;
++
++  explicit HelmSetupHandler(Profile* profile);
++  HelmSetupHandler(const HelmSetupHandler&) = delete;
++  HelmSetupHandler& operator=(const HelmSetupHandler&) = delete;
++  ~HelmSetupHandler() override;
++
++  // content::WebUIMessageHandler:
++  void RegisterMessages() override;
++
++  // Another browser's profile whose cookies setup can bring.
++  struct SignInSource {
++    SignInSource();
++    SignInSource(const SignInSource&);
++    SignInSource& operator=(const SignInSource&);
++    ~SignInSource();
++
++    std::string id;       // "chrome:Default"
++    std::string browser;  // "Chrome"
++    std::string profile;  // Its display name.
++    base::FilePath dir;   // The profile folder.
++    bool firefox = false;
++    // Where a Chromium-family browser keeps its cookie key.
++    std::string keychain_service;
++    std::string keychain_account;
++  };
++
++ private:
++  void HandleGetArcPreview(const base::ListValue& args);
++  void HandleImportArc(const base::ListValue& args);
++  void HandleGetSignInSources(const base::ListValue& args);
++  void HandleImportSignIns(const base::ListValue& args);
++  void HandleApplyPreset(const base::ListValue& args);
++  void HandleGetAIStatus(const base::ListValue& args);
++  void HandleConnectAI(const base::ListValue& args);
++  void HandleDisconnectAI(const base::ListValue& args);
++  void HandleResolveBang(const base::ListValue& args);
++
++  void OnArcRead(std::string callback_id,
++                 bool import,
++                 std::optional<helm::ArcSidebar> sidebar);
++  void OnSignInSources(std::string callback_id,
++                       std::vector<SignInSource> sources);
++  void Resolve(const std::string& callback_id, base::Value result);
++  base::OnceCallback<void(base::DictValue)> ResolveDict(
++      const std::string& callback_id);
++
++  raw_ptr<Profile> profile_;
++  // From the last helmGetSignInSources, by id.
++  std::map<std::string, SignInSource> sign_in_sources_;
++  bool arc_imported_ = false;
++
++  base::WeakPtrFactory<HelmSetupHandler> weak_factory_{this};
++};
++
++#endif  // CHROME_BROWSER_UI_WEBUI_ONBOARDING_HELM_SETUP_HANDLER_H_
+--- /dev/null
++++ b/chrome/browser/ui/webui/onboarding/helm_setup_handler.cc
+@@ -0,0 +1,542 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/webui/onboarding/helm_setup_handler.h"
++
++#include <utility>
++
++#include "base/command_line.h"
++#include "base/files/file_util.h"
++#include "base/functional/bind.h"
++#include "base/json/json_reader.h"
++#include "base/strings/string_split.h"
++#include "base/strings/string_util.h"
++#include "base/strings/strcat.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/thread_pool.h"
++#include "build/build_config.h"
++#include "chrome/browser/browser_process.h"
++#include "chrome/browser/extensions/api/settings_private/prefs_util.h"
++#include "chrome/browser/extensions/api/settings_private/prefs_util_enums.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/search_engines/template_url_service_factory.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/helm/helm_arc_import.h"  // nogncheck
++#include "chrome/common/importer/helm_arc_sidebar.h"
++#include "components/omnibox/browser/autocomplete_input.h"
++#include "components/search_engines/template_url.h"
++#include "components/search_engines/template_url_service.h"
++#include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_ui.h"
++#include "url/gurl.h"
++
++#if BUILDFLAG(IS_MAC)
++#include "chrome/browser/importer/helm_cookie_import.h"  // nogncheck
++#endif
++
++// TODO(helm): drop this switch once helm_ai_connect lands (setup track 9).
++#define HELM_AI_CONNECT 0
++#if HELM_AI_CONNECT
++#include "chrome/browser/ui/helm/helm_ai_connect.h"  // nogncheck
++#endif
++
++namespace {
++
++// Development only: look for Arc and other browsers under this folder
++// instead of the home folder, so tests use fixtures and never the user's own
++// browsers. A Chromium-family fixture's Keychain password is read from
++// <folder>/keychain/<service>.txt instead of the Keychain.
++constexpr char kTestHomeSwitch[] = "helm-setup-home";
++
++std::optional<base::FilePath> TestHome() {
++#if !defined(OFFICIAL_BUILD)
++  const base::CommandLine& command_line =
++      *base::CommandLine::ForCurrentProcess();
++  if (command_line.HasSwitch(kTestHomeSwitch)) {
++    return command_line.GetSwitchValuePath(kTestHomeSwitch);
++  }
++#endif
++  return std::nullopt;
++}
++
++base::FilePath AppSupport() {
++  return TestHome()
++      .value_or(base::GetHomeDir())
++      .Append("Library")
++      .Append("Application Support");
++}
++
++base::FilePath ArcSidebarPath() {
++  return AppSupport().Append("Arc").Append("StorableSidebar.json");
++}
++
++// Chromium-family browsers whose cookies setup can bring: where each keeps
++// its profiles, and the login Keychain item holding its cookie key.
++struct ChromiumBrowser {
++  const char* key;
++  const char* name;
++  const char* data_dir;  // Under ~/Library/Application Support.
++  const char* keychain_service;
++  const char* keychain_account;
++};
++constexpr ChromiumBrowser kChromiumBrowsers[] = {
++    {"chrome", "Chrome", "Google/Chrome", "Chrome Safe Storage", "Chrome"},
++    {"arc", "Arc", "Arc/User Data", "Arc Safe Storage", "Arc"},
++    {"brave", "Brave", "BraveSoftware/Brave-Browser", "Brave Safe Storage",
++     "Brave"},
++    {"edge", "Edge", "Microsoft Edge", "Microsoft Edge Safe Storage",
++     "Microsoft Edge"},
++    {"vivaldi", "Vivaldi", "Vivaldi", "Vivaldi Safe Storage", "Vivaldi"},
++    {"opera", "Opera", "com.operasoftware.Opera", "Opera Safe Storage",
++     "Opera"},
++    {"dia", "Dia", "Dia/User Data", "Dia Safe Storage", "Dia"},
++    {"helium", "Helium", "net.imput.helium", "Helium Storage Key", "Helium"},
++    {"chromium", "Chromium", "Chromium", "Chromium Safe Storage", "Chromium"},
++};
++
++// Firefox-family browsers: where each keeps profiles.ini.
++struct FirefoxBrowser {
++  const char* key;
++  const char* name;
++  const char* data_dir;
++};
++constexpr FirefoxBrowser kFirefoxBrowsers[] = {
++    {"firefox", "Firefox", "Firefox"},
++    {"zen", "Zen", "zen"},
++};
++
++bool HasCookies(const base::FilePath& profile) {
++  return base::PathExists(profile.Append("Cookies")) ||
++         base::PathExists(profile.Append("Network").Append("Cookies"));
++}
++
++void AddChromiumSources(
++    const ChromiumBrowser& browser,
++    std::vector<HelmSetupHandler::SignInSource>& sources) {
++  const base::FilePath data =
++      AppSupport().AppendASCII(browser.data_dir);
++  // Profile folders and their names, from the browser's Local State.
++  std::vector<std::pair<std::string, std::string>> profiles;
++  std::string local_state;
++  if (base::ReadFileToStringWithMaxSize(data.Append("Local State"),
++                                        &local_state, 16 << 20)) {
++    if (std::optional<base::DictValue> root =
++            base::JSONReader::ReadDict(local_state, base::JSON_PARSE_RFC)) {
++      if (const base::DictValue* cache =
++              root->FindDictByDottedPath("profile.info_cache")) {
++        for (const auto [dir, info] : *cache) {
++          const std::string* name =
++              info.is_dict() ? info.GetDict().FindString("name") : nullptr;
++          profiles.emplace_back(dir, name ? *name : dir);
++        }
++      }
++    }
++  }
++  if (profiles.empty()) {
++    profiles.emplace_back("Default", "Default");
++  }
++  for (const auto& [dir, name] : profiles) {
++    const base::FilePath folder = data.AppendASCII(dir);
++    if (!HasCookies(folder)) {
++      continue;
++    }
++    HelmSetupHandler::SignInSource source;
++    source.id = base::StrCat({browser.key, ":", dir});
++    source.browser = browser.name;
++    source.profile = name;
++    source.dir = folder;
++    source.keychain_service = browser.keychain_service;
++    source.keychain_account = browser.keychain_account;
++    sources.push_back(std::move(source));
++  }
++}
++
++// profiles.ini: [ProfileN] sections with Name=, Path= and IsRelative=.
++void AddFirefoxSources(
++    const FirefoxBrowser& browser,
++    std::vector<HelmSetupHandler::SignInSource>& sources) {
++  const base::FilePath data = AppSupport().AppendASCII(browser.data_dir);
++  std::string ini;
++  if (!base::ReadFileToStringWithMaxSize(data.Append("profiles.ini"), &ini,
++                                         1 << 20)) {
++    return;
++  }
++  struct Section {
++    bool is_profile = false;
++    std::string name, path;
++    bool relative = true;
++  };
++  std::vector<Section> sections;
++  for (std::string_view line : base::SplitStringPiece(
++           ini, "\r\n", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
++    if (line.front() == '[') {
++      sections.emplace_back();
++      sections.back().is_profile = line.starts_with("[Profile");
++      continue;
++    }
++    const size_t eq = line.find('=');
++    if (sections.empty() || !sections.back().is_profile ||
++        eq == std::string_view::npos) {
++      continue;
++    }
++    const std::string_view key = line.substr(0, eq);
++    const std::string_view value = line.substr(eq + 1);
++    if (key == "Name") {
++      sections.back().name = std::string(value);
++    } else if (key == "Path") {
++      sections.back().path = std::string(value);
++    } else if (key == "IsRelative") {
++      sections.back().relative = value != "0";
++    }
++  }
++  for (const Section& section : sections) {
++    if (!section.is_profile || section.path.empty()) {
++      continue;
++    }
++    const base::FilePath folder = section.relative
++                                      ? data.Append(section.path)
++                                      : base::FilePath(section.path);
++    if (!base::PathExists(folder.Append("cookies.sqlite"))) {
++      continue;
++    }
++    HelmSetupHandler::SignInSource source;
++    source.id = base::StrCat({browser.key, ":", section.path});
++    source.browser = browser.name;
++    source.profile = section.name.empty() ? section.path : section.name;
++    source.dir = folder;
++    source.firefox = true;
++    sources.push_back(std::move(source));
++  }
++}
++
++std::vector<HelmSetupHandler::SignInSource> FindSignInSources() {
++  std::vector<HelmSetupHandler::SignInSource> sources;
++#if BUILDFLAG(IS_MAC)
++  for (const ChromiumBrowser& browser : kChromiumBrowsers) {
++    AddChromiumSources(browser, sources);
++  }
++  for (const FirefoxBrowser& browser : kFirefoxBrowsers) {
++    AddFirefoxSources(browser, sources);
++  }
++#endif
++  return sources;
++}
++
++#if BUILDFLAG(IS_MAC)
++// "denied", "unreadable" or "unsupported" for the page.
++base::Value SignInResultOf(const helm::CookieImportResult& result) {
++  const std::string& error = result.error;
++  if (error.empty() || (error == "read_failed" && result.imported > 0)) {
++    return base::Value(
++        base::DictValue()
++            .Set("imported", static_cast<int>(result.imported))
++            .Set("skipped", static_cast<int>(result.skipped)));
++  }
++  std::string reason = "unreadable";
++  // errSecUserCanceled and errSecAuthFailed: Deny on macOS's prompt.
++  if (error == "keychain:-128" || error == "keychain:-25293") {
++    reason = "denied";
++  } else if (error.starts_with("unsupported")) {
++    reason = "unsupported";
++  }
++  return base::Value(base::DictValue().Set("error", reason));
++}
++#endif
++
++std::vector<std::string> IdsOf(const base::ListValue& args) {
++  std::vector<std::string> ids;
++  if (args.size() > 1 && args[1].is_list()) {
++    for (const base::Value& id : args[1].GetList()) {
++      if (id.is_string()) {
++        ids.push_back(id.GetString());
++      }
++    }
++  }
++  return ids;
++}
++
++}  // namespace
++
++HelmSetupHandler::SignInSource::SignInSource() = default;
++HelmSetupHandler::SignInSource::SignInSource(const SignInSource&) = default;
++HelmSetupHandler::SignInSource& HelmSetupHandler::SignInSource::operator=(
++    const SignInSource&) = default;
++HelmSetupHandler::SignInSource::~SignInSource() = default;
++
++HelmSetupHandler::HelmSetupHandler(Profile* profile) : profile_(profile) {}
++
++HelmSetupHandler::~HelmSetupHandler() = default;
++
++void HelmSetupHandler::RegisterMessages() {
++  const auto add = [this](const char* name,
++                          void (HelmSetupHandler::*handler)(
++                              const base::ListValue&)) {
++    web_ui()->RegisterMessageCallback(
++        name, base::BindRepeating(handler, base::Unretained(this)));
++  };
++  add("helmGetArcPreview", &HelmSetupHandler::HandleGetArcPreview);
++  add("helmImportArc", &HelmSetupHandler::HandleImportArc);
++  add("helmGetSignInSources", &HelmSetupHandler::HandleGetSignInSources);
++  add("helmImportSignIns", &HelmSetupHandler::HandleImportSignIns);
++  add("helmApplyPreset", &HelmSetupHandler::HandleApplyPreset);
++  add("helmGetAIStatus", &HelmSetupHandler::HandleGetAIStatus);
++  add("helmConnectAI", &HelmSetupHandler::HandleConnectAI);
++  add("helmDisconnectAI", &HelmSetupHandler::HandleDisconnectAI);
++  add("helmResolveBang", &HelmSetupHandler::HandleResolveBang);
++}
++
++void HelmSetupHandler::Resolve(const std::string& callback_id,
++                               base::Value result) {
++  AllowJavascript();
++  ResolveJavascriptCallback(base::Value(callback_id), result);
++}
++
++// Arc rescue -----------------------------------------------------------------
++
++void HelmSetupHandler::HandleGetArcPreview(const base::ListValue& args) {
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
++      base::BindOnce(&helm::ReadArcSidebar, ArcSidebarPath()),
++      base::BindOnce(&HelmSetupHandler::OnArcRead, weak_factory_.GetWeakPtr(),
++                     args[0].GetString(), /*import=*/false));
++}
++
++void HelmSetupHandler::HandleImportArc(const base::ListValue& args) {
++  if (arc_imported_) {
++    Resolve(args[0].GetString(),
++            base::Value(base::DictValue().Set("error", "already-imported")));
++    return;
++  }
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_BLOCKING},
++      base::BindOnce(&helm::ReadArcSidebar, ArcSidebarPath()),
++      base::BindOnce(&HelmSetupHandler::OnArcRead, weak_factory_.GetWeakPtr(),
++                     args[0].GetString(), /*import=*/true));
++}
++
++void HelmSetupHandler::OnArcRead(std::string callback_id,
++                                 bool import,
++                                 std::optional<helm::ArcSidebar> sidebar) {
++  if (!import) {
++    Resolve(callback_id, sidebar && !sidebar->spaces.empty()
++                             ? base::Value(helm::ArcPreviewOf(*sidebar))
++                             : base::Value());
++    return;
++  }
++  content::WebContents* contents = web_ui()->GetWebContents();
++  tabs::TabInterface* tab = tabs::TabInterface::MaybeGetFromContents(contents);
++  BrowserWindowInterface* browser =
++      tab ? tab->GetBrowserWindowInterface() : nullptr;
++  if (!sidebar || !browser) {
++    Resolve(callback_id, base::Value(base::DictValue().Set(
++                             "error", sidebar ? "no-window" : "unreadable")));
++    return;
++  }
++  arc_imported_ = true;
++  Resolve(callback_id,
++          base::Value(helm::ImportArcSidebar(browser, contents, *sidebar)));
++}
++
++// Sign-ins -------------------------------------------------------------------
++
++void HelmSetupHandler::HandleGetSignInSources(const base::ListValue& args) {
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
++      base::BindOnce(&FindSignInSources),
++      base::BindOnce(&HelmSetupHandler::OnSignInSources,
++                     weak_factory_.GetWeakPtr(), args[0].GetString()));
++}
++
++void HelmSetupHandler::OnSignInSources(std::string callback_id,
++                                       std::vector<SignInSource> sources) {
++  sign_in_sources_.clear();
++  base::ListValue list;
++  for (SignInSource& source : sources) {
++    list.Append(base::DictValue()
++                    .Set("id", source.id)
++                    .Set("browser", source.browser)
++                    .Set("profile", source.profile)
++                    .Set("asksPassword", !source.firefox && !TestHome()));
++    std::string id = source.id;
++    sign_in_sources_.emplace(std::move(id), std::move(source));
++  }
++  Resolve(callback_id, base::Value(std::move(list)));
++}
++
++void HelmSetupHandler::HandleImportSignIns(const base::ListValue& args) {
++  const std::string callback_id = args[0].GetString();
++  const auto it = args.size() > 1 && args[1].is_string()
++                      ? sign_in_sources_.find(args[1].GetString())
++                      : sign_in_sources_.end();
++#if BUILDFLAG(IS_MAC)
++  if (it != sign_in_sources_.end()) {
++    const SignInSource& source = it->second;
++    auto done = base::BindOnce(
++        [](base::WeakPtr<HelmSetupHandler> handler, std::string callback_id,
++           helm::CookieImportResult result) {
++          if (handler) {
++            handler->Resolve(callback_id, SignInResultOf(result));
++          }
++        },
++        weak_factory_.GetWeakPtr(), callback_id);
++    if (source.firefox) {
++      helm::ImportFirefoxCookies(profile_, source.dir, std::move(done));
++      return;
++    }
++    if (const std::optional<base::FilePath> home = TestHome()) {
++      base::ThreadPool::PostTaskAndReplyWithResult(
++          FROM_HERE, {base::MayBlock()},
++          base::BindOnce(
++              [](base::FilePath path) {
++                std::string password;
++                base::ReadFileToString(path, &password);
++                return std::string(
++                    base::TrimWhitespaceASCII(password, base::TRIM_ALL));
++              },
++              home->Append("keychain").AppendASCII(source.keychain_service +
++                                                   ".txt")),
++          base::BindOnce(
++              [](base::WeakPtr<HelmSetupHandler> handler, base::FilePath dir,
++                 helm::CookieImportCallback done, std::string password) {
++                if (handler) {
++                  helm::ImportChromiumCookiesWithPassword(
++                      handler->profile_, dir, std::move(password),
++                      std::move(done));
++                }
++              },
++              weak_factory_.GetWeakPtr(), source.dir, std::move(done)));
++      return;
++    }
++    helm::ImportChromiumCookies(profile_, source.dir, source.keychain_service,
++                                source.keychain_account, std::move(done));
++    return;
++  }
++#endif
++  Resolve(callback_id, base::Value(base::DictValue().Set(
++                           "error", it == sign_in_sources_.end()
++                                        ? "unreadable"
++                                        : "unsupported")));
++}
++
++// Pick your look -------------------------------------------------------------
++
++void HelmSetupHandler::HandleApplyPreset(const base::ListValue& args) {
++  int applied = 0;
++  base::ListValue rejected;
++  if (args.size() > 1 && args[1].is_dict()) {
++    // Settings' own allowlist and type checks: setup can't write anything
++    // Settings couldn't.
++    extensions::PrefsUtil prefs_util(profile_);
++    for (const auto [name, value] : args[1].GetDict()) {
++      if (prefs_util.SetPref(name, &value) ==
++          extensions::settings_private::SetPrefResult::SUCCESS) {
++        ++applied;
++      } else {
++        rejected.Append(name);
++      }
++    }
++  }
++  Resolve(args[0].GetString(),
++          base::Value(base::DictValue()
++                          .Set("applied", applied)
++                          .Set("rejected", std::move(rejected))));
++}
++
++// Your AI --------------------------------------------------------------------
++
++base::OnceCallback<void(base::DictValue)> HelmSetupHandler::ResolveDict(
++    const std::string& callback_id) {
++  return base::BindOnce(
++      [](base::WeakPtr<HelmSetupHandler> handler, std::string callback_id,
++         base::DictValue result) {
++        if (handler) {
++          handler->Resolve(callback_id, base::Value(std::move(result)));
++        }
++      },
++      weak_factory_.GetWeakPtr(), callback_id);
++}
++
++#if HELM_AI_CONNECT
++void HelmSetupHandler::HandleGetAIStatus(const base::ListValue& args) {
++  helm::GetAIStatus(g_browser_process->local_state(),
++                    ResolveDict(args[0].GetString()));
++}
++
++void HelmSetupHandler::HandleConnectAI(const base::ListValue& args) {
++  helm::ConnectAI(g_browser_process->local_state(), IdsOf(args),
++                  ResolveDict(args[0].GetString()));
++}
++
++void HelmSetupHandler::HandleDisconnectAI(const base::ListValue& args) {
++  helm::DisconnectAI(g_browser_process->local_state(), IdsOf(args),
++                     ResolveDict(args[0].GetString()));
++}
++#else
++void HelmSetupHandler::HandleGetAIStatus(const base::ListValue& args) {
++  Resolve(args[0].GetString(),
++          base::Value(base::DictValue()
++                          .Set("hitch", base::DictValue()
++                                            .Set("installed", false)
++                                            .Set("running", false))
++                          .Set("mcp", base::DictValue()
++                                          .Set("available", false)
++                                          .Set("reason", "no-server"))
++                          .Set("apps", base::ListValue())));
++}
++
++void HelmSetupHandler::HandleConnectAI(const base::ListValue& args) {
++  base::ListValue failed;
++  for (const std::string& id : IdsOf(args)) {
++    failed.Append(base::DictValue().Set("id", id).Set("error", "no-server"));
++  }
++  Resolve(args[0].GetString(),
++          base::Value(base::DictValue()
++                          .Set("connected", base::ListValue())
++                          .Set("failed", std::move(failed))));
++}
++
++void HelmSetupHandler::HandleDisconnectAI(const base::ListValue& args) {
++  Resolve(args[0].GetString(),
++          base::Value(base::DictValue()
++                          .Set("disconnected", base::ListValue())
++                          .Set("failed", base::ListValue())));
++}
++#endif
++
++// Tricks ---------------------------------------------------------------------
++
++// What the address bar would do with "!yt cats", from the same bang list.
++void HelmSetupHandler::HandleResolveBang(const base::ListValue& args) {
++  const std::string callback_id = args[0].GetString();
++  TemplateURLService* service =
++      TemplateURLServiceFactory::GetForProfile(profile_);
++  if (!service || !service->loaded() || args.size() < 2 ||
++      !args[1].is_string()) {
++    if (service) {
++      service->Load();
++    }
++    Resolve(callback_id, base::Value());
++    return;
++  }
++  std::u16string query;
++  const std::u16string token =
++      base::ToLowerASCII(AutocompleteInput::SplitKeywordFromInput(
++          base::UTF8ToUTF16(args[1].GetString()), true, &query));
++  const TemplateURL* bang =
++      token.size() > 1 && token[0] == u'!'
++          ? service->GetTemplateURLForKeyword(token)
++          : nullptr;
++  if (!bang || !bang->bang_id()) {
++    Resolve(callback_id, base::Value());
++    return;
++  }
++  const GURL url(bang->url_ref().ReplaceSearchTerms(
++      TemplateURLRef::SearchTermsArgs(query), service->search_terms_data()));
++  Resolve(callback_id, base::Value(base::DictValue()
++                                       .Set("bang", token)
++                                       .Set("name", bang->short_name())
++                                       .Set("query", query)
++                                       .Set("host", url.host())));
++}
+--- a/chrome/browser/ui/webui/onboarding/onboarding_page_ui.cc
++++ b/chrome/browser/ui/webui/onboarding/onboarding_page_ui.cc
+@@ -9,6 +9,7 @@
+ #include "build/build_config.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/helm/helm_commands.h"
++#include "chrome/browser/ui/webui/onboarding/helm_setup_handler.h"
+ #include "chrome/browser/ui/webui/onboarding/onboarding_handler.h"
+ #include "chrome/browser/ui/webui/settings/brave_import_data_handler.h"
+ #include "chrome/browser/ui/webui/settings/search_engines_handler.h"
+@@ -50,6 +51,13 @@
+   // first-run window could hand off by plain navigation: a blank frame, and
+   // no reveal until its fallback.
+   source->AddBoolean("helmImmersiveSetup", true);
++  // UI council track 9: Helm's setup messages (helm_setup_handler.h), and
++  // Cast off's frame of the real new tab, which only this page may embed.
++  source->AddInteger("helmSetupApi", HelmSetupHandler::kApiVersion);
++  source->AddBoolean("helmNewTabPreview", true);
++  source->OverrideContentSecurityPolicy(
++      network::mojom::CSPDirectiveName::FrameSrc,
++      "frame-src chrome://newtab/;");
+ 
+ #if BUILDFLAG(IS_MAC)
+   source->AddBoolean("showMacImportPermissionNotice",
+@@ -63,6 +71,7 @@
+ 
+   web_ui->AddMessageHandler(
+       std::make_unique<OnboardingMessageHandler>(browser_context));
++  web_ui->AddMessageHandler(std::make_unique<HelmSetupHandler>(profile));
+   web_ui->AddMessageHandler(
+       std::make_unique<settings::SearchEnginesHandler>(profile));
+   web_ui->AddMessageHandler(
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_ui.cc
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_ui.cc
+@@ -16,6 +16,7 @@
+ #include "content/public/browser/web_ui.h"
+ #include "content/public/browser/web_ui_data_source.h"
+ #include "services/network/public/mojom/content_security_policy.mojom.h"
++#include "url/gurl.h"
+ 
+ bool HelmNewTabUIConfig::IsWebUIEnabled(
+     content::BrowserContext* browser_context) {
+@@ -48,6 +49,9 @@
+   source->OverrideContentSecurityPolicy(
+       CSPDirectiveName::FormAction, "form-action https://lens.google.com;");
+   source->DisableTrustedTypesCSP();
++  // Setup's Cast off shows this page in a frame (#preview, boot.js), so its
++  // last frame is the real new tab. No other page may frame it.
++  source->AddFrameAncestor(GURL("chrome://setup/"));
+ 
+   content::URLDataSource::Add(
+       profile, std::make_unique<FaviconSource>(

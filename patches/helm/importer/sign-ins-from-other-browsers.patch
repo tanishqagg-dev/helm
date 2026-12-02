@@ -1,0 +1,852 @@
+--- a/chrome/browser/importer/BUILD.gn
++++ b/chrome/browser/importer/BUILD.gn
+@@ -20,6 +20,9 @@
+     "in_process_importer_bridge.h",
+     "profile_writer.h",
+   ]
++  if (is_mac) {
++    sources += [ "helm_cookie_import.h" ]
++  }
+ 
+   public_deps = [
+     "//base",
+@@ -76,6 +79,19 @@
+   } else {
+     sources += [ "firefox_profile_lock_posix.cc" ]
+   }
++
++  # Helm: sign-ins from other browsers during setup (UI council track 9).
++  if (is_mac) {
++    sources += [ "helm_cookie_import.mm" ]
++    deps += [
++      "//content/public/browser",
++      "//crypto",
++      "//net",
++      "//services/network/public/mojom",
++      "//sql",
++      "//third_party/boringssl",
++    ]
++  }
+ }
+ 
+ source_set("browser_tests") {
+--- /dev/null
++++ b/chrome/browser/importer/helm_cookie_import.h
+@@ -0,0 +1,68 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_IMPORTER_HELM_COOKIE_IMPORT_H_
++#define CHROME_BROWSER_IMPORTER_HELM_COOKIE_IMPORT_H_
++
++#include <stddef.h>
++
++#include <string>
++
++#include "base/files/file_path.h"
++#include "base/functional/callback.h"
++
++class Profile;
++
++namespace helm {
++
++// Imports another browser's cookies into `profile` so its sites stay signed
++// in. Only for an import the user asked for: these read another app's data.
++// macOS only. Call on the UI thread; `done` runs on the UI thread. File,
++// SQLite, Keychain and crypto work happens on the thread pool, and the source
++// database is copied to a temporary directory first because the other browser
++// may be running. Cookie values, passwords and keys are never logged.
++
++struct CookieImportResult {
++  // Cookies the cookie store accepted.
++  size_t imported = 0;
++  // Rows that were expired, undecryptable, not canonical, partitioned in a
++  // way we can't map, or refused by the cookie store.
++  size_t skipped = 0;
++  // Empty on success. Otherwise a short machine-readable reason, e.g.
++  // "no_cookie_db", "keychain:-128" (the OSStatus), "unsupported_schema:22".
++  // "read_failed" can come with a partial import.
++  std::string error;
++};
++
++using CookieImportCallback = base::OnceCallback<void(CookieImportResult)>;
++
++// Chromium-family browsers (Chrome, Arc, Brave, Edge, Vivaldi, Opera, Dia,
++// Helium, Chromium). `source_profile_dir` is one profile, e.g.
++// ".../Google/Chrome/Default"; its `Cookies` or `Network/Cookies` database is
++// read. The Safe Storage password comes from the login Keychain generic
++// password `keychain_service`/`keychain_account` (e.g. "Chrome Safe Storage"
++// and "Chrome"). Reading it can show macOS's one-time "allow" prompt; that is
++// expected during a user-initiated import.
++void ImportChromiumCookies(Profile* profile,
++                           const base::FilePath& source_profile_dir,
++                           const std::string& keychain_service,
++                           const std::string& keychain_account,
++                           CookieImportCallback done);
++
++// Same, with the Safe Storage password supplied by the caller (tests, or a
++// caller that already read it).
++void ImportChromiumCookiesWithPassword(Profile* profile,
++                                       const base::FilePath& source_profile_dir,
++                                       std::string password,
++                                       CookieImportCallback done);
++
++// Firefox and Zen. `firefox_profile_dir` holds `cookies.sqlite`. Container,
++// partitioned and other non-default originAttributes rows are skipped.
++void ImportFirefoxCookies(Profile* profile,
++                          const base::FilePath& firefox_profile_dir,
++                          CookieImportCallback done);
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_IMPORTER_HELM_COOKIE_IMPORT_H_
+--- /dev/null
++++ b/chrome/browser/importer/helm_cookie_import.mm
+@@ -0,0 +1,746 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/importer/helm_cookie_import.h"
++
++#include <Security/Security.h>
++
++#include <algorithm>
++#include <array>
++#include <memory>
++#include <optional>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++#include "base/barrier_callback.h"
++#include "base/check.h"
++#include "base/containers/span.h"
++#include "base/files/file.h"
++#include "base/files/file_util.h"
++#include "base/files/scoped_temp_dir.h"
++#include "base/functional/bind.h"
++#include "base/memory/weak_ptr.h"
++#include "base/strings/strcat.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_view_util.h"
++#include "base/task/thread_pool.h"
++#include "base/time/time.h"
++#include "base/types/expected.h"
++#include "chrome/browser/profiles/profile.h"
++#include "content/public/browser/browser_thread.h"
++#include "content/public/browser/storage_partition.h"
++#include "crypto/aes_cbc.h"
++#include "crypto/apple/keychain_v2.h"
++#include "crypto/hash.h"
++#include "mojo/public/cpp/bindings/callback_helpers.h"
++#include "net/cookies/canonical_cookie.h"
++#include "net/cookies/cookie_access_result.h"
++#include "net/cookies/cookie_constants.h"
++#include "net/cookies/cookie_inclusion_status.h"
++#include "net/cookies/cookie_options.h"
++#include "net/cookies/cookie_partition_key.h"
++#include "net/cookies/cookie_util.h"
++#include "services/network/public/mojom/cookie_manager.mojom.h"
++#include "sql/database.h"
++#include "sql/statement.h"
++#include "third_party/abseil-cpp/absl/cleanup/cleanup.h"
++#include "third_party/boringssl/src/include/openssl/evp.h"
++#include "third_party/boringssl/src/include/openssl/mem.h"
++#include "url/gurl.h"
++#include "url/third_party/mozilla/url_parse.h"
++
++namespace helm {
++
++namespace {
++
++// Chromium's macOS cookie encryption, as in
++// components/os_crypt/async/browser/keychain_key_provider.mm and
++// components/os_crypt/async/common/encryptor.cc.
++constexpr std::string_view kV10Prefix = "v10";
++constexpr auto kSalt =
++    std::to_array<uint8_t>({'s', 'a', 'l', 't', 'y', 's', 'a', 'l', 't'});
++constexpr uint32_t kIterations = 1003;
++constexpr size_t kKeySize = 16;
++constexpr std::array<uint8_t, crypto::aes_cbc::kBlockSize> kIv = {
++    ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ',
++    ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
++// Chromium wrote some values with this key while the Keychain was unavailable
++// and still falls back to it (https://crbug.com/40055416):
++// PBKDF2-HMAC-SHA1(password = "", salt = "saltysalt", 1 iteration).
++constexpr auto kEmptyPasswordKey =
++    std::to_array<uint8_t>({0xd0, 0xd0, 0xec, 0x9c, 0x7d, 0x77, 0xd4, 0x3a,
++                            0xc5, 0x41, 0x87, 0xfa, 0x48, 0x18, 0xd1, 0x7f});
++
++// Cookie DB versions from net/extras/sqlite/sqlite_persistent_cookie_store.cc.
++// 23 is the oldest that store still opens and has every column read below.
++constexpr int kOldestChromiumVersion = 23;
++// From 24, the plaintext starts with SHA-256(host_key).
++constexpr int kHashPrefixVersion = 24;
++
++// Columns of kChromiumSelect.
++enum ChromiumColumn {
++  kCreationUtc,
++  kHostKey,
++  kTopFrameSiteKey,
++  kName,
++  kValue,
++  kPath,
++  kExpiresUtc,
++  kIsSecure,
++  kIsHttpOnly,
++  kLastAccessUtc,
++  kPriority,
++  kEncryptedValue,
++  kSameSite,
++  kSourceScheme,
++  kSourcePort,
++  kLastUpdateUtc,
++  kSourceType,
++  kHasCrossSiteAncestor,
++};
++constexpr char kChromiumSelect[] =
++    "SELECT creation_utc, host_key, top_frame_site_key, name, value, path, "
++    "expires_utc, is_secure, is_httponly, last_access_utc, priority, "
++    "encrypted_value, samesite, source_scheme, source_port, last_update_utc, "
++    "source_type, has_cross_site_ancestor FROM cookies";
++
++// Firefox's netwerk/cookie/CookiePersistentStorage.cpp: schema 16 switched
++// moz_cookies.expiry from seconds to milliseconds; 12 added schemeMap.
++constexpr int kFirefoxExpiryInMsVersion = 16;
++// nsICookie.idl values.
++constexpr int kFirefoxSameSiteNone = 0;
++constexpr int kFirefoxSameSiteLax = 1;
++constexpr int kFirefoxSameSiteStrict = 2;
++constexpr int kFirefoxSchemeHttp = 0x1;
++constexpr int kFirefoxSchemeHttps = 0x2;
++
++// Columns of the Firefox SELECT built in ReadFirefoxCookies().
++enum FirefoxColumn {
++  kFxName,
++  kFxValue,
++  kFxHost,
++  kFxPath,
++  kFxExpiry,
++  kFxLastAccessed,
++  kFxCreationTime,
++  kFxIsSecure,
++  kFxIsHttpOnly,
++  kFxSameSite,
++  kFxSchemeMap,
++  kFxOriginAttributes,
++  kFxIsPartitioned,
++  kFxUpdateTime,
++};
++
++constexpr sql::Database::Tag kChromiumDatabaseTag{"Cookie"};
++constexpr sql::Database::Tag kFirefoxDatabaseTag{"FirefoxImporter"};
++
++// SKIP_ON_SHUTDOWN: once started, the task finishes and deletes its temporary
++// copy before shutdown completes.
++constexpr base::TaskTraits kFileTaskTraits = {
++    base::MayBlock(), base::TaskPriority::USER_VISIBLE,
++    base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN};
++
++// What the thread pool hands back to the UI thread.
++struct ReadResult {
++  std::vector<std::unique_ptr<net::CanonicalCookie>> cookies;
++  size_t skipped = 0;
++  std::string error;
++};
++
++// Arguments for net::CanonicalCookie::FromStorage().
++struct CookieFields {
++  std::string name;
++  std::string value;
++  std::string domain;
++  std::string path;
++  base::Time creation;
++  base::Time expiration;
++  base::Time last_access;
++  base::Time last_update;
++  bool secure = false;
++  bool httponly = false;
++  net::CookieSameSite same_site = net::CookieSameSite::UNSPECIFIED;
++  net::CookiePriority priority = net::COOKIE_PRIORITY_DEFAULT;
++  std::optional<net::CookiePartitionKey> partition_key;
++  net::CookieSourceScheme source_scheme = net::CookieSourceScheme::kUnset;
++  int source_port = url::PORT_UNSPECIFIED;
++  net::CookieSourceType source_type = net::CookieSourceType::kOther;
++};
++
++// Returns nullptr for cookies that are expired or not canonical.
++std::unique_ptr<net::CanonicalCookie> BuildCookie(CookieFields f,
++                                                  base::Time now) {
++  if (f.domain.empty()) {
++    return nullptr;
++  }
++  if (!f.expiration.is_null()) {
++    // CookieManager re-caps expiry at creation + 400 days. Browsers keep a
++    // cookie's first creation date when it is refreshed, so a login cookie
++    // renewed for years would be capped into the past and dropped. Move
++    // creation forward only as far as the expiry the source granted needs.
++    base::Time capped = net::CanonicalCookie::ValidateAndAdjustExpiryDate(
++        f.expiration, f.creation, f.source_scheme);
++    if (capped < f.expiration) {
++      f.creation = std::min(now, f.creation + (f.expiration - capped));
++      capped = net::CanonicalCookie::ValidateAndAdjustExpiryDate(
++          f.expiration, f.creation, f.source_scheme);
++    }
++    if (capped <= now) {
++      return nullptr;
++    }
++  }
++  if (!f.last_access.is_null()) {
++    f.last_access = std::max(f.last_access, f.creation);
++  }
++  if (!f.last_update.is_null()) {
++    f.last_update = std::max(f.last_update, f.creation);
++  }
++  // The call site only labels a subsampled histogram; CookieManager rebuilds
++  // these cookies the same way.
++  return net::CanonicalCookie::FromStorage(
++      std::move(f.name), std::move(f.value), std::move(f.domain),
++      std::move(f.path), f.creation, f.expiration, f.last_access, f.last_update,
++      f.secure, f.httponly, f.same_site, f.priority, std::move(f.partition_key),
++      f.source_scheme, f.source_port, f.source_type,
++      net::CanonicalCookieFromStorageCallSite::kCookieManager);
++}
++
++// Copies `db` and any SQLite sidecar files into `dir` under the same base
++// name, so SQLite replays the copied journal or WAL when it opens the copy.
++std::optional<base::FilePath> CopyDatabase(const base::FilePath& db,
++                                           const base::FilePath& dir) {
++  const base::FilePath copy = dir.Append(db.BaseName());
++  if (!base::CopyFile(db, copy)) {
++    return std::nullopt;
++  }
++  for (const char* suffix : {"-journal", "-wal", "-shm"}) {
++    const base::FilePath sidecar(base::StrCat({db.value(), suffix}));
++    if (base::PathExists(sidecar) &&
++        !base::CopyFile(sidecar,
++                        base::FilePath(base::StrCat({copy.value(), suffix})))) {
++      return std::nullopt;
++    }
++  }
++  return copy;
++}
++
++// Chromium moves Cookies into Network/ when its network sandbox migration
++// runs; older profiles keep it at the top. Take the newer one if both exist.
++std::optional<base::FilePath> FindChromiumCookieDb(
++    const base::FilePath& profile_dir) {
++  std::optional<base::FilePath> best;
++  base::Time best_time;
++  for (const base::FilePath& path :
++       {profile_dir.Append(FILE_PATH_LITERAL("Network"))
++            .Append(FILE_PATH_LITERAL("Cookies")),
++        profile_dir.Append(FILE_PATH_LITERAL("Cookies"))}) {
++    base::File::Info info;
++    if (!base::GetFileInfo(path, &info) || info.is_directory) {
++      continue;
++    }
++    if (!best || info.last_modified > best_time) {
++      best = path;
++      best_time = info.last_modified;
++    }
++  }
++  return best;
++}
++
++base::expected<std::string, OSStatus> ReadKeychainPassword(
++    const std::string& service,
++    const std::string& account) {
++  base::expected<std::vector<uint8_t>, OSStatus> password =
++      crypto::apple::KeychainV2::GetInstance().FindGenericPassword(service,
++                                                                   account);
++  if (!password.has_value()) {
++    return base::unexpected(password.error());
++  }
++  std::string result(base::as_string_view(*password));
++  OPENSSL_cleanse(password->data(), password->size());
++  return result;
++}
++
++std::array<uint8_t, kKeySize> DeriveKey(std::string_view password) {
++  // crypto::kdf::Pbkdf2HmacSha1() needs a SubtlePassKey, which only //crypto's
++  // friends can mint; this is the BoringSSL call it makes.
++  std::array<uint8_t, kKeySize> key;
++  CHECK(PKCS5_PBKDF2_HMAC_SHA1(password.data(), password.size(), kSalt.data(),
++                               kSalt.size(), kIterations, key.size(),
++                               key.data()));
++  return key;
++}
++
++std::optional<std::string> DecryptValue(base::span<const uint8_t> blob,
++                                        base::span<const uint8_t> key,
++                                        std::string_view host_key,
++                                        bool hash_prefixed) {
++  // macOS Chromium only writes v10; v11 is Linux and v20 Windows-only.
++  if (blob.size() <= kV10Prefix.size() ||
++      !std::ranges::equal(blob.first(kV10Prefix.size()),
++                          base::as_byte_span(kV10Prefix))) {
++    return std::nullopt;
++  }
++  base::span<const uint8_t> ciphertext = blob.subspan(kV10Prefix.size());
++  if (ciphertext.size() % crypto::aes_cbc::kBlockSize != 0) {
++    return std::nullopt;
++  }
++  std::optional<std::vector<uint8_t>> plaintext =
++      crypto::aes_cbc::Decrypt(key, kIv, ciphertext);
++  if (!plaintext) {
++    plaintext = crypto::aes_cbc::Decrypt(kEmptyPasswordKey, kIv, ciphertext);
++  }
++  if (!plaintext) {
++    return std::nullopt;
++  }
++  base::span<const uint8_t> value(*plaintext);
++  if (hash_prefixed) {
++    // The hash ties the value to its row; a mismatch means a wrong key whose
++    // padding happened to check out, or a value moved between hosts.
++    const std::array<uint8_t, crypto::hash::kSha256Size> expected =
++        crypto::hash::Sha256(host_key);
++    if (value.size() < expected.size() ||
++        !std::ranges::equal(value.first(expected.size()), expected)) {
++      OPENSSL_cleanse(plaintext->data(), plaintext->size());
++      return std::nullopt;
++    }
++    value = value.subspan(expected.size());
++  }
++  std::string result(base::as_string_view(value));
++  OPENSSL_cleanse(plaintext->data(), plaintext->size());
++  return result;
++}
++
++net::CookieSameSite ChromiumSameSite(int value) {
++  switch (value) {
++    case 0:
++      return net::CookieSameSite::NO_RESTRICTION;
++    case 1:
++      return net::CookieSameSite::LAX_MODE;
++    case 2:
++      return net::CookieSameSite::STRICT_MODE;
++    default:
++      // -1 is unspecified; 3 is the retired "extended" mode.
++      return net::CookieSameSite::UNSPECIFIED;
++  }
++}
++
++net::CookiePriority ChromiumPriority(int value) {
++  switch (value) {
++    case 0:
++      return net::COOKIE_PRIORITY_LOW;
++    case 2:
++      return net::COOKIE_PRIORITY_HIGH;
++    default:
++      return net::COOKIE_PRIORITY_MEDIUM;
++  }
++}
++
++net::CookieSourceScheme ChromiumSourceScheme(int value) {
++  if (value < 0 ||
++      value > static_cast<int>(net::CookieSourceScheme::kMaxValue)) {
++    return net::CookieSourceScheme::kUnset;
++  }
++  return static_cast<net::CookieSourceScheme>(value);
++}
++
++net::CookieSourceType ChromiumSourceType(int value) {
++  switch (value) {
++    case 1:
++      return net::CookieSourceType::kHTTP;
++    case 2:
++      return net::CookieSourceType::kScript;
++    default:
++      return net::CookieSourceType::kOther;
++  }
++}
++
++std::unique_ptr<net::CanonicalCookie> CookieFromChromiumRow(
++    sql::Statement& s,
++    base::span<const uint8_t> key,
++    bool hash_prefixed,
++    base::Time now) {
++  CookieFields f;
++  f.domain = s.ColumnString(kHostKey);
++  const std::vector<uint8_t> encrypted = s.ColumnBlobAsVector(kEncryptedValue);
++  std::string plaintext = s.ColumnString(kValue);
++  if (encrypted.empty()) {
++    f.value = std::move(plaintext);
++  } else {
++    // The cookie store treats a row with both as corrupt.
++    if (!plaintext.empty()) {
++      return nullptr;
++    }
++    std::optional<std::string> value =
++        DecryptValue(encrypted, key, f.domain, hash_prefixed);
++    if (!value) {
++      return nullptr;
++    }
++    f.value = std::move(*value);
++  }
++
++  // Same mapping the cookie store uses, so CHIPS cookies keep their
++  // partition.
++  base::expected<std::optional<net::CookiePartitionKey>, std::string>
++      partition_key = net::CookiePartitionKey::FromStorage(
++          s.ColumnString(kTopFrameSiteKey),
++          s.ColumnBool(kHasCrossSiteAncestor));
++  if (!partition_key.has_value()) {
++    return nullptr;
++  }
++  f.partition_key = std::move(*partition_key);
++
++  f.name = s.ColumnString(kName);
++  f.path = s.ColumnString(kPath);
++  // Chromium stores microseconds since 1601-01-01, which is what ColumnTime()
++  // reads; 0 means "no expiry" (a session cookie).
++  f.creation = s.ColumnTime(kCreationUtc);
++  f.expiration = s.ColumnTime(kExpiresUtc);
++  f.last_access = s.ColumnTime(kLastAccessUtc);
++  f.last_update = s.ColumnTime(kLastUpdateUtc);
++  f.secure = s.ColumnBool(kIsSecure);
++  f.httponly = s.ColumnBool(kIsHttpOnly);
++  f.same_site = ChromiumSameSite(s.ColumnInt(kSameSite));
++  f.priority = ChromiumPriority(s.ColumnInt(kPriority));
++  f.source_scheme = ChromiumSourceScheme(s.ColumnInt(kSourceScheme));
++  f.source_port = s.ColumnInt(kSourcePort);
++  f.source_type = ChromiumSourceType(s.ColumnInt(kSourceType));
++  return BuildCookie(std::move(f), now);
++}
++
++int ReadChromiumVersion(sql::Database& db) {
++  if (!db.DoesTableExist("meta")) {
++    return 0;
++  }
++  sql::Statement s(
++      db.GetUniqueStatement("SELECT value FROM meta WHERE key = 'version'"));
++  return s.Step() ? s.ColumnInt(0) : 0;
++}
++
++ReadResult ReadChromiumCookies(const base::FilePath& profile_dir,
++                               std::string password) {
++  ReadResult result;
++  std::array<uint8_t, kKeySize> key = DeriveKey(password);
++  OPENSSL_cleanse(password.data(), password.size());
++  absl::Cleanup clear_key = [&key] { OPENSSL_cleanse(key.data(), key.size()); };
++
++  std::optional<base::FilePath> source = FindChromiumCookieDb(profile_dir);
++  if (!source) {
++    result.error = "no_cookie_db";
++    return result;
++  }
++  // Declared before `db` so the copy outlives the connection.
++  base::ScopedTempDir temp_dir;
++  if (!temp_dir.CreateUniqueTempDir()) {
++    result.error = "temp_dir_failed";
++    return result;
++  }
++  std::optional<base::FilePath> copy =
++      CopyDatabase(*source, temp_dir.GetPath());
++  if (!copy) {
++    result.error = "copy_failed";
++    return result;
++  }
++
++  // Read-write so SQLite can roll back a hot journal copied mid-transaction.
++  sql::Database db(kChromiumDatabaseTag);
++  if (!db.Open(*copy) || !db.DoesTableExist("cookies")) {
++    result.error = "open_failed";
++    return result;
++  }
++  const int version = ReadChromiumVersion(db);
++  if (version < kOldestChromiumVersion) {
++    result.error =
++        base::StrCat({"unsupported_schema:", base::NumberToString(version)});
++    return result;
++  }
++  sql::Statement s(db.GetUniqueStatement(kChromiumSelect));
++  if (!s.is_valid()) {
++    result.error = "query_failed";
++    return result;
++  }
++  const bool hash_prefixed = version >= kHashPrefixVersion;
++  const base::Time now = base::Time::Now();
++  while (s.Step()) {
++    std::unique_ptr<net::CanonicalCookie> cookie =
++        CookieFromChromiumRow(s, key, hash_prefixed, now);
++    if (cookie) {
++      result.cookies.push_back(std::move(cookie));
++    } else {
++      ++result.skipped;
++    }
++  }
++  if (!s.Succeeded()) {
++    result.error = "read_failed";
++  }
++  return result;
++}
++
++net::CookieSameSite FirefoxSameSite(int value, bool secure) {
++  switch (value) {
++    case kFirefoxSameSiteStrict:
++      return net::CookieSameSite::STRICT_MODE;
++    case kFirefoxSameSiteLax:
++      return net::CookieSameSite::LAX_MODE;
++    case kFirefoxSameSiteNone:
++      // Before schema 15, 0 also meant "attribute absent". Chromium refuses
++      // SameSite=None without Secure, so treat those as unspecified, which is
++      // what Chromium would have stored.
++      return secure ? net::CookieSameSite::NO_RESTRICTION
++                    : net::CookieSameSite::UNSPECIFIED;
++    default:
++      // SAMESITE_UNSET (256) and anything newer.
++      return net::CookieSameSite::UNSPECIFIED;
++  }
++}
++
++net::CookieSourceScheme FirefoxSourceScheme(int scheme_map, bool secure) {
++  if (secure) {
++    return net::CookieSourceScheme::kSecure;
++  }
++  const bool http = scheme_map & kFirefoxSchemeHttp;
++  const bool https = scheme_map & kFirefoxSchemeHttps;
++  if (https && !http) {
++    return net::CookieSourceScheme::kSecure;
++  }
++  if (http && !https) {
++    return net::CookieSourceScheme::kNonSecure;
++  }
++  return net::CookieSourceScheme::kUnset;
++}
++
++base::Time FromUnixMicroseconds(int64_t us) {
++  return base::Time::UnixEpoch() + base::Microseconds(us);
++}
++
++std::unique_ptr<net::CanonicalCookie> CookieFromFirefoxRow(sql::Statement& s,
++                                                           bool expiry_in_ms,
++                                                           base::Time now) {
++  // Containers, first-party isolation and partitioned (CHIPS or Total Cookie
++  // Protection) cookies have no safe equivalent in Chromium's default jar.
++  if (!s.ColumnString(kFxOriginAttributes).empty() ||
++      s.ColumnBool(kFxIsPartitioned)) {
++    return nullptr;
++  }
++  CookieFields f;
++  f.name = s.ColumnString(kFxName);
++  f.value = s.ColumnString(kFxValue);
++  f.domain = s.ColumnString(kFxHost);
++  f.path = s.ColumnString(kFxPath);
++  const int64_t expiry = s.ColumnInt64(kFxExpiry);
++  f.expiration =
++      base::Time::UnixEpoch() +
++      (expiry_in_ms ? base::Milliseconds(expiry) : base::Seconds(expiry));
++  // Firefox keeps these in microseconds since the Unix epoch.
++  f.creation = FromUnixMicroseconds(s.ColumnInt64(kFxCreationTime));
++  f.last_access = FromUnixMicroseconds(s.ColumnInt64(kFxLastAccessed));
++  const int64_t update_time = s.ColumnInt64(kFxUpdateTime);
++  if (update_time > 0) {
++    f.last_update = FromUnixMicroseconds(update_time);
++  }
++  f.secure = s.ColumnBool(kFxIsSecure);
++  f.httponly = s.ColumnBool(kFxIsHttpOnly);
++  f.same_site = FirefoxSameSite(s.ColumnInt(kFxSameSite), f.secure);
++  f.source_scheme = FirefoxSourceScheme(s.ColumnInt(kFxSchemeMap), f.secure);
++  return BuildCookie(std::move(f), now);
++}
++
++ReadResult ReadFirefoxCookies(const base::FilePath& profile_dir) {
++  ReadResult result;
++  const base::FilePath source =
++      profile_dir.Append(FILE_PATH_LITERAL("cookies.sqlite"));
++  if (!base::PathExists(source)) {
++    result.error = "no_cookie_db";
++    return result;
++  }
++  base::ScopedTempDir temp_dir;
++  if (!temp_dir.CreateUniqueTempDir()) {
++    result.error = "temp_dir_failed";
++    return result;
++  }
++  std::optional<base::FilePath> copy = CopyDatabase(source, temp_dir.GetPath());
++  if (!copy) {
++    result.error = "copy_failed";
++    return result;
++  }
++
++  // Read-write so SQLite can fold the copied WAL into the copy.
++  sql::Database db(kFirefoxDatabaseTag);
++  if (!db.Open(*copy) || !db.DoesTableExist("moz_cookies")) {
++    result.error = "open_failed";
++    return result;
++  }
++  int version = 0;
++  {
++    sql::Statement s(db.GetUniqueStatement("PRAGMA user_version"));
++    if (s.Step()) {
++      version = s.ColumnInt(0);
++    }
++  }
++  if (!db.DoesColumnExist("moz_cookies", "schemeMap") ||
++      !db.DoesColumnExist("moz_cookies", "originAttributes")) {
++    result.error =
++        base::StrCat({"unsupported_schema:", base::NumberToString(version)});
++    return result;
++  }
++  // isPartitionedAttributeSet arrived in schema 13 and updateTime in 17.
++  const std::string query = base::StrCat(
++      {"SELECT name, value, host, path, expiry, lastAccessed, creationTime, "
++       "isSecure, isHttpOnly, sameSite, schemeMap, originAttributes, ",
++       db.DoesColumnExist("moz_cookies", "isPartitionedAttributeSet")
++           ? "isPartitionedAttributeSet"
++           : "0",
++       ", ",
++       db.DoesColumnExist("moz_cookies", "updateTime") ? "updateTime" : "0",
++       " FROM moz_cookies"});
++  sql::Statement s(db.GetUniqueStatement(query));
++  if (!s.is_valid()) {
++    result.error = "query_failed";
++    return result;
++  }
++  const bool expiry_in_ms = version >= kFirefoxExpiryInMsVersion;
++  const base::Time now = base::Time::Now();
++  while (s.Step()) {
++    std::unique_ptr<net::CanonicalCookie> cookie =
++        CookieFromFirefoxRow(s, expiry_in_ms, now);
++    if (cookie) {
++      result.cookies.push_back(std::move(cookie));
++    } else {
++      ++result.skipped;
++    }
++  }
++  if (!s.Succeeded()) {
++    result.error = "read_failed";
++  }
++  return result;
++}
++
++void OnCookiesSet(CookieImportResult result,
++                  CookieImportCallback done,
++                  const std::vector<bool>& accepted) {
++  for (bool ok : accepted) {
++    if (ok) {
++      ++result.imported;
++    } else {
++      ++result.skipped;
++    }
++  }
++  std::move(done).Run(std::move(result));
++}
++
++void WriteCookies(base::WeakPtr<Profile> profile,
++                  CookieImportCallback done,
++                  ReadResult read) {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  CookieImportResult result;
++  result.skipped = read.skipped;
++  result.error = std::move(read.error);
++  if (!profile) {
++    result.skipped += read.cookies.size();
++    result.error = "profile_gone";
++    std::move(done).Run(std::move(result));
++    return;
++  }
++
++  network::mojom::CookieManager* cookie_manager =
++      profile->GetDefaultStoragePartition()
++          ->GetCookieManagerForBrowserProcess();
++  base::RepeatingCallback<void(bool)> on_set = base::BarrierCallback<bool>(
++      read.cookies.size(),
++      base::BindOnce(&OnCookiesSet, std::move(result), std::move(done)));
++  // Runs if the network service drops the call, so `done` always runs.
++  net::CookieInclusionStatus dropped;
++  dropped.AddExclusionReason(
++      net::CookieInclusionStatus::ExclusionReason::EXCLUDE_FAILURE_TO_STORE);
++  const net::CookieOptions options = net::CookieOptions::MakeAllInclusive();
++  for (const std::unique_ptr<net::CanonicalCookie>& cookie : read.cookies) {
++    // A URL the cookie could have come from; Secure cookies need https.
++    const GURL source_url = net::cookie_util::CookieDomainAndPathToURL(
++        cookie->Domain(), cookie->Path(),
++        /*is_https=*/cookie->SecureAttribute() ||
++            cookie->SourceScheme() == net::CookieSourceScheme::kSecure);
++    if (!source_url.is_valid()) {
++      on_set.Run(false);
++      continue;
++    }
++    cookie_manager->SetCanonicalCookie(
++        *cookie, source_url, options,
++        mojo::WrapCallbackWithDefaultInvokeIfNotRun(
++            base::BindOnce([](net::CookieAccessResult access) {
++              return access.status.IsInclude();
++            }).Then(on_set),
++            net::CookieAccessResult(dropped)));
++  }
++}
++
++void OnKeychainRead(base::WeakPtr<Profile> profile,
++                    const base::FilePath& source_profile_dir,
++                    CookieImportCallback done,
++                    base::expected<std::string, OSStatus> password) {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  CookieImportResult result;
++  if (!password.has_value()) {
++    // errSecUserCanceled (-128) when the user denies the prompt,
++    // errSecItemNotFound (-25300) when the browser never stored a key.
++    result.error =
++        base::StrCat({"keychain:", base::NumberToString(password.error())});
++  } else if (password->empty()) {
++    result.error = "keychain_empty";
++  } else if (!profile) {
++    result.error = "profile_gone";
++  }
++  if (!result.error.empty()) {
++    if (password.has_value()) {
++      OPENSSL_cleanse(password->data(), password->size());
++    }
++    std::move(done).Run(std::move(result));
++    return;
++  }
++  ImportChromiumCookiesWithPassword(profile.get(), source_profile_dir,
++                                    std::move(*password), std::move(done));
++}
++
++}  // namespace
++
++void ImportChromiumCookies(Profile* profile,
++                           const base::FilePath& source_profile_dir,
++                           const std::string& keychain_service,
++                           const std::string& keychain_account,
++                           CookieImportCallback done) {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  // Apple recommends Keychain calls off the main thread. The "allow" prompt
++  // can stay up indefinitely, so this task must not hold up shutdown.
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE,
++      {base::MayBlock(), base::TaskPriority::USER_BLOCKING,
++       base::TaskShutdownBehavior::CONTINUE_ON_SHUTDOWN},
++      base::BindOnce(&ReadKeychainPassword, keychain_service, keychain_account),
++      base::BindOnce(&OnKeychainRead, profile->GetWeakPtr(), source_profile_dir,
++                     std::move(done)));
++}
++
++void ImportChromiumCookiesWithPassword(Profile* profile,
++                                       const base::FilePath& source_profile_dir,
++                                       std::string password,
++                                       CookieImportCallback done) {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, kFileTaskTraits,
++      base::BindOnce(&ReadChromiumCookies, source_profile_dir,
++                     std::move(password)),
++      base::BindOnce(&WriteCookies, profile->GetWeakPtr(), std::move(done)));
++}
++
++void ImportFirefoxCookies(Profile* profile,
++                          const base::FilePath& firefox_profile_dir,
++                          CookieImportCallback done) {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, kFileTaskTraits,
++      base::BindOnce(&ReadFirefoxCookies, firefox_profile_dir),
++      base::BindOnce(&WriteCookies, profile->GetWeakPtr(), std::move(done)));
++}
++
++}  // namespace helm

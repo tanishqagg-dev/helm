@@ -334,3 +334,139 @@ a step). They are stripped from production builds.
 
 Credit: built on [Helium](https://github.com/imputnet/helium)'s onboarding by
 imput, GPL-3.0.
+
+## Track 9 (2026-12-02): new messages
+
+UI council track 9 (`design/council.nosync/track9-consensus.md`) reorders
+setup into seven screens: Welcome → Bring your cargo → Pick your look → Your
+AI → Tricks → Defaults → Cast off. These messages back it. The browser
+registers all of them together and advertises them with the load-time integer
+**`helmSetupApi`** (1). The page must check `helmSetupApi >= 1` before sending
+any of them (an unregistered `chrome.send` is a hard error) and fall back
+quietly when it's missing: no Arc card, no sign-ins row, the AI step shows
+only "No AI for now" and the extension packs, the bangs demo uses its
+built-in table, and Pick your look writes only the prefs `setPref` can.
+
+All are `cr.sendWithPromise(name, ...args)`. None reads anything before the
+user asks: the Arc preview and sign-in sources are fetched only after "Find my
+browsers", the AI status only when Your AI is shown.
+
+### Bring your cargo
+
+**`helmGetArcPreview()`** → `ArcPreview | null`. `null` when Arc isn't
+installed or its sidebar can't be read.
+
+```ts
+type ArcPreview = {
+  spaces: {
+    id: string;
+    title: string;          // "" when the user never named it
+    icon: string;           // an emoji, or ""
+    color: string;          // CSS colour, or ""
+    pins: number;           // pinned tabs, folders included
+    folders: number;
+    firstPins: string[];    // up to 4 titles, in Arc's order
+  }[];                      // in Arc's order
+  favourites: number;       // Arc's top favourites, every profile
+  totals: { spaces: number; pins: number; folders: number };
+  stopsOn: string;          // "2026-12-22": Arc for Mac stops working
+};
+```
+
+**`helmImportArc()`** → `{ spaces, pins, folders, favourites }` (numbers) or
+`{ error: string }`. Makes each Arc space a Helm space with its pinned tabs
+and folders (pinned tabs load only when opened), and Arc's favourites become
+Helm favourites. Turns on `helium.helm.spaces.enabled`. One call; no per-space
+choice.
+
+**`helmGetSignInSources()`** → `SignInSource[]`, for "Also bring your
+sign-ins", asked separately from the import:
+
+```ts
+type SignInSource = {
+  id: string;               // opaque, pass it back
+  browser: string;          // "Chrome", "Arc", "Firefox", …
+  profile: string;          // the profile's display name
+  asksPassword: boolean;    // macOS asks once for the browser's Keychain key
+};
+```
+
+**`helmImportSignIns(id)`** → `{ imported: number, skipped: number }` or
+`{ error: "denied" | "unreadable" | "unsupported" }`. Copies that profile's
+cookies, so the user stays signed in to sites. `"denied"` means the user
+pressed Deny on macOS's Keychain prompt. Google sign-ins don't survive the
+copy (their sessions are device-bound); the page says "You may need to sign
+in to Google again."
+
+### Pick your look
+
+**`helmApplyPreset(values)`** → `{ applied: number, rejected: string[] }`.
+`values` is a `{ prefName: value }` object with the full pref names
+(`helium.browser.layout`, `browser.show_home_button`, …), as in Settings'
+`BUILTIN_PRESETS` (`chrome/browser/resources/settings/appearance_page/helm_look_page.ts`).
+Each goes through Settings' own allowlist and type check, so the page can't
+write anything Settings couldn't. The page's copy of the four built-in
+presets (Helm, Chrome, Arc, Safari) is `src/lib/presets.ts`; keep it in step
+with Settings.
+
+### Your AI
+
+**`helmGetAIStatus()`** →
+
+```ts
+type AIStatus = {
+  hitch: { installed: boolean; running: boolean };
+  mcp: { available: boolean; reason: "" | "no-node" | "no-server" };
+  apps: {
+    id: "claude-code" | "codex" | "claude-desktop" | "cursor";
+    name: string;           // "Claude Code", …
+    installed: boolean;
+    connected: boolean;     // Helm's MCP entry is in its settings
+  }[];
+};
+```
+
+With Hitch installed, Helm writes nothing to the apps' settings: Hitch brings
+Helm's tools to every AI it runs. The step says so and offers only the
+extension packs.
+
+**`helmConnectAI(ids)`** → `{ connected: string[], failed: { id, error }[] }`.
+Adds Helm's MCP server to each named app's settings, and nothing else. The
+page names every app before the one approval that sends this. The browser
+keeps a receipt of exactly what it wrote.
+
+**`helmDisconnectAI(ids)`** → `{ disconnected: string[], failed: { id, error }[] }`.
+Undo: removes exactly what `helmConnectAI` wrote, from the receipt. Settings
+has the same undo.
+
+Extension packs need no new message: the page installs each extension with
+the existing `installExtension(id)`, which shows Chromium's own consent for
+each one. The packs are listed in `src/lib/ai-packs.ts`.
+
+### Tricks
+
+**`helmResolveBang(text)`** → `{ bang, name, query, host } | null`. What the
+address bar would do with `text` ("!yt cats" → `{ bang: "!yt", name:
+"YouTube", query: "cats", host: "www.youtube.com" }`), from the same bang list
+the address bar uses. `null` when `text` has no bang the browser knows. Never
+navigates. Bangs need Helm services' "!bangs list"; when `services.bangs` or
+`services.enabled` is off, the demo says the address bar won't do it until
+they're on.
+
+### Cast off
+
+Load-time boolean **`helmNewTabPreview`**: the setup page may show
+`chrome://newtab/#preview&s=<look>` in an iframe (the browser allows that
+frame for `chrome://setup` only). `<look>` is
+`encodeURIComponent(JSON.stringify(prefs["helm.ntp.settings"] ?? {}))`, the
+new tab settings the chosen preset wrote. A framed WebUI page gets no
+`chrome.send` and its storage is partitioned, so it can't read them itself.
+In preview mode the new tab page draws its real first frame (background,
+logo, search field) from that look, takes no input or focus, saves nothing
+and runs no entrance. Cast off shows it full-bleed behind its last card, so
+the browser's 250 ms crossfade from setup's last frame lands on the same
+pixels.
+
+`finishOnboarding`'s URL is `chrome://newtab/#from=setup&s=<look>`, with
+the same `<look>`: on first run the new tab hasn't saved the look yet, and
+this way its first frame already has it.

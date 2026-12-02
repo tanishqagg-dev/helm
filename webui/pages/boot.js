@@ -5,9 +5,33 @@
 // page while it fetched this script: Aurora's near-black, then a 0.4 s fade to
 // Plain.) With your own photo, its 32 px preview paints at once and newtab.js
 // swaps in the full one.
+// Setup's Cast off shows this page in a frame at #preview (onboarding
+// CONTRACT.md, "Cast off"): the real first frame, so the crossfade into the
+// new tab lands on the same pixels. It takes no input or focus and saves
+// nothing, so the new tab that follows starts exactly as it would have.
+if (location.hash.startsWith('#preview')) {
+  document.documentElement.dataset.preview = ''
+  document.documentElement.inert = true
+  Storage.prototype.setItem = () => {}
+  Storage.prototype.removeItem = () => {}
+}
 const helmBoot = () => {
   let saved = {}
   try { saved = JSON.parse(localStorage.getItem('helm-ntp:settings') || '{}') || {} } catch {}
+  // Setup's look (helium.helm.ntp.settings), passed as #from=setup&s=… or
+  // #preview&s=…: on first run this page hasn't saved it yet, and a framed
+  // preview can't read prefs, so both draw the chosen look from the first
+  // frame.
+  const fromSetup = new URLSearchParams(location.hash.slice(1)).get('s')
+  if (fromSetup) {
+    try {
+      const look = JSON.parse(fromSetup)
+      if (look && typeof look === 'object' && !Array.isArray(look)) {
+        saved = look
+        localStorage.setItem('helm-ntp:settings', JSON.stringify(look))
+      }
+    } catch {}
+  }
   const light = matchMedia('(prefers-color-scheme: light)').matches
   // "auto" (or nothing saved) follows the window: Aurora in dark, Paper in
   // light, and Plain in the Apple native style (newtab.js keeps that note).

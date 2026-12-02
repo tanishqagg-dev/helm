@@ -1,0 +1,1036 @@
+--- a/chrome/common/importer/BUILD.gn
++++ b/chrome/common/importer/BUILD.gn
+@@ -88,6 +88,8 @@
+     "firefox_importer_utils.cc",
+     "firefox_importer_utils.h",
+     "chrome_importer_constants.h",
++    "helm_arc_sidebar.cc",
++    "helm_arc_sidebar.h",
+     "chrome_importer_utils.cc",
+     "chrome_importer_utils.h",
+     "importer_autofill_form_data_entry.cc",
+@@ -131,6 +133,7 @@
+     "//components/webdata/common",
+     "//content/public/common",
+     "//extensions/buildflags",
++    "//skia",
+     "//ui/base",
+     "//url",
+     "//sql",
+@@ -161,15 +164,20 @@
+ 
+   source_set("unit_tests") {
+     testonly = true
+-    sources = [ "firefox_importer_utils_unittest.cc" ]
++    sources = [
++      "firefox_importer_utils_unittest.cc",
++      "helm_arc_sidebar_unittest.cc",
++    ]
+     deps = [
+       ":importer",
+       "//base",
+       "//base/test:test_support",
+       "//chrome/app:generated_resources",
++      "//skia",
+       "//testing/gmock",
+       "//testing/gtest",
+       "//ui/base",
++      "//url",
+     ]
+   }
+ }
+--- /dev/null
++++ b/chrome/common/importer/helm_arc_sidebar.h
+@@ -0,0 +1,87 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_COMMON_IMPORTER_HELM_ARC_SIDEBAR_H_
++#define CHROME_COMMON_IMPORTER_HELM_ARC_SIDEBAR_H_
++
++#include <map>
++#include <optional>
++#include <string>
++#include <vector>
++
++#include "base/time/time.h"
++#include "base/values.h"
++#include "third_party/skia/include/core/SkColor.h"
++#include "url/gurl.h"
++
++namespace base {
++class FilePath;
++}  // namespace base
++
++namespace helm {
++
++// Reads the sidebar of the Arc browser (StorableSidebar.json, in
++// ~/Library/Application Support/Arc/) so Helm can import Arc's spaces, pinned
++// tabs, folders and favourites. Arc stops working on 2026-12-22.
++
++// A tab (`url` is set) or a folder (`url` is empty; `children` may be empty).
++// Split views are flattened into their parent, so they never appear here.
++struct ArcNode {
++  ArcNode();
++  ArcNode(const ArcNode&);
++  ArcNode(ArcNode&&) noexcept;
++  ArcNode& operator=(const ArcNode&);
++  ArcNode& operator=(ArcNode&&) noexcept;
++  ~ArcNode();
++
++  // A user's rename wins over the page title. May be empty for a tab.
++  std::u16string title;
++  GURL url;  // Always http, https or file when set.
++  std::vector<ArcNode> children;
++  base::Time created;  // Null when Arc didn't record it.
++};
++
++struct ArcSpace {
++  ArcSpace();
++  ArcSpace(const ArcSpace&);
++  ArcSpace(ArcSpace&&) noexcept;
++  ArcSpace& operator=(const ArcSpace&);
++  ArcSpace& operator=(ArcSpace&&) noexcept;
++  ~ArcSpace();
++
++  std::string id;
++  std::u16string title;  // Never empty: falls back to "Personal" or "Space N".
++  std::string icon;      // An emoji as UTF-8, or "" (Arc's named icons drop).
++  std::optional<SkColor> color;
++  std::string profile_dir;  // Chromium profile directory: "Default", ...
++  std::vector<ArcNode> pinned;
++  std::vector<ArcNode> today;  // Arc's unpinned tabs.
++};
++
++struct ArcSidebar {
++  ArcSidebar();
++  ArcSidebar(const ArcSidebar&);
++  ArcSidebar(ArcSidebar&&) noexcept;
++  ArcSidebar& operator=(const ArcSidebar&);
++  ArcSidebar& operator=(ArcSidebar&&) noexcept;
++  ~ArcSidebar();
++
++  // Favourites (Arc's top apps) by profile directory. Profiles without any
++  // favourites have no entry.
++  std::map<std::string, std::vector<ArcNode>> favourites;
++  std::vector<ArcSpace> spaces;  // In file order.
++};
++
++// Parses StorableSidebar.json's root. Never crashes on odd input; returns
++// nullopt only if there's no main sidebar at all.
++std::optional<ArcSidebar> ParseArcSidebar(const base::DictValue& root);
++
++// Reads and parses the file at `path`. Blocks on disk; call it where blocking
++// is allowed. Returns nullopt if the file is missing, over 64 MiB, isn't JSON
++// or has no main sidebar.
++std::optional<ArcSidebar> ReadArcSidebar(const base::FilePath& path);
++
++}  // namespace helm
++
++#endif  // CHROME_COMMON_IMPORTER_HELM_ARC_SIDEBAR_H_
+--- /dev/null
++++ b/chrome/common/importer/helm_arc_sidebar.cc
+@@ -0,0 +1,476 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/common/importer/helm_arc_sidebar.h"
++
++#include <cmath>
++#include <cstdint>
++#include <set>
++#include <string_view>
++#include <utility>
++
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
++#include "base/json/json_reader.h"
++#include "base/memory/raw_ptr.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversion_utils.h"
++#include "base/strings/utf_string_conversions.h"
++
++// Arc writes StorableSidebar.json with Swift's JSONEncoder, so:
++// - enums are {"case": {}} or {"case": {"_0": payload}};
++// - dictionaries keyed by anything but a String are flat
++//   [key, value, key, value, ...] arrays.
++
++namespace helm {
++
++namespace {
++
++constexpr size_t kMaxFileSize = 64 * 1024 * 1024;
++
++// Real sidebars nest a few folders deep; anything past this is corrupt.
++constexpr int kMaxDepth = 32;
++
++// Seconds from 1970-01-01 to 2001-01-01, Apple's reference date.
++constexpr double kAppleEpochOffset = 978307200.0;
++
++constexpr char kDefaultPersonalSpaceId[] =
++    "thebrowser.company.defaultPersonalSpaceID";
++constexpr char kDefaultProfileDir[] = "Default";
++
++// Calls `fn(key, value)` for each pair of a flat Swift dictionary.
++template <typename Fn>
++void ForEachPair(const base::ListValue* list, Fn fn) {
++  if (!list) {
++    return;
++  }
++  for (size_t i = 0; i + 1 < list->size(); i += 2) {
++    fn((*list)[i], (*list)[i + 1]);
++  }
++}
++
++// True if `value` is the enum case `name`: {"name": ...}, or the bare string
++// "name" that older files use.
++bool IsCase(const base::Value& value, std::string_view name) {
++  if (const std::string* str = value.GetIfString()) {
++    return *str == name;
++  }
++  const base::DictValue* dict = value.GetIfDict();
++  return dict && dict->contains(name);
++}
++
++// The payload of enum case `name` in `dict`: its "_0" value if it has one,
++// else the case's own value. Null if `dict` isn't that case.
++const base::Value* CasePayload(const base::DictValue& dict,
++                               std::string_view name) {
++  const base::Value* value = dict.Find(name);
++  const base::DictValue* wrapper = value ? value->GetIfDict() : nullptr;
++  if (wrapper) {
++    if (const base::Value* payload = wrapper->Find("_0")) {
++      return payload;
++    }
++  }
++  return value;
++}
++
++// A profile marker is {"default": {}} (some files write {"default": true})
++// or {"custom": {"_0": {"directoryBasename": "Profile 1", ...}}}.
++std::string ProfileDir(const base::Value* marker) {
++  const base::DictValue* dict = marker ? marker->GetIfDict() : nullptr;
++  const base::Value* custom = dict ? CasePayload(*dict, "custom") : nullptr;
++  const base::DictValue* info = custom ? custom->GetIfDict() : nullptr;
++  const std::string* dir =
++      info ? info->FindString("directoryBasename") : nullptr;
++  // Callers join this to a path, so it must be a single plain component.
++  constexpr std::string_view kPathChars("/\\\0", 3);
++  if (!dir || dir->empty() || *dir == "." || *dir == ".." ||
++      dir->find_first_of(kPathChars) != std::string::npos) {
++    return kDefaultProfileDir;
++  }
++  return *dir;
++}
++
++// Arc stores times as seconds since 2001-01-01 (CFAbsoluteTime).
++base::Time ToTime(std::optional<double> seconds) {
++  if (!seconds || !std::isfinite(*seconds) || *seconds <= 0) {
++    return base::Time();
++  }
++  return base::Time::FromSecondsSinceUnixEpoch(*seconds + kAppleEpochOffset);
++}
++
++// Null JSON values (Arc writes "title": null) read as empty.
++std::u16string Trimmed(const std::string* text) {
++  if (!text) {
++    return std::u16string();
++  }
++  return std::u16string(
++      base::TrimWhitespace(base::UTF8ToUTF16(*text), base::TRIM_ALL));
++}
++
++// Arc stores extended-sRGB components, which can fall outside 0..1.
++uint8_t ColorByte(double component) {
++  if (!(component > 0.0)) {  // Also catches NaN.
++    return 0;
++  }
++  if (component >= 1.0) {
++    return 255;
++  }
++  return static_cast<uint8_t>(std::lround(component * 255.0));
++}
++
++// A colour is {"red": r, "green": g, "blue": b, "alpha": a, ...}.
++std::optional<SkColor> ReadColor(const base::DictValue* color) {
++  if (!color) {
++    return std::nullopt;
++  }
++  std::optional<double> red = color->FindDouble("red");
++  std::optional<double> green = color->FindDouble("green");
++  std::optional<double> blue = color->FindDouble("blue");
++  if (!red || !green || !blue) {
++    return std::nullopt;
++  }
++  return SkColorSetARGB(ColorByte(color->FindDouble("alpha").value_or(1.0)),
++                        ColorByte(*red), ColorByte(*green), ColorByte(*blue));
++}
++
++// The space's colour from customInfo.windowTheme. A single-colour background
++// is the truest match; a gradient gives its first stop; the palette's mid
++// tone covers any other background.
++std::optional<SkColor> SpaceColor(const base::DictValue* theme) {
++  if (!theme) {
++    return std::nullopt;
++  }
++  const base::DictValue* style =
++      theme->FindDictByDottedPath("background.single._0.style.color._0");
++  if (style) {
++    if (std::optional<SkColor> color = ReadColor(
++            style->FindDictByDottedPath("blendedSingleColor._0.color"))) {
++      return color;
++    }
++    const base::ListValue* stops =
++        style->FindListByDottedPath("blendedGradient._0.baseColors");
++    if (stops && !stops->empty()) {
++      if (std::optional<SkColor> color = ReadColor((*stops)[0].GetIfDict())) {
++        return color;
++      }
++    }
++  }
++  return ReadColor(theme->FindDictByDottedPath("primaryColorPalette.midTone"));
++}
++
++// An emoji written as a string, or as an integer code point.
++std::string Emoji(const base::Value* value) {
++  if (!value) {
++    return std::string();
++  }
++  if (const std::string* emoji = value->GetIfString()) {
++    return std::string(base::TrimWhitespaceASCII(*emoji, base::TRIM_ALL));
++  }
++  std::optional<int> code_point = value->GetIfInt();
++  if (!code_point || *code_point <= 0x20 ||
++      !base::IsValidCharacter(*code_point)) {
++    return std::string();
++  }
++  std::string emoji;
++  base::WriteUnicodeCharacter(*code_point, &emoji);
++  return emoji;
++}
++
++// customInfo.iconType is {"emoji_v2": "<emoji>"}, {"emoji": <code point>} or
++// {"icon": "<name>"}. Arc's named icons are its own artwork, so they drop.
++std::string SpaceIcon(const base::DictValue* icon_type) {
++  if (!icon_type) {
++    return std::string();
++  }
++  std::string icon = Emoji(CasePayload(*icon_type, "emoji_v2"));
++  if (icon.empty()) {
++    icon = Emoji(CasePayload(*icon_type, "emoji"));
++  }
++  return icon;
++}
++
++// Only web pages and local files are worth importing: not arc:// pages,
++// javascript: bookmarklets or data: URLs.
++bool IsImportable(const GURL& url) {
++  return url.is_valid() && (url.SchemeIsHTTPOrHTTPS() || url.SchemeIsFile());
++}
++
++// The URL Arc saved for the tab, else wherever the tab last was.
++GURL TabUrl(const base::DictValue& tab) {
++  for (const char* key : {"savedURL", "currentURL"}) {
++    if (const std::string* spec = tab.FindString(key)) {
++      GURL url(*spec);
++      if (IsImportable(url)) {
++        return url;
++      }
++    }
++  }
++  return GURL();
++}
++
++// sidebar.containers is a flat dictionary keyed by enums. The main window's
++// sidebar is the value after {"global": {}}; the {"littleBrowser": ...} keys
++// hold Little Arc windows, which aren't worth importing.
++const base::DictValue* FindMainSidebar(const base::DictValue& root) {
++  const base::DictValue* main = nullptr;
++  ForEachPair(root.FindListByDottedPath("sidebar.containers"),
++              [&](const base::Value& key, const base::Value& value) {
++                if (!main && IsCase(key, "global")) {
++                  main = value.GetIfDict();
++                }
++              });
++  return main;
++}
++
++// Builds ArcNode trees from the flat `items` dictionary. Each item is placed
++// at most once, which also breaks cycles.
++class SidebarWalker {
++ public:
++  explicit SidebarWalker(const base::ListValue* items) {
++    ForEachPair(items, [&](const base::Value& key, const base::Value& value) {
++      const std::string* id = key.GetIfString();
++      const base::DictValue* item = value.GetIfDict();
++      if (!id || !item) {
++        return;
++      }
++      items_.emplace(*id, item);
++      if (const std::string* parent = item->FindString("parentID")) {
++        children_by_parent_[*parent].push_back(*id);
++      }
++    });
++  }
++  SidebarWalker(const SidebarWalker&) = delete;
++  SidebarWalker& operator=(const SidebarWalker&) = delete;
++  ~SidebarWalker() = default;
++
++  // Appends the contents of container `id` (a space's pinned or unpinned
++  // list, or a profile's favourites) to `out`. Its kind doesn't matter, and
++  // its item may even be missing: its children still name it as parent.
++  void AddContainer(const std::string& id, std::vector<ArcNode>& out) {
++    if (!visited_.insert(id).second) {
++      return;
++    }
++    auto it = items_.find(id);
++    AddChildren(id, it == items_.end() ? nullptr : it->second.get(),
++                /*depth=*/1, out);
++  }
++
++ private:
++  // Marks `id` as placed and returns its item. Null if the id dangles or the
++  // item was already placed (a cycle, or listed twice).
++  const base::DictValue* Visit(const std::string& id) {
++    auto it = items_.find(id);
++    if (it == items_.end() || !visited_.insert(id).second) {
++      return nullptr;
++    }
++    return it->second.get();
++  }
++
++  // Appends item `id` to `out`. Tabs and folders become nodes; split views
++  // and nested containers hand their children to the parent instead.
++  void AddItem(const std::string& id, int depth, std::vector<ArcNode>& out) {
++    if (depth > kMaxDepth) {
++      return;
++    }
++    const base::DictValue* item = Visit(id);
++    const base::DictValue* data = item ? item->FindDict("data") : nullptr;
++    if (!data) {
++      return;
++    }
++
++    if (const base::DictValue* tab = data->FindDict("tab")) {
++      GURL url = TabUrl(*tab);
++      if (!url.is_valid()) {
++        return;
++      }
++      ArcNode node;
++      // A non-empty item title is the user's rename.
++      node.title = Trimmed(item->FindString("title"));
++      if (node.title.empty()) {
++        node.title = Trimmed(tab->FindString("savedTitle"));
++      }
++      node.url = std::move(url);
++      node.created = ToTime(item->FindDouble("createdAt"));
++      out.push_back(std::move(node));
++      return;
++    }
++
++    if (data->contains("list")) {
++      // Kept even when empty: the user made it.
++      ArcNode folder;
++      folder.title = Trimmed(item->FindString("title"));
++      if (folder.title.empty()) {
++        folder.title = u"Untitled folder";
++      }
++      folder.created = ToTime(item->FindDouble("createdAt"));
++      AddChildren(id, item, depth + 1, folder.children);
++      out.push_back(std::move(folder));
++      return;
++    }
++
++    if (data->contains("splitView") || data->contains("itemContainer")) {
++      AddChildren(id, item, depth + 1, out);
++    }
++    // Easels, Arc documents and unknown kinds have no URL to import.
++  }
++
++  // childrenIds holds the display order. Some files leave it empty and link
++  // children only through their parentID; those come in file order.
++  void AddChildren(const std::string& id,
++                   const base::DictValue* item,
++                   int depth,
++                   std::vector<ArcNode>& out) {
++    const base::ListValue* ids = item ? item->FindList("childrenIds") : nullptr;
++    if (ids && !ids->empty()) {
++      for (const base::Value& child : *ids) {
++        if (const std::string* child_id = child.GetIfString()) {
++          AddItem(*child_id, depth, out);
++        }
++      }
++      return;
++    }
++    auto it = children_by_parent_.find(id);
++    if (it == children_by_parent_.end()) {
++      return;
++    }
++    for (const std::string& child_id : it->second) {
++      AddItem(child_id, depth, out);
++    }
++  }
++
++  std::map<std::string, raw_ptr<const base::DictValue>> items_;
++  std::map<std::string, std::vector<std::string>> children_by_parent_;
++  std::set<std::string> visited_;
++};
++
++ArcSpace ParseSpace(const std::string* key,
++                    const base::DictValue& dict,
++                    size_t position,
++                    SidebarWalker& walker) {
++  ArcSpace space;
++  const std::string* id = key ? key : dict.FindString("id");
++  if (id) {
++    space.id = *id;
++  }
++
++  space.title = Trimmed(dict.FindString("title"));
++  if (space.title.empty()) {
++    space.title = space.id == kDefaultPersonalSpaceId
++                      ? u"Personal"
++                      : u"Space " + base::NumberToString16(position);
++  }
++  space.profile_dir = ProfileDir(dict.Find("profile"));
++  if (const base::DictValue* info = dict.FindDict("customInfo")) {
++    space.icon = SpaceIcon(info->FindDict("iconType"));
++    space.color = SpaceColor(info->FindDict("windowTheme"));
++  }
++
++  // newContainerIDs ({"pinned": {}} keys) is the current form and
++  // containerIDs ("pinned" keys) the older one; either can be missing, and
++  // the order varies. Read both, newest first; the walker skips a container
++  // it has already placed.
++  for (const char* list : {"newContainerIDs", "containerIDs"}) {
++    ForEachPair(dict.FindList(list),
++                [&](const base::Value& role, const base::Value& value) {
++                  const std::string* container_id = value.GetIfString();
++                  if (!container_id) {
++                    return;
++                  }
++                  if (IsCase(role, "pinned")) {
++                    walker.AddContainer(*container_id, space.pinned);
++                  } else if (IsCase(role, "unpinned")) {
++                    walker.AddContainer(*container_id, space.today);
++                  }
++                });
++  }
++  return space;
++}
++
++}  // namespace
++
++ArcNode::ArcNode() = default;
++ArcNode::ArcNode(const ArcNode&) = default;
++ArcNode::ArcNode(ArcNode&&) noexcept = default;
++ArcNode& ArcNode::operator=(const ArcNode&) = default;
++ArcNode& ArcNode::operator=(ArcNode&&) noexcept = default;
++ArcNode::~ArcNode() = default;
++
++ArcSpace::ArcSpace() = default;
++ArcSpace::ArcSpace(const ArcSpace&) = default;
++ArcSpace::ArcSpace(ArcSpace&&) noexcept = default;
++ArcSpace& ArcSpace::operator=(const ArcSpace&) = default;
++ArcSpace& ArcSpace::operator=(ArcSpace&&) noexcept = default;
++ArcSpace::~ArcSpace() = default;
++
++ArcSidebar::ArcSidebar() = default;
++ArcSidebar::ArcSidebar(const ArcSidebar&) = default;
++ArcSidebar::ArcSidebar(ArcSidebar&&) noexcept = default;
++ArcSidebar& ArcSidebar::operator=(const ArcSidebar&) = default;
++ArcSidebar& ArcSidebar::operator=(ArcSidebar&&) noexcept = default;
++ArcSidebar::~ArcSidebar() = default;
++
++std::optional<ArcSidebar> ParseArcSidebar(const base::DictValue& root) {
++  const base::DictValue* main = FindMainSidebar(root);
++  if (!main) {
++    return std::nullopt;
++  }
++  const base::ListValue* items = main->FindList("items");
++  SidebarWalker walker(items);
++  ArcSidebar sidebar;
++
++  // Favourites first, as Arc shows them above every space. Each profile has
++  // its own container, paired with the profile's marker.
++  const base::ListValue* top_apps = main->FindList("topAppsContainerIDs");
++  ForEachPair(top_apps, [&](const base::Value& marker, const base::Value& id) {
++    if (const std::string* container_id = id.GetIfString()) {
++      walker.AddContainer(*container_id,
++                          sidebar.favourites[ProfileDir(&marker)]);
++    }
++  });
++  // Without that list, find the containers themselves: each names its
++  // profile in data.itemContainer.containerType.topApps.
++  if (!top_apps) {
++    ForEachPair(items, [&](const base::Value& key, const base::Value& value) {
++      const std::string* container_id = key.GetIfString();
++      const base::DictValue* item = value.GetIfDict();
++      const base::DictValue* type =
++          item ? item->FindDictByDottedPath("data.itemContainer.containerType")
++               : nullptr;
++      if (container_id && type && type->contains("topApps")) {
++        walker.AddContainer(
++            *container_id,
++            sidebar.favourites[ProfileDir(CasePayload(*type, "topApps"))]);
++      }
++    });
++  }
++  std::erase_if(sidebar.favourites,
++                [](const auto& entry) { return entry.second.empty(); });
++
++  ForEachPair(main->FindList("spaces"), [&](const base::Value& key,
++                                            const base::Value& value) {
++    if (const base::DictValue* dict = value.GetIfDict()) {
++      sidebar.spaces.push_back(ParseSpace(key.GetIfString(), *dict,
++                                          sidebar.spaces.size() + 1, walker));
++    }
++  });
++  return sidebar;
++}
++
++std::optional<ArcSidebar> ReadArcSidebar(const base::FilePath& path) {
++  // Read the whole file into memory and parse that private copy: Arc may
++  // rewrite the file while it runs, and we never hold it open or change it.
++  std::string contents;
++  if (!base::ReadFileToStringWithMaxSize(path, &contents, kMaxFileSize)) {
++    return std::nullopt;
++  }
++  std::optional<base::DictValue> root = base::JSONReader::ReadDict(
++      contents, base::JSON_PARSE_RFC | base::JSON_REPLACE_INVALID_CHARACTERS);
++  if (!root) {
++    return std::nullopt;
++  }
++  return ParseArcSidebar(*root);
++}
++
++}  // namespace helm
+--- /dev/null
++++ b/chrome/common/importer/helm_arc_sidebar_unittest.cc
+@@ -0,0 +1,423 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/common/importer/helm_arc_sidebar.h"
++
++#include <optional>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
++#include "base/files/scoped_temp_dir.h"
++#include "base/strings/strcat.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/test/values_test_util.h"
++#include "testing/gtest/include/gtest/gtest.h"
++#include "third_party/skia/include/core/SkColor.h"
++#include "url/gurl.h"
++
++namespace helm {
++namespace {
++
++// A trimmed StorableSidebar.json: two spaces in two Chromium profiles, a
++// nested folder, a Today tab and one favourite.
++constexpr char kFixture[] = R"json({
++  "sidebar": {
++    "containers": [
++      {"global": {}},
++      {
++        "spaces": [
++          "thebrowser.company.defaultPersonalSpaceID",
++          {
++            "id": "thebrowser.company.defaultPersonalSpaceID",
++            "title": "Personal",
++            "profile": {"default": {}},
++            "containerIDs": ["unpinned", "A2", "pinned", "A1"],
++            "newContainerIDs": [
++              {"unpinned": {"_0": {"shared": {}}}}, "A2", {"pinned": {}}, "A1"
++            ],
++            "customInfo": {"iconType": {"emoji_v2": "🏠"}}
++          },
++          "W",
++          {
++            "id": "W",
++            "title": "Work",
++            "profile": {"custom": {"_0": {
++              "directoryBasename": "Profile 1", "machineID": "D1"}}},
++            "containerIDs": ["pinned", "B1", "unpinned", "B2"],
++            "newContainerIDs": [
++              {"pinned": {}}, "B1", {"unpinned": {"_0": {"shared": {}}}}, "B2"
++            ],
++            "customInfo": {
++              "iconType": {"icon": "briefcase"},
++              "windowTheme": {
++                "background": {"single": {"_0": {"style": {"color": {"_0": {
++                  "blendedSingleColor": {"_0": {"color": {
++                    "red": 0.2, "green": 0.4, "blue": 0.8, "alpha": 1,
++                    "colorSpace": "extendedSRGB"}}}}}}}}},
++                "primaryColorPalette": {"midTone": {
++                  "red": 0.9, "green": 0.1, "blue": 0.1, "alpha": 1}}
++              }
++            }
++          }
++        ],
++        "items": [
++          "T5", {"id": "T5", "parentID": "F2", "childrenIds": [],
++                 "title": null, "createdAt": 786240000,
++                 "data": {"tab": {"savedURL": "https://example.org/plans/2024",
++                                  "savedTitle": "Old plan"}}},
++          "A1", {"id": "A1", "parentID": null, "childrenIds": ["T1", "F1"],
++                 "title": null,
++                 "data": {"itemContainer": {"containerType": {"spaceItems": {
++                   "_0": "thebrowser.company.defaultPersonalSpaceID"}}}}},
++          "A2", {"id": "A2", "parentID": null, "childrenIds": ["T6"],
++                 "title": null,
++                 "data": {"itemContainer": {"containerType": {"spaceItems": {
++                   "_0": "thebrowser.company.defaultPersonalSpaceID"}}}}},
++          "T1", {"id": "T1", "parentID": "A1", "childrenIds": [],
++                 "title": "Team docs", "createdAt": 786240100,
++                 "data": {"tab": {"savedURL": "https://docs.example.com/home",
++                                  "savedTitle": "Docs Home - Example Docs"}}},
++          "F1", {"id": "F1", "parentID": "A1", "childrenIds": ["T2", "F2"],
++                 "title": "Projects", "createdAt": 786240200,
++                 "data": {"list": {}}},
++          "F2", {"id": "F2", "parentID": "F1", "childrenIds": ["T5"],
++                 "title": "Archive", "data": {"list": {}}},
++          "T2", {"id": "T2", "parentID": "F1", "childrenIds": [],
++                 "title": null,
++                 "data": {"tab": {"savedURL": "https://example.org/roadmap",
++                                  "savedTitle": "Roadmap"}}},
++          "T6", {"id": "T6", "parentID": "A2", "childrenIds": [],
++                 "title": null, "isUnread": true,
++                 "data": {"tab": {
++                   "savedURL": "https://news.example.net/today/article-42",
++                   "savedTitle": "Today's article"}}},
++          "B1", {"id": "B1", "parentID": null, "childrenIds": ["T3"],
++                 "data": {"itemContainer": {"containerType": {"spaceItems": {
++                   "_0": "W"}}}}},
++          "B2", {"id": "B2", "parentID": null, "childrenIds": [],
++                 "data": {"itemContainer": {"containerType": {"spaceItems": {
++                   "_0": "W"}}}}},
++          "T3", {"id": "T3", "parentID": "B1", "childrenIds": [],
++                 "title": null,
++                 "data": {"tab": {
++                   "savedURL": "https://tracker.example.com/board/7",
++                   "savedTitle": "Sprint board"}}},
++          "FAV0", {"id": "FAV0", "parentID": null, "childrenIds": ["T4"],
++                   "data": {"itemContainer": {"containerType": {"topApps": {
++                     "_0": {"default": {}}}}}}},
++          "T4", {"id": "T4", "parentID": "FAV0", "childrenIds": [],
++                 "title": null,
++                 "data": {"tab": {"savedURL": "https://mail.example.com/inbox",
++                                  "savedTitle": "Inbox - Example Mail"}}},
++          "FAV1", {"id": "FAV1", "parentID": null, "childrenIds": [],
++                   "data": {"itemContainer": {"containerType": {"topApps": {
++                     "_0": {"custom": {"_0": {
++                       "directoryBasename": "Profile 1"}}}}}}}}
++        ],
++        "topAppsContainerIDs": [
++          {"default": {}}, "FAV0",
++          {"custom": {"_0": {"directoryBasename": "Profile 1",
++                             "machineID": "D1"}}}, "FAV1"
++        ]
++      }
++    ]
++  },
++  "version": 1
++})json";
++
++// Wraps the main sidebar's JSON in the file's envelope.
++base::DictValue WithMain(std::string_view main) {
++  return base::test::ParseJsonDict(base::StrCat(
++      {R"({"sidebar": {"containers": [{"global": {}}, )", main, "]}}"}));
++}
++
++// One space with pinned container "P" and Today container "U", around the
++// inside of the items list.
++base::DictValue OneSpace(std::string_view items) {
++  return WithMain(base::StrCat(
++      {R"({"spaces": ["S", {"title": "S", )"
++       R"("containerIDs": ["pinned", "P", "unpinned", "U"]}], "items": [)",
++       items, "]}"}));
++}
++
++// "Title <url>" for a tab, "Title [children]" for a folder.
++std::string Tree(const std::vector<ArcNode>& nodes) {
++  std::vector<std::string> parts;
++  for (const ArcNode& node : nodes) {
++    std::string part = base::UTF16ToUTF8(node.title);
++    if (node.url.is_valid()) {
++      base::StrAppend(&part, {" <", node.url.spec(), ">"});
++    } else {
++      base::StrAppend(&part, {" [", Tree(node.children), "]"});
++    }
++    parts.push_back(std::move(part));
++  }
++  return base::JoinString(parts, ", ");
++}
++
++base::Time AppleTime(double seconds) {
++  return base::Time::FromSecondsSinceUnixEpoch(978307200.0 + seconds);
++}
++
++TEST(HelmArcSidebarTest, ReadsSpaces) {
++  std::optional<ArcSidebar> sidebar =
++      ParseArcSidebar(base::test::ParseJsonDict(kFixture));
++  ASSERT_TRUE(sidebar);
++  ASSERT_EQ(sidebar->spaces.size(), 2u);
++
++  const ArcSpace& personal = sidebar->spaces[0];
++  EXPECT_EQ(personal.id, "thebrowser.company.defaultPersonalSpaceID");
++  EXPECT_EQ(personal.title, u"Personal");
++  EXPECT_EQ(personal.profile_dir, "Default");
++  EXPECT_EQ(personal.icon, "\xF0\x9F\x8F\xA0");  // U+1F3E0 house.
++  EXPECT_FALSE(personal.color);
++
++  const ArcSpace& work = sidebar->spaces[1];
++  EXPECT_EQ(work.title, u"Work");
++  EXPECT_EQ(work.profile_dir, "Profile 1");
++  EXPECT_EQ(work.icon, "");  // Arc's named icons drop.
++  // The single background colour wins over the palette's mid tone.
++  EXPECT_EQ(work.color, SkColorSetARGB(255, 51, 102, 204));
++}
++
++TEST(HelmArcSidebarTest, ReadsTreesInDisplayOrder) {
++  std::optional<ArcSidebar> sidebar =
++      ParseArcSidebar(base::test::ParseJsonDict(kFixture));
++  ASSERT_TRUE(sidebar);
++  ASSERT_EQ(sidebar->spaces.size(), 2u);
++
++  // childrenIds sets the order, not the items list; a rename beats the page
++  // title.
++  const ArcSpace& personal = sidebar->spaces[0];
++  EXPECT_EQ(Tree(personal.pinned),
++            "Team docs <https://docs.example.com/home>, "
++            "Projects [Roadmap <https://example.org/roadmap>, "
++            "Archive [Old plan <https://example.org/plans/2024>]]");
++  EXPECT_EQ(Tree(personal.today),
++            "Today's article <https://news.example.net/today/article-42>");
++  EXPECT_EQ(personal.pinned[0].created, AppleTime(786240100));
++  EXPECT_EQ(personal.pinned[1].created, AppleTime(786240200));
++  EXPECT_TRUE(personal.pinned[1].children[1].created.is_null());
++
++  EXPECT_EQ(Tree(sidebar->spaces[1].pinned),
++            "Sprint board <https://tracker.example.com/board/7>");
++  EXPECT_TRUE(sidebar->spaces[1].today.empty());
++}
++
++TEST(HelmArcSidebarTest, ReadsFavouritesPerProfile) {
++  std::optional<ArcSidebar> sidebar =
++      ParseArcSidebar(base::test::ParseJsonDict(kFixture));
++  ASSERT_TRUE(sidebar);
++  // Profile 1's favourites container is empty, so it gets no entry.
++  ASSERT_EQ(sidebar->favourites.size(), 1u);
++  EXPECT_EQ(Tree(sidebar->favourites.at("Default")),
++            "Inbox - Example Mail <https://mail.example.com/inbox>");
++}
++
++TEST(HelmArcSidebarTest, FindsFavouritesWithoutTheirList) {
++  std::optional<ArcSidebar> sidebar = ParseArcSidebar(WithMain(R"({
++    "spaces": [],
++    "items": [
++      "FAV", {"childrenIds": ["T"], "data": {"itemContainer": {
++               "containerType": {"topApps": {"_0": {"custom": {"_0": {
++                 "directoryBasename": "Profile 2"}}}}}}}},
++      "T", {"data": {"tab": {"savedURL": "https://t.example/",
++                             "savedTitle": "T"}}}
++    ]})"));
++  ASSERT_TRUE(sidebar);
++  ASSERT_EQ(sidebar->favourites.size(), 1u);
++  EXPECT_EQ(Tree(sidebar->favourites.at("Profile 2")),
++            "T <https://t.example/>");
++}
++
++TEST(HelmArcSidebarTest, UsesTheSidebarAfterTheGlobalKey) {
++  std::optional<ArcSidebar> sidebar =
++      ParseArcSidebar(base::test::ParseJsonDict(R"({"sidebar": {"containers": [
++        {"littleBrowser": {"_0": "L"}},
++        {"spaces": ["L", {"title": "Little Arc"}], "items": []},
++        {"global": {}},
++        {"spaces": ["M", {"title": "Main"}], "items": []}
++      ]}})"));
++  ASSERT_TRUE(sidebar);
++  ASSERT_EQ(sidebar->spaces.size(), 1u);
++  EXPECT_EQ(sidebar->spaces[0].title, u"Main");
++}
++
++TEST(HelmArcSidebarTest, NeedsAMainSidebar) {
++  EXPECT_FALSE(ParseArcSidebar(base::test::ParseJsonDict("{}")));
++  EXPECT_FALSE(ParseArcSidebar(base::test::ParseJsonDict(
++      R"({"sidebar": {"containers": [{"littleBrowser": {}}, {}]}})")));
++  EXPECT_FALSE(ParseArcSidebar(
++      base::test::ParseJsonDict(R"({"sidebar": {"containers": "x"}})")));
++  EXPECT_FALSE(ParseArcSidebar(base::test::ParseJsonDict(
++      R"({"sidebar": {"containers": [{"global": {}}, "x"]}})")));
++
++  // Wrong types inside the main sidebar just leave it empty.
++  std::optional<ArcSidebar> sidebar =
++      ParseArcSidebar(WithMain(R"({"spaces": 5, "items": {"a": 1},
++                   "topAppsContainerIDs": [1, 2, 3]})"));
++  ASSERT_TRUE(sidebar);
++  EXPECT_TRUE(sidebar->spaces.empty());
++  EXPECT_TRUE(sidebar->favourites.empty());
++}
++
++TEST(HelmArcSidebarTest, HandlesEachItemKind) {
++  std::optional<ArcSidebar> sidebar = ParseArcSidebar(OneSpace(R"json(
++    "P", {"childrenIds": ["SV", "EMPTY", "NAMELESS", "EASEL", "ARC", "GONE",
++                          "CUR", "JS", "FILE"],
++          "data": {"itemContainer": {}}},
++    "SV", {"childrenIds": ["L", "R"], "data": {"splitView": {}}},
++    "L", {"data": {"tab": {"savedURL": "https://left.example/",
++                           "savedTitle": "Left"}}},
++    "R", {"data": {"tab": {"savedURL": "https://right.example/",
++                           "savedTitle": "Right"}}},
++    "EMPTY", {"title": "Reading", "childrenIds": [], "data": {"list": {}}},
++    "NAMELESS", {"title": null, "data": {"list": {}}},
++    "EASEL", {"title": "Sketch", "data": {"easel": {}}},
++    "ARC", {"data": {"tab": {"savedURL": "arc://boost/1",
++                             "savedTitle": "Boost"}}},
++    "CUR", {"data": {"tab": {"savedURL": "",
++                             "currentURL": "https://current.example/",
++                             "savedTitle": "Moved"}}},
++    "JS", {"data": {"tab": {"savedURL": "javascript:alert(1)",
++                            "savedTitle": "Bookmarklet"}}},
++    "FILE", {"data": {"tab": {"savedURL": "file:///Users/me/notes.html",
++                              "savedTitle": "Notes"}}}
++  )json"));
++  ASSERT_TRUE(sidebar);
++  ASSERT_EQ(sidebar->spaces.size(), 1u);
++  // Split views flatten, empty folders stay, easels, arc://, javascript: and
++  // dangling ids drop, and a tab without a saved URL uses its current one.
++  EXPECT_EQ(Tree(sidebar->spaces[0].pinned),
++            "Left <https://left.example/>, Right <https://right.example/>, "
++            "Reading [], Untitled folder [], "
++            "Moved <https://current.example/>, "
++            "Notes <file:///Users/me/notes.html>");
++}
++
++TEST(HelmArcSidebarTest, PlacesEachItemOnce) {
++  std::optional<ArcSidebar> sidebar = ParseArcSidebar(OneSpace(R"json(
++    "P", {"childrenIds": ["A", "T", "P"], "data": {"itemContainer": {}}},
++    "U", {"childrenIds": ["T", "P"], "data": {"itemContainer": {}}},
++    "A", {"title": "A", "childrenIds": ["B"], "data": {"list": {}}},
++    "B", {"title": "B", "childrenIds": ["A"], "data": {"list": {}}},
++    "T", {"data": {"tab": {"savedURL": "https://t.example/",
++                           "savedTitle": "T"}}}
++  )json"));
++  ASSERT_TRUE(sidebar);
++  ASSERT_EQ(sidebar->spaces.size(), 1u);
++  EXPECT_EQ(Tree(sidebar->spaces[0].pinned),
++            "A [B []], T <https://t.example/>");
++  EXPECT_TRUE(sidebar->spaces[0].today.empty());
++}
++
++TEST(HelmArcSidebarTest, FallsBackToParentIds) {
++  // "U" has no item of its own; "Z" still names it as parent.
++  std::optional<ArcSidebar> sidebar = ParseArcSidebar(OneSpace(R"json(
++    "P", {"childrenIds": [], "data": {"itemContainer": {}}},
++    "X", {"parentID": "P", "data": {"tab": {"savedURL": "https://x.example/",
++                                            "savedTitle": "X"}}},
++    "F", {"parentID": "P", "title": "F", "data": {"list": {}}},
++    "Y", {"parentID": "F", "data": {"tab": {"savedURL": "https://y.example/",
++                                            "savedTitle": "Y"}}},
++    "Z", {"parentID": "U", "data": {"tab": {"savedURL": "https://z.example/",
++                                            "savedTitle": "Z"}}}
++  )json"));
++  ASSERT_TRUE(sidebar);
++  ASSERT_EQ(sidebar->spaces.size(), 1u);
++  EXPECT_EQ(Tree(sidebar->spaces[0].pinned),
++            "X <https://x.example/>, F [Y <https://y.example/>]");
++  EXPECT_EQ(Tree(sidebar->spaces[0].today), "Z <https://z.example/>");
++}
++
++TEST(HelmArcSidebarTest, FillsInSpaceDetails) {
++  std::optional<ArcSidebar> sidebar = ParseArcSidebar(WithMain(R"({
++    "items": [],
++    "spaces": [
++      "thebrowser.company.defaultPersonalSpaceID",
++      {"title": "", "profile": {"default": true},
++       "customInfo": {
++         "iconType": {"emoji": 128640},
++         "windowTheme": {"background": {"single": {"_0": {"style": {
++           "color": {"_0": {"blendedGradient": {"_0": {"baseColors": [
++             {"red": 1.5, "green": -0.2, "blue": 0.5},
++             {"red": 0, "green": 0, "blue": 0}]}}}}}}}}}}},
++      "S2",
++      {"profile": {"custom": {"_0": {"directoryBasename": "../Elsewhere"}}},
++       "customInfo": {"windowTheme": {"primaryColorPalette": {"midTone": {
++         "red": 0, "green": 0.5, "blue": 1, "alpha": 0.5}}}}},
++      "S3",
++      {"title": "  Side  ",
++       "profile": {"custom": {"_0": {"directoryBasename": "Profile 3"}}},
++       "customInfo": {"iconType": {"emoji": 10}}}
++    ]})"));
++  ASSERT_TRUE(sidebar);
++  ASSERT_EQ(sidebar->spaces.size(), 3u);
++
++  const ArcSpace& first = sidebar->spaces[0];
++  EXPECT_EQ(first.title, u"Personal");
++  EXPECT_EQ(first.profile_dir, "Default");
++  EXPECT_EQ(first.icon, "\xF0\x9F\x9A\x80");  // U+1F680 rocket.
++  // A gradient's first stop, clamped; missing alpha is opaque.
++  EXPECT_EQ(first.color, SkColorSetARGB(255, 255, 0, 128));
++
++  const ArcSpace& second = sidebar->spaces[1];
++  EXPECT_EQ(second.id, "S2");
++  EXPECT_EQ(second.title, u"Space 2");
++  EXPECT_EQ(second.profile_dir, "Default");  // Not a plain directory name.
++  EXPECT_EQ(second.icon, "");
++  EXPECT_EQ(second.color, SkColorSetARGB(128, 0, 128, 255));
++
++  const ArcSpace& third = sidebar->spaces[2];
++  EXPECT_EQ(third.title, u"Side");
++  EXPECT_EQ(third.profile_dir, "Profile 3");
++  EXPECT_EQ(third.icon, "");  // A control character isn't an icon.
++  EXPECT_FALSE(third.color);
++}
++
++TEST(HelmArcSidebarTest, StopsAtDepth32) {
++  std::string items =
++      R"("P", {"childrenIds": ["F0"], "data": {"itemContainer": {}}})";
++  for (int i = 0; i < 40; ++i) {
++    base::StrAppend(
++        &items, {R"(, "F)", base::NumberToString(i),
++                 R"(", {"title": "F", "childrenIds": ["F)",
++                 base::NumberToString(i + 1), R"("], "data": {"list": {}}})"});
++  }
++  std::optional<ArcSidebar> sidebar = ParseArcSidebar(OneSpace(items));
++  ASSERT_TRUE(sidebar);
++  ASSERT_EQ(sidebar->spaces.size(), 1u);
++
++  int levels = 0;
++  for (const std::vector<ArcNode>* nodes = &sidebar->spaces[0].pinned;
++       !nodes->empty(); nodes = &(*nodes)[0].children) {
++    ++levels;
++  }
++  EXPECT_EQ(levels, 32);
++}
++
++TEST(HelmArcSidebarTest, ReadsTheFile) {
++  base::ScopedTempDir dir;
++  ASSERT_TRUE(dir.CreateUniqueTempDir());
++
++  base::FilePath good = dir.GetPath().AppendASCII("StorableSidebar.json");
++  ASSERT_TRUE(base::WriteFile(good, kFixture));
++  std::optional<ArcSidebar> sidebar = ReadArcSidebar(good);
++  ASSERT_TRUE(sidebar);
++  EXPECT_EQ(sidebar->spaces.size(), 2u);
++
++  base::FilePath bad = dir.GetPath().AppendASCII("bad.json");
++  ASSERT_TRUE(base::WriteFile(bad, "{\"sidebar\": "));
++  EXPECT_FALSE(ReadArcSidebar(bad));
++  EXPECT_FALSE(ReadArcSidebar(dir.GetPath().AppendASCII("missing.json")));
++}
++
++}  // namespace
++}  // namespace helm
