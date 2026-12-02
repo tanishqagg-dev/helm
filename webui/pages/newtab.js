@@ -434,9 +434,14 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
       const ctx = c.getContext('2d');
       ctx.drawImage(poster, 0, 0);
       const img = ctx.getImageData(0, 0, c.width, c.height), px = img.data;
+      // The same fade as the live glow (glow.js glowMask), so the hand-over
+      // from this still to the canvas has no step.
+      const w = c.width, h = c.height;
       for (let i = 0; i < px.length; i += 4) {
         const l = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
         px[i] = Math.min(255, l * tint[0]); px[i + 1] = Math.min(255, l * tint[1]); px[i + 2] = Math.min(255, l * tint[2]);
+        const p = i / 4, u = (p % w + .5) / w, v = (Math.floor(p / w) + .5) / h;
+        px[i + 3] = (window.glowMask ? window.glowMask(u, v) : 1) * 255 + Math.random() - .5;
       }
       ctx.putImageData(img, 0, 0);
       document.getElementById('glow').style.backgroundImage = `url(${c.toDataURL()})`;
@@ -526,10 +531,15 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // tabs are vertical.
   const ICON_PREF = 'helium.helm.look.app_icon', COMPACT_PREF = 'helium.helm.look.compact', LAYOUT_PREF = 'helium.browser.layout';
   const GLOW_PREF = 'helium.helm.look.ntp_glow', GRAY_PREF = 'browser.theme.is_grayscale2', STYLE_PREF = 'helium.helm.look.style';
+  // Look > Motion: 0 System, 1 Subtle (the glow doesn't breathe), 2 Off (it's still).
+  const MOTION_PREF = 'helium.helm.look.motion';
+  let glowMotion = 'system';
   const helm = { ready: false, icon: 'glow', vertical: false, compact: false };
   async function loadHelmPrefs() {
     try {
-      const prefs = await host.getPrefs([ICON_PREF, COMPACT_PREF, LAYOUT_PREF, GLOW_PREF, GRAY_PREF, STYLE_PREF, SETTINGS_PREF]);
+      const prefs = await host.getPrefs([ICON_PREF, COMPACT_PREF, LAYOUT_PREF, GLOW_PREF, GRAY_PREF, STYLE_PREF, SETTINGS_PREF, MOTION_PREF]);
+      glowMotion = ['system', 'subtle', 'off'][prefs[MOTION_PREF]] || 'system';
+      glow?.set({ motion: glowMotion });
       // A preset or Settings changed the options: follow them. Before the
       // pref has anything, it starts from this page's own copy.
       const shared = prefs[SETTINGS_PREF];
@@ -856,7 +866,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // ---- aurora ----
   const sky = $('#glow');
   // Starts asleep; applyBg() below wakes it unless the background hides it.
-  glow = window.mountGlow?.(sky, { zoom: 0.8, oy: 0.46, sat: 1.15, gain: 1.05, drift: 2.2, lean: 0.8, scale: 0.35, active: false, blurPx: 18, tint: glowTint });
+  glow = window.mountGlow?.(sky, { zoom: 0.8, oy: 0.46, sat: 1.15, gain: 1.05, drift: 2.2, lean: 0.8, scale: 0.35, active: false, blurPx: 18, tint: glowTint, mask: true, breathe: true, motion: glowMotion });
   const kick = cls => { sky.classList.remove('swell', 'flare'); void sky.offsetWidth; sky.classList.add(cls); };
   // No swell per keystroke: the glow answers paste, drop and send only.
   addEventListener('helm-surge', () => kick('swell'));

@@ -1,0 +1,11 @@
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
+@@ -82,6 +82,8 @@
+     {"helium.helm.look.style", base::Value::Type::INTEGER, false},
+     // Customise's options, shared with presets and Settings.
+     {"helium.helm.ntp.settings", base::Value::Type::DICT, true},
++    // Look > Motion: Subtle stops the glow's breathing, Off stills the glow.
++    {"helium.helm.look.motion", base::Value::Type::INTEGER, false},
+ };
+ 
+ const HelmNtpPref* FindPref(std::string_view name) {
