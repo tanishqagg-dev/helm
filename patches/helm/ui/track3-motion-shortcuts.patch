@@ -777,7 +777,15 @@
          node.type() == TabCollectionNode::Type::PINNED);
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.h
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.h
-@@ -30,6 +30,7 @@
+@@ -7,6 +7,7 @@
+ 
+ #include <memory>
+ #include <optional>
++#include <string_view>
+ #include <vector>
+ 
+ #include "base/gtest_prod_util.h"
+@@ -30,6 +31,7 @@
  #include "chrome/browser/ui/views/toolbar/pinned_toolbar_actions.h"
  #include "chrome/browser/ui/views/toolbar/split_tabs_button.h"
  #include "components/apps/link_capturing/intent_picker_info.h"
@@ -785,7 +793,7 @@
  #include "components/prefs/pref_member.h"
  #include "ui/base/accelerators/accelerator.h"
  #include "ui/base/interaction/element_identifier.h"
-@@ -47,7 +48,13 @@
+@@ -47,7 +49,14 @@
  #include "chromeos/ash/experiences/arc/mojom/intent_helper.mojom-forward.h"  // nogncheck https://crbug.com/784179
  #endif  // BUILDFLAG(IS_CHROMEOS)
  
@@ -794,15 +802,26 @@
 +}  // namespace gfx
 +
  class ActorTaskListBubble;
++class HelmAiModeButton;
 +class HelmRowOverflowButton;
 +class Tab;
  class AvatarToolbarButton;
  class AvatarToolbarButtonInterface;
  class BatterySaverButton;
-@@ -183,6 +190,20 @@
+@@ -182,6 +191,29 @@
+ 
    // Updates the toolbar for the current browser layout.
    void UpdateToolbarLayout();
- 
++
++  // Helm (UI council track 7): the view showing toolbar item `id`
++  // (helm_toolbar_items.h), or null when this toolbar has none.
++  views::View* GetHelmItemView(std::string_view id);
++  // What the toolbar editor outlines and takes drops in: the sidebar's first
++  // row in the compact sidebar, else the whole toolbar.
++  gfx::Rect GetHelmEditBounds() const;
++  // The compact row's "»" while it holds items, else null.
++  views::View* GetHelmRowOverflowButton();
++
 +  // Helm: lays the toolbar's items out in `helium.helm.look.toolbar_order`
 +  // (UI council track 3, L1). Only the named items move, and only among the
 +  // slots they already hold.
@@ -816,11 +835,10 @@
 +  // scrolled off the top (UI council track 4, O3).
 +  static void OnHelmScrollEdge(content::WebContents* contents, bool at_top);
 +  void SetHelmScrolled(bool scrolled, bool animate);
-+
+ 
    // Attaches the tab strip region view when compact layout is enabled.
    void AttachTabStripRegionView(TabStripRegionView* view);
- 
-@@ -259,6 +280,7 @@
+@@ -259,6 +291,7 @@
    const LocationBarModel* GetLocationBarModel() const override;
    ContentSettingBubbleModelDelegate* GetContentSettingBubbleModelDelegate()
        override;
@@ -828,10 +846,11 @@
  
    // CommandObserver:
    void EnabledStateChangedForCommand(int id, bool enabled) override;
-@@ -337,6 +359,16 @@
+@@ -336,6 +369,16 @@
+   int GetCompactSidebarSecondRowHeight() const;
    // Helm compact sidebar: lays out the buttons of the first row.
    void LayoutCompactSidebarRow();
- 
++
 +  // Helm (UI council track 6, G4): in the compact layout the address field
 +  // sits in the active tab's slot, showing the site at rest, and widens into
 +  // a full field while you edit.
@@ -841,11 +860,10 @@
 +  void LayoutHelmAddressInTab();
 +  void ReleaseHelmAddressInTab();
 +  void FocusHelmAddressFromTab();
-+
+ 
    // Returns whether the app menu control should apply Fitts' law edge padding
    // to extend to the window border when maximized or fullscreen.
-   bool ShouldAppMenuApplyFittsLaw(bool is_maximized_or_fullscreen) const;
-@@ -558,6 +590,21 @@
+@@ -558,6 +601,23 @@
  
    BooleanPrefMember show_menu_button_;
  
@@ -858,6 +876,8 @@
 +  raw_ptr<views::View> helm_open_in_main_ = nullptr;
 +  // Helm: the compact sidebar row's "»" for buttons that don't fit (track 7).
 +  raw_ptr<HelmRowOverflowButton> helm_row_overflow_ = nullptr;
++  // Helm: AI mode's toolbar control (Mac only).
++  raw_ptr<HelmAiModeButton> helm_ai_mode_button_ = nullptr;
 +  // Helm (G4): the tab hosting the field, and the field's widening: 0 at rest
 +  // in the tab, 1 fully open. It reverses from wherever it is.
 +  std::unique_ptr<HelmAddressHost> helm_address_host_;

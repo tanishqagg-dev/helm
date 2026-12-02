@@ -1,0 +1,2152 @@
+--- a/chrome/browser/ui/views/toolbar/BUILD.gn
++++ b/chrome/browser/ui/views/toolbar/BUILD.gn
+@@ -202,6 +202,11 @@
+     "toolbar_icon_container_view.cc",
+     "toolbar_ink_drop_util.cc",
+     "toolbar_view.cc",
++    # Helm (UI council track 7): the arrangeable items and the editor.
++    "helm_toolbar_editor.cc",
++    "helm_toolbar_editor.h",
++    "helm_toolbar_items.cc",
++    "helm_toolbar_items.h",
+     "webui_app_menu_control.cc",
+     "webui_avatar_toolbar_button.cc",
+     "webui_back_forward_control.cc",
+--- a/chrome/browser/ui/views/chrome_browser_main_extra_parts_views.cc
++++ b/chrome/browser/ui/views/chrome_browser_main_extra_parts_views.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/views/helm/helm_command_bar.h"
++#include "chrome/browser/ui/views/toolbar/helm_toolbar_editor.h"
+ #include "chrome/browser/ui/views/chrome_browser_main_extra_parts_views.h"
+ 
+ #include "chrome/browser/ui/views/frame/helm_chrome_reveal.h"
+@@ -121,6 +122,8 @@
+ void ChromeBrowserMainExtraPartsViews::PreProfileInit() {
+   infobars::RegisterPreProfileInitInfoBars();
+   HelmCommandBar::RegisterHandler();
++  // Helm UI: Customize Toolbar… on the real window (UI council track 7).
++  HelmToolbarEditor::RegisterHandler();
+   // Helm UI: the immersive first run's chrome reveal (helm_chrome_reveal.h).
+   helm_reveal::RegisterHooks();
+   if (ui_devtools::UiDevToolsServer::IsUiDevToolsEnabled(
+--- /dev/null
++++ b/chrome/browser/ui/views/toolbar/helm_toolbar_items.h
+@@ -0,0 +1,62 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_TOOLBAR_HELM_TOOLBAR_ITEMS_H_
++#define CHROME_BROWSER_UI_VIEWS_TOOLBAR_HELM_TOOLBAR_ITEMS_H_
++
++#include <string>
++#include <string_view>
++#include <vector>
++
++#include "base/containers/span.h"
++
++class PrefService;
++
++// The items Helm's toolbar can arrange (UI council tracks 3 and 7), shared by
++// ToolbarView, its "»" menu and the toolbar editor. Settings' toolbar editor
++// (helm_look_page.ts, TOOLBAR_ITEMS) uses the same ids and prefs.
++namespace helm_toolbar {
++
++// The toolbar's order, as item ids. Empty is the stock order; unknown ids
++// are ignored and missing ones follow in stock order.
++inline constexpr char kOrderPref[] = "helium.helm.look.toolbar_order";
++
++struct ItemSpec {
++  // The id in kOrderPref.
++  std::string_view id;
++  // The boolean pref that shows the item, or nullptr when it can't be hidden
++  // (the address field, the app menu, and items that show by themselves).
++  const char* show_pref;
++  // Whether the item shows when its pref has never been set.
++  bool shown_by_default;
++  // The command "»" runs for it when it doesn't fit, or 0.
++  int command;
++  // Its name in menus and the editor's palette.
++  std::u16string_view name;
++  // The SF Symbol the palette draws it with.
++  const char* symbol;
++};
++
++// Every item, in stock order.
++base::span<const ItemSpec> Items();
++
++// The item with `id`, or nullptr.
++const ItemSpec* Find(std::string_view id);
++
++// The item whose "»" command is `command`, or nullptr.
++const ItemSpec* FindByCommand(int command);
++
++// Every item id in the toolbar's order: kOrderPref's known ids first, then
++// the rest in stock order.
++std::vector<std::string> Order(const PrefService* prefs);
++
++// Whether `item` is switched on (its pref, or true when it has none).
++bool IsShown(const PrefService* prefs, const ItemSpec& item);
++
++// Whether the editor can take `item` off the toolbar.
++bool IsRemovable(const ItemSpec& item);
++
++}  // namespace helm_toolbar
++
++#endif  // CHROME_BROWSER_UI_VIEWS_TOOLBAR_HELM_TOOLBAR_ITEMS_H_
+--- /dev/null
++++ b/chrome/browser/ui/views/toolbar/helm_toolbar_items.cc
+@@ -0,0 +1,104 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/views/toolbar/helm_toolbar_items.h"
++
++#include <algorithm>
++
++#include "base/values.h"
++#include "chrome/app/chrome_command_ids.h"
++#include "chrome/common/pref_names.h"
++#include "components/prefs/pref_service.h"
++
++namespace helm_toolbar {
++
++namespace {
++
++constexpr ItemSpec kItems[] = {
++    {"back", prefs::kShowBackButton, true, IDC_BACK, u"Back", "chevron.left"},
++    {"forward", prefs::kShowForwardButton, true, IDC_FORWARD, u"Forward",
++     "chevron.right"},
++    {"reload", prefs::kShowReloadButton, true, IDC_RELOAD, u"Reload",
++     "arrow.clockwise"},
++    {"home", prefs::kShowHomeButton, false, IDC_HOME, u"Home", "house"},
++    // Shows while you use split view.
++    {"split", nullptr, true, IDC_NEW_SPLIT_TAB, u"Split View",
++     "rectangle.split.2x1"},
++    {"address", nullptr, true, 0, u"Address Field", "magnifyingglass"},
++    {"share", "helium.helm.look.share_button", false, IDC_HELM_SHARE,
++     u"Share", "square.and.arrow.up"},
++    {"new_tab", prefs::kShowDynamicNewTabButton, true, IDC_NEW_TAB,
++     u"New Tab", "plus"},
++    // UI council P3: just before Extensions.
++    {"ai_mode", "helium.helm.look.ai_mode_button", true, IDC_HELM_AI_MODE,
++     u"AI Mode", "memorychip"},
++    {"extensions", prefs::kShowExtensionsButton, true, 0, u"Extensions",
++     "puzzlepiece.extension"},
++    // Pinned from their own menus; shows while something is pinned.
++    {"pinned", nullptr, true, 0, u"Pinned Actions", "pin"},
++    // Shows while something plays.
++    {"media", prefs::kShowMediaButton, true, 0, u"Media Controls",
++     "play.rectangle"},
++    {"avatar", prefs::kShowAvatarButton, true, IDC_SHOW_AVATAR_MENU,
++     u"Profile", "person.crop.circle"},
++    // Can move but never goes (UI council track 7, C3).
++    {"menu", nullptr, true, 0, u"Menu", "ellipsis.circle"},
++};
++
++}  // namespace
++
++base::span<const ItemSpec> Items() {
++  return kItems;
++}
++
++const ItemSpec* Find(std::string_view id) {
++  for (const ItemSpec& item : kItems) {
++    if (item.id == id) {
++      return &item;
++    }
++  }
++  return nullptr;
++}
++
++const ItemSpec* FindByCommand(int command) {
++  for (const ItemSpec& item : kItems) {
++    if (command && item.command == command) {
++      return &item;
++    }
++  }
++  return nullptr;
++}
++
++std::vector<std::string> Order(const PrefService* prefs) {
++  std::vector<std::string> order;
++  if (prefs && prefs->FindPreference(kOrderPref)) {
++    for (const base::Value& entry : prefs->GetList(kOrderPref)) {
++      const std::string* id = entry.GetIfString();
++      if (id && Find(*id) && !std::ranges::contains(order, *id)) {
++        order.push_back(*id);
++      }
++    }
++  }
++  for (const ItemSpec& item : kItems) {
++    if (!std::ranges::contains(order, item.id)) {
++      order.emplace_back(item.id);
++    }
++  }
++  return order;
++}
++
++bool IsShown(const PrefService* prefs, const ItemSpec& item) {
++  if (!item.show_pref) {
++    return true;
++  }
++  return prefs && prefs->FindPreference(item.show_pref)
++             ? prefs->GetBoolean(item.show_pref)
++             : item.shown_by_default;
++}
++
++bool IsRemovable(const ItemSpec& item) {
++  return item.show_pref != nullptr;
++}
++
++}  // namespace helm_toolbar
+--- /dev/null
++++ b/chrome/browser/ui/views/toolbar/helm_toolbar_editor.h
+@@ -0,0 +1,242 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_TOOLBAR_HELM_TOOLBAR_EDITOR_H_
++#define CHROME_BROWSER_UI_VIEWS_TOOLBAR_HELM_TOOLBAR_EDITOR_H_
++
++#include <map>
++#include <memory>
++#include <optional>
++#include <string>
++#include <vector>
++
++#include "base/memory/raw_ptr.h"
++#include "base/memory/weak_ptr.h"
++#include "base/values.h"
++#include "ui/events/event_handler.h"
++#include "ui/gfx/animation/animation_delegate.h"
++#include "ui/gfx/animation/slide_animation.h"
++#include "ui/gfx/geometry/point.h"
++#include "ui/gfx/geometry/rect.h"
++#include "ui/gfx/geometry/vector2d.h"
++#include "ui/menus/simple_menu_model.h"
++#include "ui/views/view_observer.h"
++#include "ui/views/widget/widget_observer.h"
++
++class BrowserView;
++class BrowserWindowInterface;
++class PrefService;
++class ToolbarView;
++
++namespace views {
++class Label;
++class MenuRunner;
++class View;
++class Widget;
++}  // namespace views
++
++// Helm (UI council track 7, C2): Customize Toolbar… on the real window.
++//
++// The toolbar, at the top or as the sidebar's first row, gets an outline,
++// and its items can be dragged: along the bar to reorder them, or off it to
++// remove them. A palette at the bottom of the window lists every item; drag
++// one into the bar, or click it to add it (or to find it, if it's already
++// there). The page stays live.
++//
++// It edits the same prefs as Settings' toolbar editor (the order in
++// helm_toolbar::kOrderPref, each item's show pref), so the two always agree.
++// Done keeps the changes, Escape restores what the session started with, and
++// ⌘Z undoes one step. Without a pointer: click (or Tab to) an item, then ⌥←
++// and ⌥→ move it and Delete removes it; the right-click menu has the same.
++class HelmToolbarEditor : public ui::EventHandler,
++                          public views::ViewObserver,
++                          public views::WidgetObserver,
++                          public ui::SimpleMenuModel::Delegate,
++                          public gfx::AnimationDelegate {
++ public:
++  // Registers Toggle() with helm::SetToolbarEditorHandler (startup).
++  static void RegisterHandler();
++  // IDC_HELM_CUSTOMIZE_TOOLBAR: enters edit mode, or leaves it (keeping the
++  // changes) when it's already on.
++  static void Toggle(BrowserWindowInterface* browser);
++
++  explicit HelmToolbarEditor(BrowserView* browser_view);
++  HelmToolbarEditor(const HelmToolbarEditor&) = delete;
++  HelmToolbarEditor& operator=(const HelmToolbarEditor&) = delete;
++  ~HelmToolbarEditor() override;
++
++  bool active() const { return active_; }
++  void Enter();
++  void Done();
++  void Cancel();
++  void Undo();
++  void ResetAll();
++
++  // The bar's mouse events, in toolbar coordinates (from the shield view
++  // that covers the toolbar while editing).
++  void OnBarPressed(const gfx::Point& point, bool context_menu);
++  void OnBarDragged(const gfx::Point& point);
++  void OnBarReleased(const gfx::Point& point);
++  void OnBarCaptureLost();
++
++  // The palette's items.
++  // A click: adds the item if it's off, or points out where it is.
++  void ClickPaletteItem(const std::string& id);
++  // Dragging an item out of the palette, in screen coordinates.
++  void DragPaletteItem(const std::string& id, const gfx::Point& screen_point);
++  void DropPaletteItem(const std::string& id, const gfx::Point& screen_point);
++  // Whether the item is in the toolbar now.
++  bool IsItemInBar(const std::string& id) const;
++  // A short note under the item's name in the palette ("In toolbar"), or
++  // empty.
++  std::u16string ItemNote(const std::string& id) const;
++  // Whether a click or drag can add the item.
++  bool CanAddItem(const std::string& id) const;
++
++  // For the shield's painting: the bar's outline, and the selected item.
++  gfx::Rect GetBarBounds() const;
++  std::optional<gfx::Rect> GetSelectedBounds() const;
++  bool dragging() const { return drag_.has_value(); }
++
++ private:
++  class Shield;
++  class Palette;
++
++  // The prefs the editor changes, as they were at one moment. A missing
++  // value is a pref without a user setting.
++  struct Snapshot {
++    Snapshot();
++    Snapshot(Snapshot&&);
++    Snapshot& operator=(Snapshot&&);
++    ~Snapshot();
++    std::optional<base::ListValue> order;
++    std::map<std::string, std::optional<bool>> shown;
++  };
++
++  struct Drag {
++    std::string id;
++    raw_ptr<views::View> view;
++    // From the item's origin to the pointer when it was picked up.
++    gfx::Vector2d grab;
++    // The item's child index when the drag started.
++    size_t start_index = 0;
++    // Shown just for this drag (it came from the palette while off).
++    bool shown_for_drag = false;
++    bool from_palette = false;
++    // The pointer is away from the bar: dropping removes the item.
++    bool outside = false;
++  };
++
++  ToolbarView* toolbar() const;
++  PrefService* prefs() const;
++
++  Snapshot TakeSnapshot() const;
++  void ApplySnapshot(const Snapshot& snapshot);
++  void PushUndo();
++
++  // The arrangeable items the bar shows now, in child order, as ids.
++  std::vector<std::string> VisibleItems() const;
++  std::string ItemAt(const gfx::Point& point) const;
++  views::View* ItemView(const std::string& id) const;
++  // Whether the item is in the sidebar row's "»" menu for lack of room.
++  bool InOverflow(const std::string& id) const;
++  // Where `view` belongs for a pointer at `x`: a child index for
++  // ReorderChildView.
++  size_t SlotFor(int x, views::View* view);
++
++  // Writes the order the toolbar's children are in now.
++  void WriteOrderFromChildren();
++  void SetShown(const std::string& id, bool shown);
++
++  // Runs `change` (which may reorder, show or hide items), lays the toolbar
++  // out again, and slides every item from where it was.
++  void RunWithSlide(base::OnceClosure change, views::View* skip = nullptr);
++  void MoveChild(views::View* view, size_t index);
++  void EnsureLayer(views::View* view);
++  void FollowPointer(const gfx::Point& point);
++  void Settle(views::View* view);
++
++  void StartDrag(const std::string& id,
++                 const gfx::Point& point,
++                 bool from_palette);
++  void UpdateDrag(const gfx::Point& point);
++  void EndDrag(const gfx::Point& point);
++  void CancelDrag();
++  // Fades `id` out where it is, then takes it off the toolbar.
++  void RemoveWithFade(const std::string& id);
++  void FinishRemove(const std::string& id);
++
++  void Select(const std::string& id);
++  void MoveSelected(int direction);
++  void RemoveSelected();
++  void ShowContextMenu(const gfx::Point& point);
++  void Announce(const std::u16string& text);
++
++  void CreatePalette();
++  // Sizes the palette to its contents and puts it at the window's foot;
++  // `progress` is how far it has slid up.
++  void PositionPalette(double progress);
++  void UpdatePaletteGlass();
++  // The item's icon under the pointer while it's away from the bar.
++  void UpdateGhost(const std::string& id,
++                   const gfx::Point& screen_point,
++                   bool removing);
++  void HideGhost();
++  void RefreshPalette();
++  void Leave(bool restore);
++
++  // ui::EventHandler (keys, on the toolbar's root view):
++  void OnKeyEvent(ui::KeyEvent* event) override;
++
++  // views::ViewObserver:
++  void OnViewBoundsChanged(views::View* observed_view) override;
++  void OnViewIsDeleting(views::View* observed_view) override;
++
++  // views::WidgetObserver:
++  void OnWidgetBoundsChanged(views::Widget* widget,
++                             const gfx::Rect& new_bounds) override;
++  void OnWidgetDestroying(views::Widget* widget) override;
++
++  // ui::SimpleMenuModel::Delegate:
++  void ExecuteCommand(int command_id, int event_flags) override;
++  bool IsCommandIdEnabled(int command_id) const override;
++  bool GetAcceleratorForCommandId(int command_id,
++                                  ui::Accelerator* accelerator) const override;
++
++  // gfx::AnimationDelegate (the palette sliding up):
++  void AnimationProgressed(const gfx::Animation* animation) override;
++
++  const raw_ptr<BrowserView> browser_view_;
++  bool active_ = false;
++  // The views the editor's handlers and observers are attached to.
++  raw_ptr<views::View> key_root_ = nullptr;
++  raw_ptr<views::View> observed_toolbar_ = nullptr;
++  raw_ptr<views::Widget> observed_widget_ = nullptr;
++
++  raw_ptr<Shield> shield_ = nullptr;
++  std::unique_ptr<views::Widget> palette_widget_;
++  raw_ptr<Palette> palette_ = nullptr;
++  gfx::SlideAnimation palette_animation_{this};
++  std::unique_ptr<views::Widget> ghost_widget_;
++  std::string ghost_id_;
++
++  Snapshot initial_;
++  std::vector<Snapshot> undo_;
++
++  std::string selected_;
++  // A press on an item that may become a drag.
++  std::optional<std::pair<std::string, gfx::Point>> press_;
++  std::optional<Drag> drag_;
++  // Items given a layer for sliding, to take it away again on leaving.
++  std::vector<raw_ptr<views::View>> layered_;
++  // Their labels, switched to greyscale text while layered.
++  std::vector<raw_ptr<views::Label>> subpixel_labels_;
++
++  std::unique_ptr<ui::SimpleMenuModel> menu_model_;
++  std::unique_ptr<views::MenuRunner> menu_runner_;
++
++  base::WeakPtrFactory<HelmToolbarEditor> weak_factory_{this};
++};
++
++#endif  // CHROME_BROWSER_UI_VIEWS_TOOLBAR_HELM_TOOLBAR_EDITOR_H_
+--- /dev/null
++++ b/chrome/browser/ui/views/toolbar/helm_toolbar_editor.cc
+@@ -0,0 +1,1699 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/views/toolbar/helm_toolbar_editor.h"
++
++#include <algorithm>
++#include <cmath>
++#include <utility>
++
++#include "base/functional/bind.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/task/sequenced_task_runner.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/helm/helm_commands.h"
++#include "chrome/browser/ui/views/animations/helm_motion.h"
++#include "chrome/browser/ui/views/animations/helm_system.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/toolbar/helm_toolbar_items.h"
++#include "chrome/browser/ui/views/toolbar/toolbar_view.h"
++#include "components/prefs/pref_service.h"
++#include "ui/accessibility/ax_action_data.h"
++#include "ui/accessibility/ax_enums.mojom.h"
++#include "ui/base/accelerators/accelerator.h"
++#include "ui/base/class_property.h"
++#include "ui/base/cursor/cursor.h"
++#include "ui/base/cursor/mojom/cursor_type.mojom-shared.h"
++#include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/base/mojom/menu_source_type.mojom.h"
++#include "ui/base/ui_base_types.h"
++#include "ui/color/color_id.h"
++#include "ui/color/color_provider.h"
++#include "ui/compositor/layer.h"
++#include "ui/compositor/layer_animation_element.h"
++#include "ui/compositor/layer_animator.h"
++#include "ui/compositor/scoped_layer_animation_settings.h"
++#include "ui/events/event.h"
++#include "ui/events/keycodes/keyboard_codes.h"
++#include "ui/gfx/canvas.h"
++#include "ui/gfx/color_utils.h"
++#include "ui/gfx/font_list.h"
++#include "ui/gfx/geometry/rect_f.h"
++#include "ui/gfx/geometry/transform.h"
++#include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/background.h"
++#include "ui/views/border.h"
++#include "ui/views/controls/button/md_text_button.h"
++#include "ui/views/controls/image_view.h"
++#include "ui/views/controls/label.h"
++#include "ui/views/controls/menu/menu_runner.h"
++#include "ui/views/layout/box_layout.h"
++#include "ui/views/view_class_properties.h"
++#include "ui/views/widget/widget.h"
++
++DEFINE_UI_CLASS_PROPERTY_TYPE(HelmToolbarEditor*)
++
++namespace {
++
++DEFINE_OWNED_UI_CLASS_PROPERTY_KEY(HelmToolbarEditor, kHelmToolbarEditorKey)
++
++// The context menu's commands.
++enum Command {
++  kMoveEarlier = 1,
++  kMoveLater,
++  kRemove,
++  kUndo,
++  kResetAll,
++  kDone,
++};
++
++constexpr int kTileWidth = 84;
++constexpr int kTileHeight = 72;
++constexpr int kPaletteRadius = 16;
++// How far past the bar's edges the pointer can go before a drop removes.
++constexpr int kDropSlopVertical = 24;
++constexpr int kDropSlopHorizontal = 12;
++constexpr size_t kMaxUndo = 50;
++
++std::u16string NameOf(const std::string& id) {
++  const helm_toolbar::ItemSpec* const item = helm_toolbar::Find(id);
++  return item ? std::u16string(item->name) : std::u16string();
++}
++
++// Labels over a translucent (glass) window must not use subpixel text.
++void DisableSubpixelText(views::View* view) {
++  if (auto* label = views::AsViewClass<views::Label>(view)) {
++    label->SetSubpixelRenderingEnabled(false);
++  }
++  for (views::View* child : view->children()) {
++    DisableSubpixelText(child);
++  }
++}
++
++void PostToEditor(base::WeakPtr<HelmToolbarEditor> editor,
++                  void (HelmToolbarEditor::*method)()) {
++  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++      FROM_HERE, base::BindOnce(method, editor));
++}
++
++}  // namespace
++
++// Covers the toolbar while editing: takes every press, drag and right-click
++// (buttons stay inert, even disabled ones), and paints the bar's outline and
++// the selected item's ring.
++class HelmToolbarEditor::Shield : public views::View {
++  METADATA_HEADER(Shield, views::View)
++
++ public:
++  explicit Shield(HelmToolbarEditor* editor) : editor_(editor) {
++    SetProperty(views::kViewIgnoredByLayoutKey, true);
++    SetPaintToLayer();
++    layer()->SetFillsBoundsOpaquely(false);
++    GetViewAccessibility().SetIsIgnored(true);
++  }
++
++  // views::View:
++  bool OnMousePressed(const ui::MouseEvent& event) override {
++    editor_->OnBarPressed(event.location(), event.IsRightMouseButton());
++    return true;
++  }
++  bool OnMouseDragged(const ui::MouseEvent& event) override {
++    editor_->OnBarDragged(event.location());
++    return true;
++  }
++  void OnMouseReleased(const ui::MouseEvent& event) override {
++    editor_->OnBarReleased(event.location());
++  }
++  void OnMouseCaptureLost() override { editor_->OnBarCaptureLost(); }
++  ui::Cursor GetCursor(const ui::MouseEvent& event) override {
++    if (editor_->dragging()) {
++      return ui::Cursor(ui::mojom::CursorType::kGrabbing);
++    }
++    return editor_->ItemAt(event.location()).empty()
++               ? ui::Cursor()
++               : ui::Cursor(ui::mojom::CursorType::kGrab);
++  }
++  void OnPaint(gfx::Canvas* canvas) override {
++    const ui::ColorProvider* const colors = GetColorProvider();
++    if (!colors) {
++      return;
++    }
++    const SkColor accent = colors->GetColor(ui::kColorFocusableBorderFocused);
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setStyle(cc::PaintFlags::kStroke_Style);
++    flags.setStrokeWidth(1.5f);
++    flags.setColor(SkColorSetA(accent, 0x99));
++    gfx::RectF bar(editor_->GetBarBounds());
++    bar.Inset(1.5f);
++    canvas->DrawRoundRect(bar, 10, flags);
++    if (const std::optional<gfx::Rect> selected =
++            editor_->GetSelectedBounds()) {
++      gfx::RectF ring(*selected);
++      ring.Outset(2);
++      flags.setStrokeWidth(2);
++      flags.setColor(accent);
++      canvas->DrawRoundRect(ring, 8, flags);
++    }
++  }
++
++ private:
++  const raw_ptr<HelmToolbarEditor> editor_;
++};
++
++BEGIN_METADATA(HelmToolbarEditor, Shield)
++END_METADATA
++
++// The palette at the window's foot: every item, a click or drag away.
++class HelmToolbarEditor::Palette : public views::View {
++  METADATA_HEADER(Palette, views::View)
++
++ public:
++  Palette(HelmToolbarEditor* editor, int width);
++
++  void Refresh();
++  void SetGlass(bool glass);
++
++ private:
++  class Tile;
++
++  void BuildTiles();
++  void ToggleShowAll();
++
++  const raw_ptr<HelmToolbarEditor> editor_;
++  const int width_;
++  raw_ptr<views::View> grid_ = nullptr;
++  raw_ptr<views::MdTextButton> all_button_ = nullptr;
++  std::vector<raw_ptr<Tile>> tiles_;
++  // C4: the 12 common items first; "Show All Items" adds the rest.
++  bool show_all_ = false;
++};
++
++BEGIN_METADATA(HelmToolbarEditor, Palette)
++END_METADATA
++
++// One item in the palette: its symbol on a small face, its name, and a note
++// ("In toolbar"). Click to add or find it; drag it into the bar.
++class HelmToolbarEditor::Palette::Tile : public views::View {
++  METADATA_HEADER(Tile, views::View)
++
++ public:
++  Tile(HelmToolbarEditor* editor, const helm_toolbar::ItemSpec& item)
++      : editor_(editor), id_(item.id), symbol_(item.symbol) {
++    auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
++        views::BoxLayout::Orientation::kVertical, gfx::Insets::TLBR(4, 2, 2, 2),
++        3));
++    layout->set_cross_axis_alignment(
++        views::BoxLayout::CrossAxisAlignment::kCenter);
++    face_ = AddChildView(std::make_unique<views::ImageView>());
++    face_->SetPreferredSize(gfx::Size(48, 32));
++    name_ = AddChildView(std::make_unique<views::Label>(
++        std::u16string(item.name), views::style::CONTEXT_LABEL,
++        views::style::STYLE_PRIMARY));
++    name_->SetFontList(gfx::FontList().DeriveWithSizeDelta(-2));
++    name_->SetMaximumWidthSingleLine(kTileWidth - 4);
++    name_->SetElideBehavior(gfx::ELIDE_TAIL);
++    note_ = AddChildView(std::make_unique<views::Label>(
++        u" ", views::style::CONTEXT_LABEL, views::style::STYLE_SECONDARY));
++    note_->SetFontList(gfx::FontList().DeriveWithSizeDelta(-3));
++    note_->SetMaximumWidthSingleLine(kTileWidth - 4);
++    note_->SetElideBehavior(gfx::ELIDE_TAIL);
++    SetPreferredSize(gfx::Size(kTileWidth, kTileHeight));
++    GetViewAccessibility().SetRole(ax::mojom::Role::kButton);
++    GetViewAccessibility().SetName(std::u16string(item.name));
++    Refresh();
++  }
++
++  void Refresh() {
++    const std::u16string note = editor_->ItemNote(id_);
++    note_->SetText(note.empty() ? u" " : note);
++    GetViewAccessibility().SetDescription(note);
++    enabled_ = editor_->IsItemInBar(id_) || editor_->CanAddItem(id_);
++    name_->SetEnabled(enabled_);
++    UpdateFace();
++  }
++
++  // views::View:
++  void OnThemeChanged() override {
++    views::View::OnThemeChanged();
++    UpdateFace();
++  }
++  bool OnMousePressed(const ui::MouseEvent& event) override {
++    press_ = event.location();
++    dragging_ = false;
++    return enabled_;
++  }
++  bool OnMouseDragged(const ui::MouseEvent& event) override {
++    if (!dragging_ &&
++        !views::View::ExceededDragThreshold(event.location() - press_)) {
++      return true;
++    }
++    dragging_ = true;
++    editor_->DragPaletteItem(id_, ScreenPoint(event));
++    return true;
++  }
++  void OnMouseReleased(const ui::MouseEvent& event) override {
++    if (dragging_) {
++      dragging_ = false;
++      editor_->DropPaletteItem(id_, ScreenPoint(event));
++    } else if (HitTestPoint(event.location())) {
++      editor_->ClickPaletteItem(id_);
++    }
++  }
++  void OnMouseCaptureLost() override {
++    if (dragging_) {
++      dragging_ = false;
++      // Far from any bar: the drop puts things back.
++      editor_->DropPaletteItem(id_, gfx::Point(-100000, -100000));
++    }
++  }
++  ui::Cursor GetCursor(const ui::MouseEvent& event) override {
++    return enabled_ ? ui::Cursor(ui::mojom::CursorType::kGrab) : ui::Cursor();
++  }
++  bool HandleAccessibleAction(const ui::AXActionData& action) override {
++    if (action.action == ax::mojom::Action::kDoDefault) {
++      editor_->ClickPaletteItem(id_);
++      return true;
++    }
++    return views::View::HandleAccessibleAction(action);
++  }
++
++ private:
++  gfx::Point ScreenPoint(const ui::MouseEvent& event) {
++    gfx::Point point = event.location();
++    views::View::ConvertPointToScreen(this, &point);
++    return point;
++  }
++
++  void UpdateFace() {
++    const ui::ColorProvider* const colors = GetColorProvider();
++    if (!colors) {
++      return;
++    }
++    const SkColor fg = colors->GetColor(ui::kColorLabelForeground);
++    const bool in_bar = editor_->IsItemInBar(id_);
++    face_->SetImage(ui::ImageModel::FromImageSkia(helm_system::SymbolImage(
++        symbol_, 20, enabled_ ? fg : SkColorSetA(fg, 0x66))));
++    if (in_bar) {
++      face_->SetBorder(nullptr);
++      face_->SetBackground(
++          views::CreateRoundedRectBackground(SkColorSetA(fg, 0x1F), 8));
++    } else {
++      face_->SetBackground(nullptr);
++      face_->SetBorder(
++          views::CreateRoundedRectBorder(1, 8, SkColorSetA(fg, 0x40)));
++    }
++  }
++
++  const raw_ptr<HelmToolbarEditor> editor_;
++  const std::string id_;
++  const char* const symbol_;
++  raw_ptr<views::ImageView> face_ = nullptr;
++  raw_ptr<views::Label> name_ = nullptr;
++  raw_ptr<views::Label> note_ = nullptr;
++  bool enabled_ = true;
++  gfx::Point press_;
++  bool dragging_ = false;
++};
++
++BEGIN_METADATA(HelmToolbarEditor::Palette, Tile)
++END_METADATA
++
++HelmToolbarEditor::Palette::Palette(HelmToolbarEditor* editor, int width)
++    : editor_(editor), width_(width) {
++  SetLayoutManager(std::make_unique<views::BoxLayout>(
++      views::BoxLayout::Orientation::kVertical, gfx::Insets::VH(14, 16), 10));
++
++  auto* header = AddChildView(std::make_unique<views::View>());
++  auto* header_layout =
++      header->SetLayoutManager(std::make_unique<views::BoxLayout>(
++          views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 8));
++  header_layout->set_cross_axis_alignment(
++      views::BoxLayout::CrossAxisAlignment::kCenter);
++  auto* title = header->AddChildView(
++      std::make_unique<views::Label>(u"Customize Toolbar"));
++  title->SetFontList(
++      gfx::FontList().DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));
++  title->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++  header_layout->SetFlexForView(title, 1);
++  header->AddChildView(std::make_unique<views::MdTextButton>(
++      base::BindRepeating(&HelmToolbarEditor::ResetAll,
++                          base::Unretained(editor)),
++      u"Reset"));
++  auto* done = header->AddChildView(std::make_unique<views::MdTextButton>(
++      base::BindRepeating(&PostToEditor, editor->weak_factory_.GetWeakPtr(),
++                          &HelmToolbarEditor::Done),
++      u"Done"));
++  done->SetStyle(ui::ButtonStyle::kProminent);
++
++  auto* hint = AddChildView(std::make_unique<views::Label>(
++      u"Drag items into the toolbar, or click one to add it. Drag an item "
++      u"off the toolbar to remove it.",
++      views::style::CONTEXT_LABEL, views::style::STYLE_SECONDARY));
++  hint->SetMultiLine(true);
++  hint->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++  hint->SetMaximumWidth(width_ - 32);
++
++  grid_ = AddChildView(std::make_unique<views::View>());
++  grid_->SetLayoutManager(std::make_unique<views::BoxLayout>(
++      views::BoxLayout::Orientation::kVertical, gfx::Insets(), 4));
++
++  auto* footer = AddChildView(std::make_unique<views::View>());
++  footer->SetLayoutManager(std::make_unique<views::BoxLayout>(
++      views::BoxLayout::Orientation::kHorizontal));
++  all_button_ = footer->AddChildView(std::make_unique<views::MdTextButton>(
++      base::BindRepeating(&Palette::ToggleShowAll, base::Unretained(this)),
++      std::u16string()));
++  all_button_->SetStyle(ui::ButtonStyle::kText);
++
++  BuildTiles();
++}
++
++void HelmToolbarEditor::Palette::Refresh() {
++  for (Tile* tile : tiles_) {
++    tile->Refresh();
++  }
++}
++
++void HelmToolbarEditor::Palette::SetGlass(bool glass) {
++  // Real glass sits behind a clear background; otherwise the dialog colour.
++  SetBackground(glass ? nullptr
++                      : views::CreateRoundedRectBackground(
++                            ui::kColorDialogBackground, kPaletteRadius));
++  SchedulePaint();
++}
++
++void HelmToolbarEditor::Palette::BuildTiles() {
++  grid_->RemoveAllChildViews();
++  tiles_.clear();
++  const int columns = std::max(4, (width_ - 32 + 4) / (kTileWidth + 4));
++  views::View* row = nullptr;
++  int in_row = 0;
++  for (const helm_toolbar::ItemSpec& item : helm_toolbar::Items()) {
++    if (!show_all_ && (item.id == "media" || item.id == "pinned")) {
++      continue;
++    }
++    if (!editor_->ItemView(std::string(item.id))) {
++      continue;
++    }
++    if (!row || in_row == columns) {
++      row = grid_->AddChildView(std::make_unique<views::View>());
++      row->SetLayoutManager(std::make_unique<views::BoxLayout>(
++          views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 4));
++      in_row = 0;
++    }
++    tiles_.push_back(row->AddChildView(std::make_unique<Tile>(editor_, item)));
++    ++in_row;
++  }
++  all_button_->SetText(show_all_ ? u"Show Fewer Items" : u"Show All Items");
++  DisableSubpixelText(this);
++}
++
++void HelmToolbarEditor::Palette::ToggleShowAll() {
++  show_all_ = !show_all_;
++  BuildTiles();
++  editor_->PositionPalette(1);
++  editor_->UpdatePaletteGlass();
++}
++
++// HelmToolbarEditor ----------------------------------------------------------
++
++HelmToolbarEditor::Snapshot::Snapshot() = default;
++HelmToolbarEditor::Snapshot::Snapshot(Snapshot&&) = default;
++HelmToolbarEditor::Snapshot& HelmToolbarEditor::Snapshot::operator=(
++    Snapshot&&) = default;
++HelmToolbarEditor::Snapshot::~Snapshot() = default;
++
++// static
++void HelmToolbarEditor::RegisterHandler() {
++  helm::SetToolbarEditorHandler(&HelmToolbarEditor::Toggle);
++}
++
++// static
++void HelmToolbarEditor::Toggle(BrowserWindowInterface* browser) {
++  BrowserView* const browser_view =
++      BrowserView::GetBrowserViewForBrowser(browser);
++  if (!browser_view) {
++    return;
++  }
++  HelmToolbarEditor* editor = browser_view->GetProperty(kHelmToolbarEditorKey);
++  if (!editor) {
++    editor = browser_view->SetProperty(
++        kHelmToolbarEditorKey,
++        std::make_unique<HelmToolbarEditor>(browser_view));
++  }
++  if (editor->active()) {
++    editor->Done();
++  } else {
++    editor->Enter();
++  }
++}
++
++HelmToolbarEditor::HelmToolbarEditor(BrowserView* browser_view)
++    : browser_view_(browser_view) {}
++
++HelmToolbarEditor::~HelmToolbarEditor() {
++  Leave(/*restore=*/false);
++}
++
++ToolbarView* HelmToolbarEditor::toolbar() const {
++  return browser_view_->toolbar();
++}
++
++PrefService* HelmToolbarEditor::prefs() const {
++  return browser_view_->browser()->GetProfile()->GetPrefs();
++}
++
++void HelmToolbarEditor::Enter() {
++  ToolbarView* const bar = toolbar();
++  // Not in immersive full screen (the toolbar lives in another widget) or
++  // in app and popup windows.
++  if (active_ || !bar || !bar->GetVisible() ||
++      bar->GetWidget() != browser_view_->GetWidget() ||
++      browser_view_->browser()->GetType() !=
++          BrowserWindowInterface::TYPE_NORMAL) {
++    return;
++  }
++  active_ = true;
++  initial_ = TakeSnapshot();
++  undo_.clear();
++  selected_.clear();
++  if (views::FocusManager* const focus = bar->GetFocusManager()) {
++    focus->ClearFocus();
++  }
++
++  key_root_ = bar->GetWidget()->GetRootView();
++  key_root_->AddPreTargetHandler(this);
++  observed_toolbar_ = bar;
++  bar->AddObserver(this);
++  observed_widget_ = browser_view_->GetWidget();
++  observed_widget_->AddObserver(this);
++
++  shield_ = bar->AddChildView(std::make_unique<Shield>(this));
++  shield_->SetBoundsRect(bar->GetLocalBounds());
++  // C2 motion: the outline fades in over 150 ms.
++  if (helm_motion::ShouldAnimate()) {
++    shield_->layer()->SetOpacity(0);
++    ui::ScopedLayerAnimationSettings settings(
++        shield_->layer()->GetAnimator());
++    settings.SetTransitionDuration(helm_motion::kFast);
++    shield_->layer()->SetOpacity(1);
++  }
++
++  CreatePalette();
++  Announce(
++      u"Customizing the toolbar. Drag items to arrange them. Press Escape "
++      u"to cancel or Return when you're done.");
++}
++
++void HelmToolbarEditor::Done() {
++  if (!active_) {
++    return;
++  }
++  Leave(/*restore=*/false);
++  Announce(u"Toolbar saved.");
++}
++
++void HelmToolbarEditor::Cancel() {
++  if (!active_) {
++    return;
++  }
++  Leave(/*restore=*/true);
++  Announce(u"Toolbar changes undone.");
++}
++
++void HelmToolbarEditor::Leave(bool restore) {
++  if (!active_) {
++    return;
++  }
++  if (drag_ && observed_toolbar_) {
++    CancelDrag();
++  }
++  drag_.reset();
++  press_.reset();
++  menu_runner_.reset();
++  menu_model_.reset();
++  HideGhost();
++  ghost_widget_.reset();
++  palette_ = nullptr;
++  palette_widget_.reset();
++  palette_animation_.Reset(0);
++
++  if (observed_toolbar_) {
++    if (restore) {
++      RunWithSlide(base::BindOnce(
++          [](HelmToolbarEditor* editor) {
++            editor->ApplySnapshot(editor->initial_);
++          },
++          base::Unretained(this)));
++    }
++    for (const helm_toolbar::ItemSpec& item : helm_toolbar::Items()) {
++      views::View* const view = ItemView(std::string(item.id));
++      if (view && view->layer()) {
++        view->layer()->GetAnimator()->StopAnimating();
++        view->layer()->SetTransform(gfx::Transform());
++        view->layer()->SetOpacity(1);
++      }
++    }
++    for (views::View* view : layered_) {
++      if (view) {
++        view->DestroyLayer();
++      }
++    }
++    for (views::Label* label : subpixel_labels_) {
++      if (label) {
++        label->SetSubpixelRenderingEnabled(true);
++      }
++    }
++    if (shield_) {
++      observed_toolbar_->RemoveChildViewT(shield_.get());
++    }
++    observed_toolbar_->RemoveObserver(this);
++    observed_toolbar_ = nullptr;
++  }
++  shield_ = nullptr;
++  layered_.clear();
++  subpixel_labels_.clear();
++  if (key_root_) {
++    key_root_->RemovePreTargetHandler(this);
++    key_root_ = nullptr;
++  }
++  if (observed_widget_) {
++    observed_widget_->RemoveObserver(this);
++    observed_widget_ = nullptr;
++  }
++  active_ = false;
++  selected_.clear();
++  undo_.clear();
++}
++
++// Prefs ----------------------------------------------------------------------
++
++HelmToolbarEditor::Snapshot HelmToolbarEditor::TakeSnapshot() const {
++  Snapshot snapshot;
++  PrefService* const p = prefs();
++  const PrefService::Preference* const order =
++      p->FindPreference(helm_toolbar::kOrderPref);
++  if (order && order->HasUserSetting()) {
++    snapshot.order = p->GetList(helm_toolbar::kOrderPref).Clone();
++  }
++  for (const helm_toolbar::ItemSpec& item : helm_toolbar::Items()) {
++    if (!item.show_pref) {
++      continue;
++    }
++    const PrefService::Preference* const pref =
++        p->FindPreference(item.show_pref);
++    snapshot.shown[item.show_pref] =
++        pref && pref->HasUserSetting()
++            ? std::optional<bool>(p->GetBoolean(item.show_pref))
++            : std::nullopt;
++  }
++  return snapshot;
++}
++
++void HelmToolbarEditor::ApplySnapshot(const Snapshot& snapshot) {
++  PrefService* const p = prefs();
++  for (const auto& [pref, value] : snapshot.shown) {
++    if (!p->FindPreference(pref)) {
++      continue;
++    }
++    if (value) {
++      p->SetBoolean(pref, *value);
++    } else {
++      p->ClearPref(pref);
++    }
++  }
++  if (p->FindPreference(helm_toolbar::kOrderPref)) {
++    if (snapshot.order) {
++      p->SetList(helm_toolbar::kOrderPref, snapshot.order->Clone());
++    } else {
++      p->ClearPref(helm_toolbar::kOrderPref);
++    }
++  }
++}
++
++void HelmToolbarEditor::PushUndo() {
++  undo_.push_back(TakeSnapshot());
++  if (undo_.size() > kMaxUndo) {
++    undo_.erase(undo_.begin());
++  }
++}
++
++void HelmToolbarEditor::Undo() {
++  if (!active_ || undo_.empty()) {
++    return;
++  }
++  Snapshot snapshot = std::move(undo_.back());
++  undo_.pop_back();
++  RunWithSlide(base::BindOnce(
++      [](HelmToolbarEditor* editor, Snapshot snapshot) {
++        editor->ApplySnapshot(snapshot);
++      },
++      base::Unretained(this), std::move(snapshot)));
++  RefreshPalette();
++  Announce(u"Undone.");
++}
++
++void HelmToolbarEditor::ResetAll() {
++  if (!active_) {
++    return;
++  }
++  PushUndo();
++  RunWithSlide(base::BindOnce(
++      [](PrefService* p) {
++        if (p->FindPreference(helm_toolbar::kOrderPref)) {
++          p->ClearPref(helm_toolbar::kOrderPref);
++        }
++        for (const helm_toolbar::ItemSpec& item : helm_toolbar::Items()) {
++          if (item.show_pref && p->FindPreference(item.show_pref)) {
++            p->ClearPref(item.show_pref);
++          }
++        }
++      },
++      prefs()));
++  selected_.clear();
++  RefreshPalette();
++  Announce(u"Toolbar reset.");
++}
++
++void HelmToolbarEditor::WriteOrderFromChildren() {
++  ToolbarView* const bar = toolbar();
++  std::vector<std::string> order = helm_toolbar::Order(prefs());
++  // The slots this toolbar's items hold in the saved order, refilled in the
++  // order the children are in now. Items it doesn't have keep their place.
++  std::vector<size_t> slots;
++  std::vector<std::string> present;
++  for (size_t i = 0; i < order.size(); ++i) {
++    views::View* const view = bar->GetHelmItemView(order[i]);
++    if (view && view->parent() == bar) {
++      slots.push_back(i);
++      present.push_back(order[i]);
++    }
++  }
++  std::ranges::sort(present, {}, [bar](const std::string& id) {
++    return bar->GetIndexOf(bar->GetHelmItemView(id)).value();
++  });
++  for (size_t i = 0; i < slots.size(); ++i) {
++    order[slots[i]] = present[i];
++  }
++  base::ListValue list;
++  for (const std::string& id : order) {
++    list.Append(id);
++  }
++  prefs()->SetList(helm_toolbar::kOrderPref, std::move(list));
++}
++
++void HelmToolbarEditor::SetShown(const std::string& id, bool shown) {
++  const helm_toolbar::ItemSpec* const item = helm_toolbar::Find(id);
++  if (item && item->show_pref && prefs()->FindPreference(item->show_pref)) {
++    prefs()->SetBoolean(item->show_pref, shown);
++  }
++}
++
++// Items ----------------------------------------------------------------------
++
++views::View* HelmToolbarEditor::ItemView(const std::string& id) const {
++  ToolbarView* const bar = toolbar();
++  views::View* const view = bar ? bar->GetHelmItemView(id) : nullptr;
++  return view && view->parent() == bar ? view : nullptr;
++}
++
++std::vector<std::string> HelmToolbarEditor::VisibleItems() const {
++  ToolbarView* const bar = toolbar();
++  std::vector<std::pair<size_t, std::string>> found;
++  for (const helm_toolbar::ItemSpec& item : helm_toolbar::Items()) {
++    views::View* const view = ItemView(std::string(item.id));
++    if (view && view->GetVisible()) {
++      found.emplace_back(bar->GetIndexOf(view).value(), std::string(item.id));
++    }
++  }
++  std::ranges::sort(found);
++  std::vector<std::string> ids;
++  for (auto& [index, id] : found) {
++    ids.push_back(std::move(id));
++  }
++  return ids;
++}
++
++std::string HelmToolbarEditor::ItemAt(const gfx::Point& point) const {
++  ToolbarView* const bar = toolbar();
++  const bool compact = bar && bar->IsCompactSidebar();
++  for (const std::string& id : VisibleItems()) {
++    // In the sidebar, the address field has its own row; its place in the
++    // order is where the row's two ends meet.
++    if (compact && id == "address") {
++      continue;
++    }
++    views::View* const view = ItemView(id);
++    if (view && !view->bounds().IsEmpty() &&
++        view->bounds().Contains(point)) {
++      return id;
++    }
++  }
++  return std::string();
++}
++
++size_t HelmToolbarEditor::SlotFor(int x, views::View* view) {
++  ToolbarView* const bar = toolbar();
++  const bool compact = bar->IsCompactSidebar();
++  struct Other {
++    raw_ptr<views::View> view;
++    int center;
++  };
++  std::vector<Other> others;
++  int lead_end = bar->GetHelmEditBounds().x();
++  int trail_start = bar->GetHelmEditBounds().right();
++  bool past_address = false;
++  for (const std::string& id : VisibleItems()) {
++    views::View* const other = ItemView(id);
++    if (id == "address") {
++      past_address = true;
++    }
++    if (other == view) {
++      continue;
++    }
++    if (compact && id != "address" && !other->bounds().IsEmpty()) {
++      if (past_address) {
++        trail_start = std::min(trail_start, other->x());
++      } else {
++        lead_end = std::max(lead_end, other->bounds().right());
++      }
++    }
++    others.push_back({other, other->bounds().CenterPoint().x()});
++  }
++  if (compact) {
++    // The address field stands for the gap between the row's two ends.
++    for (Other& other : others) {
++      if (other.view == bar->GetHelmItemView("address")) {
++        other.center = (lead_end + trail_start) / 2;
++      }
++    }
++  }
++  const size_t current = bar->GetIndexOf(view).value();
++  for (const Other& other : others) {
++    if (x < other.center) {
++      const size_t index = bar->GetIndexOf(other.view).value();
++      return current < index ? index - 1 : index;
++    }
++  }
++  if (others.empty()) {
++    return current;
++  }
++  const size_t last = bar->GetIndexOf(others.back().view).value();
++  return current < last ? last : last + 1;
++}
++
++bool HelmToolbarEditor::IsItemInBar(const std::string& id) const {
++  views::View* const view = ItemView(id);
++  if (!view || !view->GetVisible()) {
++    return false;
++  }
++  return !(drag_ && drag_->shown_for_drag && drag_->id == id);
++}
++
++bool HelmToolbarEditor::CanAddItem(const std::string& id) const {
++  const helm_toolbar::ItemSpec* const item = helm_toolbar::Find(id);
++  if (!item || !item->show_pref || !ItemView(id) || IsItemInBar(id)) {
++    return false;
++  }
++  // Already switched on, but they show by themselves (while something plays)
++  // or not in this layout.
++  if ((id == "media" || id == "new_tab") &&
++      helm_toolbar::IsShown(prefs(), *item)) {
++    return false;
++  }
++  return true;
++}
++
++std::u16string HelmToolbarEditor::ItemNote(const std::string& id) const {
++  if (IsItemInBar(id)) {
++    return InOverflow(id) ? u"In \u00BB menu" : u"In toolbar";
++  }
++  if (CanAddItem(id)) {
++    return std::u16string();
++  }
++  if (id == "split") {
++    return u"In split view";
++  }
++  if (id == "pinned") {
++    return u"When pinned";
++  }
++  if (id == "media") {
++    return u"While playing";
++  }
++  return u"Not in this layout";
++}
++
++gfx::Rect HelmToolbarEditor::GetBarBounds() const {
++  ToolbarView* const bar = toolbar();
++  return bar ? bar->GetHelmEditBounds() : gfx::Rect();
++}
++
++std::optional<gfx::Rect> HelmToolbarEditor::GetSelectedBounds() const {
++  if (selected_.empty() || drag_) {
++    return std::nullopt;
++  }
++  views::View* const view = ItemView(selected_);
++  if (!view || !view->GetVisible()) {
++    return std::nullopt;
++  }
++  // An item in the row's "»" is found there.
++  if (InOverflow(selected_)) {
++    return toolbar()->GetHelmRowOverflowButton()->bounds();
++  }
++  if (view->bounds().IsEmpty()) {
++    return std::nullopt;
++  }
++  return view->bounds();
++}
++
++bool HelmToolbarEditor::InOverflow(const std::string& id) const {
++  ToolbarView* const bar = toolbar();
++  views::View* const view = ItemView(id);
++  return bar && view && view->GetVisible() && view->bounds().IsEmpty() &&
++         bar->IsCompactSidebar() && bar->GetHelmRowOverflowButton() &&
++         id != "address";
++}
++
++// Motion ---------------------------------------------------------------------
++
++void HelmToolbarEditor::EnsureLayer(views::View* view) {
++  // The address field keeps drawing into the toolbar: its text (a textfield
++  // and labels) needs an opaque surface. It moves between slots without
++  // sliding.
++  if (!view || view->layer() || view == ItemView("address")) {
++    return;
++  }
++  view->SetPaintToLayer();
++  view->layer()->SetFillsBoundsOpaquely(false);
++  layered_.push_back(view);
++  // Text on a translucent layer can't use subpixel antialiasing.
++  std::vector<views::View*> pending = {view};
++  while (!pending.empty()) {
++    views::View* const next = pending.back();
++    pending.pop_back();
++    if (auto* label = views::AsViewClass<views::Label>(next);
++        label && label->GetSubpixelRenderingEnabled()) {
++      label->SetSubpixelRenderingEnabled(false);
++      subpixel_labels_.push_back(label);
++    }
++    for (views::View* child : next->children()) {
++      pending.push_back(child);
++    }
++  }
++}
++
++void HelmToolbarEditor::RunWithSlide(base::OnceClosure change,
++                                     views::View* skip) {
++  ToolbarView* const bar = toolbar();
++  // Where each item is drawn now, including any slide still under way.
++  std::vector<std::pair<raw_ptr<views::View>, gfx::PointF>> before;
++  for (const std::string& id : VisibleItems()) {
++    views::View* const view = ItemView(id);
++    if (view == skip) {
++      continue;
++    }
++    gfx::PointF origin(view->origin());
++    if (view->layer()) {
++      origin += view->layer()->transform().To2dTranslation();
++    }
++    before.emplace_back(view, origin);
++  }
++  std::move(change).Run();
++  bar->InvalidateLayout();
++  bar->DeprecatedLayoutImmediately();
++  if (shield_) {
++    shield_->SetBoundsRect(bar->GetLocalBounds());
++    shield_->SchedulePaint();
++  }
++  // C2 motion: neighbours slide on the snap spring; Reduce Motion jumps.
++  const bool move = helm_motion::ShouldMove();
++  for (const auto& [view, origin] : before) {
++    if (!view->GetVisible() || view->parent() != bar) {
++      continue;
++    }
++    const gfx::Vector2dF delta = origin - gfx::PointF(view->origin());
++    if (delta.IsZero() &&
++        (!view->layer() || view->layer()->transform().IsIdentity())) {
++      continue;
++    }
++    if (!move) {
++      if (view->layer()) {
++        view->layer()->SetTransform(gfx::Transform());
++      }
++      continue;
++    }
++    EnsureLayer(view);
++    ui::Layer* const layer = view->layer();
++    if (!layer) {
++      continue;
++    }
++    layer->GetAnimator()->StopAnimatingProperty(
++        ui::LayerAnimationElement::TRANSFORM);
++    gfx::Transform from;
++    from.Translate(delta);
++    layer->SetTransform(from);
++    ui::ScopedLayerAnimationSettings settings(layer->GetAnimator());
++    settings.SetTransitionDuration(
++        base::Milliseconds(helm_motion::kSnap.settle_ms));
++    settings.SetTweenType(helm_motion::kSpringTween);
++    settings.SetPreemptionStrategy(
++        ui::LayerAnimator::IMMEDIATELY_ANIMATE_TO_NEW_TARGET);
++    layer->SetTransform(gfx::Transform());
++  }
++}
++
++void HelmToolbarEditor::MoveChild(views::View* view, size_t index) {
++  RunWithSlide(base::BindOnce(
++                   [](ToolbarView* bar, views::View* view, size_t index) {
++                     bar->ReorderChildView(view, index);
++                   },
++                   toolbar(), view, index),
++               view);
++}
++
++void HelmToolbarEditor::FollowPointer(const gfx::Point& point) {
++  views::View* const view = drag_->view;
++  EnsureLayer(view);
++  ui::Layer* const layer = view->layer();
++  if (!layer) {
++    return;
++  }
++  layer->GetAnimator()->StopAnimatingProperty(
++      ui::LayerAnimationElement::TRANSFORM);
++  gfx::Transform transform;
++  transform.Translate((point - drag_->grab) - view->origin());
++  layer->SetTransform(transform);
++  if (layer->GetTargetOpacity() != 1) {
++    layer->SetOpacity(1);
++  }
++  // Above its neighbours, under the shield.
++  if (ui::Layer* const parent = layer->parent()) {
++    parent->StackAtTop(layer);
++    if (shield_ && shield_->layer()->parent() == parent) {
++      parent->StackAtTop(shield_->layer());
++    }
++  }
++}
++
++void HelmToolbarEditor::Settle(views::View* view) {
++  if (!view || !view->layer()) {
++    return;
++  }
++  ui::Layer* const layer = view->layer();
++  ui::ScopedLayerAnimationSettings settings(layer->GetAnimator());
++  settings.SetTransitionDuration(
++      helm_motion::ShouldMove()
++          ? base::Milliseconds(helm_motion::kSnap.settle_ms)
++          : base::TimeDelta());
++  settings.SetTweenType(helm_motion::kSpringTween);
++  settings.SetPreemptionStrategy(
++      ui::LayerAnimator::IMMEDIATELY_ANIMATE_TO_NEW_TARGET);
++  layer->SetTransform(gfx::Transform());
++  layer->SetOpacity(1);
++}
++
++// Dragging -------------------------------------------------------------------
++
++void HelmToolbarEditor::StartDrag(const std::string& id,
++                                  const gfx::Point& point,
++                                  bool from_palette) {
++  views::View* const view = ItemView(id);
++  if (!view) {
++    return;
++  }
++  ToolbarView* const bar = toolbar();
++  Drag drag;
++  drag.id = id;
++  drag.view = view;
++  drag.start_index = bar->GetIndexOf(view).value();
++  drag.from_palette = from_palette;
++  drag.shown_for_drag = !view->GetVisible();
++  drag.grab = from_palette || drag.shown_for_drag
++                  ? gfx::Vector2d(view->width() / 2, view->height() / 2)
++                  : point - view->origin();
++  for (const std::string& visible : VisibleItems()) {
++    EnsureLayer(ItemView(visible));
++  }
++  EnsureLayer(view);
++  drag_ = std::move(drag);
++  selected_ = id;
++  if (shield_) {
++    shield_->SchedulePaint();
++  }
++  RefreshPalette();
++}
++
++void HelmToolbarEditor::UpdateDrag(const gfx::Point& point) {
++  ToolbarView* const bar = toolbar();
++  views::View* const view = drag_->view;
++  gfx::Rect zone = bar->GetHelmEditBounds();
++  zone.Outset(gfx::Outsets::VH(kDropSlopVertical, kDropSlopHorizontal));
++  const bool inside = zone.Contains(point);
++  drag_->outside = !inside;
++  const helm_toolbar::ItemSpec* const item = helm_toolbar::Find(drag_->id);
++  const bool removable =
++      !drag_->from_palette && item && helm_toolbar::IsRemovable(*item);
++
++  if (inside) {
++    if (!view->GetVisible()) {
++      // An item from the palette arrives: room opens for it.
++      RunWithSlide(base::BindOnce([](views::View* v) { v->SetVisible(true); },
++                                  view),
++                   view);
++      drag_->grab = gfx::Vector2d(view->width() / 2, view->height() / 2);
++      EnsureLayer(view);
++    }
++    const size_t slot = SlotFor(point.x(), view);
++    if (slot != bar->GetIndexOf(view).value()) {
++      MoveChild(view, slot);
++    }
++    FollowPointer(point);
++    HideGhost();
++    if (shield_) {
++      shield_->SchedulePaint();
++    }
++    return;
++  }
++
++  // Away from the bar: the item goes back to where it started, faded if a
++  // drop would remove it, and its icon follows the pointer instead.
++  if (drag_->shown_for_drag && view->GetVisible()) {
++    RunWithSlide(base::BindOnce(
++                     [](ToolbarView* bar, views::View* v, size_t index) {
++                       v->SetVisible(false);
++                       bar->ReorderChildView(v, index);
++                     },
++                     bar, view, drag_->start_index),
++                 view);
++  } else if (!drag_->shown_for_drag &&
++             bar->GetIndexOf(view).value() != drag_->start_index) {
++    MoveChild(view, drag_->start_index);
++  }
++  if (view->GetVisible() && view->layer()) {
++    Settle(view);
++    view->layer()->SetOpacity(removable ? 0.25f : 1.0f);
++  }
++  gfx::Point screen = point;
++  views::View::ConvertPointToScreen(bar, &screen);
++  UpdateGhost(drag_->id, screen, removable);
++}
++
++void HelmToolbarEditor::EndDrag(const gfx::Point& point) {
++  if (!drag_) {
++    return;
++  }
++  UpdateDrag(point);
++  Drag drag = std::move(*drag_);
++  drag_.reset();
++  HideGhost();
++  ToolbarView* const bar = toolbar();
++  views::View* const view = drag.view;
++  const std::u16string name = NameOf(drag.id);
++
++  if (!drag.outside) {
++    const bool moved = bar->GetIndexOf(view).value() != drag.start_index;
++    if (drag.shown_for_drag || moved) {
++      // The children are already where they'll be; the prefs catch up. The
++      // order goes first: showing an item lays the toolbar out in the saved
++      // order.
++      PushUndo();
++      WriteOrderFromChildren();
++      if (drag.shown_for_drag) {
++        SetShown(drag.id, true);
++      }
++    }
++    Settle(view);
++    Announce(drag.shown_for_drag ? name + u" added to the toolbar."
++             : moved             ? name + u" moved."
++                                 : std::u16string());
++  } else {
++    const helm_toolbar::ItemSpec* const item = helm_toolbar::Find(drag.id);
++    if (!drag.from_palette && item && helm_toolbar::IsRemovable(*item)) {
++      RemoveWithFade(drag.id);
++    } else {
++      Settle(view);
++      if (!drag.from_palette) {
++        Announce(name + u" can't be removed. It can move.");
++      }
++    }
++  }
++  if (shield_) {
++    shield_->SchedulePaint();
++  }
++  RefreshPalette();
++}
++
++void HelmToolbarEditor::CancelDrag() {
++  if (!drag_) {
++    return;
++  }
++  Drag drag = std::move(*drag_);
++  drag_.reset();
++  HideGhost();
++  ToolbarView* const bar = toolbar();
++  views::View* const view = drag.view;
++  RunWithSlide(base::BindOnce(
++                   [](ToolbarView* bar, views::View* v, size_t index,
++                      bool hide) {
++                     if (hide) {
++                       v->SetVisible(false);
++                     }
++                     bar->ReorderChildView(v, index);
++                   },
++                   bar, view, drag.start_index, drag.shown_for_drag),
++               view);
++  Settle(view);
++  RefreshPalette();
++}
++
++void HelmToolbarEditor::RemoveWithFade(const std::string& id) {
++  views::View* const view = ItemView(id);
++  if (!view) {
++    return;
++  }
++  // C2 motion: a removed item shrinks to 0.8 and fades over 150 ms; Reduce
++  // Motion only fades.
++  EnsureLayer(view);
++  if (helm_motion::ShouldAnimate() && view->layer()) {
++    ui::Layer* const layer = view->layer();
++    ui::ScopedLayerAnimationSettings settings(layer->GetAnimator());
++    settings.SetTransitionDuration(helm_motion::kFast);
++    settings.SetTweenType(helm_motion::kExitTween);
++    settings.SetPreemptionStrategy(
++        ui::LayerAnimator::IMMEDIATELY_ANIMATE_TO_NEW_TARGET);
++    layer->SetOpacity(0);
++    if (helm_motion::ShouldMove()) {
++      gfx::Transform shrink;
++      shrink.Translate(view->width() / 2.0f, view->height() / 2.0f);
++      shrink.Scale(0.8f, 0.8f);
++      shrink.Translate(-view->width() / 2.0f, -view->height() / 2.0f);
++      layer->SetTransform(shrink);
++    }
++    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
++        FROM_HERE,
++        base::BindOnce(&HelmToolbarEditor::FinishRemove,
++                       weak_factory_.GetWeakPtr(), id),
++        helm_motion::kFast);
++  } else {
++    FinishRemove(id);
++  }
++}
++
++void HelmToolbarEditor::FinishRemove(const std::string& id) {
++  if (!active_) {
++    return;
++  }
++  views::View* const view = ItemView(id);
++  // The next item takes the selection.
++  if (selected_ == id) {
++    const std::vector<std::string> ids = VisibleItems();
++    const auto it = std::ranges::find(ids, id);
++    selected_.clear();
++    if (it != ids.end() && it + 1 != ids.end()) {
++      selected_ = *(it + 1);
++    } else if (it != ids.end() && it != ids.begin()) {
++      selected_ = *(it - 1);
++    }
++  }
++  PushUndo();
++  RunWithSlide(base::BindOnce(&HelmToolbarEditor::SetShown,
++                              base::Unretained(this), id, false),
++               view);
++  if (view && view->layer()) {
++    view->layer()->GetAnimator()->StopAnimating();
++    view->layer()->SetTransform(gfx::Transform());
++    view->layer()->SetOpacity(1);
++  }
++  RefreshPalette();
++  Announce(NameOf(id) + u" removed. Press Command-Z to undo.");
++}
++
++// The bar's pointer events ---------------------------------------------------
++
++void HelmToolbarEditor::OnBarPressed(const gfx::Point& point,
++                                     bool context_menu) {
++  if (!active_) {
++    return;
++  }
++  const std::string id = ItemAt(point);
++  if (context_menu) {
++    if (!id.empty()) {
++      Select(id);
++    }
++    ShowContextMenu(point);
++    return;
++  }
++  press_.reset();
++  if (id.empty()) {
++    selected_.clear();
++  } else {
++    press_ = std::make_pair(id, point);
++    selected_ = id;
++  }
++  if (shield_) {
++    shield_->SchedulePaint();
++  }
++}
++
++void HelmToolbarEditor::OnBarDragged(const gfx::Point& point) {
++  if (!active_) {
++    return;
++  }
++  if (!drag_ && press_ &&
++      views::View::ExceededDragThreshold(point - press_->second)) {
++    StartDrag(press_->first, press_->second, /*from_palette=*/false);
++  }
++  if (drag_) {
++    UpdateDrag(point);
++  }
++}
++
++void HelmToolbarEditor::OnBarReleased(const gfx::Point& point) {
++  if (drag_) {
++    EndDrag(point);
++  }
++  press_.reset();
++}
++
++void HelmToolbarEditor::OnBarCaptureLost() {
++  if (drag_) {
++    CancelDrag();
++  }
++  press_.reset();
++}
++
++// The palette's items ------------------------------------------------------
++
++void HelmToolbarEditor::ClickPaletteItem(const std::string& id) {
++  if (!active_ || drag_) {
++    return;
++  }
++  if (IsItemInBar(id)) {
++    // "Find an item": outline where it is.
++    Select(id);
++    const std::vector<std::string> ids = VisibleItems();
++    const size_t at = std::ranges::find(ids, id) - ids.begin();
++    Announce(NameOf(id) + u" is in the toolbar, position " +
++             base::NumberToString16(at + 1) + u" of " +
++             base::NumberToString16(ids.size()) + u".");
++    return;
++  }
++  if (!CanAddItem(id)) {
++    return;
++  }
++  PushUndo();
++  RunWithSlide(base::BindOnce(&HelmToolbarEditor::SetShown,
++                              base::Unretained(this), id, true));
++  Select(id);
++  RefreshPalette();
++  Announce(NameOf(id) + u" added to the toolbar.");
++}
++
++void HelmToolbarEditor::DragPaletteItem(const std::string& id,
++                                        const gfx::Point& screen_point) {
++  if (!active_) {
++    return;
++  }
++  ToolbarView* const bar = toolbar();
++  gfx::Point point = screen_point;
++  views::View::ConvertPointFromScreen(bar, &point);
++  if (!drag_) {
++    if (!CanAddItem(id) && !IsItemInBar(id)) {
++      return;
++    }
++    StartDrag(id, point, /*from_palette=*/true);
++    if (!drag_) {
++      return;
++    }
++  }
++  UpdateDrag(point);
++}
++
++void HelmToolbarEditor::DropPaletteItem(const std::string& id,
++                                        const gfx::Point& screen_point) {
++  if (!active_ || !drag_ || drag_->id != id) {
++    return;
++  }
++  gfx::Point point = screen_point;
++  views::View::ConvertPointFromScreen(toolbar(), &point);
++  EndDrag(point);
++}
++
++// Keyboard -------------------------------------------------------------------
++
++void HelmToolbarEditor::Select(const std::string& id) {
++  selected_ = id;
++  if (shield_) {
++    shield_->SchedulePaint();
++  }
++}
++
++void HelmToolbarEditor::MoveSelected(int direction) {
++  const std::vector<std::string> ids = VisibleItems();
++  const auto it = std::ranges::find(ids, selected_);
++  if (it == ids.end()) {
++    return;
++  }
++  const long from = it - ids.begin();
++  const long to = from + direction;
++  if (to < 0 || to >= static_cast<long>(ids.size())) {
++    return;
++  }
++  ToolbarView* const bar = toolbar();
++  views::View* const view = ItemView(selected_);
++  views::View* const neighbour = ItemView(ids[to]);
++  PushUndo();
++  // ReorderChildView's index counts without `view`, so "just after" and
++  // "just before" the neighbour are both its current index.
++  MoveChild(view, bar->GetIndexOf(neighbour).value());
++  WriteOrderFromChildren();
++  if (shield_) {
++    shield_->SchedulePaint();
++  }
++  Announce(NameOf(selected_) + u", position " +
++           base::NumberToString16(to + 1) + u" of " +
++           base::NumberToString16(ids.size()) + u".");
++}
++
++void HelmToolbarEditor::RemoveSelected() {
++  if (selected_.empty()) {
++    return;
++  }
++  const helm_toolbar::ItemSpec* const item = helm_toolbar::Find(selected_);
++  if (!item || !helm_toolbar::IsRemovable(*item)) {
++    Announce(NameOf(selected_) + u" can't be removed. It can move.");
++    return;
++  }
++  RemoveWithFade(selected_);
++}
++
++void HelmToolbarEditor::OnKeyEvent(ui::KeyEvent* event) {
++  if (!active_ || event->type() != ui::EventType::kKeyPressed) {
++    return;
++  }
++  const ui::KeyboardCode key = event->key_code();
++  const int flags = event->flags();
++  bool handled = true;
++  if (key == ui::VKEY_ESCAPE) {
++    if (drag_) {
++      CancelDrag();
++    } else {
++      PostToEditor(weak_factory_.GetWeakPtr(), &HelmToolbarEditor::Cancel);
++    }
++  } else if (key == ui::VKEY_RETURN) {
++    PostToEditor(weak_factory_.GetWeakPtr(), &HelmToolbarEditor::Done);
++  } else if (key == ui::VKEY_Z &&
++             (flags & (ui::EF_COMMAND_DOWN | ui::EF_CONTROL_DOWN))) {
++    Undo();
++  } else if ((key == ui::VKEY_LEFT || key == ui::VKEY_RIGHT) &&
++             (flags & ui::EF_ALT_DOWN)) {
++    MoveSelected(key == ui::VKEY_LEFT ? -1 : 1);
++  } else if (key == ui::VKEY_LEFT || key == ui::VKEY_RIGHT ||
++             key == ui::VKEY_TAB) {
++    // Selects the next or previous item.
++    const std::vector<std::string> ids = VisibleItems();
++    if (!ids.empty()) {
++      const bool back = key == ui::VKEY_LEFT ||
++                        (key == ui::VKEY_TAB && (flags & ui::EF_SHIFT_DOWN));
++      auto it = std::ranges::find(ids, selected_);
++      long index = it == ids.end() ? (back ? ids.size() - 1 : 0)
++                                   : (it - ids.begin()) + (back ? -1 : 1);
++      index = std::clamp<long>(index, 0, ids.size() - 1);
++      Select(ids[index]);
++      Announce(NameOf(ids[index]) + u", " +
++               base::NumberToString16(index + 1) + u" of " +
++               base::NumberToString16(ids.size()) +
++               u". Option-Left or Option-Right moves it.");
++    }
++  } else if (key == ui::VKEY_BACK || key == ui::VKEY_DELETE) {
++    RemoveSelected();
++  } else {
++    handled = false;
++  }
++  if (handled) {
++    event->SetHandled();
++    event->StopPropagation();
++  }
++}
++
++void HelmToolbarEditor::ShowContextMenu(const gfx::Point& point) {
++  menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
++  if (!selected_.empty()) {
++    menu_model_->AddItem(kMoveEarlier, u"Move Earlier");
++    menu_model_->AddItem(kMoveLater, u"Move Later");
++    menu_model_->AddItem(kRemove, u"Remove from Toolbar");
++    menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
++  }
++  menu_model_->AddItem(kUndo, u"Undo");
++  menu_model_->AddItem(kResetAll, u"Reset Toolbar");
++  menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
++  menu_model_->AddItem(kDone, u"Done");
++  menu_runner_ = std::make_unique<views::MenuRunner>(
++      menu_model_.get(), views::MenuRunner::CONTEXT_MENU);
++  gfx::Point screen = point;
++  views::View::ConvertPointToScreen(toolbar(), &screen);
++  menu_runner_->RunMenuAt(toolbar()->GetWidget(), nullptr,
++                          gfx::Rect(screen, gfx::Size()),
++                          views::MenuAnchorPosition::kTopLeft,
++                          ui::mojom::MenuSourceType::kMouse);
++}
++
++void HelmToolbarEditor::ExecuteCommand(int command_id, int event_flags) {
++  switch (command_id) {
++    case kMoveEarlier:
++      MoveSelected(-1);
++      break;
++    case kMoveLater:
++      MoveSelected(1);
++      break;
++    case kRemove:
++      RemoveSelected();
++      break;
++    case kUndo:
++      Undo();
++      break;
++    case kResetAll:
++      ResetAll();
++      break;
++    case kDone:
++      PostToEditor(weak_factory_.GetWeakPtr(), &HelmToolbarEditor::Done);
++      break;
++  }
++}
++
++bool HelmToolbarEditor::IsCommandIdEnabled(int command_id) const {
++  const std::vector<std::string> ids = VisibleItems();
++  const auto it = std::ranges::find(ids, selected_);
++  switch (command_id) {
++    case kMoveEarlier:
++      return it != ids.end() && it != ids.begin();
++    case kMoveLater:
++      return it != ids.end() && it + 1 != ids.end();
++    case kRemove: {
++      const helm_toolbar::ItemSpec* const item = helm_toolbar::Find(selected_);
++      return item && helm_toolbar::IsRemovable(*item);
++    }
++    case kUndo:
++      return !undo_.empty();
++    default:
++      return true;
++  }
++}
++
++bool HelmToolbarEditor::GetAcceleratorForCommandId(
++    int command_id,
++    ui::Accelerator* accelerator) const {
++  switch (command_id) {
++    case kMoveEarlier:
++      *accelerator = ui::Accelerator(ui::VKEY_LEFT, ui::EF_ALT_DOWN);
++      return true;
++    case kMoveLater:
++      *accelerator = ui::Accelerator(ui::VKEY_RIGHT, ui::EF_ALT_DOWN);
++      return true;
++    case kRemove:
++      *accelerator = ui::Accelerator(ui::VKEY_BACK, ui::EF_NONE);
++      return true;
++    case kUndo:
++      *accelerator = ui::Accelerator(ui::VKEY_Z, ui::EF_COMMAND_DOWN);
++      return true;
++    case kDone:
++      *accelerator = ui::Accelerator(ui::VKEY_RETURN, ui::EF_NONE);
++      return true;
++    default:
++      return false;
++  }
++}
++
++void HelmToolbarEditor::Announce(const std::u16string& text) {
++  if (!text.empty() && toolbar()) {
++    toolbar()->GetViewAccessibility().AnnounceText(text);
++  }
++}
++
++// The palette and the drag icon ----------------------------------------------
++
++void HelmToolbarEditor::CreatePalette() {
++  views::Widget* const parent = browser_view_->GetWidget();
++  const gfx::Rect window = browser_view_->GetBoundsInScreen();
++  const int width = std::clamp(window.width() - 48, 360, 640);
++  auto palette = std::make_unique<Palette>(this, width);
++  const int height = palette->GetHeightForWidth(width);
++
++  palette_widget_ = std::make_unique<views::Widget>();
++  views::Widget::InitParams params(
++      views::Widget::InitParams::CLIENT_OWNS_WIDGET,
++      views::Widget::InitParams::TYPE_POPUP);
++  params.parent = parent->GetNativeView();
++  params.opacity = views::Widget::InitParams::WindowOpacity::kTranslucent;
++  params.shadow_type = views::Widget::InitParams::ShadowType::kDrop;
++  params.activatable = views::Widget::InitParams::Activatable::kNo;
++  params.name = "HelmToolbarPalette";
++  params.bounds = gfx::Rect(window.CenterPoint().x() - width / 2,
++                            window.bottom() - height - 24, width, height);
++  palette_widget_->Init(std::move(params));
++  palette_ = palette_widget_->SetContentsView(std::move(palette));
++  palette_widget_->ShowInactive();
++  UpdatePaletteGlass();
++
++  // C2 motion: the palette slides up on the glide spring; Reduce Motion
++  // fades it in.
++  if (helm_motion::ShouldAnimate()) {
++    palette_animation_.SetSlideDuration(
++        helm_motion::ShouldMove()
++            ? base::Milliseconds(helm_motion::kGlide.settle_ms)
++            : helm_motion::kFast);
++    palette_animation_.SetTweenType(helm_motion::kSpringTween);
++    palette_animation_.Reset(0);
++    PositionPalette(0);
++    palette_animation_.Show();
++  } else {
++    palette_animation_.Reset(1);
++    PositionPalette(1);
++  }
++}
++
++void HelmToolbarEditor::PositionPalette(double progress) {
++  if (!palette_widget_ || !palette_) {
++    return;
++  }
++  const gfx::Rect window = browser_view_->GetBoundsInScreen();
++  const int width = palette_widget_->GetWindowBoundsInScreen().width();
++  const int height = palette_->GetHeightForWidth(width);
++  const int rise =
++      helm_motion::ShouldMove() ? std::lround((1 - progress) * 24) : 0;
++  palette_widget_->SetBounds(gfx::Rect(window.CenterPoint().x() - width / 2,
++                                       window.bottom() - height - 24 + rise,
++                                       width, height));
++  palette_widget_->SetOpacity(static_cast<float>(progress));
++}
++
++void HelmToolbarEditor::UpdatePaletteGlass() {
++  if (!palette_widget_ || !palette_) {
++    return;
++  }
++  const ui::ColorProvider* const colors = palette_->GetColorProvider();
++  const bool dark =
++      colors && color_utils::IsDark(colors->GetColor(ui::kColorDialogBackground));
++  const gfx::Size size = palette_widget_->GetWindowBoundsInScreen().size();
++  palette_->SetGlass(helm_system::UpdateGlassBackground(
++      palette_widget_.get(), gfx::Rect(size), kPaletteRadius, dark));
++}
++
++void HelmToolbarEditor::RefreshPalette() {
++  if (palette_) {
++    palette_->Refresh();
++  }
++}
++
++void HelmToolbarEditor::UpdateGhost(const std::string& id,
++                                    const gfx::Point& screen_point,
++                                    bool removing) {
++  const helm_toolbar::ItemSpec* const item = helm_toolbar::Find(id);
++  if (!item) {
++    return;
++  }
++  const gfx::Size size(44, 32);
++  const gfx::Rect bounds(screen_point - gfx::Vector2d(size.width() / 2,
++                                                      size.height() / 2),
++                         size);
++  if (!ghost_widget_ || ghost_id_ != id) {
++    ghost_widget_ = std::make_unique<views::Widget>();
++    views::Widget::InitParams params(
++        views::Widget::InitParams::CLIENT_OWNS_WIDGET,
++        views::Widget::InitParams::TYPE_DRAG);
++    params.opacity = views::Widget::InitParams::WindowOpacity::kTranslucent;
++    params.accept_events = false;
++    params.activatable = views::Widget::InitParams::Activatable::kNo;
++    params.parent = browser_view_->GetWidget()->GetNativeView();
++    params.z_order = ui::ZOrderLevel::kFloatingUIElement;
++    params.name = "HelmToolbarDragIcon";
++    params.bounds = bounds;
++    ghost_widget_->Init(std::move(params));
++    const ui::ColorProvider* const colors = ghost_widget_->GetColorProvider();
++    const SkColor fg = colors ? colors->GetColor(ui::kColorLabelForeground)
++                              : SK_ColorBLACK;
++    const SkColor bg = colors ? colors->GetColor(ui::kColorDialogBackground)
++                              : SK_ColorWHITE;
++    auto image = std::make_unique<views::ImageView>();
++    image->SetImage(ui::ImageModel::FromImageSkia(
++        helm_system::SymbolImage(item->symbol, 20, fg)));
++    image->SetBackground(views::CreateRoundedRectBackground(bg, 8));
++    image->SetBorder(
++        views::CreateRoundedRectBorder(1, 8, SkColorSetA(fg, 0x33)));
++    ghost_widget_->SetContentsView(std::move(image));
++    ghost_id_ = id;
++  }
++  ghost_widget_->SetBounds(bounds);
++  // Faded while a drop would remove the item.
++  ghost_widget_->SetOpacity(removing ? 0.55f : 1.0f);
++  if (!ghost_widget_->IsVisible()) {
++    ghost_widget_->ShowInactive();
++  }
++}
++
++void HelmToolbarEditor::HideGhost() {
++  if (ghost_widget_ && ghost_widget_->IsVisible()) {
++    ghost_widget_->Hide();
++  }
++}
++
++// Observers ------------------------------------------------------------------
++
++void HelmToolbarEditor::OnViewBoundsChanged(views::View* observed_view) {
++  if (shield_ && observed_view == observed_toolbar_) {
++    shield_->SetBoundsRect(observed_view->GetLocalBounds());
++    shield_->SchedulePaint();
++  }
++}
++
++void HelmToolbarEditor::OnViewIsDeleting(views::View* observed_view) {
++  if (observed_view != observed_toolbar_) {
++    return;
++  }
++  observed_toolbar_->RemoveObserver(this);
++  observed_toolbar_ = nullptr;
++  shield_ = nullptr;
++  layered_.clear();
++  subpixel_labels_.clear();
++  drag_.reset();
++  Leave(/*restore=*/false);
++}
++
++void HelmToolbarEditor::OnWidgetBoundsChanged(views::Widget* widget,
++                                              const gfx::Rect& new_bounds) {
++  PositionPalette(palette_animation_.GetCurrentValue());
++}
++
++void HelmToolbarEditor::OnWidgetDestroying(views::Widget* widget) {
++  // Too late to lay anything out: keep the prefs as they are.
++  Leave(/*restore=*/false);
++}
++
++void HelmToolbarEditor::AnimationProgressed(const gfx::Animation* animation) {
++  PositionPalette(animation->GetCurrentValue());
++}

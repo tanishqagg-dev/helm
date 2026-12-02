@@ -1067,7 +1067,20 @@
  #include "chrome/browser/ui/views/toolbar/app_menu.h"
  #include "chrome/browser/ui/views/toolbar/app_menu_control.h"
  #include "chrome/browser/ui/views/toolbar/avatar_toolbar_button_interface.h"
-@@ -145,6 +162,7 @@
+@@ -118,6 +135,12 @@
+ #include "chrome/browser/ui/views/toolbar/reload_button.h"
+ #include "chrome/browser/ui/views/toolbar/split_tabs_button.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_button.h"
++#include "chrome/browser/ui/views/toolbar/helm_toolbar_items.h"
++#include "chrome/browser/ui/helm/helm_ai_mode.h"
++#include "base/strings/stringprintf.h"
++#include "base/strings/utf_string_conversions.h"
++#include "ui/gfx/animation/slide_animation.h"
++#include "ui/views/painter.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_controller.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_divider.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_glic_actor_task_icon.h"
+@@ -145,6 +168,7 @@
  #include "components/send_tab_to_self/features.h"
  #include "components/signin/public/base/signin_buildflags.h"
  #include "components/strings/grit/components_strings.h"
@@ -1075,7 +1088,7 @@
  #include "components/vector_icons/vector_icons.h"
  #include "content/public/browser/render_view_host.h"
  #include "content/public/browser/web_contents.h"
-@@ -155,6 +173,7 @@
+@@ -155,6 +179,7 @@
  #include "ui/base/interaction/element_identifier.h"
  #include "ui/base/l10n/l10n_util.h"
  #include "ui/base/metadata/metadata_impl_macros.h"
@@ -1083,7 +1096,7 @@
  #include "ui/base/theme_provider.h"
  #include "ui/base/ui_base_features.h"
  #include "ui/base/window_open_disposition.h"
-@@ -162,26 +181,37 @@
+@@ -162,26 +187,37 @@
  #include "ui/color/color_id.h"
  #include "ui/color/color_provider.h"
  #include "ui/compositor/layer.h"
@@ -1121,13 +1134,14 @@
  #include "ui/views/view_utils.h"
  #include "ui/views/widget/tooltip_manager.h"
  #include "ui/views/widget/widget.h"
-@@ -205,7 +235,145 @@
+@@ -205,7 +241,302 @@
                               ActionItemEngagedIndicatorStyle::kUnderline)
  
  namespace {
 +
 +// Helm: the toolbar editor's item order (UI council track 3, L1).
 +constexpr char kHelmToolbarOrderPref[] = "helium.helm.look.toolbar_order";
++constexpr char kHelmAiModeButtonPref[] = "helium.helm.look.ai_mode_button";
 +// Helm: the Share button (UI council track 4, AN6).
 +constexpr char kHelmShareButtonPref[] = "helium.helm.look.share_button";
 +// Helm: text beside the toolbar's icons (UI council track 5, V14).
@@ -1159,16 +1173,165 @@
 +    }
 +  }
 +};
- 
++
 +BEGIN_METADATA(HelmShareButton)
 +END_METADATA
-+
+ 
 +}  // namespace
 +
-+// Helm (UI council track 7, P2): the compact sidebar row's "»". Navigation
-+// buttons the row has no room for are listed here, in row order, instead of
-+// disappearing. The sidebar toggle, the Extensions button and the app menu
-+// never overflow.
++#if BUILDFLAG(IS_MAC)
++// Helm: AI mode's toolbar control (RAM council item 6, and the UI council's
++// votes in helm/design/council.nosync/ai-mode-pill-note.md). It's always
++// there unless hidden in the toolbar editor, says "AI mode" whether it's on
++// or off, and one click turns it on or off. While it's on, a neutral fill
++// fades in. Helm's memory goes in the tooltip and the accessible
++// description, never in the label.
++class HelmAiModeButton : public ToolbarButton {
++  METADATA_HEADER(HelmAiModeButton, ToolbarButton)
++
++ public:
++  explicit HelmAiModeButton(BrowserWindowInterface* browser)
++      : ToolbarButton(base::BindRepeating(&HelmAiModeButton::Toggle,
++                                          base::Unretained(this))),
++        browser_(browser),
++        fill_delegate_(this),
++        fill_(&fill_delegate_) {
++    SetText(u"AI mode");
++    // The symbol, then the name, like Helm's other labelled buttons.
++    SetHorizontalAlignment(gfx::ALIGN_LEFT);
++    GetViewAccessibility().SetRole(ax::mojom::Role::kToggleButton);
++    GetViewAccessibility().SetName(u"AI mode");
++    fill_.SetSlideDuration(helm_motion::kFast);
++    fill_.SetTweenType(gfx::Tween::EASE_OUT);
++    PrefService* const prefs = Prefs();
++    registrar_.Init(prefs);
++    if (prefs->FindPreference(kAiModePref)) {
++      registrar_.Add(kAiModePref,
++                     base::BindRepeating(&HelmAiModeButton::UpdateState,
++                                         base::Unretained(this)));
++    }
++    fill_.Reset(IsOn() ? 1 : 0);
++    UpdateState();
++    // ToolbarView::ApplyHelmToolbarOrder() shows it per its pref.
++    SetVisible(false);
++  }
++
++  void UpdateIcon() override {
++    const int size = GetIconSize();
++    for (ButtonState state :
++         {STATE_NORMAL, STATE_HOVERED, STATE_PRESSED, STATE_DISABLED}) {
++      const gfx::ImageSkia image = helm_system::SymbolImage(
++          "memorychip", size, GetForegroundColor(state));
++      if (!image.isNull()) {
++        SetImageModel(state, ui::ImageModel::FromImageSkia(image));
++      }
++    }
++  }
++
++  // The numbers are read when the tooltip shows (about a millisecond), so
++  // nothing polls.
++  std::u16string GetRenderedTooltipText(const gfx::Point& p) const override {
++    return Describe();
++  }
++
++  void UpdateColorsAndInsets() override {
++    ToolbarButton::UpdateColorsAndInsets();
++    const double amount = fill_.GetCurrentValue();
++    const ui::ColorProvider* const colors = GetColorProvider();
++    if (amount <= 0 || !colors) {
++      return;
++    }
++    const SkColor color = colors->GetColor(kColorToolbarInkDropRipple);
++    const int extra_height =
++        std::max(0, GetTargetSize().height() -
++                        GetLayoutConstant(LayoutConstant::kLocationBarHeight));
++    SetBackground(views::CreateBackgroundFromPainter(
++        views::Painter::CreateSolidRoundRectPainter(
++            SkColorSetA(color, SkColorGetA(color) * amount),
++            GetRoundedCornerRadius(),
++            gfx::Insets(extra_height / 2) +
++                *GetProperty(views::kInternalPaddingKey))));
++  }
++
++ private:
++  // Repaints the fill as it fades (ToolbarButton is already an
++  // AnimationDelegate for its own highlight).
++  class FillDelegate : public gfx::AnimationDelegate {
++   public:
++    explicit FillDelegate(HelmAiModeButton* button) : button_(button) {}
++    void AnimationProgressed(const gfx::Animation* animation) override {
++      button_->UpdateColorsAndInsets();
++      button_->SchedulePaint();
++    }
++
++   private:
++    const raw_ptr<HelmAiModeButton> button_;
++  };
++
++  static constexpr char kAiModePref[] = "helium.helm.ai_mode";
++
++  PrefService* Prefs() const {
++    return browser_->GetProfile()->GetOriginalProfile()->GetPrefs();
++  }
++
++  bool IsOn() const {
++    PrefService* const prefs = Prefs();
++    return prefs->FindPreference(kAiModePref) &&
++           prefs->GetBoolean(kAiModePref);
++  }
++
++  void Toggle() { chrome::ExecuteCommand(browser_, IDC_HELM_AI_MODE); }
++
++  void UpdateState() {
++    const bool on = IsOn();
++    GetViewAccessibility().SetCheckedState(
++        on ? ax::mojom::CheckedState::kTrue : ax::mojom::CheckedState::kFalse);
++    GetViewAccessibility().SetDescription(Describe());
++    if (helm_motion::ShouldAnimate()) {
++      on ? fill_.Show() : fill_.Hide();
++    } else {
++      fill_.Reset(on ? 1 : 0);
++      UpdateColorsAndInsets();
++      SchedulePaint();
++    }
++  }
++
++  static std::u16string Gigabytes(uint64_t bytes) {
++    return base::UTF8ToUTF16(base::StringPrintf(
++        "%.1f GB", static_cast<double>(bytes) / (1024.0 * 1024 * 1024)));
++  }
++
++  std::u16string Describe() const {
++    const uint64_t now = helm::HelmFootprintBytes();
++    const uint64_t start = helm::AiModeStartFootprintBytes();
++    if (IsOn()) {
++      if (!now) {
++        return u"AI mode is on.";
++      }
++      return start > now ? u"AI mode is on. Helm uses " + Gigabytes(now) +
++                               u", " + Gigabytes(start - now) +
++                               u" less than when it turned on."
++                         : u"AI mode is on. Helm uses " + Gigabytes(now) + u".";
++    }
++    return now ? u"AI mode is off. Helm uses " + Gigabytes(now) +
++                     u". Turn it on to free memory for local models."
++               : u"AI mode is off. Turn it on to free memory for local models.";
++  }
++
++  const raw_ptr<BrowserWindowInterface> browser_;
++  PrefChangeRegistrar registrar_;
++  FillDelegate fill_delegate_;
++  gfx::SlideAnimation fill_;
++};
++
++BEGIN_METADATA(HelmAiModeButton)
++END_METADATA
++#endif  // BUILDFLAG(IS_MAC)
++
++// Helm (UI council track 7, P2 and O2): the compact sidebar row's "»". Items
++// the row has no room for are listed here, in row order, instead of
++// disappearing, and the menu ends with Customize Toolbar…. The sidebar
++// toggle, the Extensions button and the app menu never overflow.
 +class HelmRowOverflowButton : public ToolbarButton,
 +                              public ui::SimpleMenuModel::Delegate {
 +  METADATA_HEADER(HelmRowOverflowButton, ToolbarButton)
@@ -1201,25 +1364,32 @@
 +  bool IsCommandIdEnabled(int command_id) const override {
 +    return chrome::IsCommandEnabled(browser_, command_id);
 +  }
++  bool IsCommandIdChecked(int command_id) const override {
++    PrefService* const prefs =
++        browser_->GetProfile()->GetOriginalProfile()->GetPrefs();
++    return command_id == IDC_HELM_AI_MODE &&
++           prefs->FindPreference("helium.helm.ai_mode") &&
++           prefs->GetBoolean("helium.helm.ai_mode");
++  }
 +
 + private:
 +  void ShowOverflowMenu(const ui::Event& event) {
 +    menu_ = std::make_unique<ui::SimpleMenuModel>(this);
 +    for (int id : hidden_) {
-+      switch (id) {
-+        case IDC_BACK:
-+          menu_->AddItem(id, u"Back");
-+          break;
-+        case IDC_FORWARD:
-+          menu_->AddItem(id, u"Forward");
-+          break;
-+        case IDC_RELOAD:
-+          menu_->AddItem(id, u"Reload");
-+          break;
-+        default:
-+          break;
++      const helm_toolbar::ItemSpec* const item =
++          helm_toolbar::FindByCommand(id);
++      if (!item) {
++        continue;
++      }
++      if (id == IDC_HELM_AI_MODE) {
++        menu_->AddCheckItem(id, std::u16string(item->name));
++      } else {
++        menu_->AddItem(id, std::u16string(item->name));
 +      }
 +    }
++    // Where you notice a control is missing is where you fix it (O2).
++    menu_->AddSeparator(ui::NORMAL_SEPARATOR);
++    menu_->AddItem(IDC_HELM_CUSTOMIZE_TOOLBAR, u"Customize Toolbar\u2026");
 +    ShowMenuForModel(event.IsKeyEvent() ? ui::mojom::MenuSourceType::kKeyboard
 +                                        : ui::mojom::MenuSourceType::kMouse,
 +                     menu_.get());
@@ -1267,10 +1437,11 @@
  constexpr int kPreferredCompactWidth = 350;
  constexpr int kToolbarFlexOrderOffset = 1000;
  constexpr int kLocationBarFlexOrder = kToolbarFlexOrderOffset + 1;
-@@ -388,6 +556,102 @@
+@@ -387,7 +718,103 @@
+ // ToolbarView, public:
  
  DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(ToolbarView, kToolbarElementId);
- 
++
 +// Helm (UI council track 6, G4): ties the address field to the active tab.
 +// At rest the field lets presses through to the tab, so this watches the
 +// tab's own mouse events: a click without movement opens the field, a drag
@@ -1305,7 +1476,7 @@
 +      observations_.AddObservation(tab_->parent());
 +    }
 +  }
-+
+ 
 +  // ui::EventHandler:
 +  void OnMouseEvent(ui::MouseEvent* event) override {
 +    // Only presses on the tab itself; its close and mute buttons keep theirs.
@@ -1370,7 +1541,7 @@
  ToolbarView::ToolbarView(BrowserWindowInterface* browser,
                           BrowserView* browser_view)
      : AnimationDelegateViews(this),
-@@ -496,6 +760,22 @@
+@@ -496,6 +923,22 @@
      pinned_toolbar_actions_container_ = AddChildView(
          std::make_unique<PinnedToolbarActionsContainer>(browser_view_, this));
      pinned_toolbar_actions_ = pinned_toolbar_actions_container_;
@@ -1393,7 +1564,7 @@
      SetBackground(views::CreateSolidBackground(kColorLocationBarBackground));
      SetLayoutManager(std::make_unique<views::FlexLayout>())
          ->SetOrientation(views::LayoutOrientation::kHorizontal)
-@@ -601,6 +881,45 @@
+@@ -601,6 +1044,65 @@
    if (location_bar_view) {
      location_bar_view_ = AddChildView(std::move(location_bar_view));
      location_bar_ = location_bar_view_;
@@ -1413,6 +1584,8 @@
 +        base::BindRepeating(base::IgnoreResult(&ToolbarView::HelmShowSharePicker),
 +                            base::Unretained(browser_.get()))));
 +    helm::SetSharePickerHandler(&ToolbarView::HelmShowSharePicker);
++    helm_ai_mode_button_ =
++        AddChildView(std::make_unique<HelmAiModeButton>(browser_));
 +#endif
 +    helm_row_overflow_ =
 +        AddChildView(std::make_unique<HelmRowOverflowButton>(browser_));
@@ -1420,6 +1593,24 @@
 +    helm::SetTabOverviewHandler(&HelmTabOverview::Toggle);
 +    // For screenshots without a keyboard: --helm-show-tab-overview opens it
 +    // once the first window is up.
++    // For screenshots without a keyboard: --helm-edit-toolbar enters the
++    // toolbar editor once the first window is up.
++    static bool helm_edit_switch_used = false;
++    if (!helm_edit_switch_used &&
++        base::CommandLine::ForCurrentProcess()->HasSwitch(
++            "helm-edit-toolbar")) {
++      helm_edit_switch_used = true;
++      base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
++          FROM_HERE,
++          base::BindOnce(
++              [](base::WeakPtr<BrowserView> view) {
++                if (view) {
++                  helm::ToggleToolbarEditor(view->browser());
++                }
++              },
++              browser_view_->GetAsWeakPtr()),
++          base::Seconds(4));
++    }
 +    static bool helm_overview_switch_used = false;
 +    if (!helm_overview_switch_used &&
 +        base::CommandLine::ForCurrentProcess()->HasSwitch(
@@ -1439,24 +1630,24 @@
    } else {
      location_bar_ = toolbar_webview_->GetLocationBar();
    }
-@@ -868,6 +1187,16 @@
+@@ -867,6 +1369,16 @@
+       prefs::kShowDynamicNewTabButton, prefs,
        base::BindRepeating(&ToolbarView::UpdateToolbarLayout,
                            base::Unretained(this)));
- 
++
 +  helm_toolbar_order_registrar_.Init(prefs);
 +  for (const char* pref : {kHelmToolbarOrderPref, kHelmShareButtonPref,
-+                           kHelmButtonLabelsPref}) {
++                           kHelmButtonLabelsPref, kHelmAiModeButtonPref}) {
 +    if (prefs->FindPreference(pref)) {
 +      helm_toolbar_order_registrar_.Add(
 +          pref, base::BindRepeating(&ToolbarView::UpdateToolbarLayout,
 +                                    base::Unretained(this)));
 +    }
 +  }
-+
+ 
    show_avatar_button_.Init(
        prefs::kShowAvatarButton, prefs,
-       base::BindRepeating(&ToolbarView::OnShowAvatarButtonChanged,
-@@ -878,7 +1207,7 @@
+@@ -878,7 +1390,7 @@
    if (browser_->GetProfile()->IsRegularProfile() &&
        !base::CommandLine::ForCurrentProcess()->HasSwitch(
            "show-avatar-button")) {
@@ -1465,7 +1656,7 @@
    }
  
    if (extensions_container_) {
-@@ -1422,6 +1751,11 @@
+@@ -1422,6 +1934,11 @@
  }
  
  void ToolbarView::AnimationEnded(const gfx::Animation* animation) {
@@ -1477,7 +1668,7 @@
    if (animation->GetCurrentValue() == 0) {
      SetToolbarVisibility(false);
    }
-@@ -1430,6 +1764,10 @@
+@@ -1430,6 +1947,10 @@
  }
  
  void ToolbarView::AnimationProgressed(const gfx::Animation* animation) {
@@ -1488,19 +1679,19 @@
    BrowserWindow::FromBrowser(browser())->ToolbarSizeChanged(
        /*is_animating=*/true);
  }
-@@ -1437,6 +1775,11 @@
- void ToolbarView::Update(WebContents* tab) {
+@@ -1438,6 +1959,11 @@
    if (location_bar_) {
      location_bar_->Update(tab);
-+  }
+   }
 +  SetHelmScrolled(HelmTabScrolled(tab), /*animate=*/false);
 +  if (helm_open_in_main_) {
 +    helm_open_in_main_->SetVisible(
 +        helm::IsQuickWindow(browser_->GetSessionID().id()));
-   }
++  }
  
    if (custom_tab_bar_) {
-@@ -1792,21 +2135,36 @@
+     custom_tab_bar_->UpdateContents();
+@@ -1792,21 +2318,36 @@
  
    const bool compact_sidebar =
        display_mode_ == DisplayMode::kNormal && IsCompactSidebar();
@@ -1545,7 +1736,7 @@
    }
    // The compact first row is laid out by hand (LayoutCompactSidebarRow()),
    // so the flex layout and its overflow menu stay out of it.
-@@ -1825,6 +2183,11 @@
+@@ -1825,6 +2366,11 @@
      }
    }
  
@@ -1557,7 +1748,7 @@
    if (display_mode_ == DisplayMode::kNormal) {
      LayoutCommon();
    }
-@@ -1862,6 +2225,9 @@
+@@ -1862,15 +2408,20 @@
    if (compact_sidebar) {
      LayoutCompactSidebarRow();
    }
@@ -1567,24 +1758,92 @@
  }
  
  void ToolbarView::LayoutCompactSidebarRow() {
-@@ -1889,55 +2255,118 @@
-       row.push_back(view);
+-  // Arc-style first row: the window controls, then sidebar toggle, back,
+-  // forward and reload; the app menu sits at the trailing edge. Everything
+-  // else in the toolbar (extensions, profile, pinned actions) has no room in
+-  // a sidebar and gets no bounds; it stays reachable from the app menu.
+-  // When the sidebar is too narrow, the app menu goes first, then forward,
+-  // then reload, instead of spilling into an overflow (>>) menu.
++  // Arc-style first row (UI council track 7, C1): the window controls and the
++  // sidebar toggle, then the toolbar's items in the toolbar's order. The
++  // address field has its own row; items before it in the order sit at the
++  // leading end, items after it at the trailing end.
++  // When the row is too narrow, the gaps tighten, pinned extensions give way
++  // down to the Extensions button, and then items move into "»" (P2), so no
++  // control is lost. The sidebar toggle, Extensions and ⋯ never do (O2), and
++  // a filled row keeps room to drag the window (track 7, must keep).
+   const gfx::Insets margin = GetLayoutInsets(LayoutInset::TOOLBAR_INTERIOR_MARGIN);
+   auto* controller = HeliumLayoutStateController::From(browser_view_->browser());
+   const int leading =
+@@ -1879,65 +2430,183 @@
+   const int trailing = width() - margin.right();
+   int gap = GetLayoutConstant(LayoutConstant::kToolbarIconDefaultMargin);
+   const int row_height = height() - GetCompactSidebarSecondRowHeight();
++  constexpr int kMinDragGap = 28;
+ 
+-  std::vector<views::View*> row;
+-  for (views::View* view :
+-       std::initializer_list<views::View*>{
+-           vertical_tabs_collapse_button_.get(), back_.get(), forward_.get(),
+-           reload_.get()}) {
+-    if (view && view->GetVisible()) {
+-      row.push_back(view);
++  // The row's items in child order, which is the toolbar's order
++  // (ApplyHelmToolbarOrder); the toolbar editor reorders children while you
++  // drag. Without the address field among the children (it's in a tab), the
++  // saved order says which side each item is on.
++  struct RowItem {
++    raw_ptr<views::View> view;
++    std::string_view id;
++  };
++  std::vector<RowItem> items;
++  for (const helm_toolbar::ItemSpec& item : helm_toolbar::Items()) {
++    views::View* const view = GetHelmItemView(item.id);
++    if (view && view->parent() == this) {
++      items.push_back({view, item.id});
      }
    }
-+  // Helm (UI council track 7, P1): Extensions lives in this row too, before
-+  // the app menu. Its button lists every extension, so pinned icons can give
-+  // way to it; the button itself keeps its place over Forward and Reload.
-+  views::View* extensions =
+-  views::View* menu = app_menu_button_ && app_menu_button_->GetVisible()
+-                          ? static_cast<views::View*>(app_menu_button_.get())
+-                          : nullptr;
++  std::ranges::sort(items, {}, [this](const RowItem& item) {
++    return GetIndexOf(item.view).value();
++  });
++  const std::vector<std::string> order =
++      helm_toolbar::Order(browser_->GetProfile()->GetPrefs());
++  auto order_index = [&order](std::string_view id) {
++    return std::ranges::find(order, id) - order.begin();
++  };
++  const bool address_here =
++      location_bar_view_ && location_bar_view_->parent() == this;
+ 
+-  auto row_width = [&]() {
++  std::vector<views::View*> lead;
++  std::vector<views::View*> trail;
++  if (vertical_tabs_collapse_button_ &&
++      vertical_tabs_collapse_button_->GetVisible()) {
++    lead.push_back(vertical_tabs_collapse_button_);
++  }
++  bool past_address = false;
++  for (const RowItem& item : items) {
++    if (item.id == "address") {
++      past_address = true;
++      continue;
++    }
++    if (!item.view->GetVisible()) {
++      continue;
++    }
++    const bool trailing_side =
++        address_here ? past_address
++                     : order_index(item.id) > order_index("address");
++    (trailing_side ? trail : lead).push_back(item.view);
++  }
++
++  views::View* const extensions =
 +      extensions_container_ && extensions_container_->GetVisible()
 +          ? static_cast<views::View*>(extensions_container_.get())
 +          : nullptr;
-+  // The app menu never overflows: it can move but not be removed (C3).
-   views::View* menu = app_menu_button_ && app_menu_button_->GetVisible()
-                           ? static_cast<views::View*>(app_menu_button_.get())
-                           : nullptr;
-+  views::View* overflow = helm_row_overflow_.get();
- 
--  auto row_width = [&]() {
++  views::View* const overflow = helm_row_overflow_.get();
 +  int extensions_width =
 +      extensions ? extensions->GetPreferredSize().width() : 0;
 +  // Never narrower than the Extensions button itself (P1).
@@ -1596,29 +1855,37 @@
 +        std::max(extensions_minimum, button->GetPreferredSize().width() +
 +                                         extensions->GetInsets().width());
 +  }
-+  auto row_width = [&](bool with_overflow) {
++  auto width_of = [&](views::View* view) {
++    return view == extensions ? extensions_width
++                              : view->GetPreferredSize().width();
++  };
++  auto row_width = [&](bool with_overflow, bool drag_gap) {
      int w = 0;
-     for (views::View* view : row) {
-       w += view->GetPreferredSize().width() + gap;
-+    }
-+    if (extensions) {
-+      w += extensions_width + gap;
-+    }
-+    if (with_overflow && overflow) {
-+      w += overflow->GetPreferredSize().width() + gap;
+-    for (views::View* view : row) {
+-      w += view->GetPreferredSize().width() + gap;
++    int count = 0;
++    for (const std::vector<views::View*>* side : {&lead, &trail}) {
++      for (views::View* view : *side) {
++        w += width_of(view);
++        ++count;
++      }
      }
-     if (menu) {
+-    if (menu) {
 -      w += gap + menu->GetPreferredSize().width();
-+      w += menu->GetPreferredSize().width();
++    if (with_overflow && overflow) {
++      w += overflow->GetPreferredSize().width();
++      ++count;
      }
-     return w;
+-    return w;
++    return w + gap * std::max(0, count - 1) +
++           (drag_gap && !lead.empty() && !trail.empty() ? kMinDragGap : 0);
    };
 -  // Tighten the gaps first, then drop in priority order until the row fits.
 -  if (leading + row_width() > trailing) {
-+  // Tighten the gaps first, then let pinned extension icons give way down to
-+  // the Extensions button, then move Forward, Reload and Back into "»"
-+  // (track 7, P2: never lose a control).
-+  if (leading + row_width(false) > trailing) {
++  auto fits = [&](bool with_overflow, bool drag_gap) {
++    return leading + row_width(with_overflow, drag_gap) <= trailing;
++  };
++  if (!fits(false, false)) {
      gap = std::min(gap, 2);
    }
 -  for (views::View* drop :
@@ -1626,43 +1893,66 @@
 -                                           reload_.get()}) {
 -    if (leading + row_width() <= trailing || !drop) {
 -      continue;
-+  if (extensions && leading + row_width(false) > trailing) {
-+    extensions_width =
-+        std::max(extensions_minimum,
-+                 extensions_width - (leading + row_width(false) - trailing));
++  if (extensions && !fits(false, false)) {
++    extensions_width = std::max(
++        extensions_minimum,
++        extensions_width - (leading + row_width(false, false) - trailing));
 +  }
-+  // Once anything drops, "»" needs room too.
++  // What goes into "»", in order. Optional items go first, and they also
++  // make way for the window's drag area; navigation goes only for lack of
++  // room (P1: Extensions keeps its place over Forward and Reload). Pinned
++  // actions and media controls have no command to stand in for them, so
++  // they go last.
++  static constexpr std::string_view kOptional[] = {
++      "ai_mode", "share", "new_tab", "home", "split", "avatar"};
++  static constexpr std::string_view kNavigation[] = {
++      "forward", "reload", "back", "media", "pinned"};
 +  std::vector<views::View*> dropped;
-+  if (leading + row_width(/*with_overflow=*/false) > trailing) {
-+    for (views::View* drop : std::initializer_list<views::View*>{
-+             forward_.get(), reload_.get(), back_.get()}) {
-+      if (leading + row_width(/*with_overflow=*/true) <= trailing) {
-+        break;
-+      }
-+      if (drop && std::ranges::contains(row, drop)) {
-+        std::erase(row, drop);
-+        dropped.push_back(drop);
++  auto drop = [&](std::string_view id) {
++    views::View* const view = GetHelmItemView(id);
++    for (std::vector<views::View*>* side : {&lead, &trail}) {
++      if (view && std::ranges::contains(*side, view)) {
++        std::erase(*side, view);
++        dropped.push_back(view);
 +      }
      }
 -    if (drop == menu) {
 -      menu = nullptr;
 -    } else {
 -      std::erase(row, drop);
-+  }
-+  std::vector<int> hidden_commands;
-+  using ViewCommand = std::pair<views::View*, int>;
-+  for (const auto& [view, command] : std::initializer_list<ViewCommand>{
-+           {back_.get(), IDC_BACK},
-+           {forward_.get(), IDC_FORWARD},
-+           {reload_.get(), IDC_RELOAD}}) {
-+    if (view && std::ranges::contains(dropped, view)) {
-+      hidden_commands.push_back(command);
++  };
++  if (!fits(/*with_overflow=*/false, /*drag_gap=*/true)) {
++    for (std::string_view id : kOptional) {
++      if (fits(/*with_overflow=*/true, /*drag_gap=*/true)) {
++        break;
++      }
++      drop(id);
      }
++    for (std::string_view id : kNavigation) {
++      if (fits(/*with_overflow=*/!dropped.empty(), /*drag_gap=*/false)) {
++        break;
++      }
++      drop(id);
++    }
    }
++  // "»" lists what it holds in the row's order.
++  std::vector<int> hidden_commands;
++  for (const RowItem& item : items) {
++    const helm_toolbar::ItemSpec* const spec = helm_toolbar::Find(item.id);
++    if (spec && spec->command &&
++        std::ranges::contains(dropped, item.view.get())) {
++      hidden_commands.push_back(spec->command);
++    }
++  }
 +  if (overflow) {
 +    helm_row_overflow_->SetHiddenCommands(hidden_commands);
-+    if (hidden_commands.empty()) {
-+      overflow = nullptr;
++    if (!hidden_commands.empty()) {
++      // At the row's end, but before ⋯ when ⋯ ends it.
++      auto at = trail.end();
++      if (!trail.empty() && trail.back() == app_menu_button_) {
++        at = trail.end() - 1;
++      }
++      trail.insert(at, overflow);
 +    }
 +  }
  
@@ -1680,32 +1970,31 @@
 +                    size.height());
    };
    int x = leading;
-   for (views::View* view : row) {
+-  for (views::View* view : row) {
 -    place(view, x);
 -    x += view->GetPreferredSize().width() + gap;
-+    const int width = view->GetPreferredSize().width();
++  for (views::View* view : lead) {
++    const int width = width_of(view);
 +    place(view, x, width);
 +    x += width + gap;
    }
-+  int right = trailing;
-   if (menu) {
+-  if (menu) {
 -    place(menu, trailing - menu->GetPreferredSize().width());
-+    const int width = menu->GetPreferredSize().width();
-+    place(menu, right - width, width);
-+    right -= width + gap;
++  int trail_width = 0;
++  for (views::View* view : trail) {
++    trail_width += width_of(view);
    }
-+  if (overflow) {
-+    const int width = overflow->GetPreferredSize().width();
-+    place(overflow, right - width, width);
-+    right -= width + gap;
-+  }
-+  if (extensions) {
-+    place(extensions, right - extensions_width, extensions_width);
++  trail_width += gap * std::max(0, static_cast<int>(trail.size()) - 1);
++  int right = std::max(trailing - trail_width, x);
++  for (views::View* view : trail) {
++    const int width = width_of(view);
++    place(view, right, width);
++    right += width + gap;
 +  }
  }
  
  int ToolbarView::GetCompactSidebarSecondRowHeight() const {
-@@ -1960,7 +2389,9 @@
+@@ -1960,7 +2629,9 @@
    }
    auto* vertical =
        tabs::VerticalTabStripStateController::From(browser_view_->browser());
@@ -1716,7 +2005,7 @@
  }
  
  
-@@ -2173,6 +2604,9 @@
+@@ -2173,6 +2844,9 @@
    }
  
    LayoutCommon();
@@ -1726,7 +2015,7 @@
  }
  
  void ToolbarView::LayoutCommon() {
-@@ -2422,6 +2856,180 @@
+@@ -2422,8 +3096,206 @@
            .WithOrder(kTabStripFlexOrder));
  
    InvalidateLayout();
@@ -1807,6 +2096,48 @@
 +                               anchor->GetBoundsInScreen(),
 +                               contents->GetLastCommittedURL());
 +  return true;
+ }
+ 
++views::View* ToolbarView::GetHelmItemView(std::string_view id) {
++  using Entry = std::pair<std::string_view, views::View*>;
++  const Entry items[] = {
++      {"back", back_.get()},
++      {"forward", forward_.get()},
++      {"reload", reload_.get()},
++      {"home", home_.get()},
++      {"split", split_tabs_.get()},
++      {"address", location_bar_view_.get()},
++      {"share", helm_share_button_.get()},
++      {"new_tab", dynamic_new_tab_button_.get()},
++      {"ai_mode", helm_ai_mode_button_.get()},
++      {"extensions", extensions_container_.get()},
++      {"pinned", pinned_toolbar_actions_container_.get()},
++      {"media", media_button_ && !features::IsWebUIMediaButtonEnabled()
++                    ? static_cast<MediaToolbarButtonView*>(media_button_.get())
++                    : nullptr},
++      {"avatar", avatar_.get()},
++      {"menu", app_menu_button_.get()},
++  };
++  for (const auto& [item_id, view] : items) {
++    if (item_id == id) {
++      return view;
++    }
++  }
++  return nullptr;
++}
++
++views::View* ToolbarView::GetHelmRowOverflowButton() {
++  return helm_row_overflow_ && helm_row_overflow_->GetVisible()
++             ? helm_row_overflow_.get()
++             : nullptr;
++}
++
++gfx::Rect ToolbarView::GetHelmEditBounds() const {
++  if (IsCompactSidebar()) {
++    return gfx::Rect(0, 0, width(),
++                     std::max(0, height() - GetCompactSidebarSecondRowHeight()));
++  }
++  return GetLocalBounds();
 +}
 +
 +void ToolbarView::ApplyHelmToolbarOrder() {
@@ -1815,6 +2146,13 @@
 +    helm_share_button_->SetVisible(
 +        prefs->FindPreference(kHelmShareButtonPref) &&
 +        prefs->GetBoolean(kHelmShareButtonPref));
++  }
++  if (helm_ai_mode_button_) {
++    // Only in normal windows: app and popup windows keep a minimal toolbar.
++    helm_ai_mode_button_->SetVisible(
++        browser_->GetType() == BrowserWindowInterface::TYPE_NORMAL &&
++        prefs->FindPreference(kHelmAiModeButtonPref) &&
++        prefs->GetBoolean(kHelmAiModeButtonPref));
 +  }
 +  // Look > Button labels: the buttons' names beside their icons. The menu
 +  // and profile buttons keep their own text (update and sync chips).
@@ -1842,45 +2180,20 @@
 +  if (!prefs->FindPreference(kHelmToolbarOrderPref)) {
 +    return;
 +  }
-+  // The stock order; the editor's IDs.
-+  const std::pair<std::string_view, views::View*> items[] = {
-+      {"back", back_.get()},
-+      {"forward", forward_.get()},
-+      {"reload", reload_.get()},
-+      {"home", home_.get()},
-+      {"split", split_tabs_.get()},
-+      {"address", location_bar_view_.get()},
-+      {"share", helm_share_button_.get()},
-+      {"new_tab", dynamic_new_tab_button_.get()},
-+      {"extensions", extensions_container_.get()},
-+      {"pinned", pinned_toolbar_actions_container_.get()},
-+      {"media", media_button_ && !features::IsWebUIMediaButtonEnabled()
-+                    ? static_cast<MediaToolbarButtonView*>(media_button_.get())
-+                    : nullptr},
-+      {"avatar", avatar_.get()},
-+      {"menu", app_menu_button_.get()},
-+  };
++  // The items this toolbar has, in stock order.
 +  std::vector<views::View*> present;
-+  for (const auto& [id, view] : items) {
++  for (const helm_toolbar::ItemSpec& item : helm_toolbar::Items()) {
++    views::View* const view = GetHelmItemView(item.id);
 +    if (view && view->parent() == this) {
 +      present.push_back(view);
 +    }
 +  }
-+  // The wanted order: the listed items first, then the rest in stock order.
++  // The wanted order: the saved ids first, then the rest in stock order.
 +  std::vector<views::View*> wanted;
-+  for (const base::Value& entry : prefs->GetList(kHelmToolbarOrderPref)) {
-+    if (!entry.is_string()) {
-+      continue;
-+    }
-+    for (const auto& [id, view] : items) {
-+      if (id == entry.GetString() && view && view->parent() == this &&
-+          !std::ranges::contains(wanted, view)) {
-+        wanted.push_back(view);
-+      }
-+    }
-+  }
-+  for (views::View* view : present) {
-+    if (!std::ranges::contains(wanted, view)) {
++  for (const std::string& id : helm_toolbar::Order(prefs)) {
++    views::View* const view = GetHelmItemView(id);
++    if (view && view->parent() == this &&
++        !std::ranges::contains(wanted, view)) {
 +      wanted.push_back(view);
 +    }
 +  }
@@ -1904,10 +2217,12 @@
 +  if (moved) {
 +    InvalidateLayout();
 +  }
- }
- 
++}
++
  void ToolbarView::UpdateToolbarLayout() {
-@@ -2441,6 +3049,7 @@
+   if (!location_bar_) {
+     return;
+@@ -2441,6 +3313,7 @@
        ReorderChildView(vertical_tabs_collapse_button_, target_index);
      }
    }
@@ -1915,7 +2230,7 @@
  
    const int location_bar_margin =
        GetLayoutConstant(LayoutConstant::kLocationBarMargin);
-@@ -2485,6 +3094,146 @@
+@@ -2485,6 +3358,146 @@
    }
  }
  
@@ -2062,7 +2377,7 @@
  bool ToolbarView::IsCompactLayout() const {
    auto* controller =
        HeliumLayoutStateController::From(browser_view_->browser());
-@@ -2815,7 +3564,8 @@
+@@ -2815,7 +3828,8 @@
  }
  
  void ToolbarView::OnShowAvatarButtonChanged() {
