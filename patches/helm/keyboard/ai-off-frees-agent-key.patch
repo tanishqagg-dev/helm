@@ -1,0 +1,37 @@
+--- a/chrome/browser/extensions/extension_keybinding_registry.cc
++++ b/chrome/browser/extensions/extension_keybinding_registry.cc
+@@ -13,6 +13,8 @@
+ #include "chrome/browser/extensions/tab_helper.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/tab_list/tab_list_interface.h"
++#include "components/helm_core/extension_ids.h"
++#include "components/prefs/pref_service.h"
+ #include "components/keyed_service/content/browser_context_keyed_service_shutdown_notifier_factory.h"
+ #include "components/keyed_service/core/keyed_service_shutdown_notifier.h"
+ #include "content/public/browser/browser_context.h"
+@@ -432,6 +434,15 @@
+   auto targets = event_targets_.find(accelerator);
+   if (targets == event_targets_.end() || targets->second.empty())
+     return false;
++
++  // Helm: while AI features are off (Settings > System > AI features), the
++  // agent panel's key (Helm Core's ⌘J) does nothing, so it goes on to the
++  // page instead of being used up by a panel that won't open.
++  const PrefService* prefs =
++      Profile::FromBrowserContext(browser_context_)->GetPrefs();
++  const PrefService::Preference* ai =
++      prefs ? prefs->FindPreference("helium.helm.ai.enabled") : nullptr;
++  const bool ai_off = ai && !ai->GetValue()->GetIfBool().value_or(true);
+ 
+   bool executed = false;
+   for (TargetList::const_iterator it = targets->second.begin();
+@@ -440,6 +451,9 @@
+              ->ExtensionHasEventListener(it->first, kOnCommandEventName)) {
+       continue;
+     }
++    if (ai_off && it->first == helm::kHelmCoreExtensionId) {
++      continue;
++    }
+ 
+     if (extension_id.empty() || it->first == extension_id) {
+       CommandExecuted(it->first, it->second, accelerator);

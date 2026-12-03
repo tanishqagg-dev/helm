@@ -103,6 +103,10 @@ macOS adds its own items at the end of the Edit menu, such as **Start Dictation�
 | **Show Sidebar** / **Hide Sidebar** | | Helm only. Named for what it will do. See [[collapse-sidebar]]. |
 | **Reset Sidebar Width** | | Helm only. Puts the sidebar back to its default width. |
 | **Customize Toolbar…** | | Helm only. Opens the toolbar editor on the window. See [[toolbar-buttons]]. |
+| **Toolbar in Sidebar** | | Helm only. Ticked while the toolbar sits in the sidebar. |
+| **Command Bar** | <kbd>⌘E</kbd> | Helm only. Opens the command bar, even with **Command bar** off in Settings; then the item shows no keys and <kbd>⌘E</kbd> goes to the page. See [[command-bar]]. |
+| **Show All Tabs** | <kbd>⇧⌘\</kbd> | Helm only. The window's tabs as a grid. See [[show-all-tabs]]. |
+| **Presets** | | Helm only. Your presets by name, to switch your whole look. Before you've opened Presets in Settings, it holds **Presets in Settings…**. See [[presets]]. |
 | **Stop** | <kbd>⌘.</kbd> | |
 | **Reload This Page** | <kbd>⌘R</kbd> | |
 | **Force Reload This Page** | <kbd>⌘⇧R</kbd> | Hold ⇧. Reloads without the cache. |
@@ -135,6 +139,9 @@ Chrome's View items for the Google Lens shortcut, AI Mode, search tools and vert
 | **Close Tabs to the Right** | | Reads **Close Tabs Below** with vertical tabs. |
 | **Move Tab to New Window** | | |
 | **Search Tabs…** | <kbd>⌘⇧A</kbd> | |
+| **Clear Today's Tabs** | | Helm only. Closes today's tabs, like the sidebar's Clear. See [[clear-todays-tabs]]. |
+| **Undo Clear** | | Helm only. Brings back the tabs Clear closed. |
+| **Spaces** | | Helm only. **New Space**, **Next Space** (<kbd>⌃⌥→</kbd>), **Previous Space** (<kbd>⌃⌥←</kbd>) and one item per space, named after it (<kbd>⌃1</kbd> to <kbd>⌃9</kbd>). Greyed out while [[spaces]] is off. |
 | Your open tabs | | Every tab in the front window. Click one to switch to it. |
 
 The "Selected" versions act on the tab that has keyboard focus in the tab strip, which may not be the tab you're looking at. With tabs in the sidebar, Helm's default, it shows the "Below" names.
@@ -178,6 +185,7 @@ The "Selected" versions act on the tab that has keyboard focus in the tab strip,
 | **Downloads** | <kbd>⌘⇧J</kbd> | <kbd>⌘⌥L</kbd> works too. When the downloads button shows in the toolbar, it opens that button's list instead of the downloads page. Helium only. |
 | **Extensions** | | Opens helm://extensions. |
 | **Task Manager** | | |
+| **Turn On AI Mode** | | Helm only. Reads **Turn Off AI Mode** while it's on. Hidden when AI features are off. See [[use-less-memory]]. |
 | **Bring All to Front** | | |
 
 macOS adds its own window items and a list of your open windows.
@@ -188,5 +196,5 @@ Helm's Help menu holds only the macOS search field, which finds any menu item by
 
 ## Good to know
 
-- Some shortcuts aren't in any menu, such as <kbd>⌘1</kbd> to <kbd>⌘9</kbd> and Helm's <kbd>⌘E</kbd> and <kbd>⌘J</kbd>. See [[keyboard-shortcuts]].
+- Some shortcuts aren't in any menu, such as <kbd>⌘1</kbd> to <kbd>⌘9</kbd> and the agent panel's <kbd>⌘J</kbd>. See [[keyboard-shortcuts]].
 - macOS's App Shortcuts, in System Settings > Keyboard > Keyboard Shortcuts, can change the keys of any item on this page.

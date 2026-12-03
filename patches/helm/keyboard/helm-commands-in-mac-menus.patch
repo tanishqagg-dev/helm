@@ -1,0 +1,571 @@
+--- a/chrome/browser/global_keyboard_shortcuts_mac.mm
++++ b/chrome/browser/global_keyboard_shortcuts_mac.mm
+@@ -114,23 +114,10 @@
+     std::vector<KeyboardShortcutData> keys({
+     // cmd    shift  cntrl  option vkeycode               command
+     // ---    -----  -----  ------ --------               -------
+-      // Helm: the command bar.
+-      {true,  false, false, false, kVK_ANSI_E,            IDC_HELM_COMMAND_BAR},
+-      // Helm: the tab overview, Safari's ⇧⌘\.
+-      {true,  true,  false, false, kVK_ANSI_Backslash,    IDC_HELM_TAB_OVERVIEW},
+-      // Helm: Spaces, ⌃1 to ⌃9 and ⌃⌥← / ⌃⌥→ (only while Spaces is on;
+-      // otherwise the keys go to the page).
+-      {false, false, true,  false, kVK_ANSI_1,            IDC_HELM_SPACE_1},
+-      {false, false, true,  false, kVK_ANSI_2,            IDC_HELM_SPACE_2},
+-      {false, false, true,  false, kVK_ANSI_3,            IDC_HELM_SPACE_3},
+-      {false, false, true,  false, kVK_ANSI_4,            IDC_HELM_SPACE_4},
+-      {false, false, true,  false, kVK_ANSI_5,            IDC_HELM_SPACE_5},
+-      {false, false, true,  false, kVK_ANSI_6,            IDC_HELM_SPACE_6},
+-      {false, false, true,  false, kVK_ANSI_7,            IDC_HELM_SPACE_7},
+-      {false, false, true,  false, kVK_ANSI_8,            IDC_HELM_SPACE_8},
+-      {false, false, true,  false, kVK_ANSI_9,            IDC_HELM_SPACE_9},
+-      {false, false, true,  true,  kVK_RightArrow,        IDC_HELM_SPACE_NEXT},
+-      {false, false, true,  true,  kVK_LeftArrow,         IDC_HELM_SPACE_PREVIOUS},
++      // Helm: ⌘E (command bar), ⇧⌘\ (Show All Tabs) and Spaces' ⌃1 to ⌃9
++      // and ⌃⌥← / ⌃⌥→ are menu items (accelerators_cocoa.mm), not fixed keys
++      // here: keys in this list can't be changed or removed in Settings, and
++      // they fire even while their command is off.
+       {true,  true,  false, false, kVK_ANSI_RightBracket, IDC_SELECT_NEXT_TAB},
+       {true,  true,  false, false, kVK_ANSI_LeftBracket,  IDC_SELECT_PREVIOUS_TAB},
+       {false, false, true,  false, kVK_PageDown,          IDC_SELECT_NEXT_TAB},
+--- a/chrome/browser/ui/cocoa/accelerators_cocoa.mm
++++ b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
+@@ -113,6 +113,27 @@
+      ui::VKEY_I},
+ #endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
+     {IDC_TAB_SEARCH, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN, ui::VKEY_A},
++
++    // Helm: the command bar, Show All Tabs (Safari's ⇧⌘\) and Spaces. They
++    // are View and Tab menu items (main_menu_builder.mm), so the menus show
++    // the keys, macOS honours them, and Settings > Keyboard shortcuts can
++    // change or remove them like any menu shortcut.
++    {IDC_HELM_COMMAND_BAR, ui::EF_COMMAND_DOWN, ui::VKEY_E},
++    {IDC_HELM_TAB_OVERVIEW, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN,
++     ui::VKEY_OEM_5},
++    {IDC_HELM_SPACE_1, ui::EF_CONTROL_DOWN, ui::VKEY_1},
++    {IDC_HELM_SPACE_2, ui::EF_CONTROL_DOWN, ui::VKEY_2},
++    {IDC_HELM_SPACE_3, ui::EF_CONTROL_DOWN, ui::VKEY_3},
++    {IDC_HELM_SPACE_4, ui::EF_CONTROL_DOWN, ui::VKEY_4},
++    {IDC_HELM_SPACE_5, ui::EF_CONTROL_DOWN, ui::VKEY_5},
++    {IDC_HELM_SPACE_6, ui::EF_CONTROL_DOWN, ui::VKEY_6},
++    {IDC_HELM_SPACE_7, ui::EF_CONTROL_DOWN, ui::VKEY_7},
++    {IDC_HELM_SPACE_8, ui::EF_CONTROL_DOWN, ui::VKEY_8},
++    {IDC_HELM_SPACE_9, ui::EF_CONTROL_DOWN, ui::VKEY_9},
++    {IDC_HELM_SPACE_NEXT, ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN,
++     ui::VKEY_RIGHT},
++    {IDC_HELM_SPACE_PREVIOUS, ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN,
++     ui::VKEY_LEFT},
+ };
+ 
+ ui::Accelerator AcceleratorForCloseWindow() {
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -316,7 +316,38 @@
+                   .remove_if(is_pwa),
+               Item(IDS_VIEW_MENU_MAC)
+                   .command_id(IDC_HELM_CUSTOMIZE_TOOLBAR)
++                  .remove_if(is_pwa),
++              Item(IDS_VIEW_MENU_MAC)
++                  .command_id(IDC_HELM_TOGGLE_COMPACT)
++                  .remove_if(is_pwa),
++              Item().is_separator()
+                   .remove_if(is_pwa),
++              Item(IDS_VIEW_MENU_MAC)
++                  .command_id(IDC_HELM_COMMAND_BAR)
++                  .remove_if(is_pwa),
++              Item(IDS_VIEW_MENU_MAC)
++                  .command_id(IDC_HELM_TAB_OVERVIEW)
++                  .remove_if(is_pwa),
++              Item(IDS_VIEW_MENU_MAC)
++                  .submenu({
++                      Item(IDS_VIEW_MENU_MAC)
++                          .command_id(IDC_HELM_APPLY_PRESET_1),
++                      Item(IDS_VIEW_MENU_MAC)
++                          .command_id(IDC_HELM_APPLY_PRESET_2),
++                      Item(IDS_VIEW_MENU_MAC)
++                          .command_id(IDC_HELM_APPLY_PRESET_3),
++                      Item(IDS_VIEW_MENU_MAC)
++                          .command_id(IDC_HELM_APPLY_PRESET_4),
++                      Item(IDS_VIEW_MENU_MAC)
++                          .command_id(IDC_HELM_APPLY_PRESET_5),
++                      Item(IDS_VIEW_MENU_MAC)
++                          .command_id(IDC_HELM_APPLY_PRESET_6),
++                      Item(IDS_VIEW_MENU_MAC)
++                          .command_id(IDC_HELM_APPLY_PRESET_7),
++                      Item(IDS_VIEW_MENU_MAC)
++                          .command_id(IDC_HELM_APPLY_PRESET_8),
++                  })
++                  .remove_if(is_pwa),
+               Item(IDS_CUSTOMIZE_TOUCH_BAR)
+                   .tag(IDC_CUSTOMIZE_TOUCH_BAR)
+                   .action(@selector(toggleTouchBarCustomizationPalette:))
+@@ -375,6 +406,22 @@
+       @"Reset Sidebar Width";
+   [view_menu itemWithTag:IDC_HELM_CUSTOMIZE_TOOLBAR].title =
+       @"Customize Toolbar\u2026";
++  // Helm: every Helm command has a menu item, so it can be found and its
++  // shortcut is a key equivalent macOS shows and honours. Dynamic titles
++  // and hidden states: BrowserNativeWidgetMac::ValidateUserInterfaceItem.
++  [view_menu itemWithTag:IDC_HELM_TOGGLE_COMPACT].title =
++      @"Toolbar in Sidebar";
++  [view_menu itemWithTag:IDC_HELM_COMMAND_BAR].title = @"Command Bar";
++  [view_menu itemWithTag:IDC_HELM_TAB_OVERVIEW].title = @"Show All Tabs";
++  for (NSMenuItem* sub in view_menu.itemArray) {
++    if ([sub.submenu itemWithTag:IDC_HELM_APPLY_PRESET_1]) {
++      sub.title = sub.submenu.title = @"Presets";
++      for (int i = 0; i < 8; ++i) {
++        [sub.submenu itemWithTag:IDC_HELM_APPLY_PRESET_1 + i].title =
++            [NSString stringWithFormat:@"Preset %d", i + 1];
++      }
++    }
++  }
+   return item;
+ }
+ 
+@@ -505,6 +552,10 @@
+               Item(IDS_TASK_MANAGER_MAC)
+                   .command_id(IDC_TASK_MANAGER_MAIN_MENU)
+                   .remove_if(is_pwa),
++              // Helm: titled below.
++              Item(IDS_WINDOW_MENU_MAC)
++                  .command_id(IDC_HELM_AI_MODE)
++                  .remove_if(is_pwa),
+               Item().is_separator()
+                   .remove_if(is_pwa),
+               Item(IDS_ALL_WINDOWS_FRONT_MAC)
+@@ -514,6 +565,8 @@
+           })
+           .Build();
+   // clang-format on
++  // Helm: "Turn On AI Mode" or "Turn Off AI Mode" follows the setting.
++  [item.submenu itemWithTag:IDC_HELM_AI_MODE].title = @"Turn On AI Mode";
+   nsapp.windowsMenu = item.submenu;
+   return item;
+ }
+@@ -582,10 +635,62 @@
+               // Helm: "Add Tab to New Split View" is already higher up.
+               Item(IDS_SEARCH_TABS)
+                   .command_id(IDC_TAB_SEARCH),
++              // Helm: the sidebar's Clear, and Spaces. Titled below.
+               Item().is_separator(),
++              Item(IDS_SEARCH_TABS)
++                  .command_id(IDC_HELM_CLEAR_TODAY),
++              Item(IDS_SEARCH_TABS)
++                  .command_id(IDC_HELM_UNDO_CLEAR),
++              Item(IDS_SEARCH_TABS)
++                  .submenu({
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_HELM_NEW_SPACE),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_HELM_SPACE_NEXT),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_HELM_SPACE_PREVIOUS),
++                      Item().is_separator(),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_HELM_SPACE_1),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_HELM_SPACE_2),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_HELM_SPACE_3),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_HELM_SPACE_4),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_HELM_SPACE_5),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_HELM_SPACE_6),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_HELM_SPACE_7),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_HELM_SPACE_8),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_HELM_SPACE_9),
++                  }),
++              Item().is_separator(),
+           })
+           .Build();
+   // clang-format on
++  NSMenu* tab_menu = item.submenu;
++  [tab_menu itemWithTag:IDC_HELM_CLEAR_TODAY].title =
++      @"Clear Today’s Tabs";
++  [tab_menu itemWithTag:IDC_HELM_UNDO_CLEAR].title = @"Undo Clear";
++  for (NSMenuItem* sub in tab_menu.itemArray) {
++    NSMenu* spaces = sub.submenu;
++    if (![spaces itemWithTag:IDC_HELM_NEW_SPACE]) {
++      continue;
++    }
++    sub.title = spaces.title = @"Spaces";
++    [spaces itemWithTag:IDC_HELM_NEW_SPACE].title = @"New Space";
++    [spaces itemWithTag:IDC_HELM_SPACE_NEXT].title = @"Next Space";
++    [spaces itemWithTag:IDC_HELM_SPACE_PREVIOUS].title = @"Previous Space";
++    for (int i = 0; i < 9; ++i) {
++      [spaces itemWithTag:IDC_HELM_SPACE_1 + i].title =
++          [NSString stringWithFormat:@"Space %d", i + 1];
++    }
++  }
+   return item;
+ }
+ 
+--- a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+@@ -11,6 +11,9 @@
+ #include "base/metrics/user_metrics.h"
+ #include "base/metrics/user_metrics_action.h"
+ #include "base/notimplemented.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/values.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/app_controller_mac.h"
+@@ -29,11 +32,13 @@
+ #import "chrome/browser/ui/cocoa/browser_window_command_handler.h"
+ #import "chrome/browser/ui/cocoa/chrome_command_dispatcher_delegate.h"
+ #import "chrome/browser/ui/cocoa/touchbar/browser_window_touch_bar_controller.h"
++#include "chrome/browser/ui/helium/helium_layout_state_controller.h"
+ #include "chrome/browser/ui/immersive/immersive_mode_controller.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/lens/lens_overlay_entry_point_controller.h"
+ #include "chrome/browser/ui/omnibox/omnibox_next_features.h"
+ #include "chrome/browser/ui/tabs/split_tab_metrics.h"
++#include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_metrics.h"
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state.h"
+@@ -58,6 +63,9 @@
+ #include "components/input/native_web_keyboard_event.h"
+ #include "components/lens/lens_features.h"
+ #include "components/omnibox/browser/omnibox_prefs.h"
++#include "components/prefs/pref_service.h"
++#include "components/tab_groups/tab_group_visual_data.h"
++#include "components/tabs/public/tab_group.h"
+ #import "components/omnibox/common/omnibox_feature_configs.h"
+ #import "components/remote_cocoa/app_shim/native_widget_mac_nswindow.h"
+ #import "components/remote_cocoa/app_shim/native_widget_ns_window_bridge.h"
+@@ -326,7 +334,88 @@
+               "helium.helm.look.mac_menus")
+               ? u"New Private Window"
+               : l10n_util::GetStringUTF16(IDS_NEW_INCOGNITO_WINDOW_MAC));
++      break;
++    // Helm: View > Presets lists your presets by name. Before Settings has
++    // listed them, the first item opens Settings' presets instead.
++    case IDC_HELM_APPLY_PRESET_1:
++    case IDC_HELM_APPLY_PRESET_2:
++    case IDC_HELM_APPLY_PRESET_3:
++    case IDC_HELM_APPLY_PRESET_4:
++    case IDC_HELM_APPLY_PRESET_5:
++    case IDC_HELM_APPLY_PRESET_6:
++    case IDC_HELM_APPLY_PRESET_7:
++    case IDC_HELM_APPLY_PRESET_8: {
++      const base::ListValue& presets =
++          browser->GetProfile()->GetPrefs()->GetList(
++              "helium.helm.look.preset_commands");
++      const size_t index = static_cast<size_t>(tag - IDC_HELM_APPLY_PRESET_1);
++      const base::DictValue* preset =
++          index < presets.size() ? presets[index].GetIfDict() : nullptr;
++      const std::string* name = preset ? preset->FindString("name") : nullptr;
++      result->set_hidden_state = true;
++      result->new_hidden_state = !name && (index > 0 || !presets.empty());
++      result->new_title.emplace(name ? base::UTF8ToUTF16(*name)
++                                     : u"Presets in Settings…");
++      break;
++    }
++    // Helm: Tab > Spaces names your spaces, in the sidebar's order, and
++    // shows only the ones you have.
++    case IDC_HELM_SPACE_1:
++    case IDC_HELM_SPACE_2:
++    case IDC_HELM_SPACE_3:
++    case IDC_HELM_SPACE_4:
++    case IDC_HELM_SPACE_5:
++    case IDC_HELM_SPACE_6:
++    case IDC_HELM_SPACE_7:
++    case IDC_HELM_SPACE_8:
++    case IDC_HELM_SPACE_9: {
++      const size_t index = static_cast<size_t>(tag - IDC_HELM_SPACE_1);
++      std::optional<std::u16string> name;
++      if (result->enable) {
++        const TabStripModel* model = browser->GetTabStripModel();
++        std::vector<tab_groups::TabGroupId> spaces;
++        for (int i = 0; i < model->count(); ++i) {
++          const std::optional<tab_groups::TabGroupId> group =
++              model->GetTabGroupForTab(i);
++          if (group && !model->IsEphemeralTabGroup(*group) &&
++              (spaces.empty() || spaces.back() != *group)) {
++            spaces.push_back(*group);
++          }
++        }
++        if (index < spaces.size()) {
++          const std::u16string& title = model->group_model()
++                                            ->GetTabGroup(spaces[index])
++                                            ->visual_data()
++                                            ->title();
++          name = title.empty()
++                     ? u"Space " + base::NumberToString16(index + 1)
++                     : title;
++        }
++      }
++      result->set_hidden_state = true;
++      result->new_hidden_state = !name.has_value();
++      if (name) {
++        result->new_title.emplace(*name);
++      }
+       break;
++    }
++    // Helm: AI mode says what it will do, and goes when AI features are off.
++    case IDC_HELM_AI_MODE: {
++      PrefService* prefs =
++          browser->GetProfile()->GetOriginalProfile()->GetPrefs();
++      const PrefService::Preference* ai =
++          prefs->FindPreference("helium.helm.ai.enabled");
++      const PrefService::Preference* mode =
++          prefs->FindPreference("helium.helm.ai_mode");
++      result->set_hidden_state = true;
++      result->new_hidden_state =
++          !mode || (ai && !ai->GetValue()->GetIfBool().value_or(true));
++      result->new_title.emplace(
++          mode && mode->GetValue()->GetIfBool().value_or(false)
++              ? u"Turn Off AI Mode"
++              : u"Turn On AI Mode");
++      break;
++    }
+     case IDC_SHOW_AS_TAB: {
+       // Hide this menu option if the window is tabbed or is the devtools
+       // window.
+@@ -485,6 +574,17 @@
+           prefs->GetBoolean(prefs::kAllowJavascriptAppleEvents);
+       break;
+     }
++    // Helm: View > Toolbar in Sidebar is ticked while it's on, and only
++    // shows with tabs in the sidebar, like Hide Sidebar.
++    case IDC_HELM_TOGGLE_COMPACT: {
++      PrefService* prefs = browser->GetProfile()->GetPrefs();
++      result->new_toggle_state = prefs->GetBoolean("helium.helm.look.compact");
++      result->set_hidden_state = true;
++      result->new_hidden_state =
++          prefs->GetInteger(prefs::kHeliumLayout) !=
++          std::to_underlying(HeliumLayoutType::kVertical);
++      break;
++    }
+     case IDC_WINDOW_MUTE_SITE: {
+       TabStripModel* model = browser->tab_strip_model();
+       // Menu items may be validated during browser startup, before the
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -955,12 +955,12 @@
+       }
+       break;
+     case IDC_HELM_COMMAND_BAR:
+-      // Setup's "Command bar on ⌘E" switch (helium.helm.features.command_bar);
+-      // when it's off, ⌘E does nothing.
+-      if (profile()->GetPrefs()->GetBoolean(
+-              "helium.helm.features.command_bar")) {
+-        helm::ToggleCommandBar(browser_);
+-      }
++      // Setup's "Command bar on ⌘E" switch (helium.helm.features.command_bar)
++      // takes the command's default keys away while it's off
++      // (BrowserShortcutService), so ⌘E reaches the page. Anything that
++      // still runs the command (View > Command Bar, a key you set yourself)
++      // asked for the bar, so it opens.
++      helm::ToggleCommandBar(browser_);
+       break;
+     case IDC_TAB_SEARCH_CLOSE:
+       CloseTabSearch(browser_);
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.cc
+@@ -18,6 +18,7 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/values.h"
+ #include "build/build_config.h"
++#include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/ui/accelerator_table.h"
+ #include "chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.h"
+ #include "chrome/browser/ui/browser_shortcuts/browser_shortcut_prefs.h"
+@@ -92,6 +93,34 @@
+   return AcceleratorToString(entry.accelerator);
+ }
+ 
++// Helm: setup's "Command bar on ⌘E" switch (helium.helm.features.command_bar).
++// While it's off, the command bar's default keys are inactive: they don't
++// run it, the menus and Settings don't show them, and ⌘E reaches the page.
++// Keys you gave the command yourself still work. The pref keeps its deltas,
++// so turning the switch back on restores them as they were.
++constexpr char kCommandBarPref[] = "helium.helm.features.command_bar";
++
++bool IsInactiveDefault(const PrefService* prefs,
++                       int command_id,
++                       bool is_default) {
++  if (command_id != IDC_HELM_COMMAND_BAR || !is_default || !prefs) {
++    return false;
++  }
++  const PrefService::Preference* pref = prefs->FindPreference(kCommandBarPref);
++  return pref && !pref->GetValue()->GetIfBool().value_or(true);
++}
++
++// Helm: Settings > System > AI features (helium.helm.ai.enabled). While
++// they're off, AI mode isn't a command you can run, so Settings doesn't list
++// it and its keys do nothing. Its saved keys come back when AI is on again.
++constexpr char kAiEnabledPref[] = "helium.helm.ai.enabled";
++
++bool AiFeaturesOff(const PrefService* prefs) {
++  const PrefService::Preference* pref =
++      prefs ? prefs->FindPreference(kAiEnabledPref) : nullptr;
++  return pref && !pref->GetValue()->GetIfBool().value_or(true);
++}
++
+ std::u16string GetCommandDisplayName(const BrowserShortcutCommandLabel& label) {
+   // Helm: a label with no message id is a name already (Helm's commands).
+   std::u16string display_name = gfx::RemoveAccelerator(
+@@ -130,6 +159,13 @@
+                              on_label_pref_changed);
+   // AI mode's command says "Turn on" or "Turn off".
+   pref_change_registrar_.Add("helium.helm.ai_mode", on_label_pref_changed);
++  // The command bar's default keys come and go with its switch, and AI mode
++  // with AI features.
++  for (const char* pref : {kCommandBarPref, kAiEnabledPref}) {
++    if (prefs_->FindPreference(pref)) {
++      pref_change_registrar_.Add(pref, on_label_pref_changed);
++    }
++  }
+   pref_change_registrar_.Add(
+       prefs::kCustomAccelerators,
+       base::BindRepeating(&BrowserShortcutService::OnAcceleratorsPrefChanged,
+@@ -150,6 +186,11 @@
+   std::vector<std::pair<ui::Accelerator, int>> map;
+   for (const auto& [command_id, entries] : current_) {
+     for (const AcceleratorEntry& entry : entries) {
++      if (IsInactiveDefault(prefs_, command_id,
++                            HasDefaultAccelerator(command_id,
++                                                  entry.accelerator))) {
++        continue;
++      }
+       map.emplace_back(entry.accelerator, command_id);
+     }
+   }
+@@ -435,7 +476,10 @@
+     command.modified = !HasDefaultEquivalent(command_id);
+     for (const AcceleratorEntry& entry : entries) {
+       std::string serialized = EntryToString(entry);
+-      if (serialized.empty()) {
++      if (serialized.empty() ||
++          IsInactiveDefault(prefs_, command_id,
++                            HasDefaultAccelerator(command_id,
++                                                  entry.accelerator))) {
+         continue;
+       }
+       command.accelerators.push_back(
+@@ -515,6 +559,9 @@
+         /*reserve_unlabeled=*/false);
+   }
+   for (int command_id : GetBrowserShortcutCommandsWithoutDefault(prefs_)) {
++    if (command_id == IDC_HELM_AI_MODE && AiFeaturesOff(prefs_)) {
++      continue;
++    }
+     defaults.try_emplace(command_id);
+   }
+   return defaults;
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_platform_mac.mm
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_platform_mac.mm
+@@ -62,12 +62,46 @@
+   // Shortcut remaps. AppKit key equivalents outside Chromium's character map
+   // are ignored here and may still be reserved by static non-menu shortcuts.
+   ui::KeyboardCode key_code = ui::KeyboardCodeFromCharCode(key);
++  // Helm: and the arrow and paging keys (Tab > Spaces > Next Space is ⌃⌥→),
++  // which KeyboardCodeFromCharCode() doesn't map. Their key equivalents imply
++  // fn, so it isn't part of the shortcut.
++  bool implies_function = true;
++  switch (key) {
++    case NSLeftArrowFunctionKey:
++      key_code = ui::VKEY_LEFT;
++      break;
++    case NSRightArrowFunctionKey:
++      key_code = ui::VKEY_RIGHT;
++      break;
++    case NSUpArrowFunctionKey:
++      key_code = ui::VKEY_UP;
++      break;
++    case NSDownArrowFunctionKey:
++      key_code = ui::VKEY_DOWN;
++      break;
++    case NSPageUpFunctionKey:
++      key_code = ui::VKEY_PRIOR;
++      break;
++    case NSPageDownFunctionKey:
++      key_code = ui::VKEY_NEXT;
++      break;
++    case NSHomeFunctionKey:
++      key_code = ui::VKEY_HOME;
++      break;
++    case NSEndFunctionKey:
++      key_code = ui::VKEY_END;
++      break;
++    default:
++      implies_function = false;
++      break;
++  }
+   if (key_code == ui::VKEY_UNKNOWN) {
+     return std::nullopt;
+   }
+ 
+   int modifiers = ui::EventFlagsFromModifiers(item.keyEquivalentModifierMask);
+-  if (item.keyEquivalentModifierMask & NSEventModifierFlagFunction) {
++  if (!implies_function &&
++      (item.keyEquivalentModifierMask & NSEventModifierFlagFunction)) {
+     modifiers |= ui::EF_FUNCTION_DOWN;
+   }
+   if (KeyEquivalentRequiresShift(key)) {
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -93,6 +93,7 @@
+ #include "chrome/browser/ui/browser_tabstrip.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+ #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/desktop_browser_window_capabilities.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+@@ -1680,6 +1681,29 @@
+   }
+ 
+ #if BUILDFLAG(IS_MAC)
++  // Helm: commands Settings > Keyboard shortcuts knows have their live keys
++  // in |accelerator_table_| (BrowserShortcutService, with your changes, sets
++  // and macOS App Shortcuts), so views menus and hints show the keys that
++  // work now: the default while it's still bound, else another key, else
++  // none.
++  if (browser_shortcut_service_ &&
++      browser_shortcut_service_->HasCommand(cmd_id)) {
++    ui::Accelerator preferred;
++    if (GetDefaultMacAcceleratorForCommandId(cmd_id, &preferred)) {
++      const auto it = accelerator_table_.find(preferred);
++      if (it != accelerator_table_.end() && it->second == cmd_id) {
++        *accelerator = preferred;
++        return true;
++      }
++    }
++    for (const auto& [key, command] : accelerator_table_) {
++      if (command == cmd_id) {
++        *accelerator = key;
++        return true;
++      }
++    }
++    return false;
++  }
+   // On macOS, most accelerators are defined in MainMenu.xib and are user
+   // configurable. Furthermore, their values and enabled state depends on the
+   // key window. Views code relies on a static mapping that is not dependent on
+@@ -6636,7 +6660,15 @@
+ void BrowserView::UpdatePlatformAccelerators() {
+ #if BUILDFLAG(IS_MAC)
+   if (!base::FeatureList::IsEnabled(features::kCustomizableBrowserShortcuts) ||
+-      !browser_shortcut_service_ || !IsActive()) {
++      !browser_shortcut_service_) {
++    return;
++  }
++  // Helm: the menu bar follows the window you used last, also while one of
++  // its bubbles is key (the command bar, where presets and shortcut sets can
++  // be applied) or Helm is in the background, so a change made then reaches
++  // the menus at once instead of at the next activation.
++  if (!IsActive() &&
++      GetLastActiveBrowserWindowInterfaceWithAnyProfile() != browser_.get()) {
+     return;
+   }
+ 
