@@ -57,7 +57,8 @@ const ACTIONS = [
   { id: 'player:webkit', title: "Open in Apple's player", words: 'netflix drm fairplay webkit safari video protected stream watch', icon: 'window', when: s => !!s.site },
   { id: 'hide', title: 'Hide an item on this page', words: 'block element remove clean distraction picker', icon: 'hide', when: s => s.ublock, sub: 'Stays hidden' },
   { id: 'zap', title: 'Remove an item until reload', words: 'zap element delete', icon: 'zap', when: s => s.ublock },
-  { id: 'agent', title: 'Agent panel', words: 'ai claude assistant side panel', icon: 'agent', keys: ['⌘', 'J'] },
+  // Gone while Settings > System > AI features is off.
+  { id: 'agent', title: 'Agent panel', words: 'ai claude assistant side panel', icon: 'agent', keys: ['⌘', 'J'], when: s => s.ai !== false },
   // Settings' Toolbar in the sidebar switch. The layouts themselves are the
   // browser's commands (Tabs in the sidebar, Tabs on top, Compact tabs, Tabs
   // on top when needed), listed with the rest.

@@ -1,0 +1,37 @@
+--- a/chrome/browser/devtools/remote_debugging_server.cc
++++ b/chrome/browser/devtools/remote_debugging_server.cc
+@@ -179,6 +179,20 @@
+         RemoteDebuggingServer::NotStartedReason::kDisabledByDefaultUserDataDir);
+   }
+ #endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++  // Helm: a debugging switch on the everyday profile (Helm MCP's
++  // --use-my-profile) gets the same consent as the approval-mode server:
++  // Settings > System > "Let AI agents control Helm" on, and AI features not
++  // off. Otherwise any app could relaunch Helm with a port and read its
++  // logins. Throwaway --user-data-dir profiles are unaffected.
++  if (is_default_user_data_dir.value_or(true)) {
++    const PrefService::Preference* ai_off =
++        local_state->FindPreference("helm.ai.off");
++    if (!local_state->GetBoolean(prefs::kDevToolsRemoteDebuggingEnabled) ||
++        (ai_off && ai_off->GetValue()->GetIfBool().value_or(false))) {
++      return base::unexpected(RemoteDebuggingServer::NotStartedReason::
++                                  kDisabledByDefaultUserDataDir);
++    }
++  }
+   return true;
+ }
+ 
+--- a/chrome/browser/browser_process_impl.cc
++++ b/chrome/browser/browser_process_impl.cc
+@@ -1169,8 +1169,9 @@
+     case RemoteDebuggingServer::NotStartedReason::kDisabledByDefaultUserDataDir:
+       fprintf(
+           stderr, "%s",
+-          "\nDevTools remote debugging requires a non-default data directory. "
+-          "Specify this using --user-data-dir.\n");
++          "\nRemote debugging of your everyday Helm profile needs Settings > "
++          "System > \"Let AI agents control Helm\" on, with AI features on. "
++          "Or use --user-data-dir for a separate profile.\n");
+       fflush(stderr);
+       break;
+   }

@@ -106,7 +106,7 @@ It listens on 127.0.0.1 only, with DNS-rebinding protection.
 | Quit with the server | `--close-on-exit` | Quits the Helm it launched when the client disconnects. |
 | Attach to a port | `--port <n>` or `--ws <url>` | Drives a Helm started with `--remote-debugging-port=<n>`. |
 | Your everyday Helm, while it's open | `--attach-user` | Turn on Settings > System > "Let AI agents control Helm" (or `chrome://inspect/#remote-debugging` on older builds). Helm asks once ("Let Claude Code control Helm?"). **Always allow** remembers this Mac through a token in your Keychain, so later sessions connect without asking. |
-| Your everyday profile, when Helm is closed | `--use-my-profile` | Starts Helm with your own profile (tabs, logins, extensions) and agent access. It uses the real Keychain and leaves Helm open when the server exits. If Helm is already open, it says to quit Helm or use `--attach-user`. |
+| Your everyday profile, when Helm is closed | `--use-my-profile` | Starts Helm with your own profile (tabs, logins, extensions) and agent access. Helm only allows this when Settings > System has AI features and "Let AI agents control Helm" on, so no other app can relaunch Helm with a debugging port and read your logins. It uses the real Keychain and leaves Helm open when the server exits. If Helm is already open, it says to quit Helm or use `--attach-user`. |
 | One context per agent | `--isolated` | This server's tabs live in their own browser context, with separate cookies, storage and cache. Run several agents on one Helm, one isolated server each. |
 
 The server never scans ports and never connects to a port you didn't give it. When it launches Helm, it checks that the browser on the other end of the socket has the PID it started.

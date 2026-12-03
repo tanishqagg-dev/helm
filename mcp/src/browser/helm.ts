@@ -276,6 +276,11 @@ export class Helm {
     if (this.cfg.useMyProfile) {
       const owner = profileOwner(dir)
       if (owner) throw new ToolError(`Your Helm is open (pid ${owner}), so Helm MCP can't start it with agent access.`, 'Either quit Helm and retry (Helm MCP then starts it for you, with your tabs and logins), or turn on Settings > System > "Let AI agents control Helm" and run the server with --attach-user.')
+      // Helm refuses a debugging port on your everyday profile unless you've
+      // allowed agents in Settings (remote_debugging_server.cc), so ask first
+      // instead of launching a Helm that never opens its port.
+      const consent = everydayProfileConsent(dir)
+      if (consent) throw new ToolError(consent, 'Open Helm, go to Settings > System, turn on "AI features" and "Let AI agents control Helm", quit Helm and retry. Or leave out --use-my-profile to use a separate agent profile.')
     }
     const l = await launchHelm({
       executable: this.cfg.executable,
@@ -524,4 +529,18 @@ export async function navigateTab(tab: Tab, url: string, waitUntil: 'load' | 'do
     if (r.loaderId && waitUntil !== 'commit') await tab.waitForLoad(waitUntil, timeoutMs, true)
     return { status, url: tab.url }
   } finally { off() }
+}
+
+/**
+ * Why Helm will refuse agent access to the everyday profile in `dir`, or
+ * undefined when it will allow it. Reads the profile folder's Local State:
+ * "Let AI agents control Helm" (devtools.remote_debugging.user-enabled) must
+ * be on, and AI features must not be off (helm.ai.off).
+ */
+export function everydayProfileConsent(dir: string): string | undefined {
+  let state: any
+  try { state = JSON.parse(readFileSync(join(dir, 'Local State'), 'utf8')) } catch { return undefined }
+  if (state?.helm?.ai?.off === true) return 'AI features are off in your Helm, so it won\'t give Helm MCP access to your own profile.'
+  if (state?.devtools?.remote_debugging?.['user-enabled'] !== true) return '"Let AI agents control Helm" is off in your Helm, so it won\'t give Helm MCP access to your own profile.'
+  return undefined
 }

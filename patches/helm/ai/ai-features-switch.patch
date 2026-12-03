@@ -1,0 +1,817 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -311,6 +311,10 @@
+   // AI mode (RAM council, item 6; helm_ai_mode.h). Every launch starts with
+   // it off.
+   registry->RegisterBooleanPref("helium.helm.ai_mode", false);
++  // Settings > System > AI features: one switch for every AI feature in
++  // Helm. Off hides AI mode, the agent panel and agent tab states, refuses AI
++  // apps controlling Helm and turns off WebMCP (helm_ai_mode.h).
++  registry->RegisterBooleanPref("helium.helm.ai.enabled", true);
+   // Each space's own Pinned section: group token (hex) to a list of
+   // {"url", "title"}.
+   registry->RegisterDictionaryPref("helium.helm.spaces.pins");
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -1738,6 +1738,10 @@
+   // Helm: AI agents the user picked "Always allow" for when they connected
+   // (chrome/browser/devtools/devtools_connection_dialog.cc).
+   registry->RegisterListPref("helm.agents.trusted");
++  // Helm: true while AI features are off in any open profile
++  // (helium.helm.ai.enabled, helm_ai_mode.cc). The DevTools server for AI
++  // agents stays off while it is (remote_debugging_server.cc).
++  registry->RegisterBooleanPref("helm.ai.off", false);
+   // Helm: sites that always open in a given profile, as {host, profile}
+   // (chrome/browser/ui/helm/helm_profile_routes_throttle.cc).
+   registry->RegisterListPref("helm.profile_routes");
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -356,6 +356,8 @@
+   (*s_allowlist)["helium.helm.features.auto_pip"] =
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)["helium.helm.ai.client"] = settings_api::PrefType::kString;
++  // Helm: Settings > System > AI features, the switch for every AI feature.
++  (*s_allowlist)["helium.helm.ai.enabled"] = settings_api::PrefType::kBoolean;
+   // Helm: "Let AI agents control Helm". Chromium's chrome://inspect switch
+   // (local state): starts the DevTools server in per-connection approval mode.
+   (*s_allowlist)[::prefs::kDevToolsRemoteDebuggingEnabled] =
+--- a/chrome/browser/ui/helm/helm_ai_mode.cc
++++ b/chrome/browser/ui/helm/helm_ai_mode.cc
+@@ -32,6 +32,7 @@
+ #include "base/no_destructor.h"
+ #include "base/supports_user_data.h"
+ #include "base/time/time.h"
++#include "chrome/browser/browser_process.h"
+ #include "chrome/browser/lifetime/browser_shutdown.h"
+ #include "chrome/browser/performance_manager/public/user_tuning/battery_saver_mode_manager.h"
+ #include "chrome/browser/picture_in_picture/picture_in_picture_window_manager.h"
+@@ -57,8 +58,26 @@
+ namespace {
+ 
+ constexpr char kAiModePref[] = "helium.helm.ai_mode";
++// Settings > System > AI features. Off keeps AI mode off.
++constexpr char kAiEnabledPref[] = "helium.helm.ai.enabled";
++// Local state: true while any open profile has AI features off. The DevTools
++// server AI agents connect through stays off while it is
++// (remote_debugging_server.cc), and it carries the last answer into the next
++// launch until a profile opens.
++constexpr char kAiOffLocalStatePref[] = "helm.ai.off";
+ const char kAiModeKey = 0;
+ 
++// Counts the open profiles with AI features off, into kAiOffLocalStatePref.
++void AiOffChanged(bool was_off, bool is_off) {
++  static int profiles_off = 0;
++  profiles_off += (is_off ? 1 : 0) - (was_off ? 1 : 0);
++  PrefService* const local_state =
++      g_browser_process ? g_browser_process->local_state() : nullptr;
++  if (local_state && local_state->FindPreference(kAiOffLocalStatePref)) {
++    local_state->SetBoolean(kAiOffLocalStatePref, profiles_off > 0);
++  }
++}
++
+ // Every stateful consumer in every process, at 0% while AI mode is on, like
+ // Chromium's own ZeroLimitPolicy experiment. Removing the policy clears its
+ // limits (MemoryCoordinatorPolicyManager::RemovePolicy).
+@@ -196,7 +215,8 @@
+   std::optional<AiModePolicy> policy_;
+ };
+ 
+-// One per profile: follows its pref, which starts off on every launch.
++// One per profile: follows its pref, which starts off on every launch, and
++// the profile's AI features switch.
+ class AiModeWatcher : public base::SupportsUserData::Data {
+  public:
+   explicit AiModeWatcher(Profile* profile) : prefs_(profile->GetPrefs()) {
+@@ -204,25 +224,54 @@
+     registrar_.Init(prefs_);
+     registrar_.Add(kAiModePref, base::BindRepeating(&AiModeWatcher::OnChanged,
+                                                     base::Unretained(this)));
++    if (prefs_->FindPreference(kAiEnabledPref)) {
++      registrar_.Add(kAiEnabledPref,
++                     base::BindRepeating(&AiModeWatcher::OnAiEnabledChanged,
++                                         base::Unretained(this)));
++    }
++    OnAiEnabledChanged();
+   }
+ 
+   ~AiModeWatcher() override {
+     // A profile closing while others stay open lets go of its vote. At
+-    // shutdown the memory coordinator may already be gone, so leave it.
++    // shutdown the memory coordinator may already be gone, so leave it, and
++    // leave helm.ai.off as it is for the next launch.
+     if (!browser_shutdown::HasShutdownStarted()) {
+       AiMode::Get().ProfileChanged(on_, false);
++      AiOffChanged(ai_off_, false);
+     }
+   }
+ 
+  private:
++  bool AiEnabled() const {
++    return !prefs_->FindPreference(kAiEnabledPref) ||
++           prefs_->GetBoolean(kAiEnabledPref);
++  }
++
+   void OnChanged() {
++    // With AI features off, AI mode can't turn on, whoever asks (a shortcut,
++    // the ⌘E bar, Helm MCP's ai_mode tool). Setting it back runs this again.
++    if (!AiEnabled() && prefs_->GetBoolean(kAiModePref)) {
++      prefs_->SetBoolean(kAiModePref, false);
++      return;
++    }
+     const bool on = prefs_->GetBoolean(kAiModePref);
+     AiMode::Get().ProfileChanged(on_, on);
+     on_ = on;
+   }
+ 
++  void OnAiEnabledChanged() {
++    const bool off = !AiEnabled();
++    AiOffChanged(ai_off_, off);
++    ai_off_ = off;
++    if (off) {
++      prefs_->SetBoolean(kAiModePref, false);
++    }
++  }
++
+   const raw_ptr<PrefService> prefs_;
+   bool on_ = false;
++  bool ai_off_ = false;
+   PrefChangeRegistrar registrar_;
+ };
+ 
+--- a/chrome/browser/ui/helm/helm_ai_mode.h
++++ b/chrome/browser/ui/helm/helm_ai_mode.h
+@@ -26,6 +26,10 @@
+ // - drawing is capped at 30 fps while Helm isn't the front app, unless
+ //   something is playing or in picture-in-picture.
+ // Turning it off puts every limit back; caches refill as pages are used.
++//
++// It also follows the profile's helium.helm.ai.enabled (Settings > System >
++// AI features): while that's off, AI mode stays off, and local state's
++// helm.ai.off tells the DevTools server for AI agents to stay off too.
+ void EnsureAiMode(Profile* profile);
+ 
+ // Whether Helm is the front app. AppController reports it.
+--- a/chrome/browser/devtools/remote_debugging_server.cc
++++ b/chrome/browser/devtools/remote_debugging_server.cc
+@@ -182,11 +182,18 @@
+   return true;
+ }
+ 
++// Helm: true while AI features are off in any open profile (Settings >
++// System > AI features; helm_ai_mode.cc keeps it). "Let AI agents control
++// Helm" keeps its value, but the server stays off.
++constexpr char kHelmAiOffPref[] = "helm.ai.off";
++
+ // Returns true if remote debugging is enabled via chrome://inspect
+ // which indicates that we should start the debugging server in the approval
+ // mode in which each incoming connection needs to be approved by the user.
+ bool isRemoteDebuggingEnabledViaPrefs(PrefService* local_state) {
+-  return local_state->GetBoolean(prefs::kDevToolsRemoteDebuggingEnabled);
++  return local_state->GetBoolean(prefs::kDevToolsRemoteDebuggingEnabled) &&
++         !(local_state->FindPreference(kHelmAiOffPref) &&
++           local_state->GetBoolean(kHelmAiOffPref));
+ }
+ 
+ }  // namespace
+@@ -222,6 +229,13 @@
+       base::BindRepeating(
+           &RemoteDebuggingServer::MaybeStartOrStopServerForPrefChange,
+           base::Unretained(this)));
++  if (local_state->FindPreference(kHelmAiOffPref)) {
++    pref_change_registrar_->Add(
++        kHelmAiOffPref,
++        base::BindRepeating(
++            &RemoteDebuggingServer::MaybeStartOrStopServerForPrefChange,
++            base::Unretained(this)));
++  }
+   MaybeStartOrStopServerForPrefChange();
+ }
+ 
+--- a/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
++++ b/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
+@@ -51,6 +51,7 @@
+ #include "components/guest_view/browser/guest_view_base.h"
+ #include "components/keep_alive_registry/keep_alive_types.h"
+ #include "components/keep_alive_registry/scoped_keep_alive.h"
++#include "components/prefs/pref_service.h"
+ #include "components/tab_groups/tab_group_id.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/browser_thread.h"
+@@ -560,12 +561,21 @@
+         std::move(inner_callback).Run(result);
+       },
+       std::move(callback));
++  Profile* profile = Profile::FromBrowserContext(GetDefaultBrowserContext());
++  // Settings > System > AI features off: no AI app connects, not even one
++  // the user always allowed, and nothing asks.
++  PrefService* const prefs = profile ? profile->GetPrefs() : nullptr;
++  if (prefs && prefs->FindPreference("helium.helm.ai.enabled") &&
++      !prefs->GetBoolean("helium.helm.ai.enabled")) {
++    std::move(wrapped_callback)
++        .Run(content::DevToolsManagerDelegate::AcceptConnectionResult::kDeny);
++    return;
++  }
+   if (DevToolsConnectionDialog::IsTrustedAgentToken(token)) {
+     std::move(wrapped_callback)
+         .Run(content::DevToolsManagerDelegate::AcceptConnectionResult::kAllow);
+     return;
+   }
+-  Profile* profile = Profile::FromBrowserContext(GetDefaultBrowserContext());
+   ProfileBrowserCollection* collection =
+       profile ? ProfileBrowserCollection::GetForProfile(profile) : nullptr;
+   BrowserWindowInterface* last_active =
+--- a/chrome/browser/extensions/api/helm_private/helm_private_api.cc
++++ b/chrome/browser/extensions/api/helm_private/helm_private_api.cc
+@@ -10,9 +10,12 @@
+ #include "base/time/time.h"
+ #include "base/timer/timer.h"
+ #include "chrome/browser/extensions/extension_tab_util.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/tabs/alert/tab_alert_controller.h"
+ #include "chrome/common/extensions/api/helm_private.h"
+ #include "components/tabs/public/tab_alert.h"
++#include "components/prefs/pref_change_registrar.h"
++#include "components/prefs/pref_service.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_user_data.h"
+@@ -28,6 +31,16 @@
+ 
+ constexpr base::TimeDelta kDefaultTtl = base::Seconds(120);
+ 
++// Settings > System > AI features. While it's off, no tab shows an agent's
++// state, and turning it off clears every one.
++constexpr char kAiEnabledPref[] = "helium.helm.ai.enabled";
++
++bool AiEnabled(content::BrowserContext* context) {
++  const PrefService* prefs = Profile::FromBrowserContext(context)->GetPrefs();
++  return !prefs->FindPreference(kAiEnabledPref) ||
++         prefs->GetBoolean(kAiEnabledPref);
++}
++
+ // An AI agent's state in one tab. While it is working or needs the user, the
+ // tab counts as being captured (hidden): it keeps painting and running timers
+ // in the background, and memory saver won't discard it. The state shows on the tab
+@@ -45,6 +58,17 @@
+       Clear();
+       return;
+     }
++    if (!ai_switch_.prefs()) {
++      PrefService* prefs =
++          Profile::FromBrowserContext(GetWebContents().GetBrowserContext())
++              ->GetPrefs();
++      ai_switch_.Init(prefs);
++      if (prefs->FindPreference(kAiEnabledPref)) {
++        ai_switch_.Add(kAiEnabledPref,
++                       base::BindRepeating(&HelmAgentTabState::OnAiSwitch,
++                                           base::Unretained(this)));
++      }
++    }
+     if (!keep_awake_) {
+       keep_awake_ = GetWebContents().IncrementCapturerCount(
+           gfx::Size(), /*stay_hidden=*/true,
+@@ -71,6 +95,12 @@
+     ShowAlert(tabs::TabAlert::kNone);
+   }
+ 
++  void OnAiSwitch() {
++    if (!AiEnabled(GetWebContents().GetBrowserContext())) {
++      Clear();
++    }
++  }
++
+   void ShowAlert(tabs::TabAlert alert) {
+     tabs::TabInterface* tab =
+         tabs::TabInterface::MaybeGetFromContents(&GetWebContents());
+@@ -82,6 +112,7 @@
+ 
+   base::ScopedClosureRunner keep_awake_;
+   base::OneShotTimer expiry_;
++  PrefChangeRegistrar ai_switch_;
+ };
+ 
+ WEB_CONTENTS_USER_DATA_KEY_IMPL(HelmAgentTabState);
+@@ -106,6 +137,10 @@
+         Error("No tab with id " + base::NumberToString(params->tab_id) + "."));
+   }
+ 
++  if (params->state != AgentTabState::kIdle && !AiEnabled(browser_context())) {
++    return RespondNow(Error("AI features are off in Helm's Settings."));
++  }
++
+   base::TimeDelta ttl = kDefaultTtl;
+   if (params->options && params->options->ttl_seconds) {
+     ttl = base::Seconds(*params->options->ttl_seconds);
+--- a/chrome/browser/extensions/api/side_panel/side_panel_service.cc
++++ b/chrome/browser/extensions/api/side_panel/side_panel_service.cc
+@@ -9,6 +9,7 @@
+ #include <optional>
+ #include <string_view>
+ 
++#include "base/functional/bind.h"
+ #include "base/no_destructor.h"
+ #include "base/strings/stringprintf.h"
+ #include "base/strings/to_string.h"
+@@ -21,6 +22,8 @@
+ #include "chrome/common/extensions/api/side_panel.h"
+ #include "chrome/common/extensions/api/side_panel/side_panel_info.h"
+ #include "chrome/common/pref_names.h"
++#include "components/helm_core/extension_ids.h"
++#include "components/prefs/pref_service.h"
+ #include "components/sessions/core/session_id.h"
+ #include "extensions/browser/api/constants.h"
+ #include "extensions/browser/event_router.h"
+@@ -59,6 +62,21 @@
+   return options;
+ }
+ 
++// Helm: Settings > System > AI features.
++constexpr char kHelmAiEnabledPref[] = "helium.helm.ai.enabled";
++
++// Helm Core's side panel is the agent panel (⌘J, ⌘E's Agent panel). It's
++// off while AI features are, whatever the extension asked for.
++bool IsHelmAgentPanelOff(content::BrowserContext* context,
++                         const Extension& extension) {
++  if (extension.id() != helm::kHelmCoreExtensionId) {
++    return false;
++  }
++  const PrefService* prefs = Profile::FromBrowserContext(context)->GetPrefs();
++  return prefs->FindPreference(kHelmAiEnabledPref) &&
++         !prefs->GetBoolean(kHelmAiEnabledPref);
++}
++
+ }  // namespace
+ 
+ SidePanelService::~SidePanelService() = default;
+@@ -68,8 +86,34 @@
+   extensions::ExtensionRegistry* extension_registry =
+       extensions::ExtensionRegistry::Get(context);
+   extension_registry_observation_.Observe(extension_registry);
++
++  PrefService* prefs = Profile::FromBrowserContext(context)->GetPrefs();
++  if (prefs->FindPreference(kHelmAiEnabledPref)) {
++    helm_ai_switch_.Init(prefs);
++    helm_ai_switch_.Add(
++        kHelmAiEnabledPref,
++        base::BindRepeating(&SidePanelService::OnHelmAiSwitchChanged,
++                            base::Unretained(this)));
++  }
+ }
+ 
++void SidePanelService::OnHelmAiSwitchChanged() {
++  const Extension* core =
++      ExtensionRegistry::Get(browser_context_)
++          ->enabled_extensions()
++          .GetByID(helm::kHelmCoreExtensionId);
++  if (!core) {
++    return;
++  }
++  // The window-wide options: disabled closes and removes the panel, enabled
++  // puts it back (ExtensionSidePanelCoordinator::OnPanelOptionsChanged).
++  const api::side_panel::PanelOptions options =
++      GetOptions(*core, /*id=*/std::nullopt);
++  for (auto& observer : observers_) {
++    observer.OnPanelOptionsChanged(core->id(), options);
++  }
++}
++
+ bool SidePanelService::HasSidePanelActionForTab(const Extension& extension,
+                                                 TabId tab_id) {
+   if (!OpenSidePanelOnIconClick(extension.id())) {
+@@ -114,6 +158,12 @@
+ api::side_panel::PanelOptions SidePanelService::GetOptions(
+     const Extension& extension,
+     std::optional<TabId> id) {
++  if (IsHelmAgentPanelOff(browser_context_, extension)) {
++    api::side_panel::PanelOptions options =
++        GetPanelOptionsFromManifest(extension);
++    options.enabled = false;
++    return options;
++  }
+   auto extension_panel_options = panels_.find(extension.id());
+ 
+   // Get default path from manifest if nothing was stored in this service for
+@@ -492,6 +542,7 @@
+ }
+ 
+ void SidePanelService::Shutdown() {
++  helm_ai_switch_.RemoveAll();
+   for (auto& observer : observers_) {
+     observer.OnSidePanelServiceShutdown();
+   }
+--- a/chrome/browser/extensions/component_loader.cc
++++ b/chrome/browser/extensions/component_loader.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "chrome/browser/extensions/component_loader.h"
+ 
++#include <memory>
+ #include <optional>
+ #include <string>
+ #include <string_view>
+@@ -17,7 +18,9 @@
+ #include "base/json/json_reader.h"
+ #include "base/logging.h"
+ #include "base/metrics/histogram_macros.h"
++#include "base/memory/raw_ptr.h"
+ #include "base/path_service.h"
++#include "base/supports_user_data.h"
+ #include "base/time/time.h"
+ #include "base/trace_event/trace_event.h"
+ #include "base/values.h"
+@@ -50,7 +53,9 @@
+ #include "components/prefs/pref_service.h"
+ #include "components/version_info/version_info.h"
+ #include "components/extstore_fixups/resources/grit/extstore_fixups_resources.h"
++#include "components/helm_core/extension_ids.h"
+ #include "components/helm_core/resources/grit/helm_core_resources.h"
++#include "components/prefs/pref_change_registrar.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/common/content_switches.h"
+ #include "extensions/browser/extension_file_task_runner.h"
+@@ -670,15 +675,71 @@
+ void ComponentLoader::AddHelmCore() {
+   Add(IDR_HELM_CORE_MANIFEST_JSON,
+       base::FilePath(FILE_PATH_LITERAL("helm_core")));
++}
++
++namespace {
++
++// Helm: Settings > System > AI features. The MCP bridge is only there while
++// they're on.
++constexpr char kHelmAiEnabledPref[] = "helium.helm.ai.enabled";
++const char kHelmBridgeWatcherKey = 0;
++
++bool HelmAiEnabled(Profile* profile) {
++  const PrefService* prefs = profile->GetPrefs();
++  return !prefs->FindPreference(kHelmAiEnabledPref) ||
++         prefs->GetBoolean(kHelmAiEnabledPref);
+ }
+ 
++void AddHelmMcpBridgeTo(ComponentLoader* loader) {
++  loader->Add(IDR_HELM_CORE_MCP_BRIDGE_MANIFEST_JSON,
++              base::FilePath(FILE_PATH_LITERAL("helm_core/mcp_bridge")));
++}
++
++// Loads and unloads the bridge as AI features turn on and off.
++class HelmBridgeWatcher : public base::SupportsUserData::Data {
++ public:
++  explicit HelmBridgeWatcher(Profile* profile) : profile_(profile) {
++    registrar_.Init(profile->GetPrefs());
++    registrar_.Add(kHelmAiEnabledPref,
++                   base::BindRepeating(&HelmBridgeWatcher::OnChanged,
++                                       base::Unretained(this)));
++  }
++
++ private:
++  void OnChanged() {
++    ComponentLoader* const loader = ComponentLoader::Get(profile_);
++    if (!loader) {
++      return;
++    }
++    if (!HelmAiEnabled(profile_)) {
++      loader->Remove(helm::kHelmMcpBridgeExtensionId);
++    } else if (!loader->Exists(helm::kHelmMcpBridgeExtensionId)) {
++      AddHelmMcpBridgeTo(loader);
++    }
++  }
++
++  const raw_ptr<Profile> profile_;
++  PrefChangeRegistrar registrar_;
++};
++
++}  // namespace
++
+ // Helm MCP Bridge: a UI-less page the Helm MCP server (helm/mcp) drives over
+ // the DevTools protocol to reach tab groups, bookmarks, history, downloads and
+ // browsing data. Built in, so the server never installs anything. It ships in
+-// Helm Core's pak but is its own extension with its own permissions.
++// Helm Core's pak but is its own extension with its own permissions. Only
++// while AI features are on.
+ void ComponentLoader::AddHelmMcpBridge() {
+-  Add(IDR_HELM_CORE_MCP_BRIDGE_MANIFEST_JSON,
+-      base::FilePath(FILE_PATH_LITERAL("helm_core/mcp_bridge")));
++  if (profile_ && profile_->GetPrefs()->FindPreference(kHelmAiEnabledPref)) {
++    if (!profile_->GetUserData(&kHelmBridgeWatcherKey)) {
++      profile_->SetUserData(&kHelmBridgeWatcherKey,
++                            std::make_unique<HelmBridgeWatcher>(profile_));
++    }
++    if (!HelmAiEnabled(profile_)) {
++      return;
++    }
++  }
++  AddHelmMcpBridgeTo(this);
+ }
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -2967,6 +2967,15 @@
+     command_line->AppendSwitch(switches::kDisablePrintPreview);
+   }
+ 
++  // Helm: Settings > System > AI features off turns WebMCP off in this
++  // profile's new renderers (Helm turns it on by default in
++  // chrome_feature_list_creator.cc). Renderers already running keep it.
++  if (prefs->FindPreference("helium.helm.ai.enabled") &&
++      !prefs->GetBoolean("helium.helm.ai.enabled")) {
++    command_line->AppendSwitchASCII(switches::kDisableBlinkFeatures,
++                                    "WebMCP,DeclarativeWebMCP");
++  }
++
+   if (prefs->GetBoolean(prefs::kDataUrlInSvgUseEnabled)) {
+     command_line->AppendSwitch(blink::switches::kDataUrlInSvgUseEnabled);
+   }
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -247,6 +247,8 @@
+ // Helm: the toolbar editor's item order (UI council track 3, L1).
+ constexpr char kHelmToolbarOrderPref[] = "helium.helm.look.toolbar_order";
+ constexpr char kHelmAiModeButtonPref[] = "helium.helm.look.ai_mode_button";
++// Helm: Settings > System > AI features. Off hides the AI mode button.
++constexpr char kHelmAiEnabledPref[] = "helium.helm.ai.enabled";
+ // Helm: the Share button (UI council track 4, AN6).
+ constexpr char kHelmShareButtonPref[] = "helium.helm.look.share_button";
+ // Helm: text beside the toolbar's icons (UI council track 5, V14).
+@@ -1385,8 +1387,9 @@
+                           base::Unretained(this)));
+ 
+   helm_toolbar_order_registrar_.Init(prefs);
+-  for (const char* pref : {kHelmToolbarOrderPref, kHelmShareButtonPref,
+-                           kHelmButtonLabelsPref, kHelmAiModeButtonPref}) {
++  for (const char* pref :
++       {kHelmToolbarOrderPref, kHelmShareButtonPref, kHelmButtonLabelsPref,
++        kHelmAiModeButtonPref, kHelmAiEnabledPref}) {
+     if (prefs->FindPreference(pref)) {
+       helm_toolbar_order_registrar_.Add(
+           pref, base::BindRepeating(&ToolbarView::UpdateToolbarLayout,
+@@ -3293,7 +3296,9 @@
+     helm_ai_mode_button_->SetVisible(
+         browser_->GetType() == BrowserWindowInterface::TYPE_NORMAL &&
+         prefs->FindPreference(kHelmAiModeButtonPref) &&
+-        prefs->GetBoolean(kHelmAiModeButtonPref));
++        prefs->GetBoolean(kHelmAiModeButtonPref) &&
++        (!prefs->FindPreference(kHelmAiEnabledPref) ||
++         prefs->GetBoolean(kHelmAiEnabledPref)));
+   }
+   // Look > Button labels: the buttons' names beside their icons. The menu
+   // and profile buttons keep their own text (update and sync chips).
+--- a/chrome/browser/ui/views/toolbar/helm_toolbar_editor.cc
++++ b/chrome/browser/ui/views/toolbar/helm_toolbar_editor.cc
+@@ -821,6 +821,12 @@
+ bool HelmToolbarEditor::CanAddItem(const std::string& id) const {
+   const helm_toolbar::ItemSpec* const item = helm_toolbar::Find(id);
+   if (!item || !item->show_pref || !ItemView(id) || IsItemInBar(id)) {
++    return false;
++  }
++  // AI mode stays out while Settings > System > AI features is off.
++  if (id == "ai_mode" && prefs() &&
++      prefs()->FindPreference("helium.helm.ai.enabled") &&
++      !prefs()->GetBoolean("helium.helm.ai.enabled")) {
+     return false;
+   }
+   // Already switched on, but they show by themselves (while something plays)
+@@ -848,6 +854,11 @@
+   if (id == "media") {
+     return u"While playing";
+   }
++  if (id == "ai_mode" && prefs() &&
++      prefs()->FindPreference("helium.helm.ai.enabled") &&
++      !prefs()->GetBoolean("helium.helm.ai.enabled")) {
++    return u"AI features are off";
++  }
+   return u"Not in this layout";
+ }
+ 
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -270,6 +270,11 @@
+     state.Set("aliases", std::move(aliases));
+   }
+   PrefService* prefs = profile->GetPrefs();
++  // Settings > System > AI features. Off hides the Agent panel row and AI
++  // mode.
++  const bool ai = !prefs->FindPreference("helium.helm.ai.enabled") ||
++                  prefs->GetBoolean("helium.helm.ai.enabled");
++  state.Set("ai", ai);
+   state.Set("vertical", prefs->GetInteger(kLayoutPref) == 2);
+   // LG3: the bar sits on Liquid Glass, so its page draws no background.
+   state.Set("glass", prefs->GetInteger("helium.helm.look.material") == 3);
+@@ -303,6 +308,9 @@
+           !chrome::IsCommandEnabled(GetBrowser(), command.command_id)) {
+         continue;
+       }
++      if (!ai && command.command_id == IDC_HELM_AI_MODE) {
++        continue;
++      }
+       // In Spaces, Chromium's new, next and previous folder keys run Helm's
+       // New, Next and Previous space, which are listed already; and only
+       // the spaces this window has get a Go to space N.
+@@ -564,6 +572,11 @@
+   }
+ 
+   if (action == "agent") {
++    if (profile->GetPrefs()->FindPreference("helium.helm.ai.enabled") &&
++        !profile->GetPrefs()->GetBoolean("helium.helm.ai.enabled")) {
++      reply(false, "AI features are off in Settings.", false);
++      return;
++    }
+     Close();
+     if (SidePanelUI* side_panel = SidePanelUI::From(browser)) {
+       side_panel->Show(SidePanelEntryKey(SidePanelEntryId::kExtension,
+--- a/chrome/browser/resources/settings/system_page/system_page.html.ts
++++ b/chrome/browser/resources/settings/system_page/system_page.html.ts
+@@ -32,10 +32,20 @@
+     ` : ''}
+   </settings-toggle-button>
+   <div class="hr"></div>
++  <!-- Helm: one switch for every AI feature (helium.helm.ai.enabled). Off
++       hides AI mode, the agent panel and agent tab states, keeps AI apps
++       out and turns WebMCP off. It never touches the apps' own settings:
++       "Disconnect AI apps too" does that, on request. -->
++  <settings-toggle-button id="helmAi"
++      pref-key="helium.helm.ai.enabled"
++      label="AI features"
++      sub-label="AI mode, AI apps controlling Helm, agent tab states.">
++  </settings-toggle-button>
++  ${this.helmAiOn_() ? html`
+   <!-- Helm: Chromium's chrome://inspect switch, said plainly. It starts the
+        DevTools server in approval mode, so Helm MCP can attach to this Helm
+        and Helm asks before each new connection. -->
+-  <settings-toggle-button id="helmAgents"
++  <settings-toggle-button id="helmAgents" class="hr"
+       pref-key="devtools.remote_debugging.user-enabled"
+       label="Let AI agents control Helm"
+       sub-label="Claude Code, Codex and other AI apps on this Mac can use your tabs through Helm MCP. Helm asks you before each one connects.">
+@@ -62,6 +72,20 @@
+         Disconnect
+       </cr-button>
+     </div>`)}
++  ` : ''}
++  ${!this.helmAiOn_() && this.helmAIConnections_().length ? html`
++    <div class="settings-box continuation" id="helmAiApps">
++      <div class="start">
++        <div>${this.helmAIAppsLeft_()}</div>
++        <div class="secondary">
++          Turning AI features off left their settings as they were.
++        </div>
++      </div>
++      <cr-button @click="${this.onHelmDisconnectAllAIClick_}">
++        Disconnect AI apps too
++      </cr-button>
++    </div>
++  ` : ''}
+   ${this.helmAIError_ ? html`
+     <div class="settings-box continuation secondary">${this.helmAIError_}</div>
+   ` : ''}
+--- a/chrome/browser/resources/settings/system_page/system_page.ts
++++ b/chrome/browser/resources/settings/system_page/system_page.ts
+@@ -102,6 +102,7 @@
+       proxyPref_: {type: Object},
+       proxyOverrideRulesPref_: {type: Object},
+       hardwareAccelerationModeEnabledPref_: {type: Object},
++      helmAiEnabledPref_: {type: Object},
+       helmTrustedAgentsPref_: {type: Object},
+       helmAIConnectionsPref_: {type: Object},
+       helmAIError_: {type: String},
+@@ -139,6 +140,14 @@
+       chrome.settingsPrivate.PrefObject<boolean>|undefined;
+   // </if>
+ 
++  // Helm: Settings > System > AI features, the switch for every AI feature.
++  protected accessor helmAiEnabledPref_:
++      chrome.settingsPrivate.PrefObject<boolean>|undefined;
++
++  protected helmAiOn_(): boolean {
++    return this.helmAiEnabledPref_?.value !== false;
++  }
++
+   // Helm: apps that may control Helm without asking ("Always allow").
+   protected accessor helmTrustedAgentsPref_:
+       chrome.settingsPrivate.PrefObject<HelmTrustedAgent[]>|undefined;
+@@ -176,6 +185,31 @@
+              }));
+   }
+ 
++  // With AI features off: "Claude Code and Codex still have Helm MCP".
++  protected helmAIAppsLeft_(): string {
++    const names = this.helmAIConnections_().map(app => app.name);
++    const list = names.length > 1 ?
++        `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` :
++        names[0] || '';
++    return `${list} still ${names.length > 1 ? 'have' : 'has'} Helm MCP`;
++  }
++
++  // Removes exactly what setup wrote to every connected app, one at a time.
++  protected async onHelmDisconnectAllAIClick_() {
++    this.helmAIError_ = '';
++    const failedNames: string[] = [];
++    for (const {id, name} of this.helmAIConnections_()) {
++      const result =
++          await SystemPageBrowserProxyImpl.getInstance().helmDisconnectAI(id);
++      if (result.failed.some(f => f.id === id)) {
++        failedNames.push(name);
++      }
++    }
++    if (failedNames.length) {
++      this.helmAIError_ = `Couldn't disconnect ${failedNames.join(', ')}.`;
++    }
++  }
++
+   protected async onHelmDisconnectAIClick_(e: Event) {
+     const id = (e.currentTarget as HTMLElement).dataset['id'];
+     if (!id) {
+@@ -207,6 +241,7 @@
+     super.connectedCallback();
+ 
+     this.mirrorPrefs({
++      'helium.helm.ai.enabled': 'helmAiEnabledPref_',
+       'helm.agents.trusted': 'helmTrustedAgentsPref_',
+       'helm.ai.connections': 'helmAIConnectionsPref_',
+       'proxy': 'proxyPref_',
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -44,6 +44,8 @@
+ export const EFFECTS_PREF = 'helium.helm.look.effects';
+ export const STYLE_PREF = 'helium.helm.look.style';
+ export const TOOLBAR_ORDER_PREF = 'helium.helm.look.toolbar_order';
++// Settings > System > AI features. Off takes AI mode out of the toolbar.
++export const AI_ENABLED_PREF = 'helium.helm.ai.enabled';
+ export const PRESETS_PREF = 'helium.helm.look.presets';
+ export const PRESET_APPLIED_PREF = 'helium.helm.look.preset_applied';
+ export const PRESET_LIGHT_PREF = 'helium.helm.look.preset_light';
+@@ -1534,6 +1536,17 @@
+   protected isToolbarShown_(item: ToolbarItem): boolean {
+     return !item.pref ||
+         (this.toolbarValues_[item.pref] ?? item.fallback) === true;
++  }
++
++  // AI mode while AI features are off: listed, with no switch.
++  protected isToolbarItemOff_(item: ToolbarItem): boolean {
++    return item.id === 'ai_mode' &&
++        this.toolbarValues_[AI_ENABLED_PREF] === false;
++  }
++
++  protected toolbarItemNote_(item: ToolbarItem): string {
++    return this.isToolbarItemOff_(item) ? 'AI features are off in System' :
++                                          item.note || '';
+   }
+ 
+   private moveToolbarItem_(id: string, to: number) {
+@@ -2763,6 +2776,7 @@
+     ];
+     const toolbarKeys = [
+       TOOLBAR_ORDER_PREF,
++      AI_ENABLED_PREF,
+       ...new Set(TOOLBAR_ITEMS.map(item => item.pref).filter(pref => pref)),
+     ];
+     const readLook = () => {
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -479,8 +479,8 @@
+               @drop="${this.onToolbarItemDrop_}"
+               @dragend="${this.onToolbarItemDragend_}">
+             <span class="grip" aria-hidden="true"></span>
+-            <span class="look-label">${item.label}${item.note ? html`<small>${item.note}</small>` : ''}</span>
+-            ${item.pref ? html`
++            <span class="look-label">${item.label}${this.toolbarItemNote_(item) ? html`<small>${this.toolbarItemNote_(item)}</small>` : ''}</span>
++            ${item.pref && !this.isToolbarItemOff_(item) ? html`
+               <cr-toggle ?checked="${this.isToolbarShown_(item)}"
+                   data-pref="${item.pref}" aria-label="Show ${item.label}"
+                   @change="${this.onToolbarToggleChange_}">
+--- a/chrome/browser/extensions/api/helm_private/BUILD.gn
++++ b/chrome/browser/extensions/api/helm_private/BUILD.gn
+@@ -15,9 +15,11 @@
+   deps = [
+     "//base",
+     "//chrome/browser/extensions",
++    "//chrome/browser/profiles:profile",
+     "//chrome/browser/ui/tabs:tabs_public",
+     "//chrome/browser/ui/tabs/alert:tab_alert",
+     "//chrome/common/extensions/api",
++    "//components/prefs",
+     "//components/tabs:public",
+     "//content/public/browser",
+     "//ui/gfx/geometry",
+--- a/chrome/browser/extensions/api/side_panel/side_panel_service.h
++++ b/chrome/browser/extensions/api/side_panel/side_panel_service.h
+@@ -16,6 +16,7 @@
+ #include "base/scoped_observation.h"
+ #include "base/types/expected.h"
+ #include "chrome/common/extensions/api/side_panel.h"
++#include "components/prefs/pref_change_registrar.h"
+ #include "extensions/browser/browser_context_keyed_api_factory.h"
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/extension_registry_observer.h"
+@@ -200,6 +201,11 @@
+   // KeyedService implementation.
+   void Shutdown() override;
+ 
++  // Helm: Settings > System > AI features changed. Helm Core's panel is the
++  // agent panel, so it goes with them.
++  void OnHelmAiSwitchChanged();
++  PrefChangeRegistrar helm_ai_switch_;
++
+   // The associated observers.
+   base::ObserverList<Observer> observers_;
+ 
