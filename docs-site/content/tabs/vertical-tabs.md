@@ -36,10 +36,12 @@ Your tabs sit in a sidebar on the left of the window instead of in a row along t
 - Helm used to call these layouts Vertical, Classic, Compact and Dynamic. Settings, the **Browser Layout** menu and the command bar all use the new names now; the old ones only survive in the pref values.
 - The sidebar runs, top to bottom: the toolbar, the **New Tab** pill, your pinned tabs, then today's tabs, newest first. A new tab goes to the top of today's tabs, unless you change **New tabs open**; a tab opened from a link goes next to the page it came from. See [[new-tab-position]].
 - Swipe left on a tab's row with two fingers to close it, or to archive or pin it. See [[swipe-a-tab]].
-- **Clear**, above today's tabs, closes them all and keeps your pins. See [[clear-todays-tabs]].
+- **Close 5 other unpinned tabs**, above your open tabs, closes them all at once and keeps your pins, folders and the tab you're on. See [[clear-todays-tabs]].
 - The **New Tab** row in the sidebar opens a new tab, like <kbd>⌘T</kbd>. When the sidebar is wide, the row shows the shortcut.
 - Drag the sidebar's edge to change its width. It goes from 160 to 400 pixels. Drag it narrower than about 100 pixels and it collapses to a strip of icons. See [[collapse-sidebar]].
 - Each window remembers its own sidebar width and whether it's collapsed.
+- While a page loads, its row shows the site's name (for example `github.com`) and a dimmed icon until the page's title arrives, and a reload keeps the old title. A page that failed to load says **Can't reach** and the site.
+- A site with no icon of its own gets a coloured letter tile instead of a globe. A dark icon that would vanish on the sidebar sits on a light plate.
 - The sidebar also holds pinned tabs and tab groups.
 - With tabs **In the sidebar**, more rows appear in **Sidebar & tabs**: **Sidebar** (left or right), **Toolbar in the sidebar** and **Peek at the sidebar from the edge**. See [[vertical-tabs-on-right]], [[compact-sidebar]] and [[edge-peek]].
 - You can also switch layouts without Settings. Right-click an empty part of the top of the window and choose **Browser Layout** > **In the sidebar**. In the command bar (<kbd>⌘E</kbd>), choose **Tabs in the sidebar** or **Tabs on top**.

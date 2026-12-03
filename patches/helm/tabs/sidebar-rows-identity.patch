@@ -1,0 +1,481 @@
+--- a/chrome/browser/ui/views/tabs/common/tab_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_view.h
+@@ -29,6 +29,7 @@
+ #include "ui/views/layout/layout_manager_base.h"
+ #include "ui/views/masked_targeter_delegate.h"
+ #include "ui/views/view.h"
++#include "url/gurl.h"
+ #include "ui/views/view_observer.h"
+ 
+ class GlowHoverController;
+@@ -194,6 +195,18 @@
+   void UpdateTabData(const tabs::TabData& tab);
+ 
+   void UpdateTitle(std::u16string title, bool should_render_loading_title);
++  // Helm: what a row says while its page has no title of its own: the title
++  // it had at this address (a reload), else the site's host; "Can't reach"
++  // and the host after a failed load. Nothing when the title should show as
++  // Chromium has it.
++  std::optional<std::u16string> HelmTitleOverride();
++  // The hover card's data: the row's own title, and the pending address
++  // while a first load is under way.
++  tabs::TabData HelmHoverCardData() const;
++  std::optional<std::u16string> helm_title_override_;
++  // Helm: a sidebar row's icon for a site with no favicon of its own: a
++  // letter tile for the site instead of the generic globe.
++  std::optional<ui::ImageModel> HelmInitialsFavicon();
+   void UpdateBorder();
+   void UpdateColors();
+   void UpdateContrastRatioValues();
+@@ -266,7 +279,20 @@
+   // Unset until measured; the inner nullopt means "no tone" (a vector icon).
+   std::optional<std::optional<SkColor>> helm_favicon_tone_;
+   void PaintHelmFaviconPlate(gfx::Canvas* canvas);
++  // Helm: in the collapsed rail, a page inside a space's folder keeps a sign
++  // of its nesting (UI review item 23).
++  void PaintHelmRailNesting(gfx::Canvas* canvas);
++  // The icon's colour, or nothing for a vector icon or one with its own
++  // light and dark parts (it reads on any backdrop).
+   static std::optional<SkColor> HelmFaviconTone(const ui::ImageModel& favicon);
++  // Helm: the last title this tab's page gave itself, and its address, so a
++  // reload keeps it until the new one arrives (HelmTitleOverride).
++  std::u16string helm_known_title_;
++  GURL helm_known_url_;
++  // Helm: the letter tile for `helm_initials_host_` (HelmInitialsFavicon),
++  // kept so the icon doesn't change identity on every update.
++  std::string helm_initials_host_;
++  ui::ImageModel helm_initials_icon_;
+   // Helm swipe-to-close: the horizontal distance so far, and whether this
+   // scroll is a swipe (vs. scrolling the list).
+   float helm_swipe_dx_ = 0;
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -43,6 +43,9 @@
+ #include "chrome/browser/ui/views/frame/themed_background.h"
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
+ #include "chrome/browser/ui/views/tabs/common/helm_tab_pills.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/helm/helm_space_pins.h"
++#include "components/prefs/pref_service.h"
+ #include "ui/views/layout/helm_corner_style.h"
+ #include "chrome/browser/ui/views/tabs/common/helm_tab_wake.h"
+ #include "ui/gfx/geometry/transform.h"
+@@ -80,6 +83,16 @@
+ #include "components/tabs/public/tab_collection_types.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/navigation_controller.h"
++#include "base/hash/hash.h"
++#include "base/i18n/case_conversion.h"
++#include "base/strings/string_util.h"
++#include "components/favicon/content/content_favicon_driver.h"
++#include "components/url_formatter/url_formatter.h"
++#include "content/public/browser/navigation_entry.h"
++#include "content/public/browser/web_contents.h"
++#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
++#include "ui/gfx/favicon_size.h"
++#include "ui/gfx/image/canvas_image_source.h"
+ #include "third_party/skia/include/core/SkPath.h"
+ #include "third_party/skia/include/core/SkPathBuilder.h"
+ #include "third_party/skia/include/core/SkRRect.h"
+@@ -1026,16 +1039,23 @@
+ 
+   tab_styling()->PaintTab(canvas);
+   PaintHelmFaviconPlate(canvas);
++  PaintHelmRailNesting(canvas);
+ 
+   views::View::OnPaint(canvas);
+ }
+ 
+ void TabView::PaintHelmFaviconPlate(gfx::Canvas* canvas) {
+-  // A favourite whose icon is hard to see on its tile (a dark glyph on a
+-  // dark tile, a white one on a light tile) sits on a small plate of the
++  // An icon that's hard to see where it sits (a dark glyph on a dark tile or
++  // sidebar, a white one on a light one) gets a small neutral plate of the
+   // opposite tone (UI council round 1: GitHub measured 1.00:1 in Ink Light,
+-  // The Verge 1.12:1 on Violet Dark).
+-  if (!pinned_ || !icon_->GetVisible() || !GetColorProvider()) {
++  // The Verge 1.12:1 on Violet Dark; UI review item 24: GitHub on the dark
++  // sidebar). Favourite tiles anywhere, and every sidebar row.
++  // Browser pages' icons are recoloured to the row's text colour already
++  // (themified), so they never need one.
++  if ((!pinned_ && orientation_ != TabStripOrientation::kVertical) ||
++      !icon_->GetVisible() || icon_->GetShowingLoadingAnimation() ||
++      tab_data_.should_themify_favicon || tab_data_.is_monochrome_favicon ||
++      !GetColorProvider()) {
+     return;
+   }
+   if (!helm_favicon_tone_) {
+@@ -1045,29 +1065,89 @@
+     return;
+   }
+   const SkColor tone = **helm_favicon_tone_;
+-  const SkColor highlight = HelmSidebarHighlight(this, active_);
+-  const SkColor tile = color_utils::AlphaBlend(
+-      SkColorSetA(highlight, SK_AlphaOPAQUE), HelmSidebarBackdrop(this),
+-      static_cast<SkAlpha>(SkColorGetA(highlight)));
++  // What's actually behind the icon: a favourite's tile; a row's selection
++  // or hover pill over the sidebar; or the sidebar itself.
++  const SkColor backdrop = HelmSidebarBackdrop(this);
++  SkColor behind = backdrop;
++  if (pinned_ || active_ || hovered_) {
++    const SkColor highlight = HelmSidebarHighlight(this, /*selected=*/active_);
++    behind = color_utils::AlphaBlend(
++        SkColorSetA(highlight, SK_AlphaOPAQUE), backdrop,
++        static_cast<SkAlpha>(SkColorGetA(highlight)));
++  }
+   constexpr float kMinContrast = 3.0f;
+-  if (color_utils::GetContrastRatio(tone, tile) >= kMinContrast) {
++  if (color_utils::GetContrastRatio(tone, behind) >= kMinContrast) {
+     return;
+   }
+   const bool light_plate = color_utils::GetRelativeLuminance(tone) <
+-                           color_utils::GetRelativeLuminance(tile);
+-  constexpr int kPlateSize = 22;
+-  constexpr float kPlateRadius = 6;
++                           color_utils::GetRelativeLuminance(behind);
++  // 3 pt round a favourite's icon, 2 pt round a row's.
++  const int plate_size = pinned_ ? 22 : 20;
++  const float plate_radius = pinned_ ? 6 : 5;
+   const gfx::Point center = icon_->bounds().CenterPoint();
+   cc::PaintFlags flags;
+   flags.setAntiAlias(true);
+   flags.setColor(light_plate ? SkColorSetA(SK_ColorWHITE, 0xEB)
+                              : SkColorSetARGB(0xD9, 0x1C, 0x1C, 0x1E));
+   canvas->DrawRoundRect(
+-      gfx::RectF(center.x() - kPlateSize / 2.f, center.y() - kPlateSize / 2.f,
+-                 kPlateSize, kPlateSize),
+-      kPlateRadius, flags);
++      gfx::RectF(center.x() - plate_size / 2.f, center.y() - plate_size / 2.f,
++                 plate_size, plate_size),
++      plate_radius, flags);
+ }
+ 
++void TabView::PaintHelmRailNesting(gfx::Canvas* canvas) {
++  if (orientation_ != TabStripOrientation::kVertical || pinned_ ||
++      !collapsed_ || IsInExpandOnHover(width()) || !GetColorProvider()) {
++    return;
++  }
++  const tabs::TabInterface* const tab = GetTabInterface();
++  const std::optional<tab_groups::TabGroupId> group =
++      tab ? tab->GetGroup() : std::nullopt;
++  BrowserWindowInterface* const browser =
++      tab ? const_cast<tabs::TabInterface*>(tab)->GetBrowserWindowInterface()
++          : nullptr;
++  if (!group || !browser || !browser->GetProfile()) {
++    return;
++  }
++  const PrefService* const prefs = browser->GetProfile()->GetPrefs();
++  const PrefService::Preference* const spaces =
++      prefs->FindPreference("helium.helm.spaces.enabled");
++  int depth = 0;
++  if (!spaces || !spaces->GetValue()->GetIfBool().value_or(false)) {
++    // Without Spaces a tab group is a folder.
++    depth = 1;
++  } else if (prefs->FindPreference(helm::space_pins::kPref)) {
++    // With Spaces the group is the space; a page's folders are in its pins.
++    const base::ListValue* const pins =
++        prefs->GetDict(helm::space_pins::kPref)
++            .FindList(group->token().ToString());
++    const GURL& url = tab_data_.last_committed_url.is_valid()
++                          ? tab_data_.last_committed_url
++                          : tab_data_.visible_url;
++    for (const helm::space_pins::Row& row : helm::space_pins::Rows(pins)) {
++      if (!row.folder && GURL(row.url) == url) {
++        depth = row.depth;
++        break;
++      }
++    }
++  }
++  if (depth <= 0) {
++    return;
++  }
++  // A short guide at the leading edge for each folder it's in (two at most),
++  // like the indent the expanded sidebar gives it.
++  cc::PaintFlags flags;
++  flags.setAntiAlias(true);
++  flags.setColor(SkColorSetA(HelmSidebarSecondaryForeground(this), 0xA0));
++  constexpr float kGuideHeight = 12;
++  for (int level = 0; level < std::min(depth, 2); ++level) {
++    canvas->DrawRoundRect(
++        gfx::RectF(GetMirroredXWithWidthInView(1 + level * 4, 2),
++                   (height() - kGuideHeight) / 2.f, 2, kGuideHeight),
++        1, flags);
++  }
++}
++
+ // static
+ std::optional<SkColor> TabView::HelmFaviconTone(const ui::ImageModel& favicon) {
+   // The favicon's average colour, weighted by coverage. Vector icons are
+@@ -1089,6 +1169,7 @@
+     return std::nullopt;
+   }
+   double r = 0, g = 0, b = 0, coverage = 0;
++  std::vector<float> luminances;
+   for (int y = 0; y < bitmap->height(); ++y) {
+     for (int x = 0; x < bitmap->width(); ++x) {
+       const SkColor c = bitmap->getColor(x, y);
+@@ -1097,10 +1178,27 @@
+       g += SkColorGetG(c) * a;
+       b += SkColorGetB(c) * a;
+       coverage += a;
++      if (a > 0.5) {
++        luminances.push_back(
++            color_utils::GetRelativeLuminance(SkColorSetA(c, SK_AlphaOPAQUE)));
++      }
+     }
+   }
+   if (coverage < 1) {
+     return std::nullopt;
++  }
++  // An icon with its own light and dark parts (a white glyph on a dark
++  // square, MDN's or Wikipedia's; a white one on orange, Hacker News's)
++  // reads on any backdrop: no plate.
++  if (luminances.size() >= 8) {
++    std::ranges::sort(luminances);
++    const float dark = luminances[luminances.size() / 10];
++    const float light = luminances[luminances.size() * 9 / 10];
++    // 2.5:1 inside the icon is enough for a filled tile with its own glyph
++    // (Hacker News: white on orange, 2.9:1).
++    if ((light + 0.05f) / (dark + 0.05f) >= 2.5f) {
++      return std::nullopt;
++    }
+   }
+   return SkColorSetRGB(static_cast<U8CPU>(r / coverage),
+                        static_cast<U8CPU>(g / coverage),
+@@ -1507,6 +1605,19 @@
+   tabs::TabData icon_data = tab_data_;
+   if (pinned_) {
+     icon_data.should_dim_favicon = false;
++  }
++  // Helm: a site with no favicon gets a letter tile, not the generic globe
++  // (UI review items 22 and 23: favourites and the rail).
++  if (std::optional<ui::ImageModel> initials = HelmInitialsFavicon()) {
++    icon_data.favicon = std::move(*initials);
++  }
++  // Helm: Helium shows no tab spinners (helium/ui/tab-icon.patch), so a row
++  // whose page is still on its way dims its icon, Helium's sign for "not
++  // loaded", while its title says where it's going (UI review item 7).
++  if ((tab_data_.network_state == tabs::TabNetworkState::kWaiting ||
++       tab_data_.network_state == tabs::TabNetworkState::kLoading) &&
++      HelmTitleOverride()) {
++    icon_data.should_dim_favicon = true;
+   }
+   icon_->SetData(icon_data);
+   // The favicon's tone is measured when it's next painted (pin state can
+@@ -1546,7 +1657,7 @@
+             ? u"Agent needs your approval"
+             : std::u16string());
+   }
+-  SetHoverCardDataFrom(tab_data_);
++  SetHoverCardDataFrom(HelmHoverCardData());
+ }
+ 
+ void TabView::SetDataForTesting(const tabs::TabData& data) {
+@@ -1555,6 +1666,12 @@
+ 
+ void TabView::UpdateTitle(std::u16string title,
+                           bool should_render_loading_title) {
++  // Helm: a tab you can tell apart while it loads (UI review item 7).
++  helm_title_override_ = HelmTitleOverride();
++  if (helm_title_override_) {
++    title_->SetText(*helm_title_override_);
++    return;
++  }
+   if (should_render_loading_title) {
+     title = icon_->GetShowingLoadingAnimation()
+                 ? l10n_util::GetStringUTF16(IDS_TAB_LOADING_TITLE)
+@@ -1563,6 +1680,185 @@
+     title = WindowMetadataController::FormatTitleForDisplay(title);
+   }
+   title_->SetText(title);
++}
++
++namespace {
++// A site's host as a row shows it: Unicode, without "www.".
++std::u16string HelmHostLabel(const GURL& url) {
++  std::u16string host = url_formatter::IDNToUnicode(url.host());
++  if (base::StartsWith(host, u"www.")) {
++    host = host.substr(4);
++  }
++  return host;
++}
++}  // namespace
++
++std::optional<std::u16string> TabView::HelmTitleOverride() {
++  const tabs::TabInterface* const tab = GetTabInterface();
++  content::WebContents* const contents =
++      tab ? const_cast<tabs::TabInterface*>(tab)->GetContents() : nullptr;
++  if (!contents) {
++    return std::nullopt;
++  }
++  content::NavigationController& controller = contents->GetController();
++  // The entry whose title the tab shows (as in
++  // WebContentsImpl::GetNavigationEntryForTitle): the committed page's, or
++  // during a first load, the restored or titled pending entry's.
++  content::NavigationEntry* entry = controller.GetLastCommittedEntry();
++  content::NavigationEntry* const visible = controller.GetVisibleEntry();
++  if (controller.IsInitialNavigation() && visible &&
++      (!visible->GetTitle().empty() ||
++       controller.GetPendingEntryIndex() != -1)) {
++    entry = visible;
++  }
++  GURL::Replacements no_ref;
++  no_ref.ClearRef();
++  // A failed load says so, so the row reads as something to retry. (The
++  // error page's own title is just the host.)
++  const GURL url = contents->GetVisibleURL();
++  if (tab_data_.network_state == tabs::TabNetworkState::kError &&
++      url.SchemeIsHTTPOrHTTPS() && !url.host().empty()) {
++    return u"Can't reach " + HelmHostLabel(url);
++  }
++  if (entry && !entry->GetTitle().empty()) {
++    // The page (or its saved session) named itself; remember that for a
++    // reload.
++    helm_known_title_ = entry->GetTitle();
++    helm_known_url_ = entry->GetURL().ReplaceComponents(no_ref);
++    return std::nullopt;
++  }
++  // Where the tab is going: the pending address while it loads.
++  if (!url.SchemeIsHTTPOrHTTPS() || url.host().empty()) {
++    return std::nullopt;
++  }
++  // A page that finished loading without a title keeps Chromium's address
++  // title, unless that would be "Untitled".
++  bool untitled = tab_data_.title.empty();
++#if BUILDFLAG(IS_MAC)
++  untitled = untitled ||
++             tab_data_.title ==
++                 l10n_util::GetStringUTF16(IDS_BROWSER_WINDOW_MAC_TAB_UNTITLED);
++#endif
++  if (!contents->IsLoading() && !untitled) {
++    return std::nullopt;
++  }
++  // Reloading the page you were on: keep its title until the new one comes.
++  if (!helm_known_title_.empty() &&
++      url.ReplaceComponents(no_ref) == helm_known_url_) {
++    return helm_known_title_;
++  }
++  return HelmHostLabel(url);
++}
++
++tabs::TabData TabView::HelmHoverCardData() const {
++  tabs::TabData data = tab_data_;
++  if (!helm_title_override_) {
++    return data;
++  }
++  data.title = *helm_title_override_;
++  data.should_render_loading_title = false;
++  const tabs::TabInterface* const tab = GetTabInterface();
++  content::WebContents* const contents =
++      tab ? const_cast<tabs::TabInterface*>(tab)->GetContents() : nullptr;
++  if (contents && (!data.last_committed_url.is_valid() ||
++                   data.last_committed_url.IsAboutBlank())) {
++    data.last_committed_url = GURL();
++    data.visible_url = contents->GetVisibleURL();
++  }
++  return data;
++}
++
++namespace {
++
++// Letter tiles: white letters on a muted colour per site (each at least
++// 4.5:1 against white).
++constexpr SkColor kHelmInitialsColors[] = {
++    SkColorSetRGB(0x3A, 0x6F, 0xD8), SkColorSetRGB(0x1F, 0x7A, 0x4D),
++    SkColorSetRGB(0xC2, 0x41, 0x0C), SkColorSetRGB(0x8B, 0x3A, 0xD9),
++    SkColorSetRGB(0xBE, 0x18, 0x5D), SkColorSetRGB(0x0F, 0x76, 0x6E),
++    SkColorSetRGB(0x5B, 0x63, 0x70), SkColorSetRGB(0xA1, 0x4E, 0x08),
++};
++
++class HelmInitialsSource : public gfx::CanvasImageSource {
++ public:
++  HelmInitialsSource(std::u16string letter, SkColor color)
++      : gfx::CanvasImageSource(gfx::Size(gfx::kFaviconSize, gfx::kFaviconSize)),
++        letter_(std::move(letter)),
++        color_(color) {}
++
++  void Draw(gfx::Canvas* canvas) override {
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setColor(color_);
++    canvas->DrawRoundRect(
++        gfx::RectF(0, 0, gfx::kFaviconSize, gfx::kFaviconSize), 4, flags);
++    const gfx::FontList font =
++        gfx::FontList().DeriveWithSizeDelta(10 - gfx::FontList().GetFontSize())
++            .DeriveWithWeight(gfx::Font::Weight::BOLD);
++    canvas->DrawStringRectWithFlags(
++        letter_, font, SK_ColorWHITE,
++        gfx::Rect(0, 0, gfx::kFaviconSize, gfx::kFaviconSize),
++        gfx::Canvas::TEXT_ALIGN_CENTER);
++  }
++
++ private:
++  const std::u16string letter_;
++  const SkColor color_;
++};
++
++}  // namespace
++
++std::optional<ui::ImageModel> TabView::HelmInitialsFavicon() {
++  // Only once a page has loaded without a favicon of its own; while it
++  // loads, the throbber shows.
++  if (orientation_ != TabStripOrientation::kVertical ||
++      tab_data_.network_state != tabs::TabNetworkState::kNone ||
++      tab_data_.favicon.IsImage()) {
++    return std::nullopt;
++  }
++  const GURL& url = tab_data_.last_committed_url.is_valid()
++                        ? tab_data_.last_committed_url
++                        : tab_data_.visible_url;
++  if (!url.SchemeIsHTTPOrHTTPS() || url.host().empty()) {
++    return std::nullopt;
++  }
++  const tabs::TabInterface* const tab = GetTabInterface();
++  content::WebContents* const contents =
++      tab ? const_cast<tabs::TabInterface*>(tab)->GetContents() : nullptr;
++  const auto* const driver =
++      contents ? favicon::ContentFaviconDriver::FromWebContents(contents)
++               : nullptr;
++  if (!driver || driver->FaviconIsValid()) {
++    return std::nullopt;
++  }
++  if (url.host() != helm_initials_host_ || helm_initials_icon_.IsEmpty()) {
++    helm_initials_host_ = url.host();
++    // The letter is the site's name (example in docs.example.com); the
++    // colour follows the whole host, so two subdomains still differ.
++    std::string domain = net::registry_controlled_domains::GetDomainAndRegistry(
++        url, net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
++    if (domain.empty()) {
++      domain = url.host();
++    }
++    if (base::StartsWith(domain, "www.")) {
++      domain = domain.substr(4);
++    }
++    const std::u16string name = url_formatter::IDNToUnicode(domain);
++    std::u16string letter = u"?";
++    for (size_t i = 0; i < name.size(); ++i) {
++      if (base::IsAsciiAlphaNumeric(name[i]) || name[i] > 0x7F) {
++        letter = base::i18n::ToUpper(name.substr(i, 1));
++        break;
++      }
++    }
++    const SkColor color =
++        kHelmInitialsColors[base::PersistentHash(helm_initials_host_) %
++                            std::size(kHelmInitialsColors)];
++    helm_initials_icon_ = ui::ImageModel::FromImageSkia(gfx::ImageSkia(
++        std::make_unique<HelmInitialsSource>(letter, color),
++        gfx::Size(gfx::kFaviconSize, gfx::kFaviconSize)));
++  }
++  return helm_initials_icon_;
+ }
+ 
+ void TabView::UpdateBorder() {
+@@ -1768,7 +2064,7 @@
+ }
+ 
+ void TabView::RefreshHelmHoverCardData() {
+-  SetHoverCardDataFrom(tab_data_);
++  SetHoverCardDataFrom(HelmHoverCardData());
+   if (!pinned_ || !parent()) {
+     return;
+   }

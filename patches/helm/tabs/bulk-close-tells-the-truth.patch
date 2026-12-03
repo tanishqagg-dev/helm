@@ -1,0 +1,1146 @@
+--- a/chrome/browser/ui/views/tabs/common/helm_clear_row.h
++++ b/chrome/browser/ui/views/tabs/common/helm_clear_row.h
+@@ -17,10 +17,11 @@
+ class LabelButton;
+ }  // namespace views
+ 
+-// Helm's Arc-style divider between the pins and today's tabs: a hairline
+-// with a quiet "Clear" at its end that closes today's tabs. Afterwards the
+-// row says how many tabs went and offers Undo for a few seconds (UI council
+-// round 1: Clear must be reversible as one batch).
++// Helm's Arc-style divider between the pins and the open tabs: a hairline
++// with a quiet "Close 5 other unpinned tabs" at its end. Afterwards the row
++// says how many tabs actually closed (a page with unsaved work can ask to
++// stay) and offers Undo for a few seconds (UI council round 1: Clear must be
++// reversible as one batch).
+ class HelmClearRow : public views::View {
+   METADATA_HEADER(HelmClearRow, views::View)
+ 
+@@ -28,26 +29,36 @@
+   // Tall enough for a 28 pt click target (Apple's default control size).
+   static constexpr int kHeight = 28;
+   // In the collapsed rail the row is only a short divider between the
+-  // favourites and today's tabs, with 8 pt above and below.
++  // favourites and the open tabs, with 8 pt above and below.
+   static constexpr int kRailHeight = 17;
+ 
+-  // `on_clear` closes today's tabs and returns how many it closed;
+-  // `on_undo` brings them back.
++  // `on_clear` asks the tabs to close and returns how many it asked; the
++  // owner then reports progress with ShowResult(). `on_undo` reopens the
++  // ones that closed.
+   HelmClearRow(base::RepeatingCallback<int()> on_clear,
+                base::RepeatingClosure on_undo);
+   HelmClearRow(const HelmClearRow&) = delete;
+   HelmClearRow& operator=(const HelmClearRow&) = delete;
+   ~HelmClearRow() override;
+ 
+-  // True while the row offers Undo; it stays visible then even if nothing is
+-  // left to clear.
+-  bool showing_undo() const { return undo_timer_.IsRunning(); }
++  // True while the row reports the last Clear; it stays visible then even if
++  // nothing is left to clear.
++  bool showing_result() const { return showing_result_; }
++  // True while that report offers Undo.
++  bool showing_undo() const { return showing_result_ && closed_ > 0; }
+ 
++  // How many tabs Clear would close now, for its label.
++  void SetClearableCount(int count);
++  // The last Clear so far: tabs closed, tabs that stayed open, and tabs
++  // still waiting on their page. Undo is offered once something closed; its
++  // few seconds start when nothing is waiting.
++  void ShowResult(int closed, int stayed, int waiting);
++
+   // The Clear and Undo commands (IDC_HELM_CLEAR_TODAY, IDC_HELM_UNDO_CLEAR)
+   // run what the row's button does. False when there was nothing to do.
+   bool RunClear();
+   bool RunUndo();
+-  // Drops the Undo offer (the tabs it would restore changed).
++  // Ends the report (and its Undo offer).
+   void EndUndo();
+ 
+   // views::View:
+@@ -62,15 +73,27 @@
+   void OnPressed();
+   void ApplyColors();
+   bool IsRail() const;
+-  // "Close today's tabs" where it fits, "Clear" (with that tooltip) when
+-  // narrow.
++  // Puts the Clear label, tooltip and name on the button for the count.
++  void UpdateClearButton();
++  // "Close 5 other unpinned tabs" where it fits, "Close 5 tabs" when narrow.
+   std::u16string ClearLabel() const;
++  // The report's text: the full sentence where it fits, a short form when
++  // narrow.
++  std::u16string ResultLabel() const;
++  std::u16string ResultSentence() const;
++  // Whether `text` and the hairline fit beside a button `button_width` wide.
++  bool Fits(const std::u16string& text, int button_width) const;
+ 
+   base::RepeatingCallback<int()> on_clear_;
+   base::RepeatingClosure on_undo_;
+   raw_ptr<views::Label> status_ = nullptr;
+   raw_ptr<views::LabelButton> button_ = nullptr;
+   base::OneShotTimer undo_timer_;
++  int count_ = 0;
++  bool showing_result_ = false;
++  int closed_ = 0;
++  int stayed_ = 0;
++  int waiting_ = 0;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_HELM_CLEAR_ROW_H_
+--- a/chrome/browser/ui/views/tabs/common/helm_clear_row.cc
++++ b/chrome/browser/ui/views/tabs/common/helm_clear_row.cc
+@@ -3,6 +3,7 @@
+ 
+ #include "chrome/browser/ui/views/tabs/common/helm_clear_row.h"
+ 
++#include <algorithm>
+ #include <memory>
+ #include <string>
+ #include <utility>
+@@ -18,6 +19,7 @@
+ #include "ui/color/color_provider.h"
+ #include "ui/color/color_variant.h"
+ #include "ui/gfx/canvas.h"
++#include "ui/gfx/text_utils.h"
+ #include "ui/views/controls/button/label_button.h"
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/controls/label.h"
+@@ -33,12 +35,21 @@
+ constexpr int kRailMaxWidth = 80;
+ // The rail divider's length.
+ constexpr int kRailLineWidth = 16;
+-// Wide enough to spell the action out (UI council track 3, Z16).
+-constexpr int kLongLabelMinWidth = 170;
+-constexpr char16_t kLongLabel[] = u"Close today's tabs";
+-// How long Undo stays on offer.
++// The least hairline left beside the words before they shorten.
++constexpr int kMinLine = 16;
++// How long Undo stays on offer, and how long a report with nothing to undo
++// stays up.
+ constexpr base::TimeDelta kUndoWindow = base::Seconds(8);
++constexpr base::TimeDelta kNoticeWindow = base::Seconds(4);
+ 
++std::u16string Count(int n) {
++  return base::NumberToString16(n);
++}
++
++std::u16string Tabs(int n) {
++  return Count(n) + (n == 1 ? u" tab" : u" tabs");
++}
++
+ const gfx::FontList& RowFont() {
+   static const base::NoDestructor<gfx::FontList> font(
+       views::Label::GetDefaultFontList().DeriveWithSizeDelta(-1));
+@@ -96,9 +107,8 @@
+   // UI council round 2 measured Clear at 3.4:1).
+   button->SetAppearDisabledInInactiveWidget(false);
+   button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
+-  button->SetTooltipText(u"Close today's tabs (pins and folders stay)");
+-  button->GetViewAccessibility().SetName(u"Close today's tabs");
+   button_ = AddChildView(std::move(button));
++  UpdateClearButton();
+ }
+ 
+ HelmClearRow::~HelmClearRow() = default;
+@@ -121,42 +131,88 @@
+ }
+ 
+ bool HelmClearRow::RunClear() {
+-  if (showing_undo()) {
++  if (showing_result_) {
+     EndUndo();
+   }
+-  const int closed = on_clear_.Run();
+-  if (closed <= 0) {
+-    return false;
++  // The owner reports what happened through ShowResult(), as the tabs close
++  // (or don't).
++  return on_clear_.Run() > 0;
++}
++
++void HelmClearRow::SetClearableCount(int count) {
++  if (count == count_) {
++    return;
+   }
+-  const std::u16string count = base::NumberToString16(closed);
+-  status_->SetText(closed == 1 ? u"Closed 1 tab"
+-                               : u"Closed " + count + u" tabs");
+-  status_->SetVisible(true);
+-  button_->SetText(u"Undo");
+-  button_->SetTooltipText(u"Reopen the tabs Clear closed");
+-  button_->GetViewAccessibility().SetName(
+-      u"Undo: reopen " + count + (closed == 1 ? u" tab" : u" tabs"));
+-  undo_timer_.Start(FROM_HERE, kUndoWindow,
+-                    base::BindOnce(&HelmClearRow::EndUndo,
+-                                   base::Unretained(this)));
+-  GetViewAccessibility().AnnounceText(status_->GetText());
++  count_ = count;
++  if (!showing_result_) {
++    UpdateClearButton();
++    InvalidateLayout();
++    SchedulePaint();
++  }
++}
++
++void HelmClearRow::ShowResult(int closed, int stayed, int waiting) {
++  if (closed + stayed + waiting <= 0) {
++    return;
++  }
++  const bool settled_before = showing_result_ && waiting_ == 0;
++  const bool changed = !showing_result_ || closed != closed_ ||
++                       stayed != stayed_ || waiting != waiting_;
++  showing_result_ = true;
++  closed_ = closed;
++  stayed_ = stayed;
++  waiting_ = waiting;
++  status_->SetText(ResultLabel());
++  status_->SetTooltipText(ResultSentence());
++  status_->SetVisible(!IsRail());
++  button_->SetVisible(!IsRail() && closed_ > 0);
++  if (closed_ > 0) {
++    button_->SetText(u"Undo");
++    button_->SetTooltipText(u"Reopen the " + Tabs(closed_) +
++                            u" Clear closed, where they were");
++    button_->GetViewAccessibility().SetName(u"Undo: reopen " + Tabs(closed_));
++  }
++  // The few seconds start once every tab has closed or stayed.
++  if (waiting_ > 0) {
++    undo_timer_.Stop();
++  } else if (!settled_before) {
++    undo_timer_.Start(FROM_HERE, closed_ > 0 ? kUndoWindow : kNoticeWindow,
++                      base::BindOnce(&HelmClearRow::EndUndo,
++                                     base::Unretained(this)));
++  }
++  if (changed) {
++    GetViewAccessibility().AnnounceText(ResultSentence());
++  }
+   ApplyColors();
+   InvalidateLayout();
+   SchedulePaint();
+-  return true;
+ }
+ 
+ void HelmClearRow::EndUndo() {
+   undo_timer_.Stop();
++  showing_result_ = false;
++  closed_ = stayed_ = waiting_ = 0;
+   status_->SetVisible(false);
+-  button_->SetText(ClearLabel());
+-  button_->SetTooltipText(u"Close today's tabs (pins and folders stay)");
+-  button_->GetViewAccessibility().SetName(u"Close today's tabs");
++  button_->SetVisible(!IsRail());
++  UpdateClearButton();
+   ApplyColors();
+   InvalidateLayout();
+   SchedulePaint();
+ }
+ 
++void HelmClearRow::UpdateClearButton() {
++  button_->SetText(ClearLabel());
++  const std::u16string them = count_ == 1 ? u"the tab below that isn't"
++                                          : u"the " + Count(count_) +
++                                                u" tabs below that aren't";
++  button_->SetTooltipText(u"Close " + them +
++                          u" pinned or in a folder. The tab you're on stays "
++                          u"open, and Undo brings them back.");
++  button_->GetViewAccessibility().SetName(
++      count_ == 1 ? u"Close 1 other unpinned tab"
++                  : u"Close " + Count(count_) + u" other unpinned tabs");
++}
++
+ void HelmClearRow::OnThemeChanged() {
+   views::View::OnThemeChanged();
+   ApplyColors();
+@@ -186,17 +242,78 @@
+ 
+ void HelmClearRow::OnBoundsChanged(const gfx::Rect& previous_bounds) {
+   const bool rail = IsRail();
+-  button_->SetVisible(!rail);
+-  status_->SetVisible(!rail && showing_undo());
+-  if (!showing_undo()) {
++  button_->SetVisible(!rail && (!showing_result_ || closed_ > 0));
++  status_->SetVisible(!rail && showing_result_);
++  if (showing_result_) {
++    status_->SetText(ResultLabel());
++  } else {
+     button_->SetText(ClearLabel());
+   }
+ }
+ 
++bool HelmClearRow::Fits(const std::u16string& text, int button_width) const {
++  return gfx::GetStringWidth(text, RowFont()) + button_width + kGap +
++             kMinLine <=
++         width();
++}
++
+ std::u16string HelmClearRow::ClearLabel() const {
+-  return width() >= kLongLabelMinWidth ? kLongLabel : u"Clear";
++  const std::u16string full =
++      count_ == 1 ? u"Close 1 other unpinned tab"
++                  : u"Close " + Count(count_) + u" other unpinned tabs";
++  if (width() <= 0 || Fits(full, kButtonPadding)) {
++    return full;
++  }
++  const std::u16string shorter = u"Close " + Tabs(count_);
++  return Fits(shorter, kButtonPadding) ? shorter : u"Clear";
+ }
+ 
++std::u16string HelmClearRow::ResultSentence() const {
++  std::u16string text;
++  if (closed_ > 0) {
++    text = u"Closed " + Tabs(closed_) + u".";
++  }
++  if (waiting_ > 0) {
++    text += (text.empty() ? u"" : u" ") + Tabs(waiting_) +
++            (waiting_ == 1 ? u" is waiting for its page to let it close."
++                           : u" are waiting for their pages to let them "
++                             u"close.");
++  }
++  if (stayed_ > 0) {
++    text += (text.empty() ? u"" : u" ") + Tabs(stayed_) + u" stayed open.";
++  }
++  return text;
++}
++
++std::u16string HelmClearRow::ResultLabel() const {
++  const int undo_width =
++      closed_ > 0
++          ? gfx::GetStringWidth(u"Undo", RowFont()) + 2 * kButtonPadding
++          : 0;
++  std::u16string full;
++  if (closed_ > 0) {
++    full = u"Closed " + Tabs(closed_);
++    if (waiting_ > 0) {
++      full += u", " + Count(waiting_) + u" waiting";
++    }
++    if (stayed_ > 0) {
++      full += u", " + Count(stayed_) + u" stayed open";
++    }
++  } else if (waiting_ > 0) {
++    full = u"Waiting on " + Tabs(waiting_);
++  } else {
++    full = Tabs(stayed_) + u" stayed open";
++  }
++  if (width() <= 0 || Fits(full, undo_width)) {
++    return full;
++  }
++  if (closed_ > 0 && (waiting_ > 0 || stayed_ > 0)) {
++    return u"Closed " + Count(closed_) + u" of " +
++           Count(closed_ + waiting_ + stayed_);
++  }
++  return closed_ > 0 ? u"Closed " + Count(closed_) : full;
++}
++
+ gfx::Size HelmClearRow::CalculatePreferredSize(
+     const views::SizeBounds& available_size) const {
+   return gfx::Size(available_size.width().value_or(0), kHeight);
+@@ -209,10 +326,14 @@
+   button_->SetBounds(width() - button_width + kButtonPadding, 0, button_width,
+                      height());
+   if (status_->GetVisible()) {
++    // Beside Undo, or at the row's end when there's nothing to undo.
++    const int end = button_->GetVisible()
++                        ? button_->x() + kButtonPadding - kGap
++                        : width();
+     const gfx::Size status = status_->GetPreferredSize();
+-    status_->SetBounds(button_->x() + kButtonPadding - kGap - status.width(),
+-                       (height() - status.height()) / 2, status.width(),
+-                       status.height());
++    const int status_width = std::min(status.width(), std::max(0, end));
++    status_->SetBounds(end - status_width, (height() - status.height()) / 2,
++                       status_width, status.height());
+   }
+ }
+ 
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.h
+@@ -5,12 +5,15 @@
+ #ifndef CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TAB_STRIP_VIEW_H_
+ #define CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TAB_STRIP_VIEW_H_
+ 
++#include <memory>
+ #include <optional>
+ #include <utility>
+ #include <vector>
+ 
+ #include "base/memory/raw_ptr.h"
+ #include "base/scoped_observation.h"
++#include "base/time/time.h"
++#include "base/timer/timer.h"
+ #include "chrome/browser/ui/views/tabs/shared/tab_strip_types.h"
+ #include "components/prefs/pref_change_registrar.h"
+ #include "components/sessions/core/session_id.h"
+@@ -21,6 +24,7 @@
+ #include "url/gurl.h"
+ 
+ class BrowserWindowInterface;
++class ExpandOnHoverLock;
+ class HelmClearRow;
+ class PrefService;
+ class TabStripModel;
+@@ -171,23 +175,32 @@
+   raw_ptr<HelmClearRow> helm_clear_row_ = nullptr;
+   // The window's tab strip model, through the active tab.
+   TabStripModel* HelmTabStripModel() const;
+-  // Whether Clear would close anything (an unpinned, ungrouped tab other
+-  // than the active one).
+-  bool HelmHasClearableTabs() const;
+-  // Closes today's tabs; returns how many closed.
++  // How many tabs Clear would close: the unpinned tabs other than the active
++  // one, outside folders (in a space, its tabs that aren't pinned there).
++  int HelmClearableCount() const;
++  bool HelmHasClearableTabs() const { return HelmClearableCount() > 0; }
++  // Asks those tabs to close; returns how many it asked. The row reports how
++  // many actually closed as they close or refuse (beforeunload).
+   int HelmClearToday();
+   // Helm: IDC_HELM_CLEAR_TODAY / IDC_HELM_UNDO_CLEAR for `browser`'s sidebar
+   // (registered with helm::SetClearTodayHandler).
+   static bool HelmClearCommand(BrowserWindowInterface* browser, bool undo);
+   static TabStripView* FindHelmSidebar(views::View* view);
+-  // Reopens what the last Clear closed.
++  // Reopens exactly the tabs the last Clear closed, in their space and order.
+   void HelmUndoClear();
+-  // The newest restore entry before the last Clear, and how many tabs it
+-  // closed; Undo restores the tab entries made since.
+-  std::optional<SessionID> helm_clear_marker_;
+-  int helm_clear_count_ = 0;
+-  // The tabs the last Clear closed: their index then, and their URL.
+-  std::vector<std::pair<int, GURL>> helm_clear_tabs_;
++  // Tracks the last Clear tab by tab (helm_clear in tab_strip_view.cc) and
++  // keeps the row's count current.
++  class HelmClear;
++  std::unique_ptr<HelmClear> helm_clear_;
++  // Helm: opening a folder in the collapsed rail expands the rail for a
++  // moment, as an overlay, so the folder's pages show with their names and
++  // nesting; it folds back once the pointer and focus have left (UI review
++  // item 23).
++  void HelmPeekRail();
++  void HelmCheckPeek();
++  std::unique_ptr<ExpandOnHoverLock> helm_peek_lock_;
++  base::RepeatingTimer helm_peek_timer_;
++  base::TimeTicks helm_peek_until_;
+ 
+   // Used for seek time metrics from the time the mouse enters the tabstrip.
+   std::optional<base::TimeTicks> mouse_entered_tabstrip_time_;
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
+@@ -13,6 +13,12 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/sessions/tab_restore_service_factory.h"
+ #include "chrome/browser/ui/browser_live_tab_context.h"
++#include "chrome/browser/ui/browser_tabstrip.h"
++#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "base/memory/weak_ptr.h"
++#include "base/task/single_thread_task_runner.h"
++#include "ui/gfx/range/range.h"
+ #include "components/sessions/core/tab_restore_service.h"
+ #include "components/sessions/core/tab_restore_types.h"
+ #include "content/public/browser/web_contents.h"
+@@ -38,6 +44,8 @@
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/frame/frame_separator.h"
++#include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
++#include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
+ #include "chrome/browser/ui/views/tabs/common/pinned_tab_container_view.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_group_view.h"
+@@ -181,6 +189,399 @@
+       observations_{this};
+ };
+ 
++namespace {
++// Helm Spaces: whether the tab at `index` is pinned in `space`
++// (`helium.helm.spaces.pins`); Clear leaves those (UI council track 6, G1).
++bool HelmPinnedInSpace(TabStripModel* model,
++                       int index,
++                       const std::optional<tab_groups::TabGroupId>& space) {
++  if (!space) {
++    return false;
++  }
++  const PrefService* const prefs = model->profile()->GetPrefs();
++  if (!prefs->FindPreference(helm::space_pins::kPref)) {
++    return false;
++  }
++  content::WebContents* const contents = model->GetWebContentsAt(index);
++  const GURL url = contents->GetLastCommittedURL().is_valid()
++                       ? contents->GetLastCommittedURL()
++                       : contents->GetVisibleURL();
++  // In any of the space's folders too.
++  return helm::space_pins::Contains(
++      prefs->GetDict(helm::space_pins::kPref)
++          .FindList(space->token().ToString()),
++      url);
++}
++
++// Whether Clear closes the tab at `index`: an unpinned tab other than the
++// active one, in the current space (a focused group) and not pinned there,
++// or with no space, outside every folder (Helm Spaces, UI council track 6,
++// G1).
++bool HelmIsClearable(TabStripModel* model, int index) {
++  const std::optional<tab_groups::TabGroupId> space = model->GetFocusedGroup();
++  return index >= model->IndexOfFirstNonPinnedTab() &&
++         index != model->active_index() &&
++         model->GetTabGroupForTab(index) == space &&
++         !HelmPinnedInSpace(model, index, space);
++}
++}  // namespace
++
++// Helm: the sidebar's Clear, tab by tab. Every tab it asks to close is
++// followed until it closes (its tab-restore entry is noted, so Undo reopens
++// exactly that tab) or stays open (its page's beforeunload kept it, or it
++// can't be closed). A close in another window, or another close in this one,
++// never joins the batch. It also keeps the row's count current.
++class TabStripView::HelmClear : public TabStripModelObserver {
++ public:
++  HelmClear(TabStripView* strip, TabStripModel* model)
++      : strip_(strip), model_(model) {
++    model_->AddObserver(this);
++    // A space's pins and folders (helium.helm.spaces.pins) change what Clear
++    // closes, and a folder opening there may peek the rail.
++    PrefService* const prefs = model_->profile()->GetPrefs();
++    if (prefs->FindPreference(helm::space_pins::kPref)) {
++      pins_registrar_.Init(prefs);
++      pins_registrar_.Add(helm::space_pins::kPref,
++                          base::BindRepeating(&HelmClear::OnPinsChanged,
++                                              base::Unretained(this)));
++      open_folders_ = CountOpenFolders();
++    }
++  }
++  HelmClear(const HelmClear&) = delete;
++  HelmClear& operator=(const HelmClear&) = delete;
++  ~HelmClear() override = default;
++
++  // Asks the clearable tabs to close, last first; returns how many it asked.
++  int Run() {
++    if (!model_) {
++      return 0;
++    }
++    records_.clear();
++    for (int i = model_->count() - 1; i >= model_->IndexOfFirstNonPinnedTab();
++         --i) {
++      if (!HelmIsClearable(model_, i)) {
++        continue;
++      }
++      auto record = std::make_unique<Record>();
++      record->tab = model_->GetTabAtIndex(i)->GetHandle();
++      record->index = i;
++      record->group = model_->GetTabGroupForTab(i);
++      record->watcher =
++          std::make_unique<Watcher>(this, model_->GetWebContentsAt(i));
++      records_.push_back(std::move(record));
++    }
++    if (records_.empty()) {
++      return 0;
++    }
++    running_ = true;
++    for (auto& record : records_) {
++      tabs::TabInterface* const tab = record->tab.Get();
++      const int index =
++          tab ? model_->GetIndexOfTab(tab) : TabStripModel::kNoTab;
++      if (index == TabStripModel::kNoTab) {
++        continue;
++      }
++      // Tabs without unload handlers close here (OnTabStripModelChanged
++      // notes them); the others wait for their beforeunload.
++      model_->CloseWebContentsAt(index,
++                                 TabCloseTypes::CLOSE_USER_GESTURE |
++                                     TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
++    }
++    running_ = false;
++    Report();
++    return static_cast<int>(records_.size());
++  }
++
++  // Whether the last Clear closed tabs that Undo can reopen.
++  bool CanUndo() const {
++    return std::ranges::any_of(records_, [](const auto& record) {
++      return record->state == State::kClosed;
++    });
++  }
++
++  // Reopens the tabs the last Clear closed, each in its space at its index
++  // then, and stays on the tab you're on. Tabs still waiting on their page
++  // are left to it.
++  void Undo(sessions::TabRestoreService* restore,
++            sessions::LiveTabContext* context,
++            BrowserWindowInterface* browser) {
++    std::vector<std::unique_ptr<Record>> records = std::move(records_);
++    records_.clear();
++    if (!model_) {
++      return;
++    }
++    content::WebContents* const keep = model_->GetActiveWebContents();
++    std::ranges::sort(records, [](const auto& a, const auto& b) {
++      return a->index < b->index;
++    });
++    for (const auto& record : records) {
++      if (record->state != State::kClosed) {
++        continue;
++      }
++      content::WebContents* contents = nullptr;
++      if (record->entry && restore && context) {
++        std::set<content::WebContents*> before;
++        for (int i = 0; i < model_->count(); ++i) {
++          before.insert(model_->GetWebContentsAt(i));
++        }
++        // In the background, so restoring doesn't switch tabs (or spaces).
++        restore->RestoreEntryById(context, *record->entry,
++                                  WindowOpenDisposition::kNewBackgroundTab);
++        for (int i = 0; i < model_->count(); ++i) {
++          if (!before.contains(model_->GetWebContentsAt(i))) {
++            contents = model_->GetWebContentsAt(i);
++            break;
++          }
++        }
++      } else if (!record->entry && browser) {
++        // A new tab page leaves no restore entry; open a fresh one there.
++        const bool space_open =
++            !record->group || (model_->group_model() &&
++                               model_->group_model()->ContainsTabGroup(
++                                   *record->group));
++        contents = chrome::AddAndReturnTabAt(
++            browser, GURL(), std::min(record->index, model_->count()),
++            /*foreground=*/false, space_open ? record->group : std::nullopt);
++      }
++      const int from =
++          contents ? model_->GetIndexOfWebContents(contents)
++                   : TabStripModel::kNoTab;
++      if (from == TabStripModel::kNoTab) {
++        continue;
++      }
++      // Back where it was, kept inside its space's run of tabs.
++      int to = std::clamp(record->index, model_->IndexOfFirstNonPinnedTab(),
++                          model_->count() - 1);
++      if (const std::optional<tab_groups::TabGroupId> group =
++              model_->GetTabGroupForTab(from);
++          group && model_->group_model() &&
++          model_->group_model()->ContainsTabGroup(*group)) {
++        const gfx::Range range =
++            model_->group_model()->GetTabGroup(*group)->ListTabs();
++        to = std::clamp(to, static_cast<int>(range.start()),
++                        static_cast<int>(range.end()) - 1);
++      }
++      if (from != to) {
++        model_->MoveWebContentsAt(from, to, /*select_after_move=*/false);
++      }
++    }
++    if (const int index = keep ? model_->GetIndexOfWebContents(keep)
++                               : TabStripModel::kNoTab;
++        index != TabStripModel::kNoTab && index != model_->active_index()) {
++      model_->ActivateTabAt(index);
++    }
++  }
++
++  // TabStripModelObserver:
++  void OnTabStripModelChanged(
++      TabStripModel* tab_strip_model,
++      const TabStripModelChange& change,
++      const TabStripSelectionChange& selection) override {
++    if (change.type() == TabStripModelChange::kRemoved) {
++      for (const auto& removed : change.GetRemove()->contents) {
++        Record* const record = Find(removed.tab);
++        if (!record || record->state == State::kClosed) {
++          continue;
++        }
++        // Dragged to another window isn't closed.
++        if (removed.remove_reason ==
++            TabRemovedReason::kInsertedIntoOtherTabStrip) {
++          SetState(*record, State::kStayed);
++          continue;
++        }
++        record->entry = removed.session_id;
++        SetState(*record, State::kClosed);
++      }
++    }
++    RefreshCountSoon();
++  }
++  void OnTabCloseCancelled(const tabs::TabInterface* tab) override {
++    if (Record* const record = Find(tab);
++        record && record->state == State::kWaiting) {
++      SetState(*record, State::kStayed);
++    }
++  }
++  void OnTabPinnedStateChanged(tabs::TabInterface* tab, int index) override {
++    RefreshCountSoon();
++  }
++  void TabGroupedStateChanged(TabStripModel* tab_strip_model,
++                              std::optional<tab_groups::TabGroupId> old_group,
++                              std::optional<tab_groups::TabGroupId> new_group,
++                              tabs::TabInterface* tab,
++                              int index) override {
++    RefreshCountSoon();
++  }
++  void OnTabGroupFocusChanged(
++      std::optional<tab_groups::TabGroupId> new_focused_group_id,
++      std::optional<tab_groups::TabGroupId> old_focused_group_id) override {
++    RefreshCountSoon();
++  }
++  void OnTabGroupChanged(const TabGroupChange& change) override {
++    // A folder (a tab group, when groups aren't spaces) opened.
++    if (change.type != TabGroupChange::kVisualsChanged || SpacesOn()) {
++      return;
++    }
++    const TabGroupChange::VisualsChange* const visuals =
++        change.GetVisualsChange();
++    if (visuals && visuals->old_visuals && visuals->new_visuals &&
++        visuals->old_visuals->is_collapsed() &&
++        !visuals->new_visuals->is_collapsed()) {
++      strip_->HelmPeekRail();
++    }
++  }
++  void OnTabStripModelDestroyed(TabStripModel* tab_strip_model) override {
++    model_ = nullptr;
++    records_.clear();
++    pins_registrar_.Reset();
++  }
++
++  // Updates the row's "Close N other unpinned tabs" once the strip settles.
++  void RefreshCountSoon() {
++    if (count_refresh_pending_) {
++      return;
++    }
++    count_refresh_pending_ = true;
++    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE, base::BindOnce(&HelmClear::RefreshCount,
++                                  weak_factory_.GetWeakPtr()));
++  }
++
++ private:
++  enum class State { kWaiting, kClosed, kStayed };
++
++  // Hears a tab's page refuse to close (beforeunload: the user chose to stay).
++  class Watcher : public content::WebContentsObserver {
++   public:
++    Watcher(HelmClear* owner, content::WebContents* contents)
++        : content::WebContentsObserver(contents), owner_(owner) {}
++    void BeforeUnloadFired(bool proceed) override {
++      if (!proceed) {
++        owner_->OnStayed(web_contents());
++      }
++    }
++
++   private:
++    const raw_ptr<HelmClear> owner_;
++  };
++
++  struct Record {
++    tabs::TabHandle tab;
++    // Its index and space when Clear ran.
++    int index = 0;
++    std::optional<tab_groups::TabGroupId> group;
++    // Its tab-restore entry, once closed (none for a new tab page).
++    std::optional<SessionID> entry;
++    State state = State::kWaiting;
++    std::unique_ptr<Watcher> watcher;
++  };
++
++  Record* Find(const tabs::TabInterface* tab) {
++    if (!tab) {
++      return nullptr;
++    }
++    for (auto& record : records_) {
++      if (record->tab == tab->GetHandle()) {
++        return record.get();
++      }
++    }
++    return nullptr;
++  }
++
++  void OnStayed(content::WebContents* contents) {
++    for (auto& record : records_) {
++      if (record->state == State::kWaiting && record->watcher &&
++          record->watcher->web_contents() == contents) {
++        SetState(*record, State::kStayed);
++      }
++    }
++  }
++
++  void SetState(Record& record, State state) {
++    record.state = state;
++    if (state != State::kWaiting) {
++      record.watcher.reset();
++    }
++    if (!running_) {
++      Report();
++    }
++  }
++
++  // Tells the row how the batch stands.
++  void Report() {
++    int closed = 0, stayed = 0, waiting = 0;
++    for (const auto& record : records_) {
++      switch (record->state) {
++        case State::kClosed:
++          ++closed;
++          break;
++        case State::kStayed:
++          ++stayed;
++          break;
++        case State::kWaiting:
++          ++waiting;
++          break;
++      }
++    }
++    if (strip_->helm_clear_row_) {
++      strip_->helm_clear_row_->ShowResult(closed, stayed, waiting);
++    }
++  }
++
++  bool SpacesOn() const {
++    const PrefService::Preference* const pref =
++        model_ ? model_->profile()->GetPrefs()->FindPreference(
++                     "helium.helm.spaces.enabled")
++               : nullptr;
++    return pref && pref->GetValue()->GetIfBool().value_or(false);
++  }
++
++  int CountOpenFolders() const {
++    int open = 0;
++    const PrefService* const prefs = model_->profile()->GetPrefs();
++    for (const auto item : prefs->GetDict(helm::space_pins::kPref)) {
++      const base::Value& list = item.second;
++      if (!list.is_list()) {
++        continue;
++      }
++      for (const helm::space_pins::Row& row :
++           helm::space_pins::Rows(&list.GetList())) {
++        open += row.folder && !row.collapsed && !row.hidden;
++      }
++    }
++    return open;
++  }
++
++  void OnPinsChanged() {
++    if (!model_) {
++      return;
++    }
++    const int open = CountOpenFolders();
++    if (open > open_folders_) {
++      strip_->HelmPeekRail();
++    }
++    open_folders_ = open;
++    RefreshCountSoon();
++  }
++
++  void RefreshCount() {
++    count_refresh_pending_ = false;
++    if (strip_->helm_clear_row_) {
++      strip_->helm_clear_row_->SetClearableCount(strip_->HelmClearableCount());
++    }
++  }
++
++  const raw_ptr<TabStripView> strip_;
++  raw_ptr<TabStripModel> model_;
++  // The last Clear's tabs, last first.
++  std::vector<std::unique_ptr<Record>> records_;
++  // Inside Run's closing loop: report once, at the end.
++  bool running_ = false;
++  bool count_refresh_pending_ = false;
++  PrefChangeRegistrar pins_registrar_;
++  int open_folders_ = 0;
++  base::WeakPtrFactory<HelmClear> weak_factory_{this};
++};
++
+ TabStripView::TabStripView(TabCollectionNode* collection_node)
+     : orientation_(collection_node->orientation()),
+       collection_node_(collection_node),
+@@ -208,6 +609,13 @@
+         base::BindRepeating(&TabStripView::HelmUndoClear,
+                             base::Unretained(this))));
+     helm::SetClearTodayHandler(&TabStripView::HelmClearCommand);
++    if (TabStripModel* const model = collection_node->GetController()
++                                         ->GetBrowserView()
++                                         ->browser()
++                                         ->GetTabStripModel()) {
++      helm_clear_ = std::make_unique<HelmClear>(this, model);
++      helm_clear_->RefreshCountSoon();
++    }
+   }
+   unpinned_tabs_scroll_view_ = AddChildView(std::make_unique<views::ScrollView>(
+       views::ScrollView::ScrollWithLayers::kEnabled));
+@@ -504,46 +912,18 @@
+                 : nullptr;
+ }
+ 
+-namespace {
+-// Helm Spaces: whether the tab at `index` is pinned in `space`
+-// (`helium.helm.spaces.pins`); Clear leaves those (UI council track 6, G1).
+-bool HelmPinnedInSpace(TabStripModel* model,
+-                       int index,
+-                       const std::optional<tab_groups::TabGroupId>& space) {
+-  if (!space) {
+-    return false;
+-  }
+-  const PrefService* const prefs = model->profile()->GetPrefs();
+-  if (!prefs->FindPreference(helm::space_pins::kPref)) {
+-    return false;
+-  }
+-  content::WebContents* const contents = model->GetWebContentsAt(index);
+-  const GURL url = contents->GetLastCommittedURL().is_valid()
+-                       ? contents->GetLastCommittedURL()
+-                       : contents->GetVisibleURL();
+-  // In any of the space's folders too.
+-  return helm::space_pins::Contains(
+-      prefs->GetDict(helm::space_pins::kPref)
+-          .FindList(space->token().ToString()),
+-      url);
+-}
+-}  // namespace
+-
+-bool TabStripView::HelmHasClearableTabs() const {
++int TabStripView::HelmClearableCount() const {
+   TabStripModel* const model = HelmTabStripModel();
+   if (!model) {
+-    return false;
++    return 0;
+   }
+-  // In a space (a focused group) its tabs are the clearable ones; otherwise
+-  // the ungrouped ones (Helm Spaces, UI council track 6, G1).
+-  const std::optional<tab_groups::TabGroupId> space = model->GetFocusedGroup();
++  int count = 0;
+   for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
+-    if (i != model->active_index() && model->GetTabGroupForTab(i) == space &&
+-        !HelmPinnedInSpace(model, i, space)) {
+-      return true;
++    if (HelmIsClearable(model, i)) {
++      ++count;
+     }
+   }
+-  return false;
++  return count;
+ }
+ 
+ // static
+@@ -573,7 +953,7 @@
+   if (!undo) {
+     return strip->helm_clear_row_->RunClear();
+   }
+-  if (strip->helm_clear_count_ <= 0) {
++  if (!strip->helm_clear_ || !strip->helm_clear_->CanUndo()) {
+     return false;
+   }
+   // Within the row's Undo window the row resets too; after it, Undo still
+@@ -585,117 +965,88 @@
+ }
+ 
+ int TabStripView::HelmClearToday() {
+-  // Arc's Clear: today's tabs go. The tab you're on stays, so the window is
+-  // never left empty, and so do pins and tabs in folders (groups). The row
+-  // offers Undo afterwards (HelmUndoClear), and Cmd+Shift+T works too.
++  // Arc's Clear: the tab you're on stays, so the window is never left empty,
++  // and so do pins and tabs in folders (groups). The row reports what closed
++  // and offers Undo (HelmUndoClear); Cmd+Shift+T works too.
+   TabStripModel* const model = HelmTabStripModel();
+-  sessions::TabRestoreService* const restore =
+-      model ? TabRestoreServiceFactory::GetForProfile(model->profile())
+-            : nullptr;
+   // No restore service (a guest or off-the-record window): no Clear with an
+   // Undo it can't keep (UI council round 2).
+-  if (!model || !restore) {
++  if (!model || !helm_clear_ ||
++      !TabRestoreServiceFactory::GetForProfile(model->profile())) {
+     return 0;
+   }
+-  // Tabs with unload handlers close after this returns, so the entries Clear
+-  // makes are found when Undo runs: everything newer than this marker.
+-  helm_clear_marker_ =
+-      restore->entries().empty()
+-          ? std::nullopt
+-          : std::optional<SessionID>(restore->entries().front()->id);
+-  helm_clear_count_ = 0;
+-  helm_clear_tabs_.clear();
+-  const int active_index = model->active_index();
+-  // Helm Spaces: in a space (a focused group), Clear closes that space's
+-  // tabs; otherwise the ungrouped ones (UI council track 6, G1).
+-  const std::optional<tab_groups::TabGroupId> space = model->GetFocusedGroup();
+-  for (int i = model->count() - 1; i >= model->IndexOfFirstNonPinnedTab();
+-       --i) {
+-    if (i != active_index && model->GetTabGroupForTab(i) == space &&
+-        !HelmPinnedInSpace(model, i, space)) {
+-      // Where it was, so Undo can put it back there.
+-      helm_clear_tabs_.emplace_back(i,
+-                                    model->GetWebContentsAt(i)->GetVisibleURL());
+-      model->CloseWebContentsAt(i, TabCloseTypes::CLOSE_USER_GESTURE |
+-                                       TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
+-      ++helm_clear_count_;
+-    }
+-  }
+-  return helm_clear_count_;
++  return helm_clear_->Run();
+ }
+ 
+ void TabStripView::HelmUndoClear() {
+   TabStripModel* const model = HelmTabStripModel();
+-  sessions::TabRestoreService* const restore =
+-      model ? TabRestoreServiceFactory::GetForProfile(model->profile())
+-            : nullptr;
+-  content::WebContents* const keep =
+-      model ? model->GetActiveWebContents() : nullptr;
+-  sessions::LiveTabContext* const context =
+-      keep ? BrowserLiveTabContext::FindContextForWebContents(keep) : nullptr;
+-  if (!restore || !context || helm_clear_count_ <= 0) {
++  if (!model || !helm_clear_ || !helm_clear_->CanUndo()) {
+     return;
+   }
+-  // The tabs Clear closed: the newest tab entries back to the marker.
+-  std::vector<std::pair<int, SessionID>> cleared;
+-  for (const auto& entry : restore->entries()) {
+-    if ((helm_clear_marker_ && entry->id == *helm_clear_marker_) ||
+-        static_cast<int>(cleared.size()) >= helm_clear_count_) {
+-      break;
+-    }
+-    if (entry->type == sessions::tab_restore::Type::TAB) {
+-      const auto& tab = static_cast<const sessions::tab_restore::Tab&>(*entry);
+-      cleared.emplace_back(tab.tabstrip_index, entry->id);
+-    }
+-  }
+-  helm_clear_count_ = 0;
+-  std::set<content::WebContents*> before;
+-  for (int i = 0; i < model->count(); ++i) {
+-    before.insert(model->GetWebContentsAt(i));
+-  }
+-  std::sort(cleared.begin(), cleared.end(),
+-            [](const auto& a, const auto& b) { return a.first < b.first; });
+-  for (const auto& [index, id] : cleared) {
+-    restore->RestoreEntryById(context, id, WindowOpenDisposition::kUnknown);
+-  }
+-  // Tabs that closed late (unload handlers) recorded a later index, so put
+-  // every restored tab back where it was when Clear ran, lowest first.
+-  std::vector<content::WebContents*> restored;
+-  for (int i = 0; i < model->count(); ++i) {
+-    if (!before.contains(model->GetWebContentsAt(i))) {
+-      restored.push_back(model->GetWebContentsAt(i));
+-    }
+-  }
+-  std::sort(helm_clear_tabs_.begin(), helm_clear_tabs_.end(),
+-            [](const auto& a, const auto& b) { return a.first < b.first; });
+-  for (const auto& [original_index, url] : helm_clear_tabs_) {
+-    auto it = std::find_if(restored.begin(), restored.end(),
+-                           [&url](content::WebContents* contents) {
+-                             return contents->GetVisibleURL() == url;
+-                           });
+-    if (it == restored.end()) {
+-      continue;
+-    }
+-    const int from = model->GetIndexOfWebContents(*it);
+-    const int to = std::min(original_index, model->count() - 1);
+-    if (from != TabStripModel::kNoTab && from != to) {
+-      model->MoveWebContentsAt(from, to, /*select_after_move=*/false);
+-    }
+-    restored.erase(it);
+-  }
+-  helm_clear_tabs_.clear();
+-  // Restoring selects each tab; stay on the one you were on.
+-  const int index = model->GetIndexOfWebContents(keep);
+-  if (index != TabStripModel::kNoTab) {
+-    model->ActivateTabAt(index);
+-  }
++  content::WebContents* const active = model->GetActiveWebContents();
++  helm_clear_->Undo(
++      TabRestoreServiceFactory::GetForProfile(model->profile()),
++      active ? BrowserLiveTabContext::FindContextForWebContents(active)
++             : nullptr,
++      collection_node_ && collection_node_->GetController()
++          ? collection_node_->GetController()->GetBrowserView()->browser()
++          : nullptr);
+ }
+ 
+ void TabStripView::SetCollapsedState(bool is_collapsed) {
+   if (is_collapsed != is_collapsed_) {
+     is_collapsed_ = is_collapsed;
+     InvalidateLayout();
++  }
++  if (!is_collapsed_) {
++    helm_peek_timer_.Stop();
++    helm_peek_lock_.reset();
++  }
++}
++
++void TabStripView::HelmPeekRail() {
++  if (!is_collapsed_) {
++    return;
++  }
++  VerticalTabStripRegionView* region = nullptr;
++  for (views::View* view = parent(); view && !region; view = view->parent()) {
++    region = views::AsViewClass<VerticalTabStripRegionView>(view);
++  }
++  if (!region) {
++    return;
++  }
++  // Long enough to read the folder's pages; it stays while the pointer or
++  // keyboard focus is in the sidebar.
++  helm_peek_until_ = base::TimeTicks::Now() + base::Milliseconds(2500);
++  if (!helm_peek_lock_ && !region->is_expanded_on_hover()) {
++    helm_peek_lock_ =
++        region->GetExpandOnHoverLock(ExpandOnHoverLockType::kKeepExpanded);
++  }
++  if (helm_peek_lock_ && !helm_peek_timer_.IsRunning()) {
++    helm_peek_timer_.Start(FROM_HERE, base::Milliseconds(200),
++                           base::BindRepeating(&TabStripView::HelmCheckPeek,
++                                               base::Unretained(this)));
++  }
++}
++
++void TabStripView::HelmCheckPeek() {
++  VerticalTabStripRegionView* region = nullptr;
++  for (views::View* view = parent(); view && !region; view = view->parent()) {
++    region = views::AsViewClass<VerticalTabStripRegionView>(view);
+   }
++  const bool engaged =
++      region && (region->IsMouseHovered() ||
++                 (GetFocusManager() &&
++                  region->Contains(GetFocusManager()->GetFocusedView())));
++  if (engaged) {
++    // Folds back a moment after the pointer leaves.
++    helm_peek_until_ = std::max(helm_peek_until_,
++                                base::TimeTicks::Now() + base::Milliseconds(400));
++  }
++  if (!is_collapsed_ || base::TimeTicks::Now() >= helm_peek_until_) {
++    helm_peek_timer_.Stop();
++    helm_peek_lock_.reset();
++  }
+ }
+ 
+ void TabStripView::SetIsAnimatingSize(bool is_animating) {
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
+@@ -365,7 +365,7 @@
+     y += pinned_container_bounds.height() + pinned_bottom_padding;
+   }
+ 
+-  // Helm: the divider with Clear, above today's tabs, while there are any and
++  // Helm: the divider with Clear, above the open tabs, while there are any and
+   // the sidebar is wide enough to read it.
+   if (HelmClearRow* clear_row = tab_strip_view->helm_clear_row_) {
+     gfx::Rect clear_bounds;
+@@ -384,9 +384,9 @@
+                                show ? HelmClearRow::kRailHeight : 0);
+     } else {
+       // Hidden when Clear would do nothing (UI council round 1), except
+-      // while it offers Undo.
++      // while it reports the last Clear (and offers Undo).
+       show = layout_bounds.width().value() >= 120 &&
+-             (clear_row->showing_undo() ||
++             (clear_row->showing_result() ||
+               (unpinned_preferred_height > 0 &&
+                tab_strip_view->HelmHasClearableTabs()));
+       // The row's own height centres its divider between the favourites and
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
+@@ -348,9 +348,9 @@
+     case IDC_HELM_TOGGLE_COMPACT:
+       return HelmLabel(u"Toolbar in the sidebar, on or off");
+     case IDC_HELM_CLEAR_TODAY:
+-      return HelmLabel(u"Clear today's tabs");
++      return HelmLabel(u"Close other unpinned tabs");
+     case IDC_HELM_UNDO_CLEAR:
+-      return HelmLabel(u"Undo clear");
++      return HelmLabel(u"Undo closing other unpinned tabs");
+     case IDC_HELM_SPACE_1:
+     case IDC_HELM_SPACE_2:
+     case IDC_HELM_SPACE_3:

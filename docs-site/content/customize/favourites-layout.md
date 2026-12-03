@@ -11,6 +11,7 @@ pref: helium.helm.look.favourites | integer | 0 | 0 = Grid, 1 = Strip, 2 = Hidde
 related: pinned-tabs, vertical-tabs, customize-helm
 order: 12
 source: patches/helm/look/council-round4-prefs.patch
+source: patches/helm/tabs/favourites-grid.patch
 ---
 
 Chooses how your pinned sites show at the top of the sidebar: as a **Grid** of tiles, a single **Strip**, or **Hidden**.
@@ -22,5 +23,7 @@ Chooses how your pinned sites show at the top of the sidebar: as a **Grid** of t
 
 ## Good to know
 
-- **Strip** fits your favourites on one row only while each tile still has room. With many favourites in a narrow sidebar, it goes back to a grid.
+- In the **Grid**, every tile is the same size and the grid starts at the left edge. The sidebar's width sets how many tiles fit on a row, so one favourite gets the same tile as four.
+- **Strip** fits your favourites on one row only while each tile still has room, and a tile is never wider than a grid tile. With many favourites in a narrow sidebar, it goes back to a grid.
+- A site with no icon of its own shows a coloured letter tile.
 - Pinned tabs stay pinned whichever you pick. See [[pinned-tabs]].

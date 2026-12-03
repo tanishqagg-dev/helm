@@ -1,0 +1,62 @@
+--- a/chrome/browser/ui/views/tabs/common/helium_pinned_tab_container_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/helium_pinned_tab_container_view_vertical_layout.cc
+@@ -100,10 +100,18 @@
+ 
+     // When we are in collapsed state, only one child should be shown per row.
+     // During collapse animation and other cases, fit as many as possible.
+-    // Helm: Look > Favourites > Strip puts them all on one row while each
+-    // still gets a 24 pt slot (a 20 pt target and its gap); otherwise they
+-    // keep the grid (UI council round 4).
++    // Helm: favourites are a leading-aligned grid of equal cells: the
++    // sidebar's width sets how many columns there are, not the number of
++    // favourites, so one favourite gets the same tile as four and a short
++    // last row starts at the leading edge (UI review item 22).
++    // Look > Favourites > Strip puts them all on one row while each still
++    // gets a 24 pt slot (a 20 pt target and its gap), never wider than a
++    // grid cell (UI council round 4).
+     constexpr int kMinStripSlot = 24;
++    const int columns = std::max(
++        1, (*row_width - slot_width) /
++                   (slot_width + PinnedTabContainerView::kTabPadding) +
++               1);
+     const bool strip =
+         views::GetHelmFavourites() == 1 &&
+         (*row_width + PinnedTabContainerView::kTabPadding) / total_slots >=
+@@ -111,35 +119,9 @@
+     if (collapse_state == tabs::VerticalTabStripCollapseState::kCollapsed) {
+       slots_per_row = 1;
+     } else if (strip) {
+-      slots_per_row = total_slots;
++      slots_per_row = std::max(total_slots, columns);
+     } else {
+-      const int max_slots_per_row = std::max(
+-          1, (*row_width - slot_width) /
+-                     (slot_width + PinnedTabContainerView::kTabPadding) +
+-                 1);
+-      const int num_rows =
+-          (total_slots + max_slots_per_row - 1) / max_slots_per_row;
+-      slots_per_row = (total_slots + num_rows - 1) / num_rows;
+-
+-      // Splits can't be broken across rows, so widen the rows until the pins
+-      // fit on as many rows as planned.
+-      const auto count_rows = [&](int row_size) {
+-        int rows = 1;
+-        int used_slots = 0;
+-        for (const views::View* child : children) {
+-          const int slots = get_slots(child);
+-          if (used_slots > 0 && used_slots + slots > row_size) {
+-            ++rows;
+-            used_slots = 0;
+-          }
+-          used_slots += slots;
+-        }
+-        return rows;
+-      };
+-      while (slots_per_row < max_slots_per_row &&
+-             count_rows(slots_per_row) > num_rows) {
+-        ++slots_per_row;
+-      }
++      slots_per_row = columns;
+     }
+   }
+ 

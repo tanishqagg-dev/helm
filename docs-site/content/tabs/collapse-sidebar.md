@@ -40,6 +40,7 @@ With the switch off, or in any layout other than Vertical, <kbd>⌘S</kbd> saves
 - **View** > **Show Sidebar** / **Hide Sidebar** does the same, and **View** > **Reset Sidebar Width** puts the width back to Helm's default. Helm remembers a width for each layout.
 - The collapsed sidebar is 42 pixels wide. You can also drag the sidebar's edge to the left until it snaps shut.
 - To peek at the full sidebar without expanding it for good, turn on [[expand-tabs-on-hover|Auto expand tabs on hover]].
+- In the collapsed sidebar, point at a tab (or move to it with the keyboard) to see its name and site. Opening a folder there briefly expands the sidebar so you can read what's inside; it folds back once the pointer leaves. Pages inside a folder keep a short line at their left edge.
 - With the [[compact-sidebar]] on, collapsing the sidebar puts the address bar back in a normal toolbar row across the top.
 - In [[frameless-mode]], <kbd>⌘S</kbd> turns **Always show the sidebar** on and off instead.
 - To hide the **Collapse Tabs** button, choose **View** > **Customize Toolbar…** and drag the **Sidebar** item off the row. Click its **Sidebar** tile in the palette to bring it back. See [[toolbar-buttons]].
