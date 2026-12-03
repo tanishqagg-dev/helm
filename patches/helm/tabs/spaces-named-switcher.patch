@@ -1,0 +1,940 @@
+--- a/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h
++++ b/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h
+@@ -7,6 +7,7 @@
+ 
+ #include <memory>
+ #include <optional>
++#include <string>
+ #include <vector>
+ 
+ #include "base/memory/raw_ptr.h"
+@@ -31,9 +32,12 @@
+ // Helm: Spaces (UI council track 6, G1, design C). A space is a tab group
+ // shown in focus mode, so only its tabs fill the sidebar; favourites
+ // (pinned tabs) stay. The switcher sits in the sidebar's top bar, after the
+-// sidebar toggle (the owner, 2026-12-03: no row of its own): a dot per
+-// space, in its colour, and "+" for a new one. Given less than its full
+-// width it shows the space you're in and a chevron that lists them all.
++// sidebar toggle (the owner, 2026-12-03: no row of its own). It names the
++// Space you're in, "● Personal ⌄", which opens the Space menu (switch,
++// rename, reorder, New Space). With room to spare it adds a dot per Space
++// to switch with one click, and "+" for a new one; with less it shows the
++// name alone, then just the Space's colour and the chevron. Narrower still,
++// the toolbar moves it into "»" (ToolbarView::LayoutCompactSidebarRow).
+ class HelmSpacesBar : public views::View,
+                       public TabStripModelObserver,
+                       public views::ContextMenuController,
+@@ -58,9 +62,22 @@
+   // A new space with one new tab, focused.
+   static void NewSpace(BrowserWindowInterface* browser);
+ 
+-  // Whether it shows the compact form (the space you're in and a chevron).
+-  bool IsCompactForTesting() const { return compact_; }
++  // The widths it can take, widest first: the name, the dots and "+"; the
++  // name alone; the colour and the chevron. The toolbar gives it one of
++  // these (or none, and lists it in "»").
++  int GetFullWidth() const;
++  int GetNamedWidth() const;
++  int GetSmallWidth() const;
++  // The Space you're in, as the toolbar's "»" lists it: "Switch Space ·
++  // Personal".
++  std::u16string GetSwitchLabel() const;
++  // The Space menu, rebuilt now, for a submenu elsewhere ("»"). Owned by
++  // this view; valid until the next call.
++  ui::SimpleMenuModel* BuildMenuModel();
+ 
++  // Whether it shows only the colour and the chevron.
++  bool IsCompactForTesting() const { return form_ == Form::kSmall; }
++
+   // views::View:
+   gfx::Size CalculatePreferredSize(
+       const views::SizeBounds& available_size) const override;
+@@ -68,16 +85,21 @@
+   void Layout(PassKey) override;
+ 
+  private:
++  enum class Form { kFull, kNamed, kSmall };
++
+   void Rebuild();
+   void OnDotPressed(tab_groups::TabGroupId group);
+   // The space's tabs slide in from the side they're on (UI council track 6,
+   // G1); a crossfade under Reduce motion.
+   void Slide(bool forward);
+-  // The chevron's list of spaces.
++  // The Space menu, under the named control.
+   void ShowSpacesMenu();
+   // Rename or recolour `group` (Chromium's group editor), anchored on its
+-  // dot.
++  // dot or the named control.
+   void EditSpace(const tab_groups::TabGroupId& group);
++  // Moves the Space you're in one place earlier or later.
++  void MoveSpace(bool later);
++  std::u16string ActiveName() const;
+ 
+   // TabStripModelObserver:
+   void OnTabStripModelChanged(
+@@ -92,8 +114,8 @@
+   // views::View:
+   void OnThemeChanged() override;
+ 
+-  // views::ContextMenuController: right-click (or the menu key) on a dot
+-  // opens Chromium's group editor to rename or recolour the space.
++  // views::ContextMenuController: right-click (or the menu key) on a dot or
++  // the name opens Chromium's group editor to rename or recolour the space.
+   void ShowContextMenuForViewImpl(
+       views::View* source,
+       const gfx::Point& point,
+@@ -101,6 +123,8 @@
+ 
+   // ui::SimpleMenuModel::Delegate:
+   void ExecuteCommand(int command_id, int event_flags) override;
++  bool IsCommandIdChecked(int command_id) const override;
++  bool IsCommandIdEnabled(int command_id) const override;
+   bool GetAcceleratorForCommandId(int command_id,
+                                   ui::Accelerator* accelerator) const override;
+ 
+@@ -110,13 +134,14 @@
+ 
+   const raw_ptr<BrowserWindowInterface> browser_;
+   PrefChangeRegistrar prefs_;
+-  // One dot per space, in `shown_` order; "+" and the chevron always exist.
++  // The named control: the Space you're in, which opens the Space menu.
++  raw_ptr<views::Button> name_ = nullptr;
++  // One dot per space, in `shown_` order; "+" always exists.
+   std::vector<raw_ptr<views::View>> dots_;
+   raw_ptr<views::Button> add_ = nullptr;
+-  raw_ptr<views::Button> chevron_ = nullptr;
+   std::vector<tab_groups::TabGroupId> shown_;
+   std::optional<tab_groups::TabGroupId> shown_focus_;
+-  bool compact_ = false;
++  Form form_ = Form::kFull;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_HELM_SPACES_BAR_H_
+--- a/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.cc
++++ b/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.cc
+@@ -13,7 +13,9 @@
+ #include "base/functional/bind.h"
+ #include "base/i18n/rtl.h"
+ #include "base/strings/string_number_conversions.h"
++#include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/browser_tabstrip.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+@@ -36,17 +38,18 @@
+ #include "ui/color/color_id.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/compositor/layer.h"
+-#include "ui/events/event_constants.h"
+-#include "ui/events/keycodes/keyboard_codes.h"
+ #include "ui/compositor/layer_animator.h"
+ #include "ui/gfx/canvas.h"
+ #include "ui/gfx/geometry/transform.h"
++#include "ui/gfx/range/range.h"
+ #include "ui/gfx/image/canvas_image_source.h"
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/animation/animation_builder.h"
+ #include "ui/views/controls/button/button.h"
+ #include "ui/views/controls/button/image_button.h"
+ #include "ui/views/controls/button/image_button_factory.h"
++#include "ui/views/controls/image_view.h"
++#include "ui/views/controls/label.h"
+ #include "ui/views/controls/menu/menu_runner.h"
+ #include "ui/views/controls/scroll_view.h"
+ #include "ui/views/view_utils.h"
+@@ -55,15 +58,35 @@
+ namespace {
+ 
+ constexpr char kSpacesPref[] = "helium.helm.spaces.enabled";
+-// A dot's square (and the "+"'s), and the chevron's width. The dots touch,
+-// so the row reads as one control beside the toolbar's buttons.
+-constexpr int kDotBox = 20;
+-constexpr int kChevronWidth = 12;
++// Every control is at least this tall and a dot this wide (the review's
++// minimum hit target), and the dots touch, so the row reads as one control
++// beside the toolbar's buttons.
++constexpr int kHit = 24;
+ constexpr int kMenuIconSize = 16;
++// The named control: the Space's colour, its name (elided past
++// kMaxNameWidth, down to kMinNameWidth), and a chevron.
++constexpr int kNameLeading = 6;
++constexpr int kNameDot = 8;
++constexpr int kNameDotGap = 6;
++constexpr int kChevronSize = 12;
++constexpr int kChevronGap = 3;
++constexpr int kNameTrailing = 5;
++constexpr int kMaxNameWidth = 112;
++constexpr int kMinNameWidth = 36;
++// The colour and the chevron alone, narrow enough to stay in the compact
++// sidebar's top bar at its default width (beside the sidebar button,
++// Extensions, "»" and ⋯), and still wider than the 24-point minimum target.
++constexpr int kSmallWidth = 30;
++constexpr int kSmallInset = 5;
++// Between the named control and the dots.
++constexpr int kGap = 4;
+ // Menu commands: a space is kSpaceCommand + its place; then these.
+ constexpr int kSpaceCommand = 1;
+ constexpr int kEditCommand = 1000;
+ constexpr int kNewCommand = 1001;
++constexpr int kMoveUpCommand = 1002;
++constexpr int kMoveDownCommand = 1003;
++constexpr int kFootnoteCommand = 1004;
+ 
+ bool FocusingOn() {
+   return base::FeatureList::IsEnabled(features::kTabGroupsFocusing);
+@@ -78,6 +101,11 @@
+                        : title;
+ }
+ 
++SkColor SpaceColor(const ui::ColorProvider* colors,
++                   tab_groups::TabGroupColorId color) {
++  return colors->GetColor(GetTabGroupTabStripColorId(color, true));
++}
++
+ // One space: a dot in its colour, ringed when it's the space you're in.
+ class SpaceDot : public views::Button {
+   METADATA_HEADER(SpaceDot, views::Button)
+@@ -94,15 +122,15 @@
+               const std::u16string& name) {
+     color_ = color;
+     active_ = active;
+-    SetTooltipText(name + u"\nRight-click to rename or recolour");
+-    GetViewAccessibility().SetName(name);
+-    GetViewAccessibility().SetIsSelected(active);
++    SetTooltipText(name);
++    GetViewAccessibility().SetName(active ? name + u", the Space you're in"
++                                          : u"Switch to " + name);
+     SchedulePaint();
+   }
+ 
+   gfx::Size CalculatePreferredSize(
+       const views::SizeBounds& available_size) const override {
+-    return gfx::Size(kDotBox, kDotBox);
++    return gfx::Size(kHit, kHit);
+   }
+ 
+   void PaintButtonContents(gfx::Canvas* canvas) override {
+@@ -110,8 +138,7 @@
+     if (!colors) {
+       return;
+     }
+-    const SkColor color =
+-        colors->GetColor(GetTabGroupTabStripColorId(color_, true));
++    const SkColor color = SpaceColor(colors, color_);
+     const gfx::PointF centre(width() / 2.f, height() / 2.f);
+     cc::PaintFlags flags;
+     flags.setAntiAlias(true);
+@@ -136,31 +163,131 @@
+ BEGIN_METADATA(SpaceDot)
+ END_METADATA
+ 
+-// A space's dot for its menu item, ringed for the space you're in.
+-class DotImageSource : public gfx::CanvasImageSource {
++// The named control: "● Personal ⌄", or "● ⌄" when there's only room for
++// that. Pressing it opens the Space menu.
++class SpaceNameButton : public views::Button {
++  METADATA_HEADER(SpaceNameButton, views::Button)
++
+  public:
+-  DotImageSource(SkColor color, bool ring)
++  explicit SpaceNameButton(PressedCallback callback)
++      : views::Button(std::move(callback)) {
++    label_ = AddChildView(std::make_unique<views::Label>());
++    // The top bar is translucent: no subpixel text (Label::PaintText).
++    label_->SetSubpixelRenderingEnabled(false);
++    label_->SetAutoColorReadabilityEnabled(false);
++    label_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++    label_->SetElideBehavior(gfx::ELIDE_TAIL);
++    label_->SetFontList(
++        label_->font_list().DeriveWithWeight(gfx::Font::Weight::MEDIUM));
++    label_->SetCanProcessEventsWithinSubtree(false);
++    chevron_ = AddChildView(std::make_unique<views::ImageView>());
++    chevron_->SetCanProcessEventsWithinSubtree(false);
++    SetTooltipText(u"Switch, rename or add Spaces");
++    GetViewAccessibility().SetRole(ax::mojom::Role::kPopUpButton);
++    GetViewAccessibility().SetHasPopup(ax::mojom::HasPopup::kMenu);
++  }
++
++  void Update(const std::u16string& name, tab_groups::TabGroupColorId color) {
++    color_ = color;
++    if (label_->GetText() != name) {
++      label_->SetText(name);
++      PreferredSizeChanged();
++    }
++    GetViewAccessibility().SetName(u"Space: " + name);
++    SchedulePaint();
++  }
++
++  // The width with the whole name (up to kMaxNameWidth).
++  int GetNamedWidth() const {
++    return kNameLeading + kNameDot + kNameDotGap +
++           std::min(kMaxNameWidth, label_->GetPreferredSize({}).width()) +
++           kChevronGap + kChevronSize + kNameTrailing;
++  }
++  // The narrowest it shows a name in.
++  int GetMinNamedWidth() const {
++    return std::min(GetNamedWidth(), kNameLeading + kNameDot + kNameDotGap +
++                                         kMinNameWidth + kChevronGap +
++                                         kChevronSize + kNameTrailing);
++  }
++
++  // views::View:
++  gfx::Size CalculatePreferredSize(
++      const views::SizeBounds& available_size) const override {
++    return gfx::Size(GetNamedWidth(), kHit);
++  }
++
++  void Layout(PassKey) override {
++    const bool named = width() >= GetMinNamedWidth();
++    label_->SetVisible(named);
++    const int chevron_x =
++        width() - (named ? kNameTrailing : kSmallWidth - kSmallInset -
++                                               kNameDot - 2 - kChevronSize) -
++        kChevronSize;
++    chevron_->SetBounds(chevron_x, (height() - kChevronSize) / 2,
++                        kChevronSize, kChevronSize);
++    if (named) {
++      const int label_x = kNameLeading + kNameDot + kNameDotGap;
++      label_->SetBounds(label_x, 0,
++                        std::max(0, chevron_x - kChevronGap - label_x),
++                        height());
++    }
++  }
++
++  void OnThemeChanged() override {
++    views::Button::OnThemeChanged();
++    const ui::ColorProvider* const colors = GetColorProvider();
++    label_->SetEnabledColor(colors->GetColor(kColorToolbarText));
++    chevron_->SetImage(ui::ImageModel::FromVectorIcon(
++        vector_icons::kKeyboardArrowDownIcon,
++        colors->GetColor(kColorToolbarButtonIcon), kChevronSize));
++  }
++
++  void PaintButtonContents(gfx::Canvas* canvas) override {
++    const ui::ColorProvider* const colors = GetColorProvider();
++    if (!colors) {
++      return;
++    }
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    const ButtonState state = GetState();
++    if (state == STATE_HOVERED || state == STATE_PRESSED) {
++      // A wash like the toolbar buttons' hover.
++      flags.setColor(SkColorSetA(colors->GetColor(kColorToolbarText),
++                                 state == STATE_PRESSED ? 0x24 : 0x14));
++      canvas->DrawRoundRect(GetLocalBounds(), height() / 2.f, flags);
++    }
++    flags.setColor(SpaceColor(colors, color_));
++    const int dot_x = label_->GetVisible() ? kNameLeading : kSmallInset;
++    canvas->DrawCircle(gfx::PointF(dot_x + kNameDot / 2.f, height() / 2.f),
++                       kNameDot / 2.f, flags);
++  }
++
++ private:
++  raw_ptr<views::Label> label_ = nullptr;
++  raw_ptr<views::ImageView> chevron_ = nullptr;
++  tab_groups::TabGroupColorId color_ = tab_groups::TabGroupColorId::kGrey;
++};
++
++BEGIN_METADATA(SpaceNameButton)
++END_METADATA
++
++// A space's dot for its menu item.
++class DotImageSource : public gfx::CanvasImageSource {
++ public:
++  explicit DotImageSource(SkColor color)
+       : gfx::CanvasImageSource(gfx::Size(kMenuIconSize, kMenuIconSize)),
+-        color_(color),
+-        ring_(ring) {}
++        color_(color) {}
+ 
+   void Draw(gfx::Canvas* canvas) override {
+     const gfx::PointF centre(kMenuIconSize / 2.f, kMenuIconSize / 2.f);
+     cc::PaintFlags flags;
+     flags.setAntiAlias(true);
+     flags.setColor(color_);
+-    canvas->DrawCircle(centre, ring_ ? 4.f : 3.5f, flags);
+-    if (ring_) {
+-      flags.setStyle(cc::PaintFlags::kStroke_Style);
+-      flags.setStrokeWidth(1.5f);
+-      flags.setColor(SkColorSetA(color_, 0x80));
+-      canvas->DrawCircle(centre, 6.75f, flags);
+-    }
++    canvas->DrawCircle(centre, 4.5f, flags);
+   }
+ 
+  private:
+   const SkColor color_;
+-  const bool ring_;
+ };
+ 
+ // The list of the window's tabs in the sidebar, which slides when the space
+@@ -194,28 +321,23 @@
+ 
+ HelmSpacesBar::HelmSpacesBar(BrowserWindowInterface* browser)
+     : browser_(browser) {
+-  GetViewAccessibility().SetRole(ax::mojom::Role::kTabList);
++  GetViewAccessibility().SetRole(ax::mojom::Role::kGroup);
+   GetViewAccessibility().SetName(u"Spaces");
+ 
++  auto name = std::make_unique<SpaceNameButton>(base::BindRepeating(
++      &HelmSpacesBar::ShowSpacesMenu, base::Unretained(this)));
++  name->set_context_menu_controller(this);
++  name_ = AddChildView(std::move(name));
++
+   auto add = views::CreateVectorImageButtonWithNativeTheme(
+       base::BindRepeating(&HelmSpacesBar::NewSpace,
+                           base::Unretained(browser_.get())),
+       vector_icons::kAdd2Icon, 14);
+-  add->SetTooltipText(u"New space");
+-  add->GetViewAccessibility().SetName(u"New space");
+-  add->SetPreferredSize(gfx::Size(kDotBox, kDotBox));
++  add->SetTooltipText(u"New Space");
++  add->GetViewAccessibility().SetName(u"New Space");
++  add->SetPreferredSize(gfx::Size(kHit, kHit));
+   add_ = AddChildView(std::move(add));
+ 
+-  auto chevron = views::CreateVectorImageButtonWithNativeTheme(
+-      base::BindRepeating(&HelmSpacesBar::ShowSpacesMenu,
+-                          base::Unretained(this)),
+-      vector_icons::kKeyboardArrowDownIcon, 12);
+-  chevron->SetTooltipText(u"Spaces");
+-  chevron->GetViewAccessibility().SetName(u"All spaces");
+-  chevron->SetPreferredSize(gfx::Size(kChevronWidth, kDotBox));
+-  chevron->SetVisible(false);
+-  chevron_ = AddChildView(std::move(chevron));
+-
+   browser_->GetTabStripModel()->AddObserver(this);
+   PrefService* const prefs = browser_->GetProfile()->GetPrefs();
+   if (prefs->FindPreference(kSpacesPref)) {
+@@ -299,49 +421,71 @@
+   model->EnterFocusMode(group);
+ }
+ 
++int HelmSpacesBar::GetFullWidth() const {
++  // The name, then (with more than one Space) a dot each, then "+".
++  int width = GetNamedWidth() + kGap + kHit;
++  if (dots_.size() > 1) {
++    width += static_cast<int>(dots_.size()) * kHit;
++  }
++  return width;
++}
++
++int HelmSpacesBar::GetNamedWidth() const {
++  return static_cast<const SpaceNameButton*>(name_.get())->GetNamedWidth();
++}
++
++int HelmSpacesBar::GetSmallWidth() const {
++  return kSmallWidth;
++}
++
++std::u16string HelmSpacesBar::ActiveName() const {
++  const TabStripModel* const model = browser_->GetTabStripModel();
++  for (size_t i = 0; i < shown_.size(); ++i) {
++    if (shown_[i] == shown_focus_ &&
++        model->group_model()->ContainsTabGroup(shown_[i])) {
++      return NameOf(model, shown_[i], i);
++    }
++  }
++  return u"Spaces";
++}
++
++std::u16string HelmSpacesBar::GetSwitchLabel() const {
++  return u"Switch Space \u00B7 " + ActiveName();
++}
++
+ gfx::Size HelmSpacesBar::CalculatePreferredSize(
+     const views::SizeBounds& available_size) const {
+-  // Every dot, then "+".
+-  return gfx::Size(static_cast<int>(dots_.size() + 1) * kDotBox, kDotBox);
++  return gfx::Size(GetFullWidth(), kHit);
+ }
+ 
+ gfx::Size HelmSpacesBar::GetMinimumSize() const {
+-  // The space you're in and the chevron.
+-  return dots_.empty() ? GetPreferredSize()
+-                       : gfx::Size(kDotBox + kChevronWidth, kDotBox);
++  return gfx::Size(kSmallWidth, kHit);
+ }
+ 
+ void HelmSpacesBar::Layout(PassKey) {
+   // Visibility changes here don't reach the parent's layout: this view has
+   // no layout manager, and View::ChildVisibilityChanged does nothing.
+-  compact_ = !dots_.empty() && width() < GetPreferredSize().width();
+-  const int y = (height() - kDotBox) / 2;
+-  int x = 0;
+-  views::View* shown_dot = nullptr;
+-  if (compact_) {
+-    for (views::View* dot : dots_) {
+-      if (static_cast<SpaceDot*>(dot)->active()) {
+-        shown_dot = dot;
+-      }
+-    }
+-    if (!shown_dot && !dots_.empty()) {
+-      shown_dot = dots_.front();
+-    }
+-  }
++  const auto* const name = static_cast<SpaceNameButton*>(name_.get());
++  form_ = width() >= GetFullWidth()             ? Form::kFull
++          : width() >= name->GetMinNamedWidth() ? Form::kNamed
++                                                : Form::kSmall;
++  const int y = (height() - kHit) / 2;
++  const int name_width =
++      form_ == Form::kSmall ? kSmallWidth
++                            : std::min(width(), name->GetNamedWidth());
++  name_->SetBounds(0, y, name_width, kHit);
++  int x = name_width + kGap;
++  const bool show_dots = form_ == Form::kFull && dots_.size() > 1;
+   for (views::View* dot : dots_) {
+-    const bool visible = !compact_ || dot == shown_dot;
+-    dot->SetVisible(visible);
+-    if (visible) {
+-      dot->SetBounds(x, y, kDotBox, kDotBox);
+-      x += kDotBox;
++    dot->SetVisible(show_dots);
++    if (show_dots) {
++      dot->SetBounds(x, y, kHit, kHit);
++      x += kHit;
+     }
+   }
+-  add_->SetVisible(!compact_);
+-  chevron_->SetVisible(compact_);
+-  if (compact_) {
+-    chevron_->SetBounds(x, y, kChevronWidth, kDotBox);
+-  } else {
+-    add_->SetBounds(x, y, kDotBox, kDotBox);
++  add_->SetVisible(form_ == Form::kFull);
++  if (form_ == Form::kFull) {
++    add_->SetBounds(x, y, kHit, kHit);
+   }
+ }
+ 
+@@ -364,11 +508,12 @@
+   const std::vector<tab_groups::TabGroupId> order = SpacesInOrder(model);
+   const std::optional<tab_groups::TabGroupId> focused =
+       model->GetFocusedGroup();
+-  const bool resized = !GetVisible() || order != shown_;
++  const int width_before = GetFullWidth();
++  const bool was_visible = GetVisible();
+   if (order != shown_) {
+     // A dot is never pressed while the order changes (pressing one only
+-    // focuses its space), so the dots can be replaced at once; "+" and the
+-    // chevron stay.
++    // focuses its space), so the dots can be replaced at once; the name and
++    // "+" stay.
+     for (views::View* dot : dots_) {
+       RemoveChildViewT(dot);
+     }
+@@ -379,21 +524,37 @@
+                               base::Unretained(this), order[i]),
+           order[i]);
+       dot->set_context_menu_controller(this);
+-      dots_.push_back(AddChildViewAt(std::move(dot), i));
++      // Before "+", in order.
++      dots_.push_back(AddChildViewAt(std::move(dot), i + 1));
+     }
+     shown_ = order;
+   }
+   shown_focus_ = focused;
+   for (size_t i = 0; i < dots_.size(); ++i) {
++    const TabGroup* const group =
++        model->group_model()->GetTabGroup(shown_[i]);
+     static_cast<SpaceDot*>(dots_[i].get())
+-        ->Update(model->group_model()
+-                     ->GetTabGroup(shown_[i])
+-                     ->visual_data()
+-                     ->color(),
+-                 shown_[i] == focused, NameOf(model, shown_[i], i));
++        ->Update(group->visual_data()->color(), shown_[i] == focused,
++                 NameOf(model, shown_[i], i));
++    if (shown_[i] == focused) {
++      static_cast<SpaceNameButton*>(name_.get())
++          ->Update(NameOf(model, shown_[i], i),
++                   group->visual_data()->color());
++    }
+   }
++  if (!focused || !std::ranges::contains(shown_, *focused)) {
++    static_cast<SpaceNameButton*>(name_.get())
++        ->Update(u"Spaces", tab_groups::TabGroupColorId::kGrey);
++  }
++  // "+" says which key makes a Space, when one does.
++  ui::Accelerator accelerator;
++  add_->SetTooltipText(
++      GetWidget() && GetWidget()->GetAccelerator(IDC_HELM_NEW_SPACE,
++                                                 &accelerator)
++          ? u"New Space (" + accelerator.GetShortcutText() + u")"
++          : std::u16string(u"New Space"));
+   SetVisible(true);
+-  if (resized) {
++  if (!was_visible || GetFullWidth() != width_before) {
+     PreferredSizeChanged();
+   } else {
+     InvalidateLayout();
+@@ -402,11 +563,6 @@
+ }
+ 
+ void HelmSpacesBar::OnDotPressed(tab_groups::TabGroupId group) {
+-  // In the compact form the dot and the chevron are one control: the list.
+-  if (compact_) {
+-    ShowSpacesMenu();
+-    return;
+-  }
+   TabStripModel* const model = browser_->GetTabStripModel();
+   if (model->group_model()->ContainsTabGroup(group)) {
+     model->EnterFocusMode(group);
+@@ -487,10 +643,13 @@
+   if (!browser_->GetTabStripModel()->group_model()->ContainsTabGroup(group)) {
+     return;
+   }
+-  // Anchored on this view with the dot's rect (or the bar's, when the dot
+-  // isn't shown): renaming rebuilds the dots' state, and the editor
+-  // outlives a menu.
++  // Anchored on this view with the dot's rect, or the name's for the Space
++  // you're in: renaming rebuilds the dots' state, and the editor outlives a
++  // menu.
+   gfx::Rect anchor = GetBoundsInScreen();
++  if (group == shown_focus_ && name_->GetVisible()) {
++    anchor = name_->GetBoundsInScreen();
++  }
+   for (views::View* dot : dots_) {
+     if (static_cast<SpaceDot*>(dot)->group() == group && dot->GetVisible()) {
+       anchor = dot->GetBoundsInScreen();
+@@ -499,6 +658,26 @@
+   editor_ = TabGroupEditorBubbleView::Show(browser_, group, this, anchor,
+                                            /*stop_context_menu_propagation=*/
+                                            true);
++}
++
++void HelmSpacesBar::MoveSpace(bool later) {
++  TabStripModel* const model = browser_->GetTabStripModel();
++  const std::vector<tab_groups::TabGroupId> order = SpacesInOrder(model);
++  if (!shown_focus_) {
++    return;
++  }
++  const auto it = std::ranges::find(order, *shown_focus_);
++  if (it == order.end() || (later ? it + 1 == order.end() : it == order.begin())) {
++    return;
++  }
++  TabGroupModel* const groups = model->group_model();
++  const gfx::Range moving = groups->GetTabGroup(*it)->ListTabs();
++  const gfx::Range other =
++      groups->GetTabGroup(later ? *(it + 1) : *(it - 1))->ListTabs();
++  // MoveGroupTo takes where the group's first tab ends up.
++  model->MoveGroupTo(*it, later ? static_cast<int>(other.end()) -
++                                      static_cast<int>(moving.length())
++                                : static_cast<int>(other.start()));
+ }
+ 
+ void HelmSpacesBar::ShowContextMenuForViewImpl(
+@@ -507,40 +686,67 @@
+     ui::mojom::MenuSourceType source_type) {
+   if (const auto* dot = views::AsViewClass<SpaceDot>(source)) {
+     EditSpace(dot->group());
++  } else if (source == name_ && shown_focus_) {
++    EditSpace(*shown_focus_);
+   }
+ }
+ 
+-void HelmSpacesBar::ShowSpacesMenu() {
++ui::SimpleMenuModel* HelmSpacesBar::BuildMenuModel() {
+   const ui::ColorProvider* const colors = GetColorProvider();
+-  if (!colors || !GetWidget()) {
+-    return;
+-  }
+   TabStripModel* const model = browser_->GetTabStripModel();
+   menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
++  size_t active = shown_.size();
+   for (size_t i = 0; i < shown_.size(); ++i) {
+     if (!model->group_model()->ContainsTabGroup(shown_[i])) {
+       continue;
+     }
+-    const SkColor color = colors->GetColor(GetTabGroupTabStripColorId(
+-        model->group_model()->GetTabGroup(shown_[i])->visual_data()->color(),
+-        true));
+-    menu_model_->AddItemWithIcon(
+-        kSpaceCommand + static_cast<int>(i), NameOf(model, shown_[i], i),
+-        ui::ImageModel::FromImageSkia(
+-            gfx::CanvasImageSource::MakeImageSkia<DotImageSource>(
+-                color, shown_[i] == shown_focus_)));
++    if (shown_[i] == shown_focus_) {
++      active = i;
++    }
++    // A check by the Space you're in (IsCommandIdChecked), then its colour.
++    menu_model_->AddCheckItem(kSpaceCommand + static_cast<int>(i),
++                              NameOf(model, shown_[i], i));
++    if (colors) {
++      menu_model_->SetIcon(
++          menu_model_->GetItemCount() - 1,
++          ui::ImageModel::FromImageSkia(
++              gfx::CanvasImageSource::MakeImageSkia<DotImageSource>(SpaceColor(
++                  colors, model->group_model()
++                              ->GetTabGroup(shown_[i])
++                              ->visual_data()
++                              ->color()))));
++    }
+   }
+   menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
+-  if (shown_focus_) {
+-    menu_model_->AddItem(kEditCommand, u"Rename or Recolour This Space…");
++  if (active < shown_.size()) {
++    const std::u16string name = NameOf(model, shown_[active], active);
++    menu_model_->AddItem(kEditCommand,
++                         u"Rename or recolour " + name + u"\u2026");
++    if (shown_.size() > 1) {
++      menu_model_->AddItem(kMoveUpCommand, u"Move " + name + u" up");
++      menu_model_->AddItem(kMoveDownCommand, u"Move " + name + u" down");
++    }
+   }
+   menu_model_->AddItemWithIcon(
+       kNewCommand, u"New Space",
+       ui::ImageModel::FromVectorIcon(vector_icons::kAdd2Icon,
+                                      ui::kColorMenuIcon, kMenuIconSize));
++  // Spaces are tab groups in one profile, unlike Arc's, which could each
++  // have their own sign-ins: say so where you make and name them.
++  menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
++  menu_model_->AddItem(kFootnoteCommand,
++                       u"Spaces share this profile's sign-ins");
++  return menu_model_.get();
++}
++
++void HelmSpacesBar::ShowSpacesMenu() {
++  if (!GetWidget()) {
++    return;
++  }
++  BuildMenuModel();
+   menu_runner_ = std::make_unique<views::MenuRunner>(
+       menu_model_.get(), views::MenuRunner::HAS_MNEMONICS);
+-  menu_runner_->RunMenuAt(GetWidget(), nullptr, chevron_->GetBoundsInScreen(),
++  menu_runner_->RunMenuAt(GetWidget(), nullptr, name_->GetBoundsInScreen(),
+                           views::MenuAnchorPosition::kTopLeft,
+                           ui::mojom::MenuSourceType::kMouse);
+ }
+@@ -553,6 +759,8 @@
+     if (shown_focus_) {
+       EditSpace(*shown_focus_);
+     }
++  } else if (command_id == kMoveUpCommand || command_id == kMoveDownCommand) {
++    MoveSpace(/*later=*/command_id == kMoveDownCommand);
+   } else if (command_id >= kSpaceCommand &&
+              command_id < kSpaceCommand + static_cast<int>(shown_.size())) {
+     const tab_groups::TabGroupId group = shown_[command_id - kSpaceCommand];
+@@ -562,19 +770,42 @@
+   }
+ }
+ 
+-bool HelmSpacesBar::GetAcceleratorForCommandId(
+-    int command_id,
+-    ui::Accelerator* accelerator) const {
+-  // ⌃1 to ⌃9 (IDC_HELM_SPACE_1…9).
++bool HelmSpacesBar::IsCommandIdChecked(int command_id) const {
+   const int place = command_id - kSpaceCommand;
+-  if (place < 0 || place >= 9 || command_id >= kEditCommand) {
++  return place >= 0 && place < static_cast<int>(shown_.size()) &&
++         command_id < kEditCommand && shown_[place] == shown_focus_;
++}
++
++bool HelmSpacesBar::IsCommandIdEnabled(int command_id) const {
++  if (command_id == kFootnoteCommand) {
+     return false;
+   }
+-  *accelerator = ui::Accelerator(
+-      static_cast<ui::KeyboardCode>(ui::VKEY_1 + place), ui::EF_CONTROL_DOWN);
++  if (command_id == kMoveUpCommand || command_id == kMoveDownCommand) {
++    if (!shown_focus_ || shown_.empty()) {
++      return false;
++    }
++    return command_id == kMoveUpCommand ? shown_.front() != *shown_focus_
++                                        : shown_.back() != *shown_focus_;
++  }
+   return true;
+ }
+ 
++bool HelmSpacesBar::GetAcceleratorForCommandId(
++    int command_id,
++    ui::Accelerator* accelerator) const {
++  // The keys that go to each space now (Settings > Keyboard shortcuts), not
++  // fixed hints: BrowserView's accelerators, through the widget.
++  int command = 0;
++  if (command_id == kNewCommand) {
++    command = IDC_HELM_NEW_SPACE;
++  } else if (command_id >= kSpaceCommand && command_id < kEditCommand &&
++             command_id - kSpaceCommand < 9) {
++    command = IDC_HELM_SPACE_1 + (command_id - kSpaceCommand);
++  }
++  return command && GetWidget() &&
++         GetWidget()->GetAccelerator(command, accelerator);
++}
++
+ void HelmSpacesBar::OnThemeChanged() {
+   views::View::OnThemeChanged();
+   SchedulePaint();
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -450,17 +450,21 @@
+                                 base::Unretained(this))),
+         browser_(browser) {
+     SetVectorIcon(kKeyboardDoubleArrowRightIcon);
+-    SetTooltipText(u"More controls");
+-    GetViewAccessibility().SetName(u"More controls");
++    SetTooltipText(u"More toolbar buttons");
++    GetViewAccessibility().SetName(u"More toolbar buttons");
+     SetVisible(false);
+   }
+ 
+-  // The commands whose buttons didn't fit, in row order. Shows the button
+-  // only when there are some.
+-  void SetHiddenCommands(std::vector<int> command_ids) {
++  // The commands whose buttons didn't fit, in row order, and the Space
++  // switcher when it didn't (Helm Spaces: it leads the menu, so Spaces stay
++  // a click away at any width). Shows the button only when there's some.
++  void SetHiddenCommands(std::vector<int> command_ids,
++                         HelmSpacesBar* spaces = nullptr) {
+     hidden_ = std::move(command_ids);
+-    if (GetVisible() != !hidden_.empty()) {
+-      SetVisible(!hidden_.empty());
++    spaces_ = spaces;
++    const bool show = !hidden_.empty() || spaces_;
++    if (GetVisible() != show) {
++      SetVisible(show);
+     }
+   }
+ 
+@@ -469,7 +473,8 @@
+     chrome::ExecuteCommand(browser_, command_id);
+   }
+   bool IsCommandIdEnabled(int command_id) const override {
+-    return chrome::IsCommandEnabled(browser_, command_id);
++    return command_id == kSpacesSubmenu ||
++           chrome::IsCommandEnabled(browser_, command_id);
+   }
+   bool IsCommandIdChecked(int command_id) const override {
+     PrefService* const prefs =
+@@ -480,8 +485,19 @@
+   }
+ 
+  private:
++  // The "Switch Space" submenu's own item (it never runs); clear of the
++  // Space menu's ids (HelmSpacesBar) and the toolbar's commands.
++  static constexpr int kSpacesSubmenu = 999;
++
+   void ShowOverflowMenu(const ui::Event& event) {
+     menu_ = std::make_unique<ui::SimpleMenuModel>(this);
++    if (spaces_) {
++      menu_->AddSubMenu(kSpacesSubmenu, spaces_->GetSwitchLabel(),
++                        spaces_->BuildMenuModel());
++      if (!hidden_.empty()) {
++        menu_->AddSeparator(ui::NORMAL_SEPARATOR);
++      }
++    }
+     for (int id : hidden_) {
+       const helm_toolbar::ItemSpec* const item =
+           helm_toolbar::FindByCommand(id);
+@@ -504,6 +520,7 @@
+ 
+   const raw_ptr<BrowserWindowInterface> browser_;
+   std::vector<int> hidden_;
++  raw_ptr<HelmSpacesBar> spaces_ = nullptr;
+   std::unique_ptr<ui::SimpleMenuModel> menu_;
+ };
+ 
+@@ -2485,10 +2502,10 @@
+     lead.push_back(vertical_tabs_collapse_button_);
+   }
+   // Helm Spaces: the switcher, after the toggle. Like navigation it gives
+-  // way only for lack of room, not for the drag area. Its dots outrank
+-  // Forward and Reload, which go into "»" first if that lets every dot
+-  // show; otherwise it shrinks to the space you're in and a chevron, before
+-  // Back goes.
++  // way only for lack of room, not for the drag area, and before optional
++  // items it never does. It narrows in steps, each a fixed width so Back
++  // doesn't creep as the sidebar resizes: its dots go before Forward and
++  // Reload, its name before Back; last of all it moves to the top of "»".
+   HelmSpacesBar* spaces = nullptr;
+   for (views::View* child : children()) {
+     if (auto* bar = views::AsViewClass<HelmSpacesBar>(child);
+@@ -2497,7 +2514,8 @@
+       lead.push_back(bar);
+     }
+   }
+-  int spaces_width = spaces ? spaces->GetPreferredSize().width() : 0;
++  int spaces_width = spaces ? spaces->GetFullWidth() : 0;
++  HelmSpacesBar* spaces_in_overflow = nullptr;
+   bool past_address = false;
+   for (const RowItem& item : items) {
+     if (item.id == "address") {
+@@ -2589,39 +2607,31 @@
+       }
+       drop(id);
+     }
+-    if (spaces && !fits(/*with_overflow=*/!dropped.empty(),
+-                        /*drag_gap=*/false)) {
+-      const auto saved = std::make_tuple(lead, trail, dropped);
+-      for (std::string_view id : {"forward", "reload"}) {
+-        if (fits(/*with_overflow=*/!dropped.empty(), /*drag_gap=*/false)) {
+-          break;
+-        }
+-        drop(id);
++    auto narrow_spaces = [&](int width) {
++      if (spaces &&
++          !fits(/*with_overflow=*/!dropped.empty(), /*drag_gap=*/false)) {
++        spaces_width = std::min(spaces_width, width);
+       }
+-      if (!fits(/*with_overflow=*/!dropped.empty(), /*drag_gap=*/false)) {
+-        std::tie(lead, trail, dropped) = saved;
+-        spaces_width = spaces->GetMinimumSize().width();
+-      }
+-    }
+-    for (std::string_view id : kNavigation) {
+-      if (fits(/*with_overflow=*/!dropped.empty(), /*drag_gap=*/false)) {
+-        break;
+-      }
+-      drop(id);
+-    }
+-    // Back in full if what went into "»" left room for every dot.
+-    if (spaces && spaces_width < spaces->GetPreferredSize().width()) {
+-      spaces_width = spaces->GetPreferredSize().width();
+-      if (!fits(/*with_overflow=*/!dropped.empty(), /*drag_gap=*/false)) {
+-        spaces_width = spaces->GetMinimumSize().width();
+-      }
+-    }
+-    // Last of all, in a sidebar too narrow even for that, the switcher
+-    // leaves the row rather than push ⋯ off it (⌃1 to ⌃9 and swipes still
+-    // switch spaces).
+-    if (spaces && !fits(/*with_overflow=*/!dropped.empty(),
+-                        /*drag_gap=*/false)) {
++    };
++    auto drop_navigation = [&](const auto& ids) {
++      for (std::string_view id : ids) {
++        if (!fits(/*with_overflow=*/!dropped.empty(), /*drag_gap=*/false)) {
++          drop(id);
++        }
++      }
++    };
++    narrow_spaces(spaces ? spaces->GetNamedWidth() : 0);
++    static constexpr std::string_view kForwardAndReload[] = {"forward",
++                                                              "reload"};
++    drop_navigation(kForwardAndReload);
++    narrow_spaces(spaces ? spaces->GetSmallWidth() : 0);
++    drop_navigation(kNavigation);
++    // Last of all, in a sidebar too narrow even for that, the switcher
++    // moves to the top of "»" ("Switch Space · Personal") rather than push
++    // ⋯ off the row.
++    if (spaces && !fits(/*with_overflow=*/true, /*drag_gap=*/false)) {
+       std::erase(lead, spaces);
++      spaces_in_overflow = spaces;
+       spaces = nullptr;
+     }
+   }
+@@ -2635,8 +2645,8 @@
+     }
+   }
+   if (overflow) {
+-    helm_row_overflow_->SetHiddenCommands(hidden_commands);
+-    if (!hidden_commands.empty()) {
++    helm_row_overflow_->SetHiddenCommands(hidden_commands, spaces_in_overflow);
++    if (!hidden_commands.empty() || spaces_in_overflow) {
+       // At the row's end, but before ⋯ when ⋯ ends it.
+       auto at = trail.end();
+       if (!trail.empty() && trail.back() == app_menu_button_) {

@@ -1,7 +1,7 @@
 ---
 title: Spaces
 kind: setting
-synonyms: pin to space, move tab to space, rename space, space colour, spaces, arc spaces, workspaces, separate sets of tabs, work and personal tabs, switch space, space dots, profiles of tabs, tab workspaces, ctrl 1
+synonyms: pin to space, move tab to space, rename space, space colour, spaces, arc spaces, workspaces, separate sets of tabs, work and personal tabs, switch space, space dots, space name, reorder spaces, pinned folders, new folder, rename folder, move folder, spaces after restart, spaces and logins, profiles of tabs, tab workspaces, ctrl 1
 origin: helm
 status: shipped
 path: helm://settings/sidebarAndTabs
@@ -17,6 +17,10 @@ source: patches/helm/ui/track6-spaces-folders.patch
 source: patches/helm/ntp/start-page-from-a-bookmarks-folder.patch
 source: patches/helm/tabs/quick-window-space-pins-and-overview.patch
 source: patches/helm/tabs/presets-turn-spaces-off.patch
+source: patches/helm/tabs/spaces-in-top-bar-and-folders.patch
+source: patches/helm/tabs/spaces-named-switcher.patch
+source: patches/helm/tabs/spaces-editable-folders.patch
+source: patches/helm/tabs/spaces-survive-relaunch.patch
 ---
 
 With Spaces on, each folder in the sidebar becomes a space with its own tabs, and one space shows at a time. Use one for work and one for home, and switch between them.
@@ -30,19 +34,30 @@ Tabs that aren't in a folder go into a new space.
 
 ## Switch spaces
 
-- Click a dot at the foot of the sidebar. Each dot is a space, in its colour, and the current one has a ring. **+** makes a new space.
+- The space you're in shows by name at the top of the sidebar, after the sidebar button: its colour, its name and **⌄**. Click it for the Space menu, which lists every space with a check by the one you're in.
+- When the top bar has room, a dot for each space follows the name. Click a dot to go to that space. **+** makes a new space.
 - Swipe sideways with two fingers on the sidebar.
-- Press <kbd>⌃1</kbd> to <kbd>⌃9</kbd> to go to a space, or <kbd>⌃⌥→</kbd> and <kbd>⌃⌥←</kbd> for the next and previous one.
+- Press <kbd>⌃1</kbd> to <kbd>⌃9</kbd> to go to a space, or <kbd>⌃⌥→</kbd> and <kbd>⌃⌥←</kbd> for the next and previous one. The Space menu shows the keys that work now, including any you changed.
+
+In a narrow sidebar the dots go first, then the name, leaving the colour and **⌄**. Narrower still, the switcher moves to the top of **»** (**More toolbar buttons**) as **Switch Space · Personal**.
 
 The window takes the space's colour as you switch.
 
-## Rename or recolour a space
+## Rename, recolour or reorder a space
 
-Right-click its dot at the foot of the sidebar, then type a name and pick a colour.
+Click the space's name, then choose **Rename or recolour Personal…** to type a name and pick a colour. Right-clicking the name or a dot does the same. **Move Personal up** and **Move Personal down** change the order of the spaces, their dots and their <kbd>⌃</kbd> numbers.
 
 ## Pin pages to a space
 
-Right-click a tab and choose **Pin to this space**. Pinned pages stay at the top of the space, above a thin line. Close one and it comes back the next time you switch to that space. **Unpin from this space** takes it off.
+Right-click a tab and choose **Pin to this space**. Pinned pages stay at the top of the space, above a thin line. Close one and it comes back the next time you switch to that space. **Unpin from this space** takes it off. You can also drag a tab above the line to pin it, or a pinned page below the line to unpin it.
+
+## Folders in a space
+
+Pinned pages can sit in folders, and folders in folders, as in Arc. Click a folder to open or close it.
+
+- Right-click a folder for **Rename…**, **New folder inside**, **Move to** (**Top level** or another folder) and **Remove folder, keep pages**.
+- Drag a folder or a pinned page to move it. A line shows where it will land, and a ring shows the folder it will go into. Past the last page in a folder, move the pointer left to drop it outside the folder.
+- From the keyboard, <kbd>↑</kbd> and <kbd>↓</kbd> go to the row above or below. On a folder, <kbd>Return</kbd> or <kbd>Space</kbd> opens and closes it, <kbd>←</kbd> and <kbd>→</kbd> close and open it, and <kbd>Delete</kbd> removes the folder but keeps its pages. On a pinned page, <kbd>←</kbd> goes to its folder and <kbd>Delete</kbd> unpins it; its tab stays open below the line.
 
 ## Move a tab to another space
 
@@ -52,7 +67,9 @@ Right-click the tab and choose **Move to space**, then a space, or **New space**
 
 - New tabs open in the space you're in.
 - Going to a tab in another space, with <kbd>⌃Tab</kbd>, the <kbd>⌘T</kbd> search card or the command bar, switches to that space.
-- A space opens at the tab you used last there.
+- A space opens at the tab you used last there, after a restart too.
+- Your spaces come back after you quit and reopen Helm, with their pinned pages, folders (open or closed) and tabs. Turning Spaces on sets **Settings** > **On startup** to **Continue where you left off**, unless you've already chosen something else there. With another choice, Helm starts without your spaces' tabs.
+- Spaces share your profile's sign-ins, cookies and history: a site you're signed in to in one space is signed in in all of them. For separate sign-ins, use a separate profile.
 - **Clear** and **Archive unused tabs** only act on the space you're in, and leave its pinned pages alone.
 - Turning Spaces off keeps your folders as they are. Incognito windows never have spaces.
 - Spaces only works with tabs in the sidebar. Switching to any other layout turns it off, and each space stays a folder with its tabs. The **Helm**, **Chrome** and **Safari** cards in [[presets|Work like…]] turn it off too.

@@ -1,0 +1,150 @@
+--- a/chrome/browser/ui/helm/helm_spaces.cc
++++ b/chrome/browser/ui/helm/helm_spaces.cc
+@@ -22,8 +22,12 @@
+ #include "base/strings/strcat.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/supports_user_data.h"
++#include "chrome/browser/prefs/session_startup_pref.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/sessions/session_service.h"
++#include "chrome/browser/sessions/session_service_factory.h"
+ #include "chrome/browser/ui/browser_tabrestore.h"
++#include "components/sessions/content/session_tab_helper.h"
+ #include "components/sessions/core/serialized_navigation_entry.h"
+ #include "components/sessions/core/serialized_user_agent_override.h"
+ #include "base/strings/utf_string_conversions.h"
+@@ -62,6 +66,22 @@
+   }
+ }
+ 
++// A space is a tab group, and tab groups come back only with the session.
++// So that your spaces (their tabs, pins and folders) are there after a
++// relaunch, Spaces turns on "Continue where you left off" unless you've
++// chosen what Helm opens with yourself (or a policy has).
++void RestoreSessionsForSpaces(PrefService* prefs) {
++  if (!prefs->GetBoolean(kEnabledPref) ||
++      !SessionStartupPref::TypeIsDefault(prefs) ||
++      SessionStartupPref::TypeIsManaged(prefs) ||
++      SessionStartupPref::GetStartupPref(prefs).type ==
++          SessionStartupPref::LAST) {
++    return;
++  }
++  SessionStartupPref::SetStartupPref(
++      prefs, SessionStartupPref(SessionStartupPref::LAST));
++}
++
+ bool SpacesOn(Profile* profile) {
+   return profile && !profile->IsOffTheRecord() &&
+          profile->GetPrefs()->GetBoolean(kEnabledPref) &&
+@@ -112,7 +132,10 @@
+   chrome::AddRestoredTab(
+       browser, base::span_from_ref(entry), index, /*selected_navigation=*/0,
+       /*extension_app_id=*/std::string(), space, /*select=*/false,
+-      /*pin=*/false, base::TimeTicks(), base::Time(),
++      /*pin=*/false, base::TimeTicks(),
++      // Never used: older than any tab you've used in the space, so coming
++      // back to the space after a relaunch doesn't pick it.
++      base::Time::UnixEpoch(),
+       /*storage_namespace=*/nullptr, sessions::SerializedUserAgentOverride(),
+       /*extra_data=*/{}, /*from_session_restore=*/false,
+       /*is_active_browser=*/std::nullopt,
+@@ -199,6 +222,9 @@
+     if (change.type() == TabStripModelChange::kMoved && SpacesOn(profile_)) {
+       Post(/*restore=*/false);
+     }
++    if (selection.active_tab_changed() && SpacesOn(profile_)) {
++      MarkLeftSpace(selection.old_contents, selection.new_contents);
++    }
+   }
+ 
+   void OnTabStripModelDestroyed(TabStripModel* tab_strip_model) override {
+@@ -206,6 +232,35 @@
+   }
+ 
+  private:
++  // Leaving a space for another, the tab you leave it on is saved as its
++  // last used, so after a relaunch the space opens on it (TabStripModel's
++  // EnterFocusMode picks the latest), not on a tab opened in the background
++  // after you last looked at it.
++  void MarkLeftSpace(content::WebContents* old_contents,
++                     content::WebContents* new_contents) {
++    if (!old_contents || !new_contents) {
++      return;
++    }
++    const int old_index = model_->GetIndexOfWebContents(old_contents);
++    const int new_index = model_->GetIndexOfWebContents(new_contents);
++    if (old_index == TabStripModel::kNoTab ||
++        new_index == TabStripModel::kNoTab) {
++      return;
++    }
++    const std::optional<tab_groups::TabGroupId> old_space =
++        model_->GetTabGroupForTab(old_index);
++    if (!old_space || old_space == model_->GetTabGroupForTab(new_index)) {
++      return;
++    }
++    if (SessionService* const sessions =
++            SessionServiceFactory::GetForProfileIfExisting(profile_)) {
++      sessions->SetLastActiveTime(
++          sessions::SessionTabHelper::IdForWindowContainingTab(old_contents),
++          sessions::SessionTabHelper::IdForTab(old_contents),
++          base::Time::Now());
++    }
++  }
++
+   // Never inside the model's own notifications.
+   void Post(bool restore) {
+     if (pending_) {
+@@ -220,6 +275,15 @@
+   }
+ 
+   void Run() {
++    // While a tab is dragged in the sidebar the strip reorders as it goes;
++    // the pins go back in order once it's dropped.
++    if (space_pins::Dragging()) {
++      base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
++          FROM_HERE,
++          base::BindOnce(&SpaceWatcher::Run, weak_factory_.GetWeakPtr()),
++          base::Milliseconds(150));
++      return;
++    }
+     pending_ = false;
+     if (!SpacesOn(profile_) || model_->empty()) {
+       return;
+@@ -304,6 +368,7 @@
+  public:
+   explicit Spaces(Profile* profile) : profile_(profile) {
+     OffOutsideSidebar(profile->GetPrefs());
++    RestoreSessionsForSpaces(profile->GetPrefs());
+     MigrateFlatFolders(profile->GetPrefs());
+     registrar_.Init(profile->GetPrefs());
+     registrar_.Add(kLayoutPref,
+@@ -318,6 +383,7 @@
+  private:
+   void OnChanged() {
+     const bool on = profile_->GetPrefs()->GetBoolean(kEnabledPref);
++    RestoreSessionsForSpaces(profile_->GetPrefs());
+     ProfileBrowserCollection::GetForProfile(profile_)->ForEach(
+         [on](BrowserWindowInterface* browser) {
+           if (browser->GetType() == BrowserWindowInterface::TYPE_NORMAL) {
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -2452,6 +2452,19 @@
+             first_in_group = tab;
+           }
+         }
++        // Not shown since a relaunch: the tab the session last had in front
++        // here (helm_spaces.cc saves the tab you leave a space on).
++        if (latest.is_null()) {
++          base::Time last_active;
++          for (size_t i = range.start(); i < range.end(); ++i) {
++            tabs::TabInterface* tab = GetTabAtIndex(static_cast<int>(i));
++            const base::Time active = tab->GetContents()->GetLastActiveTime();
++            if (active > last_active) {
++              last_active = active;
++              first_in_group = tab;
++            }
++          }
++        }
+       }
+       if (first_in_group->IsSplit()) {
+         for (tabs::TabInterface* split_tab :

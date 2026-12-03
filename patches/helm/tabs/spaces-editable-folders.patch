@@ -1,0 +1,1583 @@
+--- a/chrome/browser/ui/helm/helm_space_pins.h
++++ b/chrome/browser/ui/helm/helm_space_pins.h
+@@ -5,6 +5,7 @@
+ #ifndef CHROME_BROWSER_UI_HELM_HELM_SPACE_PINS_H_
+ #define CHROME_BROWSER_UI_HELM_HELM_SPACE_PINS_H_
+ 
++#include <algorithm>
+ #include <cstddef>
+ #include <optional>
+ #include <string>
+@@ -31,6 +32,15 @@
+ 
+ inline constexpr char kPref[] = "helium.helm.spaces.pins";
+ 
++// Whether a tab is being dragged within a space's list (the sidebar sets
++// it). The tab strip reorders as the drag goes, so the pinned pages are put
++// back in pin order only once it ends (helm_spaces.cc), and the drop decides
++// where the pin goes.
++inline bool& Dragging() {
++  static bool dragging = false;
++  return dragging;
++}
++
+ // A pinned page's URL, or null for a folder or anything else.
+ inline const std::string* UrlOf(const base::Value& entry) {
+   return entry.is_dict() ? entry.GetDict().FindString("url") : nullptr;
+@@ -157,8 +167,128 @@
+     level = ChildrenOf(*entry);
+   }
+   return entry && ChildrenOf(*entry) ? &entry->GetDict() : nullptr;
++}
++
++// The entry at `path` (a page or a folder), or null.
++inline base::Value* EntryAt(base::ListValue& list,
++                            const std::vector<size_t>& path) {
++  base::ListValue* level = &list;
++  base::Value* entry = nullptr;
++  for (size_t index : path) {
++    if (!level || index >= level->size()) {
++      return nullptr;
++    }
++    entry = &(*level)[index];
++    level = ChildrenOf(*entry);
++  }
++  return entry;
++}
++
++// The list that holds the entry at `path`: the space's own list, or a
++// folder's children. Null if there's none there now.
++inline base::ListValue* ParentListOf(base::ListValue& list,
++                                     const std::vector<size_t>& path) {
++  if (path.empty()) {
++    return nullptr;
++  }
++  if (path.size() == 1) {
++    return &list;
++  }
++  base::Value* const parent =
++      EntryAt(list, std::vector<size_t>(path.begin(), path.end() - 1));
++  return parent ? ChildrenOf(*parent) : nullptr;
++}
++
++// The first pinned page with `url`, as a path, or nothing.
++inline std::optional<std::vector<size_t>> FindPage(const base::ListValue& list,
++                                                   const GURL& url) {
++  for (const Row& row : Rows(&list)) {
++    if (!row.folder && GURL(row.url) == url) {
++      return row.path;
++    }
++  }
++  return std::nullopt;
++}
++
++// A new, open, empty folder.
++inline base::Value NewFolder(const std::string& name) {
++  return base::Value(base::DictValue()
++                         .Set("folder", name)
++                         .Set("collapsed", false)
++                         .Set("children", base::ListValue()));
++}
++
++// Whether `inner` is `outer` or inside it.
++inline bool IsWithin(const std::vector<size_t>& inner,
++                     const std::vector<size_t>& outer) {
++  return inner.size() >= outer.size() &&
++         std::equal(outer.begin(), outer.end(), inner.begin());
+ }
+ 
++// Moves the entry at `from` to `index` in the folder at `to_folder` (empty:
++// the space's own list), counting places as they are before the move. A
++// folder never moves into itself. Returns whether anything moved.
++inline bool Move(base::ListValue& list,
++                 const std::vector<size_t>& from,
++                 std::vector<size_t> to_folder,
++                 size_t index) {
++  if (from.empty() || (!to_folder.empty() && IsWithin(to_folder, from))) {
++    return false;
++  }
++  base::ListValue* const source = ParentListOf(list, from);
++  base::ListValue* target = &list;
++  if (!to_folder.empty()) {
++    base::Value* const folder = EntryAt(list, to_folder);
++    target = folder ? ChildrenOf(*folder) : nullptr;
++  }
++  if (!source || !target || from.back() >= source->size()) {
++    return false;
++  }
++  index = std::min(index, target->size());
++  if (source == target &&
++      (index == from.back() || index == from.back() + 1)) {
++    return false;  // Already there.
++  }
++  base::Value entry = std::move((*source)[from.back()]);
++  source->erase(source->begin() + from.back());
++  // Taking it out shifts what came after it in its own list.
++  const size_t level = from.size() - 1;
++  if (to_folder.size() > level &&
++      std::equal(from.begin(), from.end() - 1, to_folder.begin()) &&
++      to_folder[level] > from.back()) {
++    --to_folder[level];
++  }
++  if (source == target && index > from.back()) {
++    --index;
++  }
++  target = &list;
++  if (!to_folder.empty()) {
++    target = ChildrenOf(*EntryAt(list, to_folder));
++  }
++  target->Insert(target->begin() + std::min(index, target->size()),
++                 std::move(entry));
++  return true;
++}
++
++// Takes the folder at `path` away and puts its entries where it was.
++inline bool Unfold(base::ListValue& list, const std::vector<size_t>& path) {
++  base::ListValue* const parent = ParentListOf(list, path);
++  if (!parent || path.back() >= parent->size()) {
++    return false;
++  }
++  base::ListValue* const children = ChildrenOf((*parent)[path.back()]);
++  if (!children) {
++    return false;
++  }
++  base::ListValue moved = std::move(*children);
++  parent->erase(parent->begin() + path.back());
++  size_t at = path.back();
++  for (base::Value& entry : moved) {
++    parent->Insert(parent->begin() + at++, std::move(entry));
++  }
++  return true;
++}
++
+ // Session restore gives every restored tab group a new token (session
+ // restore's `new_group_ids`, old to new); the Pinned sections move to them,
+ // or they'd be lost on every relaunch.
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_pin_folder_menu.h
+@@ -0,0 +1,133 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_PIN_FOLDER_MENU_H_
++#define CHROME_BROWSER_UI_HELM_HELM_PIN_FOLDER_MENU_H_
++
++#include <memory>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include "base/memory/raw_ptr.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/values.h"
++#include "chrome/browser/ui/helm/helm_space_pins.h"
++#include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
++#include "ui/menus/simple_menu_model.h"
++#include "url/gurl.h"
++
++namespace helm::space_pins {
++
++// Helm Spaces: "Move to folder" in a pinned page's context menu. It makes a
++// new folder with the page in it (the sidebar then opens its name for
++// editing), moves the page into any of the space's folders, or takes it out
++// of its folder to the top level. Edits `helium.helm.spaces.pins`.
++// Header-only, like helm_space_pins.h.
++class PageFolderMenu : public ui::SimpleMenuModel,
++                       public ui::SimpleMenuModel::Delegate {
++ public:
++  // Null unless `url` is pinned in the space keyed `token`.
++  static std::unique_ptr<PageFolderMenu> Create(PrefService* prefs,
++                                                const std::string& token,
++                                                const GURL& url) {
++    if (!prefs || !prefs->FindPreference(kPref)) {
++      return nullptr;
++    }
++    const base::ListValue* const list = prefs->GetDict(kPref).FindList(token);
++    if (!list || !FindPage(*list, url)) {
++      return nullptr;
++    }
++    return std::unique_ptr<PageFolderMenu>(
++        new PageFolderMenu(prefs, token, url, *list));
++  }
++
++  PageFolderMenu(const PageFolderMenu&) = delete;
++  PageFolderMenu& operator=(const PageFolderMenu&) = delete;
++  ~PageFolderMenu() override = default;
++
++  // ui::SimpleMenuModel::Delegate:
++  void ExecuteCommand(int command_id, int event_flags) override {
++    ScopedDictPrefUpdate update(prefs_, kPref);
++    base::ListValue* const list = update->FindList(token_);
++    const std::optional<std::vector<size_t>> page =
++        list ? FindPage(*list, url_) : std::nullopt;
++    if (!page) {
++      return;
++    }
++    if (command_id == kNewFolder) {
++      // In the page's place, with the page in it.
++      base::ListValue* const parent = ParentListOf(*list, *page);
++      if (!parent) {
++        return;
++      }
++      base::Value folder = NewFolder("New folder");
++      folder.GetDict().Set("rename", true);
++      parent->Insert(parent->begin() + page->back(), std::move(folder));
++      std::vector<size_t> moved = *page;
++      ++moved.back();
++      std::vector<size_t> made = *page;
++      Move(*list, moved, made, 0);
++    } else if (command_id == kOutOfFolders) {
++      // Right after the top-level folder it was in.
++      Move(*list, *page, {}, (*page)[0] + 1);
++    } else if (command_id >= kFolder &&
++               command_id < kFolder + static_cast<int>(folders_.size())) {
++      const std::vector<size_t>& folder = folders_[command_id - kFolder];
++      base::DictValue* const target = FolderAt(*list, folder);
++      if (!target) {
++        return;
++      }
++      target->Set("collapsed", false);
++      const base::ListValue* const children = target->FindList("children");
++      Move(*list, *page, folder, children ? children->size() : 0);
++    }
++  }
++
++ private:
++  // Ids are unique across the whole tab menu (views finds a command by its
++  // id in the menu and its submenus), so these stay clear of the tab
++  // commands and the other submenus' (1001 and 1301 up).
++  enum Command {
++    kNewFolder = 4101,
++    kOutOfFolders,
++    kFolder = 4200,  // kFolder + i: into `folders_[i]`.
++  };
++
++  PageFolderMenu(PrefService* prefs,
++                 const std::string& token,
++                 const GURL& url,
++                 const base::ListValue& list)
++      : ui::SimpleMenuModel(this), prefs_(prefs), token_(token), url_(url) {
++    const std::vector<size_t> page = *FindPage(list, url);
++    const std::vector<size_t> parent(page.begin(), page.end() - 1);
++    AddItem(kNewFolder, u"New folder");
++    for (const Row& row : Rows(&list)) {
++      if (!row.folder || row.path == parent) {
++        continue;
++      }
++      if (folders_.empty()) {
++        AddSeparator(ui::NORMAL_SEPARATOR);
++      }
++      AddItem(kFolder + static_cast<int>(folders_.size()),
++              std::u16string(2 * static_cast<size_t>(row.depth), u' ') +
++                  (row.name.empty() ? std::u16string(u"Folder") : row.name));
++      folders_.push_back(row.path);
++    }
++    if (!parent.empty()) {
++      AddSeparator(ui::NORMAL_SEPARATOR);
++      AddItem(kOutOfFolders, u"Remove from folder");
++    }
++  }
++
++  const raw_ptr<PrefService> prefs_;
++  const std::string token_;
++  const GURL url_;
++  std::vector<std::vector<size_t>> folders_;
++};
++
++}  // namespace helm::space_pins
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_PIN_FOLDER_MENU_H_
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1372,6 +1372,7 @@
+       "helm/helm_appearance_presets.h",
+       "helm/helm_arc_import.cc",
+       "helm/helm_arc_import.h",
++      "helm/helm_pin_folder_menu.h",
+       "helm/helm_profile_routes_throttle.cc",
+       "helm/helm_profile_routes_throttle.h",
+       "helm/helm_space_pins.h",
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view.h
+@@ -5,8 +5,15 @@
+ #ifndef CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TAB_GROUP_VIEW_H_
+ #define CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TAB_GROUP_VIEW_H_
+ 
++#include <memory>
++#include <optional>
++#include <string>
++#include <vector>
++
+ #include "base/callback_list.h"
++#include "base/functional/function_ref.h"
+ #include "base/memory/raw_ptr.h"
++#include "base/memory/weak_ptr.h"
+ #include "chrome/browser/ui/helm/helm_space_pins.h"
+ #include "chrome/browser/ui/views/frame/browser_root_view.h"
+ #include "chrome/browser/ui/views/tabs/common/dragged_tabs_container.h"
+@@ -17,18 +24,27 @@
+ #include "components/prefs/pref_change_registrar.h"
+ #include "components/tab_groups/tab_group_visual_data.h"
+ #include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/base/mojom/menu_source_type.mojom-forward.h"
++#include "ui/gfx/geometry/rect.h"
+ #include "ui/views/layout/layout_manager_base.h"
+ #include "ui/views/view.h"
++#include "url/gurl.h"
+ 
+-class GURL;
++class HelmFolderMenuDelegate;
+ class PrefService;
+ class TabCollectionNode;
+ class TabGroupHeaderView;
+ class TabGroupLineView;
+ class TabGroupUnfocusButton;
+ 
++namespace ui {
++class EventHandler;
++class SimpleMenuModel;
++}  // namespace ui
++
+ namespace views {
+ class LabelButton;
++class MenuRunner;
+ }  // namespace views
+ 
+ namespace tabs {
+@@ -132,6 +148,35 @@
+   // (`helium.helm.spaces.pins`, keyed by the group's token).
+   bool HelmIsPinnedHere(const GURL& url) const;
+ 
++  // Helm Spaces: what a Pinned folder's row (`folder`, in row order) does:
++  // open or close it, rename it in place, take it away but keep its pages,
++  // make a folder inside it, move it (into the folder at `into`, or to the
++  // top level when that's empty), its context menu, and dragging it
++  // (`point` in this view's coordinates). All of it is kept in
++  // `helium.helm.spaces.pins`.
++  void HelmToggleFolder(size_t folder);
++  void HelmStartRename(size_t folder);
++  void HelmRenameFolder(size_t folder, const std::u16string& name);
++  void HelmUnfoldFolder(size_t folder);
++  void HelmNewFolderIn(size_t folder);
++  void HelmMoveFolder(size_t folder, const std::vector<size_t>& into);
++  void HelmShowFolderMenu(size_t folder,
++                          const gfx::Point& point_in_screen,
++                          ui::mojom::MenuSourceType source_type);
++  void HelmDragFolder(size_t folder, const gfx::Point& point);
++  void HelmDropFolder(size_t folder, bool commit);
++  // Moves keyboard focus to the row above or below `from` (a folder row or
++  // a tab).
++  void HelmFocusNeighbour(views::View* from, bool forward);
++  // A key pressed on one of this space's tabs (`tab`, a child): Up and Down
++  // move focus, and on a pinned page Left goes to its folder and Delete
++  // unpins it. Returns whether it used the key.
++  bool HelmTabKey(views::View* tab, int key_code);
++
++  // DraggedTabsContainer:
++  TabDragContext* OnTabDragUpdated(TabDragTarget::DragController& controller,
++                                   const gfx::Point& point_in_screen) override;
++
+   // Returns the minimum width for the group in horizontal orientation where all
+   // child tabs have the same size. Below this width, an active tab has a larger
+   // size than inactive tabs before the container scrolls.
+@@ -186,11 +231,54 @@
+   // in this order); collapsing it, kept in the pref, hides their rows.
+   PrefService* HelmPrefs() const;
+   void HelmUpdatePins();
+-  void HelmToggleFolder(size_t folder);
+   std::vector<helm::space_pins::Row> helm_pin_rows_;
+   std::vector<raw_ptr<views::View>> helm_folder_rows_;
+   PrefChangeRegistrar helm_pins_registrar_;
+ 
++  // Helm Spaces: editing the Pinned section.
++  // A shown row of the section: its place in `helm_pin_rows_`, its view (a
++  // folder row or a tab) and where the layout puts it.
++  struct HelmShownRow {
++    size_t row = 0;
++    raw_ptr<views::View> view = nullptr;
++    gfx::Rect bounds;
++  };
++  // Where a dragged pin or folder lands: at `index` in the folder at
++  // `folder` (empty: the top level), shown by `marker` (a line, or the
++  // folder's row when it goes `into` it); or, below the divider, unpinned.
++  struct HelmDrop {
++    std::vector<size_t> folder;
++    size_t index = 0;
++    bool into = false;
++    bool unpin = false;
++    gfx::Rect marker;
++  };
++  // The tab being dragged within the space, and its pin if it has one.
++  struct HelmDraggedPage {
++    GURL url;
++    std::u16string title;
++    std::optional<std::vector<size_t>> path;
++  };
++  std::optional<std::vector<size_t>> HelmFolderPath(size_t folder) const;
++  // Edits a copy of the space's list; writes it if `edit` returns true.
++  bool HelmEditPins(base::FunctionRef<bool(base::ListValue&)> edit);
++  void HelmStartRenameAt(const std::vector<size_t>& path);
++  std::vector<HelmShownRow> HelmShownRows() const;
++  std::optional<HelmDrop> HelmDropAt(const gfx::Point& point,
++                                     const std::vector<size_t>* dragged) const;
++  void HelmShowDrop(std::optional<HelmDrop> drop);
++  void HelmDropPage(HelmDraggedPage page, HelmDrop drop);
++  std::optional<HelmDrop> helm_drop_;
++  std::optional<HelmDraggedPage> helm_dragged_page_;
++  bool helm_folder_dragging_ = false;
++  raw_ptr<views::View> helm_drop_marker_ = nullptr;
++  std::unique_ptr<HelmFolderMenuDelegate> helm_folder_menu_delegate_;
++  std::unique_ptr<ui::SimpleMenuModel> helm_folder_move_menu_;
++  std::unique_ptr<ui::SimpleMenuModel> helm_folder_menu_;
++  std::unique_ptr<views::MenuRunner> helm_folder_menu_runner_;
++  // Sees the keys on this space's tabs first (HelmTabKey).
++  std::unique_ptr<ui::EventHandler> helm_pin_keys_;
++
+   const raw_ptr<TabGroupUnfocusButton> unfocus_header_ = nullptr;
+   const raw_ptr<TabGroupHeaderView> group_header_ = nullptr;
+   const raw_ptr<TabGroupLineView> group_line_ = nullptr;
+@@ -201,6 +289,8 @@
+   base::CallbackListSubscription node_destroyed_subscription_;
+   base::CallbackListSubscription collapsed_state_changed_subscription_;
+   base::CallbackListSubscription paint_as_active_subscription_;
++
++  base::WeakPtrFactory<TabGroupView> helm_weak_factory_{this};
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TAB_GROUP_VIEW_H_
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view.cc
+@@ -9,8 +9,28 @@
+ #include <memory>
+ #include <utility>
+ 
++#include "base/functional/bind.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/sequenced_task_runner.h"
+ #include "base/values.h"
+ #include "cc/paint/paint_flags.h"
++#include "chrome/browser/ui/views/tabs/dragging/drag_session_data.h"
++#include "content/public/browser/web_contents.h"
++#include "ui/base/mojom/menu_source_type.mojom.h"
++#include "ui/color/color_id.h"
++#include "ui/color/color_provider.h"
++#include "ui/events/event.h"
++#include "ui/events/event_handler.h"
++#include "ui/events/keycodes/keyboard_codes.h"
++#include "ui/gfx/geometry/rect_f.h"
++#include "ui/gfx/geometry/skia_conversions.h"
++#include "ui/menus/simple_menu_model.h"
++#include "ui/views/context_menu_controller.h"
++#include "ui/views/controls/menu/menu_runner.h"
++#include "ui/views/controls/textfield/textfield.h"
++#include "ui/views/controls/textfield/textfield_controller.h"
++#include "ui/views/focus/focus_manager.h"
+ #include "chrome/app/vector_icons/vector_icons.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_commands.h"
+@@ -79,11 +99,66 @@
+       ->GetTabGroup();
+ }
+ 
++// Helm Spaces: a folder's name while you rename it. Return keeps the name,
++// Escape keeps the old one, and clicking away keeps what you typed.
++class HelmFolderNameField : public views::Textfield,
++                            public views::TextfieldController {
++  METADATA_HEADER(HelmFolderNameField, views::Textfield)
++
++ public:
++  using DoneCallback = base::RepeatingCallback<void(bool keep)>;
++
++  explicit HelmFolderNameField(DoneCallback done) : done_(std::move(done)) {
++    set_controller(this);
++    GetViewAccessibility().SetName(u"Folder name");
++    SetBorder(nullptr);
++    SetBackgroundEnabled(false);
++    // The sidebar is translucent (as for the row's label).
++    GetRenderText()->set_subpixel_rendering_suppressed(true);
++    SetTextColorId(kColorTabForegroundInactiveFrameActive);
++  }
++
++  // views::TextfieldController:
++  bool HandleKeyEvent(views::Textfield* sender,
++                      const ui::KeyEvent& event) override {
++    if (event.type() != ui::EventType::kKeyPressed) {
++      return false;
++    }
++    if (event.key_code() == ui::VKEY_RETURN) {
++      done_.Run(/*keep=*/true);
++      return true;
++    }
++    if (event.key_code() == ui::VKEY_ESCAPE) {
++      done_.Run(/*keep=*/false);
++      return true;
++    }
++    return false;
++  }
++
++  // views::Textfield:
++  void OnBlur() override {
++    views::Textfield::OnBlur();
++    if (GetVisible()) {
++      done_.Run(/*keep=*/true);
++    }
++  }
++
++ private:
++  DoneCallback done_;
++};
++
++BEGIN_METADATA(HelmFolderNameField)
++END_METADATA
++
+ // Helm Spaces: a folder in a space's Pinned section (Arc's folders, the
+ // owner, 2026-12-03): the folder icon where a tab's favicon sits, the name,
+ // and a chevron that says whether it's open. Pressing it opens or closes
+-// the folder.
+-class HelmPinFolderRow : public views::Button {
++// the folder; right-click (or the menu key) has New folder, Rename, Move and
++// Remove; drag it to move it. With the keyboard, Return or Space opens and
++// closes it, Left and Right close and open it, Up and Down go to the row
++// above and below, and Delete removes the folder but keeps its pages.
++class HelmPinFolderRow : public views::Button,
++                         public views::ContextMenuController {
+   METADATA_HEADER(HelmPinFolderRow, views::Button)
+ 
+  public:
+@@ -91,11 +166,19 @@
+   // A tab's gap after its favicon (TabViewVerticalLayout).
+   static constexpr int kIconGap = 10;
+ 
+-  explicit HelmPinFolderRow(PressedCallback callback)
+-      : views::Button(std::move(callback)) {
++  HelmPinFolderRow(TabGroupView* owner, size_t index)
++      : views::Button(base::BindRepeating(&HelmPinFolderRow::OnPressed,
++                                          base::Unretained(this))),
++        owner_(owner),
++        index_(index) {
+     icon_ = AddChildView(std::make_unique<views::ImageView>());
+     name_ = AddChildView(std::make_unique<views::Label>());
+     chevron_ = AddChildView(std::make_unique<views::ImageView>());
++    editor_ = AddChildView(std::make_unique<HelmFolderNameField>(
++        base::BindRepeating(&HelmPinFolderRow::EndRename,
++                            base::Unretained(this))));
++    editor_->SetVisible(false);
++    set_context_menu_controller(this);
+     // The sidebar is translucent: no subpixel text (Label::PaintText).
+     name_->SetSubpixelRenderingEnabled(false);
+     name_->SetAutoColorReadabilityEnabled(false);
+@@ -112,6 +195,9 @@
+     SetFocusBehavior(FocusBehavior::ACCESSIBLE_ONLY);
+   }
+ 
++  bool collapsed() const { return collapsed_; }
++  bool renaming() const { return editor_->GetVisible(); }
++
+   void Update(const std::u16string& name, bool collapsed) {
+     collapsed_ = collapsed;
+     const std::u16string text = name.empty() ? std::u16string(u"Folder") : name;
+@@ -172,39 +258,326 @@
+     const int name_x = inset + kIconSize + kIconGap;
+     name_->SetBounds(name_x, 0, std::max(0, chevron_x - 4 - name_x),
+                      height());
++    editor_->SetBounds(name_x - 2, 2, std::max(0, chevron_x - name_x),
++                       height() - 4);
+   }
+ 
++  // Renames the folder in place, its name selected.
++  void StartRename() {
++    if (!GetWidget() || width() < 3 * kIconSize) {
++      return;
++    }
++    editor_->SetText(name_->GetText());
++    editor_->SetFontList(name_->font_list());
++    name_->SetVisible(false);
++    editor_->SetVisible(true);
++    editor_->SelectAll(/*reversed=*/false);
++    editor_->RequestFocus();
++    SchedulePaint();
++  }
++
+   void OnThemeChanged() override {
+     views::Button::OnThemeChanged();
+     UpdateColors();
+   }
+ 
+   void PaintButtonContents(gfx::Canvas* canvas) override {
+-    // Hover and press wash, under the icon and name, shaped like a tab.
+-    const ButtonState state = GetState();
+-    if (state != STATE_HOVERED && state != STATE_PRESSED) {
+-      return;
+-    }
+     cc::PaintFlags flags;
+     flags.setAntiAlias(true);
+-    flags.setColor(
+-        SkColorSetA(foreground_, state == STATE_PRESSED ? 0x24 : 0x14));
+-    canvas->DrawRoundRect(
+-        GetLocalBounds(),
+-        GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius), flags);
++    const float radius =
++        GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius);
++    if (renaming()) {
++      // The name field: a quiet well with a hairline.
++      flags.setColor(SkColorSetA(foreground_, 0x14));
++      canvas->DrawRoundRect(GetLocalBounds(), radius, flags);
++      flags.setStyle(cc::PaintFlags::kStroke_Style);
++      flags.setStrokeWidth(1.f);
++      flags.setColor(SkColorSetA(foreground_, 0x55));
++      gfx::RectF ring(GetLocalBounds());
++      ring.Inset(0.5f);
++      canvas->sk_canvas()->drawRoundRect(gfx::RectFToSkRect(ring), radius,
++                                         radius, flags);
++      return;
++    }
++    // Hover and press wash, under the icon and name, shaped like a tab; a
++    // folder you're dragging stays pressed.
++    const ButtonState state = GetState();
++    if (state != STATE_HOVERED && state != STATE_PRESSED && !dragging_) {
++      return;
++    }
++    flags.setColor(SkColorSetA(
++        foreground_, state == STATE_PRESSED || dragging_ ? 0x24 : 0x14));
++    canvas->DrawRoundRect(GetLocalBounds(), radius, flags);
+   }
+ 
++  // views::View:
++  bool OnKeyPressed(const ui::KeyEvent& event) override {
++    if (renaming()) {
++      return false;
++    }
++    switch (event.key_code()) {
++      case ui::VKEY_RETURN:
++        owner_->HelmToggleFolder(index_);
++        return true;
++      case ui::VKEY_LEFT:
++        if (!collapsed_) {
++          owner_->HelmToggleFolder(index_);
++        } else {
++          owner_->HelmFocusNeighbour(this, /*forward=*/false);
++        }
++        return true;
++      case ui::VKEY_RIGHT:
++        if (collapsed_) {
++          owner_->HelmToggleFolder(index_);
++        } else {
++          owner_->HelmFocusNeighbour(this, /*forward=*/true);
++        }
++        return true;
++      case ui::VKEY_UP:
++      case ui::VKEY_DOWN:
++        owner_->HelmFocusNeighbour(this, event.key_code() == ui::VKEY_DOWN);
++        return true;
++      case ui::VKEY_DELETE:
++      case ui::VKEY_BACK:
++        owner_->HelmUnfoldFolder(index_);
++        return true;
++      default:
++        return views::Button::OnKeyPressed(event);
++    }
++  }
++
++  bool OnMousePressed(const ui::MouseEvent& event) override {
++    press_point_ = event.location();
++    dragging_ = false;
++    return views::Button::OnMousePressed(event);
++  }
++
++  bool OnMouseDragged(const ui::MouseEvent& event) override {
++    if (!event.IsOnlyLeftMouseButton() || renaming()) {
++      return views::Button::OnMouseDragged(event);
++    }
++    if (!dragging_ &&
++        !views::View::ExceededDragThreshold(event.location() - press_point_)) {
++      return views::Button::OnMouseDragged(event);
++    }
++    dragging_ = true;
++    owner_->HelmDragFolder(
++        index_, views::View::ConvertPointToTarget(this, owner_.get(),
++                                                  event.location()));
++    SchedulePaint();
++    return true;
++  }
++
++  void OnMouseReleased(const ui::MouseEvent& event) override {
++    if (!dragging_) {
++      views::Button::OnMouseReleased(event);
++      return;
++    }
++    // A drag isn't a press: the folder moves instead of opening or closing.
++    dragging_ = false;
++    SetState(STATE_NORMAL);
++    owner_->HelmDropFolder(index_, /*commit=*/true);
++  }
++
++  void OnMouseCaptureLost() override {
++    if (dragging_) {
++      dragging_ = false;
++      owner_->HelmDropFolder(index_, /*commit=*/false);
++    }
++    views::Button::OnMouseCaptureLost();
++  }
++
++  // views::ContextMenuController:
++  void ShowContextMenuForViewImpl(
++      views::View* source,
++      const gfx::Point& point,
++      ui::mojom::MenuSourceType source_type) override {
++    owner_->HelmShowFolderMenu(index_, point, source_type);
++  }
++
+  private:
++  void OnPressed() {
++    if (!renaming()) {
++      owner_->HelmToggleFolder(index_);
++    }
++  }
++
++  void EndRename(bool keep) {
++    if (!renaming()) {
++      return;
++    }
++    const std::u16string text(
++        base::TrimWhitespace(editor_->GetText(), base::TRIM_ALL));
++    editor_->SetVisible(false);
++    name_->SetVisible(true);
++    SchedulePaint();
++    if (keep && !text.empty() && text != name_->GetText()) {
++      name_->SetText(text);
++      owner_->HelmRenameFolder(index_, text);
++    }
++  }
++
++  const raw_ptr<TabGroupView> owner_;
++  const size_t index_;
+   raw_ptr<views::ImageView> icon_ = nullptr;
+   raw_ptr<views::Label> name_ = nullptr;
+   raw_ptr<views::ImageView> chevron_ = nullptr;
++  raw_ptr<HelmFolderNameField> editor_ = nullptr;
+   bool collapsed_ = false;
++  bool dragging_ = false;
++  gfx::Point press_point_;
+   SkColor foreground_ = SK_ColorWHITE;
+ };
+ 
+ BEGIN_METADATA(HelmPinFolderRow)
+ END_METADATA
++
++// Helm Spaces: where a dragged pin or folder will land, a line between rows
++// with a dot at its start, or a ring round the folder it goes into.
++class HelmDropMarker : public views::View {
++  METADATA_HEADER(HelmDropMarker, views::View)
++
++ public:
++  HelmDropMarker() {
++    SetCanProcessEventsWithinSubtree(false);
++    SetVisible(false);
++  }
++
++  void SetInto(bool into) {
++    if (into_ != into) {
++      into_ = into;
++      SchedulePaint();
++    }
++  }
++
++  // views::View:
++  void OnPaint(gfx::Canvas* canvas) override {
++    const ui::ColorProvider* const colors = GetColorProvider();
++    if (!colors) {
++      return;
++    }
++    const SkColor color = colors->GetColor(ui::kColorFocusableBorderFocused);
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setColor(color);
++    if (into_) {
++      flags.setStyle(cc::PaintFlags::kStroke_Style);
++      flags.setStrokeWidth(2.f);
++      gfx::RectF ring(GetLocalBounds());
++      ring.Inset(1.f);
++      const float radius =
++          GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius);
++      canvas->sk_canvas()->drawRoundRect(gfx::RectFToSkRect(ring), radius,
++                                         radius, flags);
++      return;
++    }
++    const float middle = height() / 2.f;
++    flags.setStyle(cc::PaintFlags::kStroke_Style);
++    flags.setStrokeWidth(1.5f);
++    canvas->DrawCircle(gfx::PointF(3.5f, middle), 2.75f, flags);
++    flags.setStyle(cc::PaintFlags::kFill_Style);
++    canvas->DrawRoundRect(
++        gfx::RectF(6.5f, middle - 1.f, std::max(0.f, width() - 6.5f), 2.f),
++        1.f, flags);
++  }
++
++ private:
++  bool into_ = false;
++};
++
++BEGIN_METADATA(HelmDropMarker)
++END_METADATA
++
++// The URL a pinned tab row shows (its pin's).
++GURL HelmUrlOf(const views::View* child) {
++  const auto* tab = views::AsViewClass<TabView>(child);
++  if (!tab) {
++    return GURL();
++  }
++  return tab->data().last_committed_url.is_valid() ? tab->data().last_committed_url
++                                                   : tab->data().visible_url;
++}
++
++// The indent of a folder's entries (TabGroupViewVerticalLayout's).
++constexpr int kHelmFolderIndent = 12;
++
++}  // namespace
++
++// Helm Spaces: keys on the tabs in a space's list, seen before the tab
++// itself: Up and Down go to the row above or below (folder rows included);
++// on a pinned page, Left goes to the folder it's in and Delete unpins it
++// (its tab stays open, below the line).
++class HelmPinKeys : public ui::EventHandler {
++ public:
++  explicit HelmPinKeys(TabGroupView* owner) : owner_(owner) {}
++
++  // ui::EventHandler:
++  void OnKeyEvent(ui::KeyEvent* event) override {
++    constexpr int kModifiers = ui::EF_SHIFT_DOWN | ui::EF_CONTROL_DOWN |
++                               ui::EF_ALT_DOWN | ui::EF_COMMAND_DOWN;
++    if (event->type() != ui::EventType::kKeyPressed ||
++        (event->flags() & kModifiers) || !event->target()) {
++      return;
++    }
++    views::View* const target = static_cast<views::View*>(event->target());
++    if (target->parent() == owner_ && views::IsViewClass<TabView>(target) &&
++        owner_->HelmTabKey(target, event->key_code())) {
++      event->StopPropagation();
++    }
++  }
++
++ private:
++  const raw_ptr<TabGroupView> owner_;
++};
++
++// Helm Spaces: the context menu of a Pinned folder's row.
++class HelmFolderMenuDelegate : public ui::SimpleMenuModel::Delegate {
++ public:
++  enum Command {
++    kRename = 1,
++    kNewInside,
++    kUnfold,
++    kMoveToTop,
++    kMoveMenu,      // The submenu's own item, which never runs.
++    kMoveTo = 100,  // kMoveTo + i: into `targets_[i]`.
++  };
++
++  HelmFolderMenuDelegate(TabGroupView* owner,
++                         size_t folder,
++                         std::vector<std::vector<size_t>> targets)
++      : owner_(owner), folder_(folder), targets_(std::move(targets)) {}
++
++  // ui::SimpleMenuModel::Delegate:
++  void ExecuteCommand(int command_id, int event_flags) override {
++    switch (command_id) {
++      case kRename:
++        owner_->HelmStartRename(folder_);
++        return;
++      case kNewInside:
++        owner_->HelmNewFolderIn(folder_);
++        return;
++      case kUnfold:
++        owner_->HelmUnfoldFolder(folder_);
++        return;
++      case kMoveToTop:
++        owner_->HelmMoveFolder(folder_, {});
++        return;
++      default:
++        if (command_id >= kMoveTo &&
++            command_id < kMoveTo + static_cast<int>(targets_.size())) {
++          owner_->HelmMoveFolder(folder_, targets_[command_id - kMoveTo]);
++        }
++    }
++  }
+ 
++ private:
++  const raw_ptr<TabGroupView> owner_;
++  const size_t folder_;
++  const std::vector<std::vector<size_t>> targets_;
++};
++
++namespace {
++
+ std::unique_ptr<TabGroupView::LayoutManager> CreateTabGroupViewLayout(
+     TabStripOrientation orientation) {
+   if (orientation == TabStripOrientation::kVertical) {
+@@ -286,6 +659,11 @@
+     divider->SetVisible(false);
+     divider->SetCanProcessEventsWithinSubtree(false);
+     helm_pin_divider_ = AddChildView(std::move(divider));
++
++    helm_drop_marker_ = AddChildView(std::make_unique<HelmDropMarker>());
++
++    helm_pin_keys_ = std::make_unique<HelmPinKeys>(this);
++    AddPreTargetHandler(helm_pin_keys_.get());
+   }
+ 
+   if (orientation_ == TabStripOrientation::kVertical) {
+@@ -309,7 +687,11 @@
+   OnDataChanged();
+ }
+ 
+-TabGroupView::~TabGroupView() = default;
++TabGroupView::~TabGroupView() {
++  if (helm_pin_keys_) {
++    RemovePreTargetHandler(helm_pin_keys_.get());
++  }
++}
+ 
+ int TabGroupView::LayoutManager::GetCrossoverWidth() const {
+   return TabGroupView().GetMinimumSize().width();
+@@ -599,6 +981,23 @@
+ void TabGroupView::UpdateTargetLayoutForDrag(
+     const std::vector<const views::View*>& views_to_snap) {
+   layout_manager_->ResetViewsToTargetLayout(views_to_snap);
++  // Helm Spaces: the dragged views snap back only as a drag leaves this
++  // group or ends; if it ended here, the pin moves where the marker was
++  // (after the drag has let go of the tab strip).
++  if (views_to_snap.empty() || !helm_dragged_page_) {
++    return;
++  }
++  helm::space_pins::Dragging() = false;
++  const std::optional<HelmDrop> drop = helm_drop_;
++  HelmDraggedPage page = std::move(*helm_dragged_page_);
++  helm_dragged_page_.reset();
++  HelmShowDrop(std::nullopt);
++  if (drop && collection_node_ && !GetDragHandler().IsDragging()) {
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE,
++        base::BindOnce(&TabGroupView::HelmDropPage,
++                       helm_weak_factory_.GetWeakPtr(), std::move(page), *drop));
++  }
+ }
+ 
+ const views::ProposedLayout& TabGroupView::GetLayoutForDrag() const {
+@@ -837,9 +1236,8 @@
+     RemoveChildViewT(row);
+   }
+   while (helm_folder_rows_.size() < folders) {
+-    auto row = std::make_unique<HelmPinFolderRow>(
+-        base::BindRepeating(&TabGroupView::HelmToggleFolder,
+-                            base::Unretained(this), helm_folder_rows_.size()));
++    auto row =
++        std::make_unique<HelmPinFolderRow>(this, helm_folder_rows_.size());
+     row->SetVisible(false);
+     helm_folder_rows_.push_back(AddChildView(std::move(row)));
+   }
+@@ -852,6 +1250,28 @@
+   }
+   helm_pin_rows_ = std::move(rows);
+   InvalidateLayout();
++  // A folder just made from a menu ("New folder") opens for its name.
++  if (prefs && prefs->FindPreference(helm::space_pins::kPref)) {
++    const base::ListValue* const list =
++        prefs->GetDict(helm::space_pins::kPref)
++            .FindList(GetTabGroup().id().token().ToString());
++    for (const helm::space_pins::Row& row : helm_pin_rows_) {
++      if (!row.folder) {
++        continue;
++      }
++      const base::Value* const entry =
++          list ? helm::space_pins::EntryAt(
++                     const_cast<base::ListValue&>(*list), row.path)
++               : nullptr;
++      if (entry && entry->GetDict().FindBool("rename").value_or(false)) {
++        base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++            FROM_HERE, base::BindOnce(&TabGroupView::HelmStartRenameAt,
++                                      helm_weak_factory_.GetWeakPtr(),
++                                      row.path));
++        break;
++      }
++    }
++  }
+ }
+ 
+ void TabGroupView::HelmToggleFolder(size_t folder) {
+@@ -883,9 +1303,555 @@
+   if (base::DictValue* const entry =
+           list ? helm::space_pins::FolderAt(*list, path) : nullptr) {
+     entry->Set("collapsed", !collapsed);
++  }
++}
++
++std::optional<std::vector<size_t>> TabGroupView::HelmFolderPath(
++    size_t folder) const {
++  size_t index = 0;
++  for (const helm::space_pins::Row& row : helm_pin_rows_) {
++    if (row.folder && index++ == folder) {
++      return row.path;
++    }
++  }
++  return std::nullopt;
++}
++
++bool TabGroupView::HelmEditPins(
++    base::FunctionRef<bool(base::ListValue&)> edit) {
++  PrefService* const prefs = HelmPrefs();
++  if (!prefs || !collection_node_ ||
++      !prefs->FindPreference(helm::space_pins::kPref)) {
++    return false;
++  }
++  const std::string token = GetTabGroup().id().token().ToString();
++  // Edited on a copy, so nothing is written (or observed) when nothing
++  // changes.
++  base::ListValue list;
++  if (const base::ListValue* const saved =
++          prefs->GetDict(helm::space_pins::kPref).FindList(token)) {
++    list = saved->Clone();
++  }
++  if (!edit(list)) {
++    return false;
++  }
++  auto allow_animation =
++      collection_node_->GetController()->ScopedAnimateLayout();
++  ScopedDictPrefUpdate update(prefs, helm::space_pins::kPref);
++  update->Set(token, std::move(list));
++  return true;
++}
++
++void TabGroupView::HelmStartRename(size_t folder) {
++  // After the menu that asked has closed and given focus back, or the
++  // field would lose focus, and end, at once.
++  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++      FROM_HERE, base::BindOnce(
++                     [](base::WeakPtr<TabGroupView> view, size_t folder) {
++                       if (view && folder < view->helm_folder_rows_.size()) {
++                         static_cast<HelmPinFolderRow*>(
++                             view->helm_folder_rows_[folder].get())
++                             ->StartRename();
++                       }
++                     },
++                     helm_weak_factory_.GetWeakPtr(), folder));
++}
++
++void TabGroupView::HelmStartRenameAt(const std::vector<size_t>& path) {
++  // Clear the request first, so no other window (or relaunch) asks again.
++  HelmEditPins([&path](base::ListValue& list) {
++    base::Value* const entry = helm::space_pins::EntryAt(list, path);
++    return entry && entry->is_dict() && entry->GetDict().Remove("rename");
++  });
++  size_t index = 0;
++  for (const helm::space_pins::Row& row : helm_pin_rows_) {
++    if (!row.folder) {
++      continue;
++    }
++    if (row.path == path) {
++      // Only where it shows (a space is in one window).
++      if (index < helm_folder_rows_.size() &&
++          helm_folder_rows_[index]->IsDrawn()) {
++        HelmStartRename(index);
++      }
++      return;
++    }
++    ++index;
+   }
+ }
+ 
++void TabGroupView::HelmRenameFolder(size_t folder,
++                                    const std::u16string& name) {
++  const std::optional<std::vector<size_t>> path = HelmFolderPath(folder);
++  if (!path) {
++    return;
++  }
++  HelmEditPins([&](base::ListValue& list) {
++    base::DictValue* const entry = helm::space_pins::FolderAt(list, *path);
++    if (!entry) {
++      return false;
++    }
++    entry->Set("folder", base::UTF16ToUTF8(name));
++    return true;
++  });
++}
++
++void TabGroupView::HelmUnfoldFolder(size_t folder) {
++  const std::optional<std::vector<size_t>> path = HelmFolderPath(folder);
++  if (!path) {
++    return;
++  }
++  HelmEditPins([&](base::ListValue& list) {
++    return helm::space_pins::Unfold(list, *path);
++  });
++}
++
++void TabGroupView::HelmNewFolderIn(size_t folder) {
++  const std::optional<std::vector<size_t>> path = HelmFolderPath(folder);
++  if (!path) {
++    return;
++  }
++  HelmEditPins([&](base::ListValue& list) {
++    base::DictValue* const parent = helm::space_pins::FolderAt(list, *path);
++    base::ListValue* const children =
++        parent ? parent->FindList("children") : nullptr;
++    if (!children) {
++      return false;
++    }
++    parent->Set("collapsed", false);
++    base::Value made = helm::space_pins::NewFolder("New folder");
++    made.GetDict().Set("rename", true);
++    children->Insert(children->begin(), std::move(made));
++    return true;
++  });
++}
++
++void TabGroupView::HelmMoveFolder(size_t folder,
++                                  const std::vector<size_t>& into) {
++  const std::optional<std::vector<size_t>> path = HelmFolderPath(folder);
++  if (!path) {
++    return;
++  }
++  HelmEditPins([&](base::ListValue& list) {
++    // At the end of the folder it goes into; at the top level, right after
++    // the top-level entry it came from.
++    size_t index = 0;
++    if (into.empty()) {
++      index = (*path)[0] + 1;
++    } else if (base::DictValue* const target =
++                   helm::space_pins::FolderAt(list, into)) {
++      const base::ListValue* const children = target->FindList("children");
++      index = children ? children->size() : 0;
++      target->Set("collapsed", false);
++    } else {
++      return false;
++    }
++    return helm::space_pins::Move(list, *path, into, index);
++  });
++}
++
++void TabGroupView::HelmShowFolderMenu(size_t folder,
++                                      const gfx::Point& point_in_screen,
++                                      ui::mojom::MenuSourceType source_type) {
++  const std::optional<std::vector<size_t>> path = HelmFolderPath(folder);
++  if (!path || !GetWidget()) {
++    return;
++  }
++  // Where it can move: out to the top level, or into any folder that isn't
++  // it, inside it, or the one it's already in.
++  std::vector<std::vector<size_t>> targets;
++  std::vector<std::u16string> names;
++  const std::vector<size_t> parent(path->begin(), path->end() - 1);
++  for (const helm::space_pins::Row& row : helm_pin_rows_) {
++    if (!row.folder || helm::space_pins::IsWithin(row.path, *path) ||
++        row.path == parent) {
++      continue;
++    }
++    targets.push_back(row.path);
++    // Nested folders read as nested.
++    names.push_back(std::u16string(2 * static_cast<size_t>(row.depth),
++                                   u'\u2002') +
++                    (row.name.empty() ? std::u16string(u"Folder") : row.name));
++  }
++  helm_folder_menu_delegate_ =
++      std::make_unique<HelmFolderMenuDelegate>(this, folder, targets);
++  helm_folder_move_menu_ =
++      std::make_unique<ui::SimpleMenuModel>(helm_folder_menu_delegate_.get());
++  if (!parent.empty()) {
++    helm_folder_move_menu_->AddItem(HelmFolderMenuDelegate::kMoveToTop,
++                                    u"Top level");
++    if (!targets.empty()) {
++      helm_folder_move_menu_->AddSeparator(ui::NORMAL_SEPARATOR);
++    }
++  }
++  for (size_t i = 0; i < targets.size(); ++i) {
++    helm_folder_move_menu_->AddItemWithIcon(
++        HelmFolderMenuDelegate::kMoveTo + static_cast<int>(i), names[i],
++        ui::ImageModel::FromVectorIcon(vector_icons::kFolderChromeRefreshOldIcon,
++                                       ui::kColorMenuIcon, 16));
++  }
++  helm_folder_menu_ =
++      std::make_unique<ui::SimpleMenuModel>(helm_folder_menu_delegate_.get());
++  helm_folder_menu_->AddItem(HelmFolderMenuDelegate::kRename, u"Rename\u2026");
++  helm_folder_menu_->AddItemWithIcon(
++      HelmFolderMenuDelegate::kNewInside, u"New folder inside",
++      ui::ImageModel::FromVectorIcon(vector_icons::kFolderChromeRefreshOldIcon,
++                                     ui::kColorMenuIcon, 16));
++  if (helm_folder_move_menu_->GetItemCount() > 0) {
++    helm_folder_menu_->AddSubMenu(HelmFolderMenuDelegate::kMoveMenu,
++                                  u"Move to", helm_folder_move_menu_.get());
++  }
++  helm_folder_menu_->AddSeparator(ui::NORMAL_SEPARATOR);
++  helm_folder_menu_->AddItem(HelmFolderMenuDelegate::kUnfold,
++                             u"Remove folder, keep pages");
++  helm_folder_menu_runner_ = std::make_unique<views::MenuRunner>(
++      helm_folder_menu_.get(),
++      views::MenuRunner::HAS_MNEMONICS | views::MenuRunner::CONTEXT_MENU);
++  helm_folder_menu_runner_->RunMenuAt(
++      GetWidget(), nullptr, gfx::Rect(point_in_screen, gfx::Size()),
++      views::MenuAnchorPosition::kTopLeft, source_type);
++}
++
++void TabGroupView::HelmFocusNeighbour(views::View* from, bool forward) {
++  // The section's rows and the space's tabs, top to bottom, as shown.
++  std::vector<views::View*> rows;
++  for (views::View* child : children()) {
++    if (child->GetVisible() && !child->bounds().IsEmpty() &&
++        (std::ranges::contains(helm_folder_rows_, child) ||
++         views::IsViewClass<TabView>(child))) {
++      rows.push_back(child);
++    }
++  }
++  std::ranges::stable_sort(rows, {},
++                           [](views::View* row) { return row->y(); });
++  const auto it = std::ranges::find(rows, from);
++  if (it == rows.end()) {
++    return;
++  }
++  if (forward ? it + 1 != rows.end() : it != rows.begin()) {
++    views::View* const next = forward ? *(it + 1) : *(it - 1);
++    if (views::FocusManager* const focus = GetFocusManager()) {
++      focus->SetFocusedView(next);
++    }
++  }
++}
++
++bool TabGroupView::HelmTabKey(views::View* tab, int key_code) {
++  if (orientation_ != TabStripOrientation::kVertical || !collection_node_ ||
++      !IsGroupFocused() || !HelmSpacesOn()) {
++    return false;
++  }
++  if (key_code == ui::VKEY_UP || key_code == ui::VKEY_DOWN) {
++    HelmFocusNeighbour(tab, key_code == ui::VKEY_DOWN);
++    return true;
++  }
++  // The pinned page's place in the section, if it's pinned.
++  const GURL url = HelmUrlOf(tab);
++  std::optional<std::vector<size_t>> path;
++  for (const HelmShownRow& row : HelmShownRows()) {
++    if (row.view == tab) {
++      path = helm_pin_rows_[row.row].path;
++    }
++  }
++  if (!path) {
++    return false;
++  }
++  if (key_code == ui::VKEY_LEFT) {
++    if (path->size() < 2) {
++      return false;
++    }
++    const std::vector<size_t> parent(path->begin(), path->end() - 1);
++    size_t index = 0;
++    for (const helm::space_pins::Row& row : helm_pin_rows_) {
++      if (!row.folder) {
++        continue;
++      }
++      if (row.path == parent && index < helm_folder_rows_.size()) {
++        if (views::FocusManager* const focus = GetFocusManager()) {
++          focus->SetFocusedView(helm_folder_rows_[index]);
++        }
++        return true;
++      }
++      ++index;
++    }
++    return false;
++  }
++  if (key_code == ui::VKEY_DELETE || key_code == ui::VKEY_BACK) {
++    return HelmEditPins([&url](base::ListValue& list) {
++      if (!helm::space_pins::FindPage(list, url)) {
++        return false;
++      }
++      helm::space_pins::Erase(list, url);
++      return true;
++    });
++  }
++  return false;
++}
++
++std::vector<TabGroupView::HelmShownRow> TabGroupView::HelmShownRows() const {
++  std::vector<HelmShownRow> shown;
++  if (!collection_node_) {
++    return shown;
++  }
++  // As the layout matches them (TabGroupViewVerticalLayout): pinned pages
++  // are the leading tabs, in pin order.
++  const auto children = collection_node_->GetDirectChildren();
++  const views::ProposedLayout& layout = layout_manager_->target_layout();
++  size_t next_child = 0;
++  size_t next_folder = 0;
++  for (size_t row = 0; row < helm_pin_rows_.size(); ++row) {
++    const helm::space_pins::Row& pin = helm_pin_rows_[row];
++    views::View* view = nullptr;
++    if (pin.folder) {
++      if (next_folder < helm_folder_rows_.size()) {
++        view = helm_folder_rows_[next_folder++];
++      }
++    } else if (next_child < children.size() &&
++               HelmUrlOf(children[next_child]) == GURL(pin.url)) {
++      view = children[next_child++];
++    }
++    const views::ChildLayout* const child =
++        view ? layout.GetLayoutFor(view) : nullptr;
++    if (!child || !child->visible || IsViewDragging(*view)) {
++      continue;
++    }
++    shown.push_back({row, view, child->bounds});
++  }
++  return shown;
++}
++
++std::optional<TabGroupView::HelmDrop> TabGroupView::HelmDropAt(
++    const gfx::Point& point,
++    const std::vector<size_t>* dragged) const {
++  std::vector<HelmShownRow> rows = HelmShownRows();
++  std::erase_if(rows, [&](const HelmShownRow& row) {
++    return dragged &&
++           helm::space_pins::IsWithin(helm_pin_rows_[row.row].path, *dragged);
++  });
++  const PrefService* const prefs = HelmPrefs();
++  const base::ListValue* const list =
++      prefs && prefs->FindPreference(helm::space_pins::kPref) &&
++              collection_node_
++          ? prefs->GetDict(helm::space_pins::kPref)
++                .FindList(GetTabGroup().id().token().ToString())
++          : nullptr;
++  const int right = width() - 4;
++  auto line_at = [&](int y, int depth) {
++    const int x = 4 + depth * kHelmFolderIndent;
++    return gfx::Rect(x, y - 3, std::max(0, right - x), 6);
++  };
++  // Below the Pinned section (past its divider): the space's other tabs.
++  const views::ChildLayout* const divider =
++      helm_pin_divider_
++          ? layout_manager_->target_layout().GetLayoutFor(helm_pin_divider_)
++          : nullptr;
++  // With no divider (no other tabs), the section ends a row below its last
++  // row, the place a dragged pin leaves.
++  const int pinned_bottom =
++      divider && divider->visible
++          ? divider->bounds.CenterPoint().y()
++          : (rows.empty() ? 0
++                          : rows.back().bounds.bottom() +
++                                (dragged ? rows.back().bounds.height() : 4));
++  HelmDrop drop;
++  if (point.y() > pinned_bottom) {
++    drop.unpin = true;
++    return drop;
++  }
++  if (rows.empty()) {
++    drop.index = list ? list->size() : 0;
++    drop.marker = line_at(2, 0);
++    return drop;
++  }
++  const HelmShownRow* over = &rows.back();
++  for (const HelmShownRow& row : rows) {
++    if (point.y() < row.bounds.bottom()) {
++      over = &row;
++      break;
++    }
++  }
++  const helm::space_pins::Row& pin = helm_pin_rows_[over->row];
++  const int offset = point.y() - over->bounds.y();
++  const int height = std::max(1, over->bounds.height());
++  std::vector<size_t> parent(pin.path.begin(), pin.path.end() - 1);
++  if (pin.folder && offset > height / 4 && offset < height * 3 / 4) {
++    // Into the folder, at its end.
++    const base::Value* const entry =
++        list ? helm::space_pins::EntryAt(const_cast<base::ListValue&>(*list),
++                                         pin.path)
++             : nullptr;
++    const base::ListValue* const children =
++        entry ? helm::space_pins::ChildrenOf(*entry) : nullptr;
++    drop.folder = pin.path;
++    drop.index = children ? children->size() : 0;
++    drop.into = true;
++    drop.marker = over->bounds;
++    return drop;
++  }
++  if (offset < height / 2 && point.y() <= over->bounds.bottom()) {
++    drop.folder = parent;
++    drop.index = pin.path.back();
++    drop.marker = line_at(over->bounds.y() - 1, pin.depth);
++    return drop;
++  }
++  if (pin.folder && !pin.collapsed) {
++    // Below an open folder's row: its first entry.
++    drop.folder = pin.path;
++    drop.index = 0;
++    drop.marker = line_at(over->bounds.bottom() + 1, pin.depth + 1);
++    return drop;
++  }
++  // After the row; past a folder's last entry, the pointer's x says how far
++  // out of the folders it goes.
++  std::vector<size_t> after = pin.path;
++  int depth = pin.depth;
++  while (after.size() > 1 && list) {
++    std::vector<size_t> up(after.begin(), after.end() - 1);
++    const base::Value* const folder =
++        helm::space_pins::EntryAt(const_cast<base::ListValue&>(*list), up);
++    const base::ListValue* const children =
++        folder ? helm::space_pins::ChildrenOf(*folder) : nullptr;
++    const bool last = children && after.back() + 1 >= children->size();
++    if (!last || point.x() >= 4 + depth * kHelmFolderIndent + 8) {
++      break;
++    }
++    after = std::move(up);
++    --depth;
++  }
++  drop.folder = std::vector<size_t>(after.begin(), after.end() - 1);
++  drop.index = after.back() + 1;
++  drop.marker = line_at(over->bounds.bottom() + 1, depth);
++  return drop;
++}
++
++void TabGroupView::HelmShowDrop(std::optional<HelmDrop> drop) {
++  helm_drop_ = std::move(drop);
++  if (helm_drop_marker_) {
++    static_cast<HelmDropMarker*>(helm_drop_marker_.get())
++        ->SetInto(helm_drop_ && helm_drop_->into);
++  }
++  InvalidateLayout();
++}
++
++void TabGroupView::HelmDragFolder(size_t folder, const gfx::Point& point) {
++  const std::optional<std::vector<size_t>> path = HelmFolderPath(folder);
++  if (!path) {
++    return;
++  }
++  helm_folder_dragging_ = true;
++  std::optional<HelmDrop> drop = HelmDropAt(point, &*path);
++  if (drop && drop->unpin) {
++    drop.reset();  // Folders stay in the Pinned section.
++  }
++  HelmShowDrop(std::move(drop));
++}
++
++void TabGroupView::HelmDropFolder(size_t folder, bool commit) {
++  const std::optional<std::vector<size_t>> path = HelmFolderPath(folder);
++  const std::optional<HelmDrop> drop = helm_drop_;
++  helm_folder_dragging_ = false;
++  HelmShowDrop(std::nullopt);
++  if (!commit || !path || !drop) {
++    return;
++  }
++  HelmEditPins([&](base::ListValue& list) {
++    if (drop->into) {
++      if (base::DictValue* const target =
++              helm::space_pins::FolderAt(list, drop->folder)) {
++        target->Set("collapsed", false);
++      }
++    }
++    return helm::space_pins::Move(list, *path, drop->folder, drop->index);
++  });
++}
++
++TabDragContext* TabGroupView::OnTabDragUpdated(
++    TabDragTarget::DragController& controller,
++    const gfx::Point& point_in_screen) {
++  TabDragContext* const context =
++      DraggedTabsContainer::OnTabDragUpdated(controller, point_in_screen);
++  // Helm Spaces: a tab dragged within a space goes into the Pinned section
++  // (and its folders) where the marker shows, or out of it below the
++  // divider.
++  if (orientation_ != TabStripOrientation::kVertical || !collection_node_ ||
++      !IsHandlingDrag() || !IsGroupFocused() || !HelmSpacesOn()) {
++    return context;
++  }
++  const DragSessionData& session = controller.GetSessionData();
++  if (session.tab_drag_data_.size() != 1 ||
++      session.tab_drag_data_[0].is_group_header ||
++      !session.tab_drag_data_[0].contents) {
++    HelmShowDrop(std::nullopt);
++    return context;
++  }
++  helm::space_pins::Dragging() = true;
++  content::WebContents* const contents = session.tab_drag_data_[0].contents;
++  HelmDraggedPage page;
++  page.url = contents->GetLastCommittedURL().is_valid()
++                 ? contents->GetLastCommittedURL()
++                 : contents->GetVisibleURL();
++  page.title = contents->GetTitle();
++  const PrefService* const prefs = HelmPrefs();
++  if (const base::ListValue* const list =
++          prefs && prefs->FindPreference(helm::space_pins::kPref)
++              ? prefs->GetDict(helm::space_pins::kPref)
++                    .FindList(GetTabGroup().id().token().ToString())
++              : nullptr) {
++    page.path = helm::space_pins::FindPage(*list, page.url);
++  }
++  gfx::Point point = point_in_screen;
++  views::View::ConvertPointFromScreen(this, &point);
++  std::optional<HelmDrop> drop =
++      HelmDropAt(point, page.path ? &*page.path : nullptr);
++  if (drop && drop->unpin && !page.path) {
++    drop.reset();  // A tab that isn't pinned, staying where it is.
++  }
++  helm_dragged_page_ = std::move(page);
++  HelmShowDrop(std::move(drop));
++  return context;
++}
++
++void TabGroupView::HelmDropPage(HelmDraggedPage page, HelmDrop drop) {
++  if (!page.url.is_valid() || page.url.is_empty()) {
++    return;
++  }
++  HelmEditPins([&](base::ListValue& list) {
++    const std::optional<std::vector<size_t>> from =
++        helm::space_pins::FindPage(list, page.url);
++    if (drop.unpin) {
++      if (!from) {
++        return false;
++      }
++      helm::space_pins::Erase(list, page.url);
++      return true;
++    }
++    if (drop.into) {
++      if (base::DictValue* const target =
++              helm::space_pins::FolderAt(list, drop.folder)) {
++        target->Set("collapsed", false);
++      }
++    }
++    if (from) {
++      return helm::space_pins::Move(list, *from, drop.folder, drop.index);
++    }
++    // A tab from below the divider: pinned where it's dropped.
++    base::ListValue* target = &list;
++    if (!drop.folder.empty()) {
++      base::Value* const folder =
++          helm::space_pins::EntryAt(list, drop.folder);
++      target = folder ? helm::space_pins::ChildrenOf(*folder) : nullptr;
++    }
++    if (!target) {
++      return false;
++    }
++    target->Insert(target->begin() + std::min(drop.index, target->size()),
++                   base::Value(base::DictValue()
++                                   .Set("url", page.url.spec())
++                                   .Set("title", base::UTF16ToUTF8(page.title))));
++    return true;
++  });
++}
++
+ bool TabGroupView::IsGroupFocused() const {
+   if (is_ephemeral_) {
+     return true;
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
+@@ -288,6 +288,16 @@
+     layouts.child_layouts.emplace_back(TabGroupView().helm_pin_divider_.get(),
+                                        !helm_divider_bounds.IsEmpty(),
+                                        helm_divider_bounds);
++  }
++  // Helm Spaces: where a dragged pin or folder will land.
++  if (TabGroupView().helm_drop_marker_) {
++    const auto& drop = TabGroupView().helm_drop_;
++    const bool show_drop = drop && !drop->unpin && helm_space && expanded &&
++                           (TabGroupView().IsHandlingDrag() ||
++                            TabGroupView().helm_folder_dragging_);
++    layouts.child_layouts.emplace_back(TabGroupView().helm_drop_marker_.get(),
++                                       show_drop,
++                                       show_drop ? drop->marker : gfx::Rect());
+   }
+   if (TabGroupView().helm_more_) {
+     const bool show_more =
