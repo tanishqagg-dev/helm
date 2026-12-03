@@ -39,7 +39,7 @@ To switch to Chrome's, Safari's or Arc's keys in one step, see [[shortcut-sets]]
 ### Tabs and windows
 
 ```shortcuts
-⌘T | Open a new tab | File > New Tab | Opens a new tab page. With **New tabs open as a search card** on, it opens a search card over the page instead. See [[new-tab-search-card]].
+⌘T | Open a new tab | File > New Tab | Opens a new tab page. With **⌘T opens** set to **Search card** (Settings > Toolbar & address), it opens a search card over the page instead. See [[new-tab-search-card]].
 ⌘N | Open a new window | File > New Window
 ⌘⇧N | Open a new Incognito window | File > New Incognito Window | If your organization turns on Isolated mode, the keys open File > New Isolated Window instead.
 ⌘W | Close the tab | File > Close Tab | In a window without tabs, such as a pop-up, ⌘W closes the window.
@@ -54,7 +54,7 @@ To switch to Chrome's, Safari's or Arc's keys in one step, see [[shortcut-sets]]
 ⇧⌃PgUp | Move the tab left, or up in vertical tabs | -
 ⌘⇧A | Search your open tabs | Tabs > Search Tabs…
 ⌘⌥N | Open a new tab beside this one in split view | Tabs > Add Tab to New Split View
-⌘S | Collapse or expand the tab sidebar | - | Helium only. Works with tabs in the sidebar, Helm's default, while **Use ⌘+S to toggle vertical tabs in Vertical layout** is on. Otherwise ⌘S saves the page. See [[collapse-sidebar]] and [[save-page]].
+⌘S | Collapse or expand the tab sidebar | - | Helium only. Works with tabs in the sidebar, Helm's default, while **⌘S shows or hides the sidebar** is on (Settings > Keyboard & commands). With it off, ⌘S is Save Page As again. See [[collapse-sidebar]] and [[save-page]].
 ⌘⇧L | Pin or unpin the top bar in Frameless mode | - | Helium only. Does nothing when Frameless mode is off. In Chrome, ⌘⇧L collapses vertical tabs.
 ⇧⌘\ | Show all tabs as a grid | View > Show All Tabs | Helm only. See [[show-all-tabs]].
 ⌘⌃P | Open a new tab in a new folder | - | **New folder**, or **New space** with Spaces on.

@@ -1,0 +1,11 @@
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
+@@ -306,7 +306,7 @@
+     case IDC_BROWSER_LAYOUT_CLASSIC:
+       return HelmLabel(u"Tabs on top");
+     case IDC_BROWSER_LAYOUT_COMPACT:
+-      return HelmLabel(u"Compact tabs");
++      return HelmLabel(u"Tabs and address in one row");
+     case IDC_BROWSER_LAYOUT_VERTICAL:
+       return HelmLabel(u"Tabs in the sidebar");
+     case IDC_BROWSER_LAYOUT_DYNAMIC:

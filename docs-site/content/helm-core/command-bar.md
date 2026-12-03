@@ -65,7 +65,7 @@ The line under the field says which one is on, such as "Actions only · delete >
 
 ### Every other command
 
-The bar also lists every command from **Settings** > **Keyboard & commands** > **Shortcuts**, such as New tab, Reopen closed tab, Bookmark this tab, Print, Zoom in, Developer tools and Task manager, plus each of your presets. To switch layouts, use **Tabs in the sidebar**, **Tabs on top**, **Compact tabs** or **Tabs on top when needed**. See [[browser-layouts]]. Each row shows its shortcut as you've set it, and you can run any of them by name.
+The bar also lists every command from **Settings** > **Keyboard & commands** > **Shortcuts**, such as New tab, Reopen closed tab, Bookmark this tab, Print, Zoom in, Developer tools and Task manager, plus each of your presets. To switch layouts, use **Tabs in the sidebar**, **Tabs on top**, **Tabs and address in one row** or **Tabs on top when needed**. See [[browser-layouts]]. Each row shows its shortcut as you've set it, and you can run any of them by name.
 
 ### Search one site
 

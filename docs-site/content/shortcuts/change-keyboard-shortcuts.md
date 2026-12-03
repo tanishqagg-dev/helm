@@ -48,7 +48,7 @@ The new keys work right away. If the command is a menu bar item that already had
 
 You can change the shortcuts of most menu bar items, such as <kbd>⌘T</kbd>, <kbd>⌘N</kbd>, <kbd>⌘⇧N</kbd>, <kbd>⌘⇧T</kbd>, <kbd>⌘L</kbd>, <kbd>⌘F</kbd>, <kbd>⌘G</kbd>, <kbd>⌘R</kbd>, <kbd>⌘D</kbd>, <kbd>⌘Y</kbd>, <kbd>⌘⇧J</kbd>, <kbd>⌘⇧A</kbd>, <kbd>⌘⌥I</kbd>, <kbd>⌃Tab</kbd> and the zoom keys. <kbd>esc</kbd>, <kbd>F7</kbd> and <kbd>F12</kbd> can be changed too.
 
-You can also give a shortcut to commands that have none, for example duplicating, pinning or muting a tab, moving a tab to a new window, closing other tabs, collapsing vertical tabs, switching layouts (**Tabs in the sidebar**, **Tabs on top**, **Compact tabs**, **Tabs on top when needed**), **Force Paste**, and opening Extensions or Performance.
+You can also give a shortcut to commands that have none, for example duplicating, pinning or muting a tab, moving a tab to a new window, closing other tabs, collapsing vertical tabs, switching layouts (**Tabs in the sidebar**, **Tabs on top**, **Tabs and address in one row**, **Tabs on top when needed**), **Force Paste**, and opening Extensions or Performance.
 
 ## Helm's own commands
 
