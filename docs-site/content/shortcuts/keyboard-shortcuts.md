@@ -190,7 +190,7 @@ Undo, Redo, Cut, Copy, Paste and Select All use the usual Mac keys: <kbd>⌘Z</k
 
 ## Good to know
 
-- Every Helm command has a menu bar item, with its shortcut if it has one. **View** has **Command Bar**, **Show All Tabs**, **Toolbar in Sidebar** and **Presets**. **Tabs** has **Clear Today's Tabs**, **Undo Clear** and **Spaces**. **Window** has **Turn On AI Mode**.
+- Every Helm command has a menu bar item, with its shortcut if it has one. **View** has **Command Bar**, **Show All Tabs**, **Toolbar in Sidebar** and **Presets**. **Tabs** has **Close Other Unpinned Tabs**, **Reopen Closed Unpinned Tabs** and **Spaces**. **Window** has **Turn On AI Mode**.
 - Helm takes ⌘E and ⌘J off **Edit** > **Find** > **Use Selection for Find** and **Jump to Selection**. Both still work from the menu, with no shortcut. Chrome gives them ⌘E and ⌘J.
 - Downloads didn't move. They're on ⌘⇧J and ⌘⌥L, as in Chrome on the Mac.
 - Shortcuts you change in [[change-keyboard-shortcuts|Settings > System > Keyboard shortcuts]], or in macOS's App Shortcuts, replace the ones listed here. Extensions can add their own: see [[extension-shortcuts]].

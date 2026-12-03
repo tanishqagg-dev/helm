@@ -139,8 +139,8 @@ Chrome's View items for the Google Lens shortcut, AI Mode, search tools and vert
 | **Close Tabs to the Right** | | Reads **Close Tabs Below** with vertical tabs. |
 | **Move Tab to New Window** | | |
 | **Search Tabs…** | <kbd>⌘⇧A</kbd> | |
-| **Clear Today's Tabs** | | Helm only. Closes today's tabs, like the sidebar's Clear. See [[clear-todays-tabs]]. |
-| **Undo Clear** | | Helm only. Brings back the tabs Clear closed. |
+| **Close Other Unpinned Tabs** | | Helm only. Closes the tabs below your pins that aren't in a folder, except the one you're on, like the sidebar's **Close 5 other unpinned tabs**. See [[clear-todays-tabs]]. |
+| **Reopen Closed Unpinned Tabs** | | Helm only. Brings back exactly the tabs it closed, where they were. |
 | **Spaces** | | Helm only. **New Space**, **Next Space** (<kbd>⌃⌥→</kbd>), **Previous Space** (<kbd>⌃⌥←</kbd>) and one item per space, named after it (<kbd>⌃1</kbd> to <kbd>⌃9</kbd>). Greyed out while [[spaces]] is off. |
 | Your open tabs | | Every tab in the front window. Click one to switch to it. |
 

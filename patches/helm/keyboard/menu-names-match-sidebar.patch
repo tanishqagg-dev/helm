@@ -1,0 +1,16 @@
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -674,9 +674,11 @@
+           .Build();
+   // clang-format on
+   NSMenu* tab_menu = item.submenu;
++  // Same words as the sidebar's button and its Undo.
+   [tab_menu itemWithTag:IDC_HELM_CLEAR_TODAY].title =
+-      @"Clear Today’s Tabs";
+-  [tab_menu itemWithTag:IDC_HELM_UNDO_CLEAR].title = @"Undo Clear";
++      @"Close Other Unpinned Tabs";
++  [tab_menu itemWithTag:IDC_HELM_UNDO_CLEAR].title =
++      @"Reopen Closed Unpinned Tabs";
+   for (NSMenuItem* sub in tab_menu.itemArray) {
+     NSMenu* spaces = sub.submenu;
+     if (![spaces itemWithTag:IDC_HELM_NEW_SPACE]) {
