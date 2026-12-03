@@ -3,9 +3,9 @@
     import { s } from "../lib/strings";
     import { substituteLocalizedString } from "../lib/i18n";
     import * as count from "../lib/counts";
-    import { setPref, finishOnboarding, hasNewTabPreview } from "../lib/browser";
+    import { aiEnabled, setPref, finishOnboarding, hasNewTabPreview, searchEngines } from "../lib/browser";
     import { holdTypedAhead, keepDrawing } from "../lib/handoff";
-    import { currentPage, previousPage, summary } from "../lib/onboarding-flow";
+    import { changeFromFinish, currentPage, previousPage, summary } from "../lib/onboarding-flow";
     import { reducedMotion } from "../lib/stage";
     import { focusStep } from "../lib/focus";
     import { stepKeys } from "../lib/keys";
@@ -15,7 +15,10 @@
     // backdrop is the real new tab's first frame, inert, and one small card
     // sits over it, clear of the new tab's logo and search field. Pressing
     // Cast off finishes at once; the browser crossfades this frame into the
-    // real new tab over 250 ms, so the page has no exit animation.
+    // real new tab over 250 ms, so the page has no exit animation. The card
+    // also shows the search engine with a way to change it, since "Start
+    // browsing" on Welcome comes straight here (launch review, item 10), and
+    // one quiet line about AI apps in Settings when AI features are on.
 
     const visible = $derived($currentPage === "Finish");
     const preview = hasNewTabPreview();
@@ -50,6 +53,7 @@
         if (x.signIns.length) {
             out.push(substituteLocalizedString(s.castoff.signIns, { browsers: count.list(x.signIns) }));
         }
+        // Only from a setup that started before AI left first run.
         if (x.connected.length) {
             out.push(substituteLocalizedString(s.castoff.connected, { apps: count.list(x.connected) }));
         } else if (x.hitch) {
@@ -64,18 +68,34 @@
         return out;
     });
 
+    // The search engine the browser has as default, by name.
+    const engine = $derived($searchEngines.find(e => e.default)?.name ?? "");
+    const changeSearch = () => {
+        if (leaving) return;
+        changeFromFinish("SearchEngine");
+        focusStep();
+    };
+
     const done = async () => {
         if (leaving) return;
         leaving = true;
         // Keys typed from here on go to the new tab (lib/handoff.ts).
         holdTypedAhead();
-        try {
-            await setPref("completed_onboarding", true);
-        } catch (err) {
-            console.warn("helm: could not save completed_onboarding", err);
+        // Setup counts as done only once the browser has acknowledged
+        // completed_onboarding (launch review, item 18). Until then its
+        // progress stays, so a setup cut short here (a crash, a quit)
+        // reopens on Cast off with everything it did, rather than starting
+        // over or claiming to be finished.
+        let saved = false;
+        for (let attempt = 0; attempt < 2 && !saved; attempt++) {
+            try {
+                await setPref("completed_onboarding", true);
+                saved = true;
+            } catch (err) {
+                console.warn("helm: could not save completed_onboarding", err);
+            }
         }
-        // Setup is done: nothing to resume next time (P1).
-        clearProgress();
+        if (saved) clearProgress();
         finishOnboarding();
         keepDrawing();
     };
@@ -113,7 +133,17 @@
         {:else}
             <p class="plain">{$summary.usedDefaults ? s.castoff.defaults : s.castoff.nothing}</p>
         {/if}
+        {#if engine}
+            <div class="search-line">
+                <span>{substituteLocalizedString(s.castoff.search, { engine })}</span>
+                <button class="change" onclick={changeSearch} disabled={leaving}
+                    aria-label={s.castoff.searchChangeLabel}>{s.castoff.searchChange}</button>
+            </div>
+        {/if}
         <p class="settings">{s.castoff.settings}</p>
+        {#if $aiEnabled}
+            <p class="settings">{s.castoff.ai}</p>
+        {/if}
         <div class="buttons">
             <Button onclick={back} disabled={leaving}>
                 <IconArrowLeft />
@@ -206,6 +236,36 @@
     .settings {
         font-size: 13px;
         color: var(--secondary);
+        text-wrap: pretty;
+    }
+
+    .search-line {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        align-self: stretch;
+        padding: 8px 8px 8px 14px;
+        border-radius: 12px;
+        font-size: 14.5px;
+        color: var(--paper);
+        background: rgb(8 8 12 / 0.3);
+        box-shadow: inset 0 0 0 1px var(--card-line);
+    }
+
+    .change {
+        flex: none;
+        padding: 6px 12px;
+        border-radius: 999px;
+        font-size: 13px;
+        font-weight: 560;
+        color: var(--paper);
+        background: rgb(247 245 240 / 0.1);
+        box-shadow: inset 0 0 0 1px rgb(247 245 240 / 0.22);
+
+        &:hover:not(:disabled) {
+            background: rgb(247 245 240 / 0.16);
+        }
     }
 
     .buttons {

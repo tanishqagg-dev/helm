@@ -2,55 +2,26 @@
     import type { NewTabBg } from "../../lib/look";
     import HelmGlyph from "./HelmGlyph.svelte";
 
-    // A small, live picture of the new tab with one background. Where the
-    // browser allows it (helmNewTabPreview), it's the real new tab page in
-    // a frame at the window's size, scaled down: what the user will see,
-    // light or dark. Under it, and in its place on older browsers, a drawing
-    // with the colours of the new tab's own Customize swatches.
+    // A small drawing of the new tab with one background, in the colours of
+    // the new tab's own Customize swatches (newtab.css, .pv-*). It's the
+    // guaranteed first paint (launch review, item 13): the three choices
+    // always look different, with nothing to load. The real page shows in
+    // the step's "Preview only" frame (NewTabPreview).
 
     type Props = {
         bg: NewTabBg;
-        /** chrome://new-tab-page/#preview&s=…, or "" for the drawing only. */
-        src: string;
-        /** The window's size, so the frame lays out like the real new tab. */
-        viewport: { w: number; h: number };
+        /** Width / height of the picture. */
+        aspect?: number;
     };
-    const { bg, src: look, viewport }: Props = $props();
-    // A still frame: three animated new tabs on one screen would cost CPU for
-    // nothing (newtab.js draws the glow's still frame for #preview&still).
-    const src = $derived(look ? `${look}&still` : "");
-
-    let width = $state(0);
-    let loadedSrc = $state("");
-    const scale = $derived(width && viewport.w ? width / viewport.w : 0);
+    const { bg, aspect = 16 / 10 }: Props = $props();
 </script>
 
-<span
-    class={["thumb", bg]}
-    style:aspect-ratio={`${viewport.w} / ${viewport.h}`}
-    bind:clientWidth={width}
-    aria-hidden="true"
->
+<span class={["thumb", bg]} style:aspect-ratio={aspect} aria-hidden="true">
     <span class="drawn">
         <span class="logo"><HelmGlyph color={bg === "paper" ? "#17171a" : undefined} /></span>
         <span class="search"></span>
         <span class="tiles"><i></i><i></i><i></i><i></i><i></i></span>
     </span>
-    {#if src && scale}
-        {#key src}
-            <iframe
-                class:loaded={loadedSrc === src}
-                {src}
-                title=""
-                tabindex="-1"
-                inert
-                style:width={`${viewport.w}px`}
-                style:height={`${viewport.h}px`}
-                style:scale={scale}
-                onload={() => (loadedSrc = src)}
-            ></iframe>
-        {/key}
-    {/if}
 </span>
 
 <style>
@@ -126,27 +97,5 @@
 
     .paper .tiles i {
         background: rgb(23 23 26 / 0.1);
-    }
-
-    iframe {
-        position: absolute;
-        top: 0;
-        left: 0;
-        z-index: 1;
-        border: 0;
-        transform-origin: 0 0;
-        pointer-events: none;
-        opacity: 0;
-        transition: opacity 0.3s;
-
-        &.loaded {
-            opacity: 1;
-        }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        iframe {
-            transition: none;
-        }
     }
 </style>

@@ -9,6 +9,8 @@
     import { arc } from "../../lib/cargo";
     import { progress } from "../../lib/progress";
     import ServicesNeeded from "../ServicesNeeded.svelte";
+    import ImportHeadsUp from "./ImportHeadsUp.svelte";
+    import { platform } from "../../lib/platform";
     import { revealTop } from "../../lib/scroll";
     import {
         chosenItems,
@@ -23,6 +25,7 @@
         type ItemKey,
         type RichProfile,
         type Status,
+        usesKeychain,
     } from "../../lib/import-run";
 
     const LABEL: Record<ItemKey, string> = {
@@ -105,6 +108,13 @@
     const itemStatus = (p: RichProfile, k: ItemKey): Status | undefined =>
         $run.items[p.id]?.[k] ?? $run.profiles[p.id];
 
+    // macOS's prompts, said before the button that causes them (launch
+    // review, item 12): Safari's data needs Full Disk Access, and saved
+    // passwords from a Chrome-based browser unlock with the Mac's password.
+    const safariChosen = $derived(chosen.some(p => /safari/i.test(p.name)));
+    const keychainChosen = $derived(
+        $chosenItems.savedPasswords && chosen.some(p => usesKeychain(p)));
+
     const bring = (e: Event) => {
         react("import-pick", pointOf(e));
         startImport();
@@ -154,6 +164,9 @@
         {/if}
 
         {#if left}
+        {#if platform.is.macos && (safariChosen || keychainChosen)}
+            <ImportHeadsUp safari={safariChosen} passwords={keychainChosen} signIns={false} />
+        {/if}
         <button
             class="bring"
             disabled={!chosen.length}
@@ -202,8 +215,11 @@
                     <span class="who">
                         <span class="name">{shortName(p.name)}{#if p.profileName}<span class="pname">{p.profileName}</span>{/if}</span>
                         <span class="chips">
-                            {#each ITEM_KEYS.filter(k => canBring(p, k) && $chosenItems[k]) as k (k)}
-                                <span class={["chip", `is-${itemStatus(p, k)}`]}>{LABEL[k]}</span>
+                            {#each ITEM_KEYS.filter(k => ($run.asked[p.id] ?? []).includes(k)) as k (k)}
+                                {@const n = $run.counts[p.id]?.[k]}
+                                <span class={["chip", `is-${itemStatus(p, k)}`]}>
+                                    {LABEL[k]}{#if typeof n === "number"}<span class="n">{n.toLocaleString()}</span>{/if}
+                                </span>
                             {/each}
                         </span>
                         {#if st === "failed"}
@@ -261,7 +277,7 @@
         padding: 12px 14px;
         border-radius: 16px;
         cursor: pointer;
-        background: var(--card-bg);
+        background: var(--row-fill);
         box-shadow: inset 0 0 0 1px var(--card-line);
         transition: background-color 0.25s, box-shadow 0.25s, transform 0.3s var(--ease-spring);
         animation: row-in 0.6s var(--ease-out) both;
@@ -282,7 +298,7 @@
         }
 
         &.chosen {
-            background: rgb(247 245 240 / 0.09);
+            background: var(--row-fill-chosen);
             box-shadow: inset 0 0 0 1.5px var(--paper);
         }
 
@@ -544,7 +560,7 @@
         gap: 14px;
         padding: 14px;
         border-radius: 16px;
-        background: var(--card-bg);
+        background: var(--row-fill);
         box-shadow: inset 0 0 0 1px var(--card-line);
         transition: box-shadow 0.3s;
 
@@ -585,6 +601,12 @@
             inset: 0;
             background: linear-gradient(90deg, transparent, rgb(247 245 240 / 0.18), transparent);
             animation: chip-sheen 1.1s ease-in-out infinite;
+        }
+
+        & .n {
+            margin-left: 6px;
+            font-variant-numeric: tabular-nums;
+            color: var(--secondary);
         }
 
         /* Landed: a quiet label, not a filled pill that reads as a button.

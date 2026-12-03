@@ -1,0 +1,626 @@
+--- a/chrome/browser/ui/helm/helm_arc_import.h
++++ b/chrome/browser/ui/helm/helm_arc_import.h
+@@ -5,6 +5,9 @@
+ #ifndef CHROME_BROWSER_UI_HELM_HELM_ARC_IMPORT_H_
+ #define CHROME_BROWSER_UI_HELM_HELM_ARC_IMPORT_H_
+ 
++#include <map>
++#include <string>
++
+ #include "base/values.h"
+ 
+ class BrowserWindowInterface;
+@@ -21,9 +24,19 @@
+ // 22 December 2026, so setup brings its spaces, pinned tabs, folders and
+ // favourites into Helm.
+ 
++// Arc's profiles by directory ("Default", "Profile 1"), with the names Arc
++// shows for them (its Local State). A directory missing here has no name.
++using ArcProfileNames = std::map<std::string, std::string>;
++
+ // Setup's preview of what an import would bring, in Arc's order (the shape
+-// is `ArcPreview` in components/helium_onboarding/CONTRACT.md).
+-base::DictValue ArcPreviewOf(const ArcSidebar& sidebar);
++// is `ArcPreview` in components/helium_onboarding/CONTRACT.md): Arc's
++// profiles, the Helm profile everything goes into (`destination`), what
++// comes across and what doesn't, and what `browser` already has from an
++// earlier import (`alreadyHere`).
++base::DictValue ArcPreviewOf(const ArcSidebar& sidebar,
++                             const ArcProfileNames& names,
++                             const std::u16string& destination,
++                             BrowserWindowInterface* browser);
+ 
+ // Brings `sidebar` into `browser`:
+ //  - Arc's favourites, from every Arc profile, become pinned tabs (Helm's
+@@ -33,11 +46,17 @@
+ //    pinned tabs and folders, nested, in Arc's order. The group holds one
+ //    tab, the first pin; Spaces brings the rest back, unloaded, when the
+ //    space is shown.
++// Safe to run again, for example after setup was interrupted: a space whose
++// group is already in `browser` (same name, with its Pinned section or its
++// first page) isn't added twice, and its Pinned section is filled in if it
++// went missing. Every Arc profile lands in this one Helm profile, so the
++// spaces share its sign-ins.
+ // Every tab it adds stays unloaded until it's opened. `setup` (the setup
+ // page's tab) joins the first space, so the new tab it becomes after Cast off
+-// isn't left on its own in a space of its own. Doesn't turn Spaces on: the
+-// Arc preset does, and Spaces works only with the sidebar. Returns
+-// `{spaces, pins, folders, favourites}`.
++// isn't left on its own in a space of its own. Doesn't turn Spaces on: Pick
++// your look does, and Spaces works only with the sidebar. Returns what's in
++// Helm from Arc afterwards, `{spaces, pins, folders, favourites}`, plus
++// `added` and `alreadyHere` (`{spaces, favourites}` each).
+ base::DictValue ImportArcSidebar(BrowserWindowInterface* browser,
+                                  content::WebContents* setup,
+                                  const ArcSidebar& sidebar);
+--- a/chrome/browser/ui/helm/helm_arc_import.cc
++++ b/chrome/browser/ui/helm/helm_arc_import.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/helm/helm_arc_import.h"
+ 
++#include <algorithm>
++#include <initializer_list>
+ #include <optional>
+ #include <set>
+ #include <string>
+@@ -14,6 +16,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_tabrestore.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/common/importer/helm_arc_sidebar.h"
+ #include "chrome/common/webui_url_constants.h"
+@@ -22,10 +25,12 @@
+ #include "components/tab_groups/tab_group_color.h"
+ #include "components/tab_groups/tab_group_id.h"
+ #include "components/tab_groups/tab_group_visual_data.h"
++#include "components/tabs/public/tab_group.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/navigation_entry.h"
+ #include "content/public/browser/web_contents.h"
+ #include "third_party/skia/include/core/SkColor.h"
++#include "ui/gfx/range/range.h"
+ #include "url/gurl.h"
+ 
+ namespace helm {
+@@ -34,6 +39,8 @@
+ 
+ constexpr char kPinsPref[] = "helium.helm.spaces.pins";
+ constexpr size_t kFirstPins = 4;
++// Arc's first profile, as ParseArcSidebar names it.
++constexpr char kDefaultArcProfile[] = "Default";
+ 
+ // A pinned page, with the folder it sat in.
+ struct Pin {
+@@ -150,12 +157,120 @@
+   return entry ? entry->GetURL() : GURL();
+ }
+ 
++// The pages already pinned in `model` (Helm's favourites).
++std::set<GURL> PinnedPages(TabStripModel* model) {
++  std::set<GURL> pinned;
++  for (int i = 0; i < model->IndexOfFirstNonPinnedTab(); ++i) {
++    pinned.insert(PageOf(model->GetWebContentsAt(i)));
++  }
++  return pinned;
++}
++
++// The page a space's group holds: its first pin, or a new tab page for a
++// space with none.
++GURL FirstPageOf(const std::vector<Pin>& pins) {
++  return pins.empty() ? GURL(chrome::kChromeUINewTabURL) : pins[0].url;
++}
++
++// The group an earlier import made for `space` in `model`, if it's still
++// there: the same name, and either the same Pinned section or a tab on the
++// space's first page. A Helm space the user made with the same name has
++// neither, so it isn't taken for Arc's.
++std::optional<tab_groups::TabGroupId> ImportedGroupFor(
++    TabStripModel* model,
++    const base::DictValue& space_pins,
++    const ArcSpace& space,
++    const base::ListValue& tree,
++    const GURL& first_page) {
++  TabGroupModel* groups = model->group_model();
++  if (!model->SupportsTabGroups() || !groups) {
++    return std::nullopt;
++  }
++  for (const tab_groups::TabGroupId& id : groups->ListTabGroups()) {
++    const TabGroup* group = groups->GetTabGroup(id);
++    if (!group || group->visual_data()->title() != space.title) {
++      continue;
++    }
++    const base::Value* saved = space_pins.Find(id.token().ToString());
++    if (saved && saved->is_list() && saved->GetList() == tree) {
++      return id;
++    }
++    const gfx::Range tabs = group->ListTabs();
++    for (uint32_t i = tabs.start(); i < tabs.end(); ++i) {
++      if (PageOf(model->GetWebContentsAt(i)) == first_page) {
++        return id;
++      }
++    }
++  }
++  return std::nullopt;
++}
++
++// Arc's profile directories as Arc lists them: the default profile first,
++// then the others in the order their spaces appear, then any that only have
++// favourites.
++std::vector<std::string> ProfileOrder(const ArcSidebar& sidebar) {
++  std::vector<std::string> dirs;
++  const auto add = [&dirs](const std::string& dir) {
++    if (std::ranges::find(dirs, dir) == dirs.end()) {
++      dirs.push_back(dir);
++    }
++  };
++  const bool has_default =
++      sidebar.favourites.contains(kDefaultArcProfile) ||
++      std::ranges::any_of(sidebar.spaces, [](const ArcSpace& space) {
++        return space.profile_dir == kDefaultArcProfile;
++      });
++  if (has_default) {
++    add(kDefaultArcProfile);
++  }
++  for (const ArcSpace& space : sidebar.spaces) {
++    add(space.profile_dir);
++  }
++  for (const auto& [dir, nodes] : sidebar.favourites) {
++    add(dir);
++  }
++  return dirs;
++}
++
++// One Arc profile's favourites, each page once.
++int FavouritesIn(const ArcSidebar& sidebar, const std::string& dir) {
++  const auto it = sidebar.favourites.find(dir);
++  if (it == sidebar.favourites.end()) {
++    return 0;
++  }
++  std::vector<Pin> pins;
++  int folders = 0;
++  Flatten(it->second, std::u16string(), pins, folders);
++  std::set<GURL> pages;
++  for (const Pin& pin : pins) {
++    pages.insert(pin.url);
++  }
++  return static_cast<int>(pages.size());
++}
++
++base::ListValue Names(std::initializer_list<const char*> names) {
++  base::ListValue list;
++  for (const char* name : names) {
++    list.Append(name);
++  }
++  return list;
++}
++
+ }  // namespace
+ 
+-base::DictValue ArcPreviewOf(const ArcSidebar& sidebar) {
++base::DictValue ArcPreviewOf(const ArcSidebar& sidebar,
++                             const ArcProfileNames& names,
++                             const std::u16string& destination,
++                             BrowserWindowInterface* browser) {
++  TabStripModel* model = browser ? browser->GetTabStripModel() : nullptr;
++  const base::DictValue* space_pins =
++      browser ? &browser->GetProfile()->GetPrefs()->GetDict(kPinsPref)
++              : nullptr;
++
+   base::ListValue spaces;
+   int total_pins = 0;
+   int total_folders = 0;
++  int spaces_here = 0;
+   for (const ArcSpace& space : sidebar.spaces) {
+     std::vector<Pin> pins;
+     int folders = 0;
+@@ -169,23 +284,65 @@
+     }
+     total_pins += pins.size();
+     total_folders += folders;
++    const bool here =
++        model && space_pins &&
++        ImportedGroupFor(model, *space_pins, space, PinTree(space.pinned),
++                         FirstPageOf(pins))
++            .has_value();
++    spaces_here += here;
+     spaces.Append(base::DictValue()
+                       .Set("id", space.id)
+                       .Set("title", space.title)
+                       .Set("icon", space.icon)
+                       .Set("color", space.color ? CssOf(*space.color) : "")
++                      .Set("profile", space.profile_dir)
+                       .Set("pins", static_cast<int>(pins.size()))
+                       .Set("folders", folders)
+-                      .Set("firstPins", std::move(first)));
++                      .Set("firstPins", std::move(first))
++                      .Set("alreadyHere", here));
+   }
++
++  base::ListValue profiles;
++  for (const std::string& dir : ProfileOrder(sidebar)) {
++    const auto name = names.find(dir);
++    profiles.Append(
++        base::DictValue()
++            .Set("dir", dir)
++            .Set("name", name != names.end() ? name->second : std::string())
++            .Set("spaces", static_cast<int>(std::ranges::count_if(
++                               sidebar.spaces,
++                               [&dir](const ArcSpace& space) {
++                                 return space.profile_dir == dir;
++                               })))
++            .Set("favourites", FavouritesIn(sidebar, dir)));
++  }
++
++  const std::vector<Pin> favourites = Favourites(sidebar);
++  int favourites_here = 0;
++  if (model) {
++    const std::set<GURL> pinned = PinnedPages(model);
++    favourites_here = static_cast<int>(std::ranges::count_if(
++        favourites,
++        [&pinned](const Pin& pin) { return pinned.contains(pin.url); }));
++  }
++
+   const int space_count = static_cast<int>(spaces.size());
+   return base::DictValue()
+       .Set("spaces", std::move(spaces))
+-      .Set("favourites", static_cast<int>(Favourites(sidebar).size()))
++      .Set("favourites", static_cast<int>(favourites.size()))
+       .Set("totals", base::DictValue()
+                          .Set("spaces", space_count)
+                          .Set("pins", total_pins)
+                          .Set("folders", total_folders))
++      .Set("profiles", std::move(profiles))
++      .Set("destination", destination)
++      // What the import brings, and what it leaves in Arc. History, saved
++      // passwords and sign-ins come from Arc's row in the browser list.
++      .Set("copies", Names({"spaces", "pinnedTabs", "folders", "favourites"}))
++      .Set("leaves", Names({"history", "passwords", "signIns", "openTabs"}))
++      .Set("alreadyHere", base::DictValue()
++                              .Set("spaces", spaces_here)
++                              .Set("favourites", favourites_here))
+       .Set("stopsOn", "2026-12-22");
+ }
+ 
+@@ -196,20 +353,21 @@
+   PrefService* prefs = browser->GetProfile()->GetPrefs();
+ 
+   // Favourites: pinned tabs, after the ones already there.
+-  std::set<GURL> pinned;
+-  for (int i = 0; i < model->IndexOfFirstNonPinnedTab(); ++i) {
+-    pinned.insert(PageOf(model->GetWebContentsAt(i)));
+-  }
+-  int favourites = 0;
++  std::set<GURL> pinned = PinnedPages(model);
++  int favourites_added = 0;
++  int favourites_here = 0;
+   for (const Pin& pin : Favourites(sidebar)) {
+     if (pinned.insert(pin.url).second) {
+       chrome::AddDeferredTab(browser, pin.url, pin.title,
+                              model->IndexOfFirstNonPinnedTab(), /*pin=*/true);
+-      ++favourites;
++      ++favourites_added;
++    } else {
++      ++favourites_here;
+     }
+   }
+ 
+-  int spaces = 0;
++  int spaces_added = 0;
++  int spaces_here = 0;
+   int total_pins = 0;
+   int total_folders = 0;
+   std::optional<tab_groups::TabGroupId> first_space;
+@@ -219,27 +377,40 @@
+       std::vector<Pin> pins;
+       int folders = 0;
+       Flatten(space.pinned, std::u16string(), pins, folders);
+-      // A group needs a tab: the first pin, or a new tab page for a space
+-      // with none. Unloaded until the space is shown.
+-      content::WebContents* contents = chrome::AddDeferredTab(
+-          browser,
+-          pins.empty() ? GURL(chrome::kChromeUINewTabURL) : pins[0].url,
+-          pins.empty() ? std::u16string() : pins[0].title, model->count(),
+-          /*pin=*/false);
+-      const int index = contents ? model->GetIndexOfWebContents(contents)
+-                                 : TabStripModel::kNoTab;
+-      if (index == TabStripModel::kNoTab) {
+-        continue;
++      base::ListValue tree = PinTree(space.pinned);
++      const GURL first_page = FirstPageOf(pins);
++      std::optional<tab_groups::TabGroupId> group =
++          ImportedGroupFor(model, pins_update.Get(), space, tree, first_page);
++      if (group) {
++        // Came across before (setup was interrupted, or ran twice). Put its
++        // Pinned section back if that's what went missing.
++        const std::string token = group->token().ToString();
++        if (!pins_update->Find(token)) {
++          pins_update->Set(token, std::move(tree));
++        }
++        ++spaces_here;
++      } else {
++        // A group needs a tab: the first pin, or a new tab page for a space
++        // with none. Unloaded until the space is shown.
++        content::WebContents* contents = chrome::AddDeferredTab(
++            browser, first_page,
++            pins.empty() ? std::u16string() : pins[0].title, model->count(),
++            /*pin=*/false);
++        const int index = contents ? model->GetIndexOfWebContents(contents)
++                                   : TabStripModel::kNoTab;
++        if (index == TabStripModel::kNoTab) {
++          continue;
++        }
++        group = model->AddToNewGroup({index});
++        model->ChangeTabGroupVisuals(
++            *group, tab_groups::TabGroupVisualData(space.title,
++                                                   GroupColorOf(space.color)));
++        pins_update->Set(group->token().ToString(), std::move(tree));
++        ++spaces_added;
+       }
+-      const tab_groups::TabGroupId group = model->AddToNewGroup({index});
+-      model->ChangeTabGroupVisuals(
+-          group, tab_groups::TabGroupVisualData(space.title,
+-                                                GroupColorOf(space.color)));
+-      pins_update->Set(group.token().ToString(), PinTree(space.pinned));
+       if (!first_space) {
+         first_space = group;
+       }
+-      ++spaces;
+       total_pins += pins.size();
+       total_folders += folders;
+     }
+@@ -254,10 +425,16 @@
+   }
+ 
+   return base::DictValue()
+-      .Set("spaces", spaces)
++      .Set("spaces", spaces_added + spaces_here)
+       .Set("pins", total_pins)
+       .Set("folders", total_folders)
+-      .Set("favourites", favourites);
++      .Set("favourites", favourites_added + favourites_here)
++      .Set("added", base::DictValue()
++                        .Set("spaces", spaces_added)
++                        .Set("favourites", favourites_added))
++      .Set("alreadyHere", base::DictValue()
++                              .Set("spaces", spaces_here)
++                              .Set("favourites", favourites_here));
+ }
+ 
+ }  // namespace helm
+--- a/chrome/browser/ui/webui/onboarding/helm_setup_handler.h
++++ b/chrome/browser/ui/webui/onboarding/helm_setup_handler.h
+@@ -19,9 +19,8 @@
+ 
+ class Profile;
+ 
+-namespace helm {
+-struct ArcSidebar;
+-}  // namespace helm
++// What setup reads of Arc on a background thread (helm_setup_handler.cc).
++struct HelmArcRead;
+ 
+ // Helm's messages for setup (UI council track 9), next to Helium's
+ // OnboardingMessageHandler: the Arc preview and import, sign-in import, the
+@@ -32,8 +31,10 @@
+ // tapped "Find my browsers" (or opened Your AI, for the AI status).
+ class HelmSetupHandler : public content::WebUIMessageHandler {
+  public:
+-  // Load-time `helmSetupApi`: bump it when the contract changes.
+-  static constexpr int kApiVersion = 1;
++  // Load-time `helmSetupApi`: bump it when the contract changes. 2: the Arc
++  // preview names Arc's profiles and the Helm destination, and helmImportArc
++  // can run again without duplicating anything.
++  static constexpr int kApiVersion = 2;
+ 
+   explicit HelmSetupHandler(Profile* profile);
+   HelmSetupHandler(const HelmSetupHandler&) = delete;
+@@ -72,9 +73,7 @@
+   void HandleResolveBang(const base::ListValue& args);
+   void HandleTypedAhead(const base::ListValue& args);
+ 
+-  void OnArcRead(std::string callback_id,
+-                 bool import,
+-                 std::optional<helm::ArcSidebar> sidebar);
++  void OnArcRead(std::string callback_id, bool import, HelmArcRead read);
+   void OnSignInSources(std::string callback_id,
+                        std::vector<SignInSource> sources);
+   void Resolve(const std::string& callback_id, base::Value result);
+--- a/chrome/browser/ui/webui/onboarding/helm_setup_handler.cc
++++ b/chrome/browser/ui/webui/onboarding/helm_setup_handler.cc
+@@ -20,6 +20,9 @@
+ #include "chrome/browser/extensions/api/settings_private/prefs_util.h"
+ #include "chrome/browser/extensions/api/settings_private/prefs_util_enums.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/profiles/profile_attributes_entry.h"
++#include "chrome/browser/profiles/profile_attributes_storage.h"
++#include "chrome/browser/profiles/profile_manager.h"
+ #include "chrome/browser/search_engines/template_url_service_factory.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/helm/helm_ai_connect.h"
+@@ -39,6 +42,17 @@
+ #include "chrome/browser/importer/helm_cookie_import.h"  // nogncheck
+ #endif
+ 
++struct HelmArcRead {
++  HelmArcRead() = default;
++  HelmArcRead(HelmArcRead&&) = default;
++  HelmArcRead& operator=(HelmArcRead&&) = default;
++  ~HelmArcRead() = default;
++
++  std::optional<helm::ArcSidebar> sidebar;
++  // Arc's profile names by directory ("Profile 1": "Work").
++  helm::ArcProfileNames profile_names;
++};
++
+ namespace {
+ 
+ // Development only: look for Arc and other browsers under this folder
+@@ -47,7 +61,9 @@
+ // <folder>/keychain/<service>.txt instead of the Keychain.
+ constexpr char kTestHomeSwitch[] = "helm-setup-home";
+ 
+-// Arc's spaces came in once already (P1: setup can resume after a quit).
++// Arc's spaces came in (P1: setup can resume after a quit). Set after the
++// import finishes; helmImportArc may still run again and adds only what's
++// missing.
+ constexpr char kArcImportedPref[] = "helium.helm.setup.arc_imported";
+ 
+ std::optional<base::FilePath> TestHome() {
+@@ -72,6 +88,44 @@
+   return AppSupport().Append("Arc").Append("StorableSidebar.json");
+ }
+ 
++// Profile folders and their names, from a Chromium-family browser's Local
++// State (profile.info_cache).
++std::vector<std::pair<std::string, std::string>> ProfileNamesIn(
++    const base::FilePath& data) {
++  std::vector<std::pair<std::string, std::string>> profiles;
++  std::string local_state;
++  if (!base::ReadFileToStringWithMaxSize(data.Append("Local State"),
++                                         &local_state, 16 << 20)) {
++    return profiles;
++  }
++  std::optional<base::DictValue> root =
++      base::JSONReader::ReadDict(local_state, base::JSON_PARSE_RFC);
++  const base::DictValue* cache =
++      root ? root->FindDictByDottedPath("profile.info_cache") : nullptr;
++  if (!cache) {
++    return profiles;
++  }
++  for (const auto [dir, info] : *cache) {
++    const std::string* name =
++        info.is_dict() ? info.GetDict().FindString("name") : nullptr;
++    profiles.emplace_back(dir, name ? *name : dir);
++  }
++  return profiles;
++}
++
++// Arc's sidebar and its profiles' names. Blocks on disk.
++HelmArcRead ReadArc() {
++  HelmArcRead read;
++  read.sidebar = helm::ReadArcSidebar(ArcSidebarPath());
++  if (read.sidebar) {
++    for (auto& [dir, name] :
++         ProfileNamesIn(AppSupport().Append("Arc").Append("User Data"))) {
++      read.profile_names.emplace(std::move(dir), std::move(name));
++    }
++  }
++  return read;
++}
++
+ // Chromium-family browsers whose cookies setup can bring: where each keeps
+ // its profiles, and the login Keychain item holding its cookie key.
+ struct ChromiumBrowser {
+@@ -118,22 +172,8 @@
+   const base::FilePath data =
+       AppSupport().AppendASCII(browser.data_dir);
+   // Profile folders and their names, from the browser's Local State.
+-  std::vector<std::pair<std::string, std::string>> profiles;
+-  std::string local_state;
+-  if (base::ReadFileToStringWithMaxSize(data.Append("Local State"),
+-                                        &local_state, 16 << 20)) {
+-    if (std::optional<base::DictValue> root =
+-            base::JSONReader::ReadDict(local_state, base::JSON_PARSE_RFC)) {
+-      if (const base::DictValue* cache =
+-              root->FindDictByDottedPath("profile.info_cache")) {
+-        for (const auto [dir, info] : *cache) {
+-          const std::string* name =
+-              info.is_dict() ? info.GetDict().FindString("name") : nullptr;
+-          profiles.emplace_back(dir, name ? *name : dir);
+-        }
+-      }
+-    }
+-  }
++  std::vector<std::pair<std::string, std::string>> profiles =
++      ProfileNamesIn(data);
+   if (profiles.empty()) {
+     profiles.emplace_back("Default", "Default");
+   }
+@@ -300,50 +340,63 @@
+ void HelmSetupHandler::HandleGetArcPreview(const base::ListValue& args) {
+   base::ThreadPool::PostTaskAndReplyWithResult(
+       FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+-      base::BindOnce(&helm::ReadArcSidebar, ArcSidebarPath()),
++      base::BindOnce(&ReadArc),
+       base::BindOnce(&HelmSetupHandler::OnArcRead, weak_factory_.GetWeakPtr(),
+                      args[0].GetString(), /*import=*/false));
+ }
+ 
++// Safe to call again: ImportArcSidebar skips what's already here, so a
++// setup interrupted mid-import, or reopened after a quit, can finish the job
++// without duplicating spaces or favourites.
+ void HelmSetupHandler::HandleImportArc(const base::ListValue& args) {
+-  if (profile_->GetPrefs()->GetBoolean(kArcImportedPref)) {
+-    Resolve(args[0].GetString(),
+-            base::Value(base::DictValue().Set("error", "already-imported")));
+-    return;
+-  }
+   base::ThreadPool::PostTaskAndReplyWithResult(
+       FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_BLOCKING},
+-      base::BindOnce(&helm::ReadArcSidebar, ArcSidebarPath()),
++      base::BindOnce(&ReadArc),
+       base::BindOnce(&HelmSetupHandler::OnArcRead, weak_factory_.GetWeakPtr(),
+                      args[0].GetString(), /*import=*/true));
+ }
+ 
+ void HelmSetupHandler::OnArcRead(std::string callback_id,
+                                  bool import,
+-                                 std::optional<helm::ArcSidebar> sidebar) {
++                                 HelmArcRead read) {
++  content::WebContents* contents = web_ui()->GetWebContents();
++  tabs::TabInterface* tab = tabs::TabInterface::MaybeGetFromContents(contents);
++  BrowserWindowInterface* browser =
++      tab ? tab->GetBrowserWindowInterface() : nullptr;
+   if (!import) {
+-    if (!sidebar || sidebar->spaces.empty()) {
++    if (!read.sidebar || read.sidebar->spaces.empty()) {
+       Resolve(callback_id, base::Value());
+       return;
+     }
++    // The Helm profile everything goes into, by the name Helm shows for it.
++    std::u16string destination;
++    if (ProfileManager* manager = g_browser_process->profile_manager()) {
++      if (ProfileAttributesEntry* entry =
++              manager->GetProfileAttributesStorage()
++                  .GetProfileAttributesWithPath(profile_->GetPath())) {
++        destination = entry->GetLocalProfileName();
++      }
++    }
+     Resolve(callback_id,
+-            base::Value(helm::ArcPreviewOf(*sidebar).Set(
+-                "imported",
+-                profile_->GetPrefs()->GetBoolean(kArcImportedPref))));
++            base::Value(helm::ArcPreviewOf(*read.sidebar, read.profile_names,
++                                           destination, browser)
++                            .Set("imported", profile_->GetPrefs()->GetBoolean(
++                                                 kArcImportedPref))));
+     return;
+   }
+-  content::WebContents* contents = web_ui()->GetWebContents();
+-  tabs::TabInterface* tab = tabs::TabInterface::MaybeGetFromContents(contents);
+-  BrowserWindowInterface* browser =
+-      tab ? tab->GetBrowserWindowInterface() : nullptr;
+-  if (!sidebar || !browser) {
+-    Resolve(callback_id, base::Value(base::DictValue().Set(
+-                             "error", sidebar ? "no-window" : "unreadable")));
++  if (!read.sidebar || !browser) {
++    Resolve(callback_id,
++            base::Value(base::DictValue().Set(
++                "error", read.sidebar ? "no-window" : "unreadable")));
+     return;
+   }
++  base::DictValue result =
++      helm::ImportArcSidebar(browser, contents, *read.sidebar);
++  // Recorded once everything is in the window, so a quit before this point
++  // shows the Import button again, and running it again adds only what's
++  // missing.
+   profile_->GetPrefs()->SetBoolean(kArcImportedPref, true);
+-  Resolve(callback_id,
+-          base::Value(helm::ImportArcSidebar(browser, contents, *sidebar)));
++  Resolve(callback_id, base::Value(std::move(result)));
+ }
+ 
+ // Sign-ins -------------------------------------------------------------------

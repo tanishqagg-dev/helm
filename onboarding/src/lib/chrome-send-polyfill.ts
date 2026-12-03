@@ -1,18 +1,13 @@
 import * as cr from './cr';
-import type { DefaultBrowserInfo } from './cr/default_browser_browser_proxy';
 import type { SearchEngine, SearchEnginesInfo } from './cr/search_engines_browser_proxy';
 import {
     HeliumImportType,
-    type AIStatus,
     type ArcPreview,
-    type BangResolution,
     type ExtensionStatus,
     type HeliumImportTypes,
     type InstallError,
     type SignInSource,
 } from './browser';
-import { parseBang, resolveBangLocally } from './bangs';
-import type { AIPack } from './ai-packs';
 
 declare namespace globalThis {
     namespace chrome {
@@ -45,6 +40,9 @@ const prefs: Record<string, unknown> = {
     'browser.vertical_right_aligned': false,
     // Helm prefs (stored as helium.helm.* in the browser).
     'helm.ai.client': 'none',
+    // Settings > System > AI features. ?pref.helm.ai.enabled=false hides
+    // Cast off's line about AI apps.
+    'helm.ai.enabled': true,
     'helm.look.compact': true,
     'helm.look.style': 0,
     'helm.spaces.enabled': false,
@@ -115,17 +113,6 @@ for (const [ name, id, keyword, isDefault, isPrepopulated ] of actualDefaults) {
     searchEngines.defaults.push(engine);
 }
 
-// ?is-default starts with Helm as the default browser (Default browser is
-// skipped); ?no-default makes it impossible (also skipped).
-const defaultFlags = new URLSearchParams(location.search);
-const defaultBrowser: DefaultBrowserInfo = {
-    canBeDefault: !defaultFlags.has('no-default'),
-    canPin: true,
-    isDefault: defaultFlags.has('is-default'),
-    isDisabledByPolicy: false,
-    isUnknownError: false,
-};
-
 let profileName = 'Work';
 
 let importerListLoaded = false;
@@ -188,12 +175,10 @@ const extensionList: ExtensionStatus = {
 };
 
 // ---- Track 9 fakes (CONTRACT.md, "Track 9 (2026-12-02): new messages") ----
-// URL flags: ?arc (Arc installed), ?hitch (Hitch installed and running),
-// ?nomcp (no MCP: no-node), ?noapi (no helmSetupApi, see strings.ts.in),
-// ?signin-deny (Keychain denied), ?aifail (one app fails to connect),
-// ?packs (sample extension packs on Your AI), ?arc-imported (Arc came across
-// before a restart), ?default-keep (Keep the old default in macOS's prompt),
-// ?fresh (forget saved progress, see progress.ts).
+// URL flags: ?arc (Arc installed), ?noapi (no helmSetupApi, see
+// strings.ts.in), ?signin-deny (Keychain denied), ?arc-imported (Arc came
+// across before a restart), ?arc-partly (one space came across before an
+// interruption), ?fresh (forget saved progress, see progress.ts).
 const flags = new URLSearchParams(location.search);
 const later = (fn: () => void, ms = 300) => setTimeout(fn, ms);
 const reply = (id: string, value: unknown, ms = 300) =>
@@ -201,15 +186,23 @@ const reply = (id: string, value: unknown, ms = 300) =>
 
 const arcPreview: ArcPreview = {
     spaces: [
-        { id: 'sp-work', title: 'Work', icon: '💼', color: '#5b8cff', pins: 14, folders: 3,
-          firstPins: ['Linear', 'Figma', 'GitHub', 'Notion'] },
-        { id: 'sp-home', title: 'Personal', icon: '🏡', color: '#f2a65a', pins: 11, folders: 2,
-          firstPins: ['Gmail', 'Calendar', 'YouTube', 'Spotify'] },
-        { id: 'sp-3', title: '', icon: '🎬', color: '#f25c54', pins: 7, folders: 1,
-          firstPins: ['Letterboxd', 'Are.na', 'Hacker News'] },
+        { id: 'sp-work', title: 'Work', icon: '💼', color: '#5b8cff', profile: 'Profile 1', pins: 14, folders: 3,
+          firstPins: ['Linear', 'Figma', 'GitHub', 'Notion'], alreadyHere: false },
+        { id: 'sp-home', title: 'Personal', icon: '🏡', color: '#f2a65a', profile: 'Default', pins: 11, folders: 2,
+          firstPins: ['Gmail', 'Calendar', 'YouTube', 'Spotify'], alreadyHere: flags.has('arc-partly') },
+        { id: 'sp-3', title: 'Films', icon: '🎬', color: '#f25c54', profile: 'Default', pins: 7, folders: 1,
+          firstPins: ['Letterboxd', 'Are.na', 'Hacker News'], alreadyHere: false },
     ],
     favourites: 8,
     totals: { spaces: 3, pins: 32, folders: 6 },
+    profiles: [
+        { dir: 'Default', name: 'Personal', spaces: 2, favourites: 5 },
+        { dir: 'Profile 1', name: 'Work', spaces: 1, favourites: 3 },
+    ],
+    destination: 'Tanishq',
+    copies: ['spaces', 'pinnedTabs', 'folders', 'favourites'],
+    leaves: ['history', 'passwords', 'signIns', 'openTabs'],
+    alreadyHere: { spaces: flags.has('arc-partly') ? 1 : 0, favourites: 0 },
     stopsOn: '2026-12-22',
     imported: flags.has('arc-imported'),
 };
@@ -222,64 +215,22 @@ const signInSources: SignInSource[] = [
     { id: 'si-safari', browser: 'Safari', profile: '', asksPassword: false },
 ];
 
-const aiStatus: AIStatus = {
-    hitch: flags.has('hitch')
-        ? { installed: true, running: true }
-        : { installed: false, running: false },
-    mcp: flags.has('nomcp')
-        ? { available: false, reason: 'no-node' }
-        : { available: true, reason: '' },
-    apps: [
-        { id: 'claude-code', name: 'Claude Code', installed: true, connected: false },
-        { id: 'codex', name: 'Codex', installed: true, connected: false },
-        { id: 'claude-desktop', name: 'Claude Desktop', installed: true, connected: false },
-        { id: 'cursor', name: 'Cursor', installed: false, connected: false },
-    ],
-};
-
-// The address bar's list knows more than setup's short table. Without the
-// !bangs list (services or bangs off), it knows nothing.
-const browserBangs: Record<string, { name: string; host: string }> = {
-    imdb: { name: 'IMDb', host: 'www.imdb.com' },
-    mdn: { name: 'MDN Web Docs', host: 'developer.mozilla.org' },
-    wa: { name: 'Wolfram|Alpha', host: 'www.wolframalpha.com' },
-};
-const resolveBang = (text: string): BangResolution | null => {
-    if (!prefs['services.enabled'] || !prefs['services.bangs']) return null;
-    const parsed = parseBang(text);
-    if (!parsed) return null;
-    const extra = browserBangs[parsed.bang.slice(1)];
-    return extra ? { bang: parsed.bang, query: parsed.query, ...extra } : resolveBangLocally(text);
-};
-
-if (flags.has('packs')) {
-    const packs: AIPack[] = [
-        { id: 'dev-core', name: 'Helm Core', desc: 'Page tools for agents.', extensions: [
-            { id: 'aaaabbbbccccddddeeeeffffgggghhhh', name: 'Helm Core' },
-        ] },
-        { id: 'dev-research', name: 'Research', desc: 'Read and cite pages.', extensions: [
-            { id: 'hhhhggggffffeeeeddddccccbbbbaaaa', name: 'Reader' },
-            { id: 'simulateusercancelledxxxxxxxxxxx', name: 'Citations' },
-        ] },
-    ];
-    Object.assign(globalThis, { __devPacks: packs });
-}
-
 const track9 = (msg: string, params: any[]): boolean => {
     const id: string = params[0];
     switch (msg) {
     case 'helmGetArcPreview':
         reply(id, flags.has('arc') ? arcPreview : null);
         return true;
-    case 'helmImportArc':
-        // The browser refuses a second import.
-        if (arcPreview.imported) {
-            reply(id, { error: 'Arc already came across.' });
-            return true;
-        }
+    case 'helmImportArc': {
+        // Safe to repeat: whatever's already here isn't added again.
+        const here = arcPreview.alreadyHere ?? { spaces: 0, favourites: 0 };
+        const added = { spaces: 3 - here.spaces, favourites: 8 - here.favourites };
         arcPreview.imported = true;
-        reply(id, { spaces: 3, pins: 32, folders: 6, favourites: 8 }, 1400);
+        arcPreview.alreadyHere = { spaces: 3, favourites: 8 };
+        arcPreview.spaces.forEach(x => (x.alreadyHere = true));
+        reply(id, { spaces: 3, pins: 32, folders: 6, favourites: 8, added, alreadyHere: here }, 1400);
         return true;
+    }
     case 'helmGetSignInSources':
         reply(id, signInSources);
         return true;
@@ -291,34 +242,6 @@ const track9 = (msg: string, params: any[]): boolean => {
             : { imported: 312, skipped: 4 }, 900);
         return true;
     }
-    case 'helmGetAIStatus':
-        reply(id, aiStatus);
-        return true;
-    case 'helmConnectAI': {
-        const ids = params[1] as string[];
-        const failing = flags.has('aifail') ? 'claude-desktop' : '';
-        for (const app of aiStatus.apps) {
-            if (ids.includes(app.id) && app.id !== failing) app.connected = true;
-        }
-        reply(id, {
-            connected: ids.filter(x => x !== failing),
-            failed: ids.includes(failing)
-                ? [{ id: failing, error: "Its settings file is read-only." }]
-                : [],
-        }, 600);
-        return true;
-    }
-    case 'helmDisconnectAI': {
-        const ids = params[1] as string[];
-        for (const app of aiStatus.apps) {
-            if (ids.includes(app.id)) app.connected = false;
-        }
-        reply(id, { disconnected: ids, failed: [] }, 400);
-        return true;
-    }
-    case 'helmResolveBang':
-        reply(id, resolveBang(String(params[1] ?? '')), 120);
-        return true;
     case 'helmTypedAhead':
         // Fire and forget: the browser keeps it for the new tab.
         return true;
@@ -381,14 +304,6 @@ const _send_polyfill = (msg: string, params?: any[]) => {
             currentDefault = nextDefaultEngineIdx;
         }
         cr.webUIListenerCallback('search-engines-changed', structuredClone(searchEngines));
-    } else if (msg === 'requestDefaultBrowserState') {
-        cr.webUIResponse(params![0], true, defaultBrowser);
-    } else if (msg === 'setAsDefaultBrowser') {
-        // macOS's prompt: Use Helm, or (?default-keep) keep the old one.
-        setTimeout(() => {
-            defaultBrowser.isDefault = !flags.has('default-keep');
-            cr.webUIListenerCallback('browser-default-state-changed', structuredClone(defaultBrowser));
-        }, 1200);
     } else if (msg === 'initializeImportDialog') {
         importerListLoaded = true;
         cr.webUIResponse(params![0], true, structuredClone(importerList));
@@ -414,8 +329,10 @@ const _send_polyfill = (msg: string, params?: any[]) => {
             }
         }
 
-        // ?importfail fails half the imports; ?itemevents sends the proposed
-        // per-type progress events (see CONTRACT.md).
+        // ?importfail fails half the imports. ?itemevents sends the per-type
+        // events the browser sends (CONTRACT.md, "Import receipt"), with
+        // counts; extensions have no count, and search engines never finish
+        // (Chrome's importer doesn't bring them), so they read "unknown".
         const q = new URLSearchParams(location.search);
         setTimeout(() => {
             cr.webUIListenerCallback('import-data-status-changed', cr.ImportDataStatus.IN_PROGRESS);
@@ -424,11 +341,21 @@ const _send_polyfill = (msg: string, params?: any[]) => {
         if (q.has('itemevents') && msg === 'importData') {
             const types = Object.entries(params![1] as Record<string, boolean>)
                 .filter(([, on]) => on).map(([k]) => k);
+            const COUNTS: Record<string, number> = {
+                import_dialog_bookmarks: 132, import_dialog_history: 2410,
+                import_dialog_saved_passwords: 0, import_dialog_autofill_form_data: 0,
+            };
             types.forEach((item, i) => {
+                if (item === 'import_dialog_search_engine') {
+                    setTimeout(() => cr.webUIListenerCallback('helm-import-item-changed',
+                        { item, status: 'unknown' }), 1900);
+                    return;
+                }
                 setTimeout(() => cr.webUIListenerCallback('helm-import-item-changed',
                     { item, status: 'inProgress' }), 150 + i * 280);
                 setTimeout(() => cr.webUIListenerCallback('helm-import-item-changed',
-                    { item, status: 'succeeded' }), 420 + i * 280);
+                    { item, status: 'succeeded', ...(item in COUNTS ? { count: COUNTS[item] } : {}) }),
+                    420 + i * 280);
             });
         }
 

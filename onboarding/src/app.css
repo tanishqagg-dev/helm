@@ -54,6 +54,12 @@
 
     /* Cards sit on the glass: a little darker, still see-through. */
     --card-bg: rgb(8 8 12 / 0.22);
+    /* Dense rows (import list, receipt, search engines, look choices): a
+     * darker, steadier fill than the card, so text in a long list reads the
+     * same over the liquid's bright and dark parts (launch review, item 17).
+     * Still glass: the liquid shows through, softly. */
+    --row-fill: rgb(8 8 12 / 0.4);
+    --row-fill-chosen: rgb(44 44 52 / 0.62);
     --card-bg-hover: rgb(247 245 240 / 0.07);
     --card-bg-chosen: rgb(247 245 240 / 0.1);
     --card-line: rgb(247 245 240 / 0.11);
@@ -81,7 +87,9 @@
      * liquid's brightest parts on every step, stirred and surging, body
      * text (--secondary) holds 6.9:1 or better; see CONTRACT.md, "Glass".
      * Never a flat, opaque slab. */
-    --glass: rgb(12 12 17 / 0.16);
+    /* The outer card carries the tint (launch review, item 17): more than
+     * the first rework's 0.16, still clearly glass. */
+    --glass: rgb(12 12 17 / 0.26);
     --glass-blur: blur(28px) saturate(1.5) brightness(0.94);
     --glass-line: rgb(247 245 240 / 0.13);
     --glass-edge:
@@ -115,6 +123,8 @@
         --glass: rgb(14 14 19 / 0.86);
         --glass-chrome: rgb(14 14 19 / 0.9);
         --card-bg: rgb(247 245 240 / 0.04);
+        --row-fill: rgb(247 245 240 / 0.05);
+        --row-fill-chosen: rgb(247 245 240 / 0.12);
     }
 }
 
@@ -209,7 +219,7 @@ p, a, li {
 
 /* Cards: dark glass at rest, folded paper when chosen. */
 .button.card {
-    background-color: var(--card-bg);
+    background-color: var(--row-fill);
     box-shadow: inset 0 0 0 1px var(--card-line);
     border-radius: 18px;
     padding: 16px 18px;
@@ -243,6 +253,12 @@ p, a, li {
 
     & p {
         opacity: 0.72;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .button.card.selected {
+        animation: none;
     }
 }
 
@@ -452,6 +468,9 @@ main.calm.moved .onboarding-page:not(.visible) {
     max-height: 100%;
     min-height: 0;
     box-sizing: border-box;
+    /* The list scrolls inside this inset, so its edge lines (below) sit
+     * visibly inside the glass, not on the card's own rim. */
+    padding-block: 10px;
     border-radius: 28px;
     background: var(--glass);
     -webkit-backdrop-filter: var(--glass-blur);
@@ -474,32 +493,57 @@ main.calm.moved .onboarding-page:not(.visible) {
     min-height: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    /* room for focus rings and the fades */
-    padding: 30px 28px 34px;
+    /* room for focus rings and the scroll edges */
+    --pad-top: 20px;
+    --pad-bottom: 24px;
+    padding: var(--pad-top) 28px var(--pad-bottom);
     box-sizing: border-box;
     scroll-padding-block: 30px 40px;
-    /* 16 px fades, only at an edge with more beyond it (lib/scroll.ts). */
-    --fade-top: 0px;
-    --fade-bottom: 0px;
-    mask-image: linear-gradient(
-        to bottom,
-        transparent 0,
-        #000 var(--fade-top),
-        #000 calc(100% - var(--fade-bottom)),
-        transparent 100%
-    );
     scrollbar-width: none;
+}
 
-    &.fade-top {
-        --fade-top: 16px;
-    }
+/* Scroll edges (launch review, item 17): no fading text. When there's more
+ * above or below, a hairline with a soft shadow marks that edge of the list
+ * (lib/scroll.ts sets the classes), so it reads as a boundary to scroll
+ * past rather than as clipped content. */
+.scrollable-page::before,
+.scrollable-page::after {
+    content: "";
+    position: sticky;
+    z-index: 3;
+    display: block;
+    align-self: stretch;
+    flex: none;
+    height: 1px;
+    background: rgb(247 245 240 / 0.3);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+}
 
-    &.fade-bottom {
-        --fade-bottom: 16px;
-    }
+/* Sticky offsets count from inside the padding: undo it, so each edge sits
+ * on the list's real edge with nothing showing past it. */
+.scrollable-page::before {
+    top: calc(-1 * var(--pad-top));
+    margin-bottom: -1px;
+    box-shadow: 0 8px 16px 3px rgb(4 4 8 / 0.6);
+}
 
-    &:not(.fade-top):not(.fade-bottom) {
-        mask-image: none;
+.scrollable-page::after {
+    bottom: calc(-1 * var(--pad-bottom));
+    margin-top: -1px;
+    box-shadow: 0 -8px 16px 3px rgb(4 4 8 / 0.6);
+}
+
+.scrollable-page.fade-top::before,
+.scrollable-page.fade-bottom::after {
+    opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .scrollable-page::before,
+    .scrollable-page::after {
+        transition: none;
     }
 }
 

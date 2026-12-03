@@ -16,7 +16,7 @@
     } from "../lib/onboarding-flow";
     import { transitioning } from "../lib/stage";
     import { importing } from "../lib/import-run";
-    import { cargoBusy } from "../lib/cargo";
+    import { cargoBusy, landed } from "../lib/cargo";
     import { confirmLook } from "../lib/look";
     import { focusStep } from "../lib/focus";
     import { footerKeys, skipPrompt } from "../lib/keys";
@@ -29,6 +29,13 @@
     );
 
     let working = $state(false);
+
+    // Bring your cargo is optional. Until something comes across, the way on
+    // is "Skip", not a second primary button next to "Bring everything".
+    // Once it has, Continue sits right under the receipt, so the footer
+    // keeps only Back (launch review, items 12 and 15: one way forward).
+    const skipImport = $derived($currentPage === "DataImport" && !$landed);
+    const hideNext = $derived($currentPage === "DataImport" && $landed);
 
     // "Next" waits while anything on Bring your cargo is still running: an
     // import may need the user to quit the other browser, and refreshing
@@ -111,14 +118,18 @@
             <IconArrowLeft />
             {s.button.back}
         </Button>
-        <Button disabled={nextDisabled} primary onclick={next}>
-            {s.button.next}
-            {#if working}
-                <Spinner size={18} />
-            {:else}
-                <IconArrowRight />
-            {/if}
-        </Button>
+        {#if !hideNext}
+            <Button disabled={nextDisabled} primary={!skipImport} onclick={next}>
+                <!-- The label never changes while a step changes, so it
+                     can't blank mid-transition (launch review, item 16). -->
+                <span class="label">{skipImport ? s.button.skip : s.button.next}</span>
+                {#if working}
+                    <Spinner size={18} />
+                {:else}
+                    <IconArrowRight />
+                {/if}
+            </Button>
+        {/if}
     </div>
     {/if}
 </div>
@@ -172,9 +183,19 @@
         color: var(--paper);
     }
 
-    /* Keep the buttons usable while the previous step's buttons fade. */
+    /* Keep the buttons readable while a step changes: disabled only dims
+     * them a little, and the primary keeps its ink label on paper. */
     .buttons :global(.button:disabled) {
         opacity: 0.85;
+    }
+
+    .buttons :global(.button.primary:disabled) {
+        color: var(--ink);
+        background-color: rgb(247 245 240 / 0.78);
+    }
+
+    .label {
+        white-space: nowrap;
     }
 
     @keyframes slide-in {

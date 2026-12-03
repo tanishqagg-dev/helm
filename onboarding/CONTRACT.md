@@ -48,6 +48,7 @@ All are profile prefs. "Stored as" is the name to register in C++.
 | `helm.look.ntp_glow` | `helium.helm.look.ntp_glow` | bool | `true` | | Not written (see below) |
 | `helm.ntp.settings` | `helium.helm.ntp.settings` | dict | `{}` | the new tab's options | Pick your look writes `bg`: `"aurora"`, `"plain"` or `"paper"`, keeping every other key |
 | `helm.spaces.enabled` | `helium.helm.spaces.enabled` | bool | `false` | | Pick your look, after an Arc import |
+| `helm.ai.enabled` | `helium.helm.ai.enabled` | bool | `true` | | Never written; read for Cast off's AI line (see "AI features off") |
 
 What each one means:
 
@@ -84,6 +85,9 @@ What each one means:
 - **`helm.spaces.enabled`**: Spaces. They need tabs in the sidebar. After an
   Arc import, Pick your look suggests the sidebar and turns Spaces on with
   it; picking Top turns them off again.
+- **`helm.ai.enabled`**: Settings > System > AI features, the one switch for
+  every AI feature in Helm. Setup never writes it. It reads it from
+  `getPrefs` (and `helium-prefs-changed`); see "AI features off" at the end.
 
 Pages write each value the moment the user changes it, as Helium's toggles do.
 "Use defaults" on the first screen writes none of these, so the defaults
@@ -143,9 +147,12 @@ plus the search-engine, default-browser and import-data proxies in
 Existing prefs keep their behaviour, with one change from track 9: there's no
 services step any more, so `services.user_consented` is set by either Welcome
 button ("Set up Helm" or "Use defaults"), with the services switches exactly
-as Welcome shows them. `completed_onboarding` is set at Cast off (and by
-"Use defaults"). Setup no longer offers password managers, so it never
-installs one (the import still brings saved passwords).
+as Welcome shows them. `completed_onboarding` is set at Cast off only (see
+"Launch review" for when setup counts as done). Setup no longer offers
+password managers, so it never installs one. Helium's importer doesn't bring
+saved passwords or autofill at all (`DetectSourceProfilesWorker` strips both
+from every profile), so the import step offers them only if a browser ever
+reports them.
 
 ## Load-time data
 
@@ -241,8 +248,10 @@ play it at quarter speed. The mock is never part of a production build.
 Importing is now one tap. The step lists every detected profile in one list,
 puts the likeliest one first and preselects it, and the main button ("Bring
 everything from Chrome") imports every kind of data that profile has in one
-`importData` call: bookmarks, history, passwords, autofill, search engines
-and extensions (Helium's `import_dialog_extensions`). Per-type checkboxes sit
+`importData` call: bookmarks, history, search engines and extensions
+(Helium's `import_dialog_extensions`; Chrome-family browsers offer only
+bookmarks, history and extensions, and no profile offers passwords or
+autofill, see "Existing calls"). Per-type checkboxes sit
 behind "Choose what to bring". Importing starts on that tap, with live
 progress; it no longer happens on Next, and Next waits while it runs. Finding
 browsers is still one consent tap first ("Find my browsers"), as in Helium.
@@ -256,7 +265,7 @@ returning it:
 | Which profile was used last | `lastUsed` (ms since epoch) on each `BrowserProfile`, from the profile folder's mtime | Sorts by it if present; otherwise Chrome, Arc, Brave, Edge, Safari, Firefox, Helium, then the rest |
 | How much there is | `counts` on each profile: `{ bookmarks, history, savedPasswords, autofillFormData, searchEngine, extensions }` | Shows counts if present; otherwise the kinds of data the profile has. Real counts also need plural-aware strings, which I'll add when they exist |
 | Profile avatar and display name | `avatar` (an image URL the page may load) and the profile's display name, from the browser's Local State | Shows the browser's icon and the importer's profile name |
-| Progress per data type | Forward `ImporterProgressObserver::ImportItemStarted/Ended` as a WebUI event `helm-import-item-changed` with `{ item: "import_dialog_bookmarks" \| …, status: "inProgress" \| "succeeded" \| "failed" }` | Listens for it and ticks each type as it lands. Without it, every type follows its profile's single status |
+| Progress per data type | Done (launch review): `helm-import-item-changed`, see "Import receipt" in the last section | Ticks each type as it lands and counts it in the receipt. Without it, every type follows its profile's single status |
 | Opening Full Disk Access for Safari | A way to open Privacy & Security → Full Disk Access (a new message, or an argument to `openFilesAndFoldersSettings`) | "Open System Settings" calls `openFilesAndFoldersSettings`, which opens Files and Folders |
 
 Not importable at all yet, shown in the step as one line marked "Coming
@@ -303,13 +312,8 @@ Product names (Claude, Codex, T3 Code, Hitch) live in
 | `src/fonts/GeistMono-Variable.subset.woff2` | Geist Mono, ASCII subset | SIL OFL 1.1 |
 | `src/lib/glow/glow.json` | Copy of `helm/resources/helm/glow.json` | Helm |
 | `public/favicon.png` | 64 px Helm icon from `resources/helm/branding/app_icon/raw.png` | Helm |
-| `src/assets/ai/claude.webp` | Claude app icon (from Claude.app) | Anthropic trademark |
-| `src/assets/ai/codex.webp` | Codex app icon (the cloud in Codex.app's `app.icns`) | OpenAI trademark |
 
-The two AI logos are third-party trademarks, used only to name the product
-the user is picking. Treat them like Helium's nonfree browser and
-search-engine icons: they are not GPL, so ship them the same way and check
-each maker's brand rules before release.
+The two AI logos (`src/assets/ai/`) left with Your AI in the launch review.
 
 The Paper Boat mascot and `util/vendor-mascot.mts` were removed in track 9
 (the owner's F6 call: no boat on the steps). Restore them from git if it comes
@@ -338,18 +342,14 @@ requests, remote assets or analytics.
 
 1. **Privacy and terms links.** Welcome still links to
    `helium.computer/privacy` and `/terms` (`src/lib/links.ts`), because Helm
-   has no policies of its own yet. Replace them.
+   has no policies of its own yet. Replace them. Welcome also doesn't name
+   who runs Helm services; add that once it's decided.
 2. **Helm services.** The services step now calls them "Helm services", as
    asked. The default origin is still Helium's (`services.helium.imput.net`,
    see the Helm README), so the wording only becomes true once Helm runs its
    own instance or changes the default.
-3. **Hitch.** Your AI detects Hitch and writes nothing to AI apps when it's
-   installed. Check the copy against what Hitch actually does once it ships.
-4. **Logos.** Check Anthropic's and OpenAI's brand rules for the two icons in
-   `src/assets/ai/`.
-5. **Extension packs.** `src/lib/ai-packs.ts` lists only extensions whose
-   makers support Chromium browsers other than Chrome. Recheck each ID and
-   that support before a release.
+3. Your AI, its Hitch copy, the AI logos and the extension packs left setup
+   with the launch review (they're in git history).
 
 ## Working on it
 
@@ -364,11 +364,12 @@ Dev builds expose `__helm` (glow engine, boat, intro phase), `__launch` (the
 launch timeline; set `timeScale` or `paused`) and `__go('ConnectAI')` (jump to
 a step). They are stripped from production builds.
 
-Dev URL flags added with the owner's rework: `?ntp` shows the new tab
-frames (warm preview, thumbnails, Cast off backdrop) with a stand-in page,
-`src/lib/dev/ntp-mock.html`, since `chrome://new-tab-page` can't load in dev;
-`?is-default` starts with Helm as the default browser and `?no-default` makes
-it impossible (both skip Default browser).
+Dev URL flags: `?ntp` shows the new tab frames (Pick your look's preview,
+Cast off's backdrop) with a stand-in page, `src/lib/dev/ntp-mock.html`, since
+`chrome://new-tab-page` can't load in dev. `?arc`, `?arc-partly` (one space
+already came across), `?arc-imported`, `?itemevents` (the browser's per-item
+import events, with counts) and `?importfail` fake the browser's answers; see
+`src/lib/chrome-send-polyfill.ts`.
 
 Credit: built on [Helium](https://github.com/imputnet/helium)'s onboarding by
 imput, GPL-3.0.
@@ -411,6 +412,8 @@ type ArcPreview = {
   totals: { spaces: number; pins: number; folders: number };
   stopsOn: string;          // "2026-12-22": Arc for Mac stops working
   imported: boolean;        // this profile already brought Arc in (P1)
+  // API 2 adds profiles, destination, copies, leaves, alreadyHere and, per
+  // space, profile and alreadyHere: see "Arc import" in the last section.
 };
 ```
 
@@ -419,8 +422,9 @@ type ArcPreview = {
 and folders (pinned tabs load only when opened), and Arc's favourites become
 Helm favourites. One call; no per-space choice. Spaces turn on with the sidebar
 on Pick your look, not here (they work only with the sidebar). The profile pref
-`helium.helm.setup.arc_imported` records it, and a second call returns
-`{ error: "already-imported" }`, even after a quit.
+`helium.helm.setup.arc_imported` records it once everything is in the window.
+Since API 2 a second call is safe and returns no error: see "Arc import" in
+the last section.
 
 **`helmGetSignInSources()`** → `SignInSource[]`, for "Also bring your
 sign-ins", asked separately from the import:
@@ -460,6 +464,10 @@ presets (`src/lib/presets.ts`) was deleted with the rework.
 
 ### Your AI
 
+> **Not sent since the launch review.** Your AI left first run; Settings >
+> System has "Let AI agents control Helm" and lists apps setup connected
+> earlier. The browser still registers these messages.
+
 **`helmGetAIStatus()`** →
 
 ```ts
@@ -493,6 +501,9 @@ the existing `installExtension(id)`, which shows Chromium's own consent for
 each one. The packs are listed in `src/lib/ai-packs.ts`.
 
 ### Tricks
+
+> **Not sent since the launch review.** The tricks left first run; the
+> command bar and picture-in-picture are on by default and live in Settings.
 
 **`helmResolveBang(text)`** → `{ bang, name, query, host } | null`. What the
 address bar would do with `text` ("!yt cats" → `{ bang: "!yt", name:
@@ -538,6 +549,9 @@ changing for 300 ms after Cast off, so the browser's read-back of its last
 frame resolves on the next frame.
 
 ## The owner's rework (2026-12-03)
+
+> **Partly superseded by the launch review** (last section): the flow is
+> shorter, Default browser left setup, and the thumbnails are drawings.
 
 The owner's feedback on track 9: the translucent look was better, and the
 flow felt like "password manager and browser and presets". So:
@@ -622,3 +636,172 @@ so its card takes a 72% tint there (about 5.7:1 over Paper's white). Without
 WebGL (a still glow, no scrim) and with Reduce transparency the tint goes up
 to 58% and 86%.
 
+## AI features off (2026-12-03)
+
+Settings > System > **AI features** (`helium.helm.ai.enabled`, a profile
+pref, default `true`) turns off every AI feature in Helm: AI mode, AI apps
+controlling Helm, agent tab states, the agent panel and WebMCP. `getPrefs`
+returns it as `helm.ai.enabled`, like every `helium.*` pref. The page treats
+a missing value as on (`aiEnabled` in `src/lib/browser/prefs.ts`).
+
+Since the launch review, setup has no Your AI step and Welcome no longer
+mentions agents, so the switch changes one thing in setup. When it's
+`false`, Cast off leaves out its quiet line about AI apps ("AI apps like
+Claude Code can use Helm too. Turn that on in Settings › System."). Nothing
+in setup connects or installs anything either way. The AI agent's earlier
+handling (skipping Your AI, and Welcome's `WELCOME_TAGLINE_NO_AI` and
+`WELCOME_BODY_NO_AI` messages) went with those steps.
+
+Setup can't turn AI features on or off, and doesn't need any new message.
+In the dev server, `?pref.helm.ai.enabled=false` shows the off case on Cast
+off.
+
+
+## Launch review (2026-12-03, `review-sol/REVIEW.md`)
+
+### Flow
+
+Welcome → Bring your cargo (optional) → Pick your look → Search engine →
+Cast off. Your AI, Tricks and Default browser left first run:
+
+- **Start browsing** on Welcome goes straight to Cast off, which shows the
+  search engine ("Search with DuckDuckGo · Change") and starts browsing on
+  Return. **Import and customize** starts the short path. "Change" opens the
+  Search engine step on its own; Next or Back there return to Cast off.
+- **Default browser.** Setup doesn't ask. `finishOnboarding` starts a small
+  observer in `onboarding_handler.cc`
+  (`HelmAskDefaultAfterFirstPage`): the first time the window's active tab
+  commits an http(s) page, it calls Chromium's `ShowDefaultBrowserPrompt`, the
+  default-browser infobar, which already skips policy-managed browsers, a Helm
+  that's already the default and users who declined too often. It honours
+  `--no-default-browser-check` and Helium's `kHeliumDefaultBrowserRejected`
+  ("Don't ask again"). If the user quits before opening a page, Chromium's own
+  check at the next launch asks instead.
+- **AI apps**: Cast off has one quiet line, only while AI features are on:
+  "AI apps like Claude Code can use Helm too. Turn that on in Settings ›
+  System."
+- A setup interrupted on a step that's gone reopens on Search engine.
+
+### Welcome and Helm services
+
+The services switch sits above both buttons, so neither accepts anything the
+user hasn't seen. Its line says what it covers and, when it's off, plainly
+what that costs: "Off: Helm won't update itself, so you'd download new
+versions yourself." Both buttons still set `services.user_consented` with the
+switches as shown. The legal links (`src/lib/links.ts`) still point at
+Helium's policies: see "Before a public release".
+
+### Cast off counts only when the browser says so
+
+Cast off keeps setup's saved progress until `setPref("completed_onboarding",
+true)` resolves (it tries twice). If it never does, setup still hands off to
+the new tab, and next time it reopens on Cast off with its receipt, instead
+of starting over.
+
+### Import receipt
+
+The browser's import handler (`BraveImportDataHandler`) now sends, for each
+kind of data an import asks for:
+
+```ts
+cr.addWebUiListener("helm-import-item-changed", (e: {
+  item: "import_dialog_bookmarks" | "import_dialog_history"
+      | "import_dialog_saved_passwords" | "import_dialog_autofill_form_data"
+      | "import_dialog_search_engine" | "import_dialog_extensions";
+  status: "inProgress" | "succeeded" | "unknown";
+  count?: number;   // with "succeeded": how many the import wrote
+}) => …);
+```
+
+- `inProgress` and `succeeded` come from the importer's `ImportItemStarted`
+  and `ImportItemEnded`. `count` comes from a counting `ProfileWriter`
+  (`HelmImportCounter`): bookmarks with a valid address, history rows, saved
+  passwords (only while the password manager is on, as ProfileWriter drops
+  them otherwise), autofill entries, and search engines actually added (Helm
+  drops ones it already has). Extensions install through their own importer
+  and have no count.
+- `unknown` comes once the import ends, for every kind it asked for that
+  never ended. Chrome's importer, for example, brings only bookmarks, history
+  and extensions.
+- The events arrive before `import-data-status-changed` reports the profile's
+  result.
+
+The receipt says, per profile: what arrived, with counts ("Chrome (Work): 7
+bookmarks and 8 pages from history"), what had nothing to bring (count 0),
+what Helm couldn't confirm (`unknown`), and what failed (the import failed
+before it ended). "Try again" imports only the unconfirmed and failed kinds,
+never a kind that already arrived. `ReceiptEntry` (`src/lib/progress.ts`)
+keeps `counts`, `empty` and `unknown` through a restart.
+
+Development only: with `--helm-setup-home=<folder>` (non-official builds),
+the importer's own detection finds just the fixture Chrome under
+`<folder>/Library/Application Support/Google/Chrome`, never the user's
+browsers (`importer_list.cc`), so the real importer and these events can be
+tested on fixtures.
+
+### Arc import
+
+`helmSetupApi` is 2. `ArcPreview` adds:
+
+```ts
+type ArcPreview = {
+  // …everything above, plus:
+  profiles: { dir: string; name: string; spaces: number; favourites: number }[];
+                            // Arc's profiles, the default first; `name` from
+                            // Arc's Local State, "" when it doesn't say
+  destination: string;      // the Helm profile everything goes into, by name
+  copies: string[];         // "spaces", "pinnedTabs", "folders", "favourites"
+  leaves: string[];         // "history", "passwords", "signIns", "openTabs"
+  alreadyHere: { spaces: number; favourites: number };
+};
+// and each space adds `profile` (its Arc profile's directory) and
+// `alreadyHere` (it's in this window from an earlier import).
+```
+
+The card groups spaces by Arc profile when there's more than one, and says
+what comes across (spaces, their pinned tabs and folders, favourites), what
+stays in Arc (history, saved passwords, sign-ins; history and sign-ins can
+come from Arc's row and the sign-ins offer) and where it goes: "This Helm
+profile, Tanishq, takes everything from Arc's 2 profiles (Personal and Work).
+Their spaces share its sign-ins." Favourites from every Arc profile still
+pool into Helm's one set, each page once; the card says so instead of
+mapping profiles.
+
+`helmImportArc()` is idempotent. A space whose group is already in the window
+(same name, and the same Pinned section or a tab on its first page) isn't
+added again; its Pinned section is filled in if it went missing. Favourites
+already pinned are skipped, as before. It returns what's in Helm from Arc
+afterwards, plus what it added and what it found:
+
+```ts
+{ spaces, pins, folders, favourites,
+  added: { spaces, favourites }, alreadyHere: { spaces, favourites } }
+```
+
+`helium.helm.setup.arc_imported` is set only after the import finishes. When
+some spaces are already here, the card says "1 of 3 spaces are already in
+Helm from an earlier try" and its button reads "Import the rest".
+
+### Pick your look
+
+The three new tab choices are drawings in the new tab's own swatch colours,
+the guaranteed first paint, and always distinct. Next to them, a small frame
+of the real new tab (`#preview&s=<look>`, plus `&still` with Reduce Motion)
+labelled "Preview only" follows the choice. The full-screen "Preview new
+tab" detour is gone. App's frame still loads from this step for Cast off's
+backdrop, so two new tab frames exist at most. After an Arc import the step
+says "Your imported Spaces appear in the sidebar", or, with tabs on top, that
+each space shows as a tab group and its pins come back with Spaces.
+
+### Search engine
+
+The heading sits above the list and takes focus on entry; only the list
+scrolls. Rows are shorter, and the chosen one says "Selected" with a tick, not
+only the paper fill.
+
+### Glass
+
+The card's tint went from 0.16 to 0.26. Dense rows (profiles, receipt, Arc
+spaces, look choices, search engines) sit on `--row-fill`, a darker, steadier
+`rgb(8 8 12 / 0.4)`. Lists no longer fade their text at the edges: a hairline
+with a soft shadow marks an edge with more beyond it.

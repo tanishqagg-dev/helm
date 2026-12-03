@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, tick } from "svelte";
+    import { onMount } from "svelte";
     import { get } from "svelte/store";
     import { SvelteSet } from "svelte/reactivity";
     import * as pages from "./pages";
@@ -13,7 +13,6 @@
     import { s } from "./lib/strings";
     import { focusStep } from "./lib/focus";
     import { keyAction, keysFor, skipPrompt } from "./lib/keys";
-    import { closeNewTabPreview, ntpPreview } from "./lib/ntp-preview";
     import { ntpSettings } from "./lib/browser";
 
     import GlowCanvas from "./components/helm/GlowCanvas.svelte";
@@ -26,12 +25,14 @@
 
     Browser.setup();
 
-    // The real new tab in a frame (track 9, H2, and the owner's rework). It
-    // loads as soon as Pick your look opens and stays across steps, so
-    // "Preview new tab" and Cast off show it at once (a cold new tab can take
-    // a second or two). It shows the look chosen on the step: the page reads
+    // The real new tab in a frame (track 9, H2, and the owner's rework),
+    // behind Cast off. It loads as soon as Pick your look opens and stays
+    // across steps, so Cast off shows it at once (a cold new tab can take a
+    // second or two). It shows the look chosen on the step: the page reads
     // its look (`s`) only when it loads, and a src that differs only after
     // the # wouldn't reload it, so a new look gets a new frame ({#key}).
+    // Pick your look has its own small "Preview only" frame (launch review,
+    // item 14), so there's no full-screen detour any more.
     const WARM_FROM = flow.indexOf("HelmLook");
     const preview = Browser.hasNewTabPreview();
     let warm = $state(false);
@@ -41,23 +42,6 @@
     const previewSrc = $derived(preview && warm ? Browser.newTabPreviewUrl($ntpSettings) : "");
     let loadedSrc = $state("");
     const previewLoaded = $derived(!!previewSrc && loadedSrc === previewSrc);
-    const previewOpen = $derived(preview && $ntpPreview);
-
-    let previewClose = $state<HTMLButtonElement>();
-    let previewOpener: HTMLElement | null = null;
-    $effect(() => {
-        if (previewOpen) {
-            previewOpener = document.activeElement as HTMLElement | null;
-            tick().then(() => previewClose?.focus());
-        }
-    });
-    // Back to the same choices, focus where it was.
-    const closePreview = () => {
-        closeNewTabPreview();
-        const opener = previewOpener;
-        previewOpener = null;
-        tick().then(() => opener?.focus({ preventScroll: true }));
-    };
 
     if (import.meta.env.DEV) {
         Object.assign(globalThis, { __go: devGoTo });
@@ -110,13 +94,6 @@
 
     // The keyboard path (P6, lib/keys.ts).
     const onKeyDown = (e: KeyboardEvent) => {
-        if (previewOpen) {
-            if (e.key === "Escape") {
-                e.preventDefault();
-                closePreview();
-            }
-            return;
-        }
         const page = get(currentPage);
         const action = keyAction(e, page);
         if (!action) return;
@@ -166,8 +143,7 @@
     {#key previewSrc}
         <iframe
             class="ntp-preview"
-            class:shown={previewLoaded && ($currentPage === "Finish" || previewOpen)}
-            class:open={previewOpen}
+            class:shown={previewLoaded && $currentPage === "Finish"}
             class:calm={$reducedMotion}
             src={previewSrc}
             title=""
@@ -179,22 +155,10 @@
     {/key}
 {/if}
 
-{#if previewOpen}
-    <div class="preview-veil" class:loaded={previewLoaded} aria-hidden="true">
-        {#if !previewLoaded}<p>{s.look.previewLoading}</p>{/if}
-    </div>
-    <div class="preview-bar" role="dialog" aria-modal="true" aria-label={s.look.previewLabel}>
-        <button class="button primary" bind:this={previewClose} onclick={closePreview}>
-            {s.look.previewBack}
-        </button>
-    </div>
-{/if}
-
 <main
     class:calm={$reducedMotion}
     class:moved
     style:--wipe-dir={direction}
-    inert={previewOpen}
 >
     {#each flow as page (page)}
         {#if mountedPages.has(page)}
@@ -205,7 +169,7 @@
 </main>
 
 <SailCross />
-<div class="chrome" inert={previewOpen}>
+<div class="chrome">
     <StepIndicator />
     <PageNavigation />
 </div>
@@ -233,44 +197,6 @@
             transition: none;
         }
 
-        /* "Preview new tab": above everything, still inert. */
-        &.open {
-            z-index: 40;
-        }
-    }
-
-    .preview-veil {
-        position: fixed;
-        inset: 0;
-        z-index: 39;
-        display: grid;
-        place-items: center;
-        background: var(--ink);
-
-        & p {
-            font-size: 14px;
-            color: var(--secondary);
-        }
-    }
-
-    .preview-bar {
-        position: fixed;
-        z-index: 41;
-        left: 50%;
-        bottom: 24px;
-        translate: -50% 0;
-        padding: 4px;
-        border-radius: 999px;
-        background: var(--glass-chrome);
-        -webkit-backdrop-filter: var(--glass-blur);
-        backdrop-filter: var(--glass-blur);
-        box-shadow: var(--glass-edge), 0 20px 50px -20px rgb(0 0 0 / 0.5);
-
-        & :global(.button) {
-            --size: 44px;
-            padding-inline: 20px;
-            border-radius: 999px;
-        }
     }
 
     main {

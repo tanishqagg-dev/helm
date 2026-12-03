@@ -2,25 +2,20 @@ import { platform } from "./platform";
 import { SvelteSet } from "svelte/reactivity";
 import { derived, get, writable } from "svelte/store";
 
-import {
-    canBeDefault,
-    isDefaultBrowser,
-    searchEngines,
-    type ArcImportCounts,
-} from "./browser";
+import { searchEngines, type ArcImportCounts } from "./browser";
 import { progress, saved } from "./progress";
 
-// The owner's rework of track 9: Defaults was cramped, so the default
-// browser and the search engine are their own short steps again, and the
-// password manager step is gone. Helm services consent lives on Welcome,
-// because import (extensions), the AI packs and bangs all need it.
+// The short path (launch review, items 10 and 11): Welcome, then Import
+// (optional), then Tabs and search, then Start browsing. AI setup and the
+// tricks moved out of first run (Settings > System has AI apps; the tricks
+// are on by default and live in Settings), and Helm asks to be the default
+// browser only after the user has opened a real page (the browser's own
+// prompt, onboarding_handler.cc). The search choice stays on the path, and
+// Cast off shows it again with a way to change it.
 export const flow = [
     "Welcome",
     "DataImport",
     "HelmLook",
-    "ConnectAI",
-    "HelmFeatures",
-    "DefaultBrowser",
     "SearchEngine",
     "Finish",
 ] as const;
@@ -28,9 +23,15 @@ export const flow = [
 export type Page = typeof flow[number];
 
 // P1: reopen on the step setup was on when it was interrupted. A setup
-// interrupted on the old Defaults step reopens on Default browser.
+// interrupted on a step that's gone reopens on the next one still here.
 const isPage = (p: unknown): p is Page => flow.includes(p as Page);
-const savedStep = saved.step === "Defaults" ? "DefaultBrowser" : saved.step;
+const GONE: Record<string, Page> = {
+    Defaults: "SearchEngine",
+    ConnectAI: "SearchEngine",
+    HelmFeatures: "SearchEngine",
+    DefaultBrowser: "SearchEngine",
+};
+const savedStep = GONE[saved.step ?? ""] ?? saved.step;
 const index = writable(isPage(savedStep) ? flow.indexOf(savedStep) : 0);
 
 export const currentPage = derived(
@@ -38,19 +39,9 @@ export const currentPage = derived(
     $index => flow[$index]
 );
 
-// Default browser is skipped when Helm already is the default, but only until
-// the user has seen the step: making Helm the default there mustn't take the
-// step away while they're on it, or shorten "Step 6 of 8" under them.
-const defaultStepSeen = writable(false);
-currentPage.subscribe(page => {
-    if (page === "DefaultBrowser") defaultStepSeen.set(true);
-});
-
 const skipRules = derived(
-    [isDefaultBrowser, canBeDefault, defaultStepSeen, searchEngines],
-    ([$isDefault, $canBeDefault, $seen, $engines]) => ({
-        // We can't undefault ourselves, and some Macs can't set it at all.
-        DefaultBrowser: platform.is.android || !$canBeDefault || ($isDefault && !$seen),
+    [searchEngines],
+    ([$engines]) => ({
         SearchEngine: $engines.length === 0,
     }),
 );
@@ -59,7 +50,6 @@ const shouldSkip = (page: Page): boolean => {
     switch (page) {
         case "DataImport":
             return platform.is.android;
-        case "DefaultBrowser":
         case "SearchEngine":
             return get(skipRules)[page];
         default:
@@ -87,7 +77,7 @@ export const visibleSteps = derived(
     () => flow.filter(page => !shouldSkip(page))
 );
 
-// "Use defaults" on Welcome and Escape's "Skip to Cast off" jump to the end;
+// "Start browsing" on Welcome and Escape's "Skip to Cast off" jump to the end;
 // Back from there returns to where the jump started, not to steps the user
 // never saw.
 let returnTo: Page | null = isPage(saved.returnTo) ? saved.returnTo : null;
@@ -96,12 +86,32 @@ const setReturnTo = (page: Page | null) => {
     progress.update(p => ({ ...p, returnTo: page }));
 };
 
+// "Change" on Cast off opens one step on its own; Next or Back on it come
+// straight back to Cast off.
+let detour = false;
+
+/** Cast off's "Change": show `page`, then come back to Cast off. */
+export const changeFromFinish = (page: Page) => {
+    detour = true;
+    index.set(flow.indexOf(page));
+};
+
 export const nextPage = () => {
+    if (detour) {
+        detour = false;
+        index.set(flow.indexOf("Finish"));
+        return;
+    }
     setReturnTo(null);
     index.update((current) => getPageNumber(current));
 }
 
 export const previousPage = () => {
+    if (detour) {
+        detour = false;
+        index.set(flow.indexOf("Finish"));
+        return;
+    }
     if (returnTo && get(currentPage) === "Finish") {
         const page = returnTo;
         setReturnTo(null);

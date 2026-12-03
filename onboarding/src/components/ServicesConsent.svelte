@@ -7,10 +7,12 @@
     import PreferenceToggle from "./PreferenceToggle.svelte";
     import { revealTop } from "../lib/scroll";
 
-    // Helm services consent, on Welcome (track 9). The main switch is in
-    // plain sight with what it covers; only the per-service switches sit
-    // behind Details. Both Welcome buttons take the switches as shown and
-    // set services.user_consented, so nothing runs that the user didn't see.
+    // Helm services consent, on Welcome (track 9; launch review, item 6). The
+    // main switch sits above both of Welcome's buttons, with what it covers
+    // and, plainly, what turning it off costs: Helm stops updating itself.
+    // Only the per-service switches sit behind Details. Both buttons take the
+    // switches as shown and set services.user_consented, so nothing runs that
+    // the user didn't see.
 
     const servicesEnabled = $derived($pr["services.enabled"]);
     let open = $state(false);
@@ -65,7 +67,7 @@
 <section class="services" aria-label={s.services.title}>
     <PreferenceToggle
         title={s.services.connectionTitle}
-        desc={s.services.connectionDesc}
+        desc={servicesEnabled === false ? s.services.connectionOffDesc : s.services.connectionDesc}
         prefName="services.enabled"
     />
     <button

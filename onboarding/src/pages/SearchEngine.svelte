@@ -11,7 +11,10 @@
     import SearchEngineItem from "../components/SearchEngineItem.svelte";
 
     // Search engine, its own short step again (the owner's rework of track
-    // 9): the list, most private first, with what each engine does.
+    // 9): the list, most private first, with what each engine does. The
+    // heading stays put above the list and takes focus on entry, and only the
+    // list scrolls, with a visible edge (launch review, item 16). Rows are
+    // short, and the chosen one says "Selected" in words, not only in colour.
 
     const visible = $derived($currentPage === "SearchEngine");
 
@@ -34,16 +37,16 @@
 </script>
 
 <div id="search-engine-page" class="onboarding-page" class:visible inert={!visible} data-page="SearchEngine">
-    <div class="column" data-scrim>
-        <div class="scrollable-page" use:scrollFades>
+    <div class="column search" data-scrim>
+        <div class="head">
             <PageHeader title={s.search.title} subtitle={s.search.subtitle} Icon={IconSearch} />
-
+        </div>
+        <div class="scrollable-page list" use:scrollFades>
             <!-- svelte-ignore a11y_interactive_supports_focus -->
             <div class="options" role="radiogroup" aria-label={s.search.title} onkeydown={onKeys}>
                 {#each $searchEngines as e (e.id)}
                     {@const engineKey = getKeyword(e)}
                     <SearchEngineItem
-                        autofocus={e.default}
                         id={engineKey}
                         name={e.name}
                         desc={searchDescs[engineKey]}
@@ -58,15 +61,25 @@
 </div>
 
 <style>
+    .head {
+        flex: none;
+        padding: 16px 28px 14px;
+    }
+
+    .list {
+        --pad-top: 6px;
+    }
+
     .options {
         display: flex;
         flex-direction: column;
-        gap: var(--gap-2);
-        margin-top: 26px;
+        gap: 6px;
 
         & :global(.button.card) {
             width: 100%;
             box-sizing: border-box;
+            padding: 10px 14px;
+            border-radius: 14px;
         }
     }
 </style>

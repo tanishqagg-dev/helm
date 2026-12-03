@@ -17,11 +17,9 @@
         iconPath: string;
         browserId: number;
         isDefault: boolean;
-        /** The step's primary choice, focused when it opens. */
-        autofocus?: boolean;
     };
 
-    let { id, name, desc, iconPath, browserId, isDefault, autofocus = false }: Props = $props();
+    let { id, name, desc, iconPath, browserId, isDefault }: Props = $props();
 
     let brokenIcon = $state(false);
 
@@ -51,7 +49,6 @@
     aria-checked={isDefault}
     tabindex={isDefault ? 0 : -1}
     data-engine={browserId}
-    data-autofocus={autofocus || undefined}
     onclick={(e) => {
         setDefaultEngine(browserId);
         react("search-pick", pointOf(e));
@@ -62,8 +59,8 @@
             {#if !brokenIcon}
                 <img
                     class="engine-icon"
-                    width="32"
-                    height="32"
+                    width="28"
+                    height="28"
                     src={iconPath}
                     alt="{name} logo"
                     onerror={() => (brokenIcon = true)}
@@ -90,16 +87,61 @@
                 <p>{desc}</p>
             {/if}
         </div>
+        <span class="pick" aria-hidden="true">
+            {#if isDefault}
+                <svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg>
+                {s.search.selected}
+            {:else}
+                <i></i>
+            {/if}
+        </span>
     </div>
 </Button>
 
 <style>
     .engine-layout {
         display: grid;
-        grid-template-columns: 32px minmax(0, 1fr);
+        grid-template-columns: 28px minmax(0, 1fr) auto;
         align-items: center;
-        gap: 16px;
+        gap: 14px;
         width: 100%;
+    }
+
+    .engine-text p {
+        font-size: 13px;
+        line-height: 1.35;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
+
+    /* The choice in words and a mark, not only the paper fill. */
+    .pick {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12.5px;
+        font-weight: 600;
+        white-space: nowrap;
+
+        & svg {
+            width: 15px;
+            height: 15px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 2.4;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
+        & i {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            box-shadow: inset 0 0 0 1.5px rgb(247 245 240 / 0.45);
+        }
     }
 
     .engine-text {
@@ -133,9 +175,9 @@
 
     .engine-icon-container,
     .engine-icon {
-        width: 32px;
-        height: 32px;
-        border-radius: 8px;
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
     }
 
     .tooltip-content {

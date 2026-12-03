@@ -30,9 +30,6 @@ export const THEMES: Record<Page, GlowTheme> = {
     Welcome: { rot: 0, zoom: 1, ox: 0, oy: 0, hue: 0, sat: 1, gain: 1 },
     DataImport: { rot: -0.3, zoom: 1.25, ox: -0.13, oy: 0.1, hue: 0, sat: 1, gain: 1 },
     HelmLook: { rot: 1.55, zoom: 1.05, ox: 0, oy: 0, hue: 0, sat: 1, gain: 1 },
-    ConnectAI: { rot: 3.1, zoom: 1.2, ox: 0.02, oy: -0.02, hue: -0.1, sat: 1.05, gain: 1.05 },
-    HelmFeatures: { rot: -1.15, zoom: 1.2, ox: -0.06, oy: 0.08, hue: 0.06, sat: 1, gain: 1 },
-    DefaultBrowser: { rot: 0.85, zoom: 1.15, ox: 0.06, oy: 0.12, hue: 0, sat: 1, gain: 1 },
     SearchEngine: { rot: 2.3, zoom: 1.18, ox: -0.04, oy: 0.1, hue: 0.04, sat: 1, gain: 1 },
     Finish: { rot: 0, zoom: 1, ox: 0, oy: 0, hue: 0, sat: 1.05, gain: 1.08 },
 };

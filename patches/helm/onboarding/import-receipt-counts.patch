@@ -1,0 +1,284 @@
+--- a/chrome/browser/ui/webui/settings/brave_import_data_handler.h
++++ b/chrome/browser/ui/webui/settings/brave_import_data_handler.h
+@@ -9,6 +9,7 @@
+ #include <memory>
+ #include <unordered_map>
+ 
++#include "base/memory/scoped_refptr.h"
+ #include "base/memory/weak_ptr.h"
+ #include "chrome/browser/ui/webui/settings/brave_importer_observer.h"
+ #include "build/build_config.h"
+@@ -17,6 +18,8 @@
+ 
+ namespace settings {
+ 
++class HelmImportCounter;
++
+ // This class checks whether Brave has full disk access permission to import
+ // safari data on macOS. ImportDataHandler::StartImport() will be run after
+ // checking disk access permission. If Brave doesn't have that permission, this
+@@ -76,8 +79,17 @@
+   bool guide_dialog_is_requested_ = false;
+ #endif
+  private:
++  // Helm: setup's receipt. Sends `helm-import-item-changed` as each kind of
++  // data starts and ends, with how many items the import wrote, and marks
++  // anything asked for that the importer never finished as "unknown"
++  // (components/helium_onboarding/CONTRACT.md, "Import receipt").
++  void HelmReportItem(int item, const char* status);
++
+   std::unordered_map<base::FilePath, std::unique_ptr<BraveImporterObserver>>
+       import_observers_;
++  scoped_refptr<HelmImportCounter> helm_counter_;
++  uint16_t helm_items_asked_ = 0;
++  uint16_t helm_items_ended_ = 0;
+   base::WeakPtrFactory<BraveImportDataHandler> weak_factory_{this};
+ };
+ 
+--- a/chrome/browser/ui/webui/settings/brave_import_data_handler.cc
++++ b/chrome/browser/ui/webui/settings/brave_import_data_handler.cc
+@@ -5,8 +5,12 @@
+ 
+ #include "chrome/browser/ui/webui/settings/brave_import_data_handler.h"
+ 
++#include <algorithm>
++#include <iterator>
+ #include <memory>
++#include <optional>
+ #include <string>
++#include <string_view>
+ #include <utility>
+ 
+ #include "base/check.h"
+@@ -15,6 +19,13 @@
+ #include "chrome/browser/importer/importer_list.h"
+ #include "chrome/browser/importer/profile_writer.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/search_engines/template_url_service_factory.h"
++#include "chrome/common/pref_names.h"
++#include "components/autofill/core/browser/webdata/autocomplete/autocomplete_entry.h"  // nogncheck
++#include "components/password_manager/core/common/password_manager_pref_names.h"  // nogncheck
++#include "components/prefs/pref_service.h"
++#include "components/search_engines/template_url_service.h"
++#include "components/user_data_importer/common/imported_bookmark_entry.h"  // nogncheck
+ #include "content/public/browser/browser_task_traits.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/web_contents.h"
+@@ -60,10 +71,107 @@
+ #endif  // BUILDFLAG(IS_MAC)
+ constexpr char kImportStatusSucceeded[] = "succeeded";
+ constexpr char kImportStatusFailed[] = "failed";
++
++// Helm: the kinds of data setup's receipt reports, by the names the page
++// uses for them.
++constexpr struct {
++  user_data_importer::ImportItem item;
++  const char* name;
++} kHelmItems[] = {
++    {user_data_importer::FAVORITES, prefs::kImportDialogBookmarks},
++    {user_data_importer::HISTORY, prefs::kImportDialogHistory},
++    {user_data_importer::PASSWORDS, prefs::kImportDialogSavedPasswords},
++    {user_data_importer::AUTOFILL_FORM_DATA,
++     prefs::kImportDialogAutofillFormData},
++    {user_data_importer::SEARCH_ENGINES, prefs::kImportDialogSearchEngine},
++    {user_data_importer::EXTENSIONS, prefs::kImportDialogExtensions},
++};
+ }  // namespace
+ 
+ namespace settings {
++
++// Helm: the ProfileWriter setup's imports use. It writes exactly what
++// ProfileWriter writes and counts it, per kind of data, so the receipt says
++// what arrived rather than what was asked for. Runs on the UI thread.
++// Extensions install through their own importer, so they have no count.
++class HelmImportCounter : public ProfileWriter {
++ public:
++  explicit HelmImportCounter(Profile* profile)
++      : ProfileWriter(profile), counted_profile_(profile) {}
++
++  std::optional<int> CountOf(int item) const {
++    switch (item) {
++      case user_data_importer::FAVORITES:
++        return bookmarks_;
++      case user_data_importer::HISTORY:
++        return history_;
++      case user_data_importer::PASSWORDS:
++        return passwords_;
++      case user_data_importer::AUTOFILL_FORM_DATA:
++        return autofill_;
++      case user_data_importer::SEARCH_ENGINES:
++        return search_engines_;
++      default:
++        return std::nullopt;
++    }
++  }
++
++  // ProfileWriter:
++  void AddPasswordForm(const password_manager::PasswordForm& form) override {
++    // ProfileWriter drops passwords while the password manager is off.
++    if (counted_profile_->GetPrefs()->GetBoolean(
++            password_manager::prefs::kCredentialsEnableService)) {
++      ++passwords_;
++    }
++    ProfileWriter::AddPasswordForm(form);
++  }
++
++  void AddHistoryPage(const history::URLRows& page,
++                      history::VisitSource visit_source) override {
++    history_ += static_cast<int>(page.size());
++    ProfileWriter::AddHistoryPage(page, visit_source);
++  }
++
++  void AddBookmarks(
++      const std::vector<user_data_importer::ImportedBookmarkEntry>& bookmarks,
++      const std::u16string& top_level_folder_name) override {
++    // ProfileWriter skips bookmarks without a valid address.
++    for (const auto& bookmark : bookmarks) {
++      bookmarks_ += !bookmark.is_folder && bookmark.url.is_valid();
++    }
++    ProfileWriter::AddBookmarks(bookmarks, top_level_folder_name);
++  }
+ 
++  void AddKeywords(TemplateURLService::OwnedTemplateURLVector template_urls,
++                   bool unique_on_host_and_path) override {
++    // Engines Helm already has are dropped, so count what was added.
++    TemplateURLService* service =
++        TemplateURLServiceFactory::GetForProfile(counted_profile_);
++    const size_t before = service ? service->GetTemplateURLs().size() : 0;
++    ProfileWriter::AddKeywords(std::move(template_urls),
++                               unique_on_host_and_path);
++    const size_t after = service ? service->GetTemplateURLs().size() : 0;
++    search_engines_ += after > before ? static_cast<int>(after - before) : 0;
++  }
++
++  void AddAutocompleteFormDataEntries(
++      const std::vector<autofill::AutocompleteEntry>& entries) override {
++    autofill_ += static_cast<int>(entries.size());
++    ProfileWriter::AddAutocompleteFormDataEntries(entries);
++  }
++
++ protected:
++  ~HelmImportCounter() override = default;
++
++ private:
++  raw_ptr<Profile> counted_profile_;
++  int bookmarks_ = 0;
++  int history_ = 0;
++  int passwords_ = 0;
++  int autofill_ = 0;
++  int search_engines_ = 0;
++};
++
+ BraveImportDataHandler::BraveImportDataHandler() = default;
+ BraveImportDataHandler::~BraveImportDataHandler() = default;
+ 
+@@ -95,6 +203,10 @@
+   }
+ 
+   FireWebUIListener("import-data-status-changed", base::Value("inProgress"));
++  import_did_succeed_ = false;
++  helm_counter_ = base::MakeRefCounted<HelmImportCounter>(profile);
++  helm_items_asked_ = imported_items;
++  helm_items_ended_ = 0;
+ 
+   // Using weak pointers because it destroys itself when finshed.
+   auto* importer_host = new BraveExternalProcessImporterHost();
+@@ -109,7 +221,7 @@
+   importer_host->set_parent_view(web_ui()->GetWebContents()->GetNativeView());
+ 
+   importer_host->StartImportSettings(source_profile, profile, imported_items,
+-                                     new ProfileWriter(profile));
++                                     helm_counter_.get());
+ }
+ 
+ void BraveImportDataHandler::NotifyImportProgress(
+@@ -119,6 +231,12 @@
+   if (!event) {
+     return;
+   }
++  if (*event == "ImportItemStarted" || *event == "ImportItemEnded") {
++    if (std::optional<int> item = info.FindInt("item")) {
++      HelmReportItem(*item,
++                     *event == "ImportItemEnded" ? "succeeded" : "inProgress");
++    }
++  }
+   if (*event == "ImportItemEnded") {
+     import_did_succeed_ = true;
+   } else if (*event == "ImportEnded") {
+@@ -132,9 +250,37 @@
+   ImportDataHandler::HandleImportData(args);
+ }
+ 
++void BraveImportDataHandler::HelmReportItem(int item, const char* status) {
++  const auto* known = std::ranges::find_if(
++      kHelmItems, [item](const auto& entry) { return entry.item == item; });
++  if (known == std::end(kHelmItems) || !IsJavascriptAllowed()) {
++    return;
++  }
++  base::DictValue event;
++  event.Set("item", known->name);
++  event.Set("status", status);
++  if (std::string_view(status) == "succeeded") {
++    helm_items_ended_ |= static_cast<uint16_t>(item);
++    if (std::optional<int> count =
++            helm_counter_ ? helm_counter_->CountOf(item) : std::nullopt) {
++      event.Set("count", *count);
++    }
++  }
++  FireWebUIListener("helm-import-item-changed", event);
++}
++
+ void BraveImportDataHandler::OnImportEnded(
+     const user_data_importer::SourceProfile& source_profile) {
+   import_observers_.erase(source_profile.source_path);
++  // Asked for, but the importer never said it finished: setup can't say
++  // whether it arrived.
++  for (const auto& entry : kHelmItems) {
++    if ((helm_items_asked_ & entry.item) &&
++        !(helm_items_ended_ & entry.item)) {
++      HelmReportItem(entry.item, "unknown");
++    }
++  }
++  helm_items_asked_ = 0;
+   FireWebUIListener("import-data-status-changed",
+                     base::Value(import_did_succeed_ ? kImportStatusSucceeded
+                                                     : kImportStatusFailed));
+--- a/chrome/browser/importer/importer_list.cc
++++ b/chrome/browser/importer/importer_list.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <stdint.h>
+ 
++#include "base/command_line.h"
+ #include "base/functional/bind.h"
+ #include "base/task/task_traits.h"
+ #include "base/task/thread_pool.h"
+@@ -214,6 +215,28 @@
+ 
+   std::vector<user_data_importer::SourceProfile> profiles;
+ 
++#if !defined(OFFICIAL_BUILD)
++  // Helm, development only: with --helm-setup-home=<folder>, setup's tests
++  // find just the fixture Chrome under <folder>/Library/Application Support,
++  // never the user's own browsers.
++  const base::CommandLine& command_line =
++      *base::CommandLine::ForCurrentProcess();
++  if (command_line.HasSwitch("helm-setup-home")) {
++    const base::FilePath chrome =
++        command_line.GetSwitchValuePath("helm-setup-home")
++            .Append("Library")
++            .Append("Application Support")
++            .Append("Google")
++            .Append("Chrome");
++    AddChromeToProfiles(&profiles,
++                        GetChromeSourceProfiles(chrome.Append(
++                            FILE_PATH_LITERAL("Local State"))),
++                        chrome, kGoogleChromeBrowser,
++                        user_data_importer::TYPE_CHROME);
++    return profiles;
++  }
++#endif
++
+   // The first run import will automatically take settings from the first
+   // profile detected, which should be the user's current default.
+ #if BUILDFLAG(IS_WIN)

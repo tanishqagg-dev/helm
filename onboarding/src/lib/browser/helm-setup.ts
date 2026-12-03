@@ -9,6 +9,9 @@ import { getBoolean, getInteger } from "../strings";
 
 /** True when the browser handles every message in this file. */
 export const hasSetupApi = () => getInteger("helmSetupApi") >= 1;
+// Version 2 adds fields, not messages: the Arc preview names Arc's profiles
+// and the Helm profile everything goes into, and helmImportArc can run again
+// without duplicating anything. The page reads each field only if it's there.
 
 /** True when setup may show chrome://newtab/#preview behind Cast off. */
 export const hasNewTabPreview = () => getBoolean("helmNewTabPreview");
@@ -30,33 +33,61 @@ export type ArcSpace = {
     icon: string;
     /** A CSS colour, or "". */
     color: string;
+    /** The Arc profile's directory ("Default", "Profile 1"). API 2. */
+    profile?: string;
     /** Pinned tabs, folders included. */
     pins: number;
     folders: number;
     /** Up to 4 titles, in Arc's order. */
     firstPins: string[];
+    /** This space is in Helm already, from an earlier import. API 2. */
+    alreadyHere?: boolean;
+};
+
+/** One of Arc's profiles. Arc keeps sign-ins and history per profile. */
+export type ArcProfile = {
+    /** Its directory: "Default", "Profile 1". */
+    dir: string;
+    /** The name Arc shows, or "" when Arc's Local State doesn't say. */
+    name: string;
+    spaces: number;
+    favourites: number;
 };
 
 export type ArcPreview = {
     /** In Arc's order. */
     spaces: ArcSpace[];
-    /** Arc's top favourites, every profile. */
+    /** Arc's top favourites, every profile, each page once. */
     favourites: number;
     totals: { spaces: number; pins: number; folders: number };
     /** "2026-12-22": the day Arc for Mac stops working. */
     stopsOn: string;
     /**
-     * Arc already came across (phase 2, P1). The browser refuses a second
-     * import; setup shows the receipt instead of the Import button.
+     * Arc came across before (phase 2, P1): setup shows the receipt
+     * instead of the Import button.
      */
     imported: boolean;
+    /** API 2: Arc's profiles, the default first. */
+    profiles?: ArcProfile[];
+    /** API 2: the Helm profile everything goes into, by its name. */
+    destination?: string;
+    /** API 2: what comes across: "spaces", "pinnedTabs", "folders", "favourites". */
+    copies?: string[];
+    /** API 2: what stays in Arc: "history", "passwords", "signIns", "openTabs". */
+    leaves?: string[];
+    /** API 2: what this window already has from an earlier import. */
+    alreadyHere?: { spaces: number; favourites: number };
 };
 
 export type ArcImportCounts = {
+    /** What's in Helm from Arc now, including anything already here. */
     spaces: number;
     pins: number;
     folders: number;
     favourites: number;
+    /** API 2: what this import added, and what it found already here. */
+    added?: { spaces: number; favourites: number };
+    alreadyHere?: { spaces: number; favourites: number };
 };
 export type ArcImportResult = ArcImportCounts | { error: string };
 
@@ -85,45 +116,6 @@ export const helmImportSignIns = (id: string) =>
     send<SignInImportResult>("helmImportSignIns", id);
 
 // Pick your look writes its prefs with setPref (prefs.ts); since the
-// owner's rework it sends no helmApplyPreset.
-
-// ---- Your AI ------------------------------------------------------------
-
-export type AIAppId = "claude-code" | "codex" | "claude-desktop" | "cursor";
-
-export type AIApp = {
-    id: AIAppId;
-    /** "Claude Code", … */
-    name: string;
-    installed: boolean;
-    /** Helm's MCP entry is in the app's settings. */
-    connected: boolean;
-};
-
-export type AIStatus = {
-    hitch: { installed: boolean; running: boolean };
-    mcp: { available: boolean; reason: "" | "no-node" | "no-server" };
-    apps: AIApp[];
-};
-
-export type AIFailure = { id: string; error: string };
-export type AIConnectResult = { connected: string[]; failed: AIFailure[] };
-export type AIDisconnectResult = { disconnected: string[]; failed: AIFailure[] };
-
-export const helmGetAIStatus = () => send<AIStatus>("helmGetAIStatus");
-export const helmConnectAI = (ids: string[]) => send<AIConnectResult>("helmConnectAI", ids);
-export const helmDisconnectAI = (ids: string[]) =>
-    send<AIDisconnectResult>("helmDisconnectAI", ids);
-
-// ---- Tricks -------------------------------------------------------------
-
-export type BangResolution = {
-    bang: string;
-    name: string;
-    query: string;
-    host: string;
-};
-
-/** What the address bar would do with `text`. Never navigates. */
-export const helmResolveBang = (text: string) =>
-    send<BangResolution | null>("helmResolveBang", text);
+// owner's rework it sends no helmApplyPreset. Your AI (helmGetAIStatus,
+// helmConnectAI) and the bangs demo (helmResolveBang) left first run with the
+// launch review: AI apps connect from Settings > System.

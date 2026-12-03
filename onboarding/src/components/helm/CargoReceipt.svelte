@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { tick } from "svelte";
+    import { tick, type Snippet } from "svelte";
     import { s } from "../../lib/strings";
     import { substituteLocalizedString } from "../../lib/i18n";
     import * as count from "../../lib/counts";
@@ -8,9 +8,13 @@
     import { importSignIns, signIns, signInSourceFromLabel } from "../../lib/cargo";
     import { revealTop } from "../../lib/scroll";
 
-    // What actually came across (phase 2, P3), per source, with anything
-    // skipped or failed. Kept through a restart (P1). A failed source offers
-    // its own retry, which re-runs that source and nothing else.
+    // What actually came across (phase 2, P3; launch review, item 5), per
+    // source: counts where the browser reports them, kinds that had nothing
+    // to bring, kinds the browser never confirmed, and kinds that failed.
+    // "Try again" brings only the kinds that didn't make it. Kept through a
+    // restart (P1). `after` sits inside the card (the sign-ins offer).
+
+    const { after }: { after?: Snippet } = $props();
 
     const LABEL: Record<ItemKey, string> = {
         bookmarks: s.dataImport.bookmarks,
@@ -20,11 +24,24 @@
         searchEngine: s.dataImport.searchEngines,
         extensions: s.dataImport.extensions,
     };
+    // A counted phrase for each kind, when the browser counted it.
+    const COUNTED: Partial<Record<ItemKey, (n: number) => string>> = {
+        bookmarks: count.bookmarks,
+        history: count.historyPages,
+        savedPasswords: count.passwords,
+        autofillFormData: count.autofillEntries,
+        searchEngine: count.searchEngines,
+    };
     const lang = () => document.documentElement.lang || navigator.language || "en";
     const lower = (x: string) => x.toLocaleLowerCase(lang());
     const upperFirst = (x: string) => x.charAt(0).toLocaleUpperCase(lang()) + x.slice(1);
     const itemList = (keys: string[]) =>
         count.list(keys.map(k => lower(LABEL[k as ItemKey] ?? k)));
+    const counted = (k: string, counts: Record<string, number> | undefined) => {
+        const n = counts?.[k];
+        const phrase = COUNTED[k as ItemKey];
+        return typeof n === "number" && phrase ? phrase(n) : lower(LABEL[k as ItemKey] ?? k);
+    };
 
     const ORDER = { arc: 0, profile: 1, signins: 2 } as const;
     const entries = $derived([...$progress.receipt].sort((a, b) => ORDER[a.kind] - ORDER[b.kind]));
@@ -41,42 +58,71 @@
         ok: boolean;
         text: string;
         notes: string[];
-        action?: { label: string; run: () => void; busy: boolean };
+        action?: { label: string; aria?: string; run: () => void; busy: boolean };
     };
 
     const lineFor = (e: ReceiptEntry): Line => {
         const line = (source: string, what: string) =>
             substituteLocalizedString(s.receipt.line, { source, what });
         if (e.kind === "arc") {
-            const what = [
+            const what = count.list([
                 count.spaces(e.counts.spaces),
                 count.pins(e.counts.pins),
                 count.folders(e.counts.folders),
                 ...(e.counts.favourites ? [count.favourites(e.counts.favourites)] : []),
-            ].join(", ");
-            return { id: "arc", ok: true, text: line("Arc", what), notes: [s.arc.switchSpaces] };
+            ]);
+            const here = e.counts.alreadyHere;
+            const hereWhat = here ? [
+                ...(here.spaces ? [count.spaces(here.spaces)] : []),
+                ...(here.favourites ? [count.favourites(here.favourites)] : []),
+            ] : [];
+            return {
+                id: "arc",
+                ok: true,
+                text: line("Arc", what),
+                notes: [
+                    s.arc.inSidebar,
+                    s.arc.sharedSignins,
+                    ...(hereWhat.length
+                        ? [substituteLocalizedString(s.arc.alreadyHere, { counts: count.list(hereWhat) })]
+                        : []),
+                ],
+            };
         }
         if (e.kind === "profile") {
-            if (!e.ok) {
-                const profile = $rankedProfiles.find(p => profileKey(p) === e.key);
+            const profile = $rankedProfiles.find(p => profileKey(p) === e.key);
+            const missing = [...e.failed, ...(e.unknown ?? [])];
+            const action = missing.length && profile ? {
+                label: s.dataImport.retry,
+                aria: substituteLocalizedString(s.receipt.retryItems, {
+                    items: upperFirst(itemList(missing)),
+                }),
+                run: () => retry(profile.id),
+                busy: $run.phase === "running",
+            } : undefined;
+            if (!e.ok && !e.items.length) {
                 return {
                     id: e.key,
                     ok: false,
                     text: substituteLocalizedString(s.dataImport.failed, { browser: e.label }),
                     notes: [],
-                    action: profile
-                        ? { label: s.dataImport.retry, run: () => retry(profile.id), busy: $run.phase === "running" }
-                        : undefined,
+                    action,
                 };
             }
-            return {
-                id: e.key,
-                ok: true,
-                text: line(e.label, itemList(e.items)),
-                notes: e.failed.length
-                    ? [substituteLocalizedString(s.receipt.failedItems, { items: upperFirst(itemList(e.failed)) })]
-                    : [],
-            };
+            const notes: string[] = [];
+            if (e.empty?.length) {
+                notes.push(substituteLocalizedString(s.receipt.emptyItems, { items: upperFirst(itemList(e.empty)) }));
+            }
+            if (e.unknown?.length) {
+                notes.push(substituteLocalizedString(s.receipt.unknownItems, { items: upperFirst(itemList(e.unknown)) }));
+            }
+            if (e.failed.length) {
+                notes.push(substituteLocalizedString(s.receipt.failedItems, { items: upperFirst(itemList(e.failed)) }));
+            }
+            const what = e.items.length
+                ? count.list(e.items.map(k => counted(k, e.counts)))
+                : s.receipt.nothingNew;
+            return { id: e.key, ok: e.items.length > 0, text: line(e.label, what), notes, action };
         }
         const source = substituteLocalizedString(s.receipt.signinsSource, { browser: e.label });
         if (e.error) {
@@ -127,11 +173,17 @@
                         {/each}
                     </span>
                     {#if l.action}
-                        <button class="retry" disabled={l.action.busy} onclick={l.action.run}>{l.action.label}</button>
+                        <button
+                            class="retry"
+                            disabled={l.action.busy}
+                            aria-label={l.action.aria}
+                            onclick={l.action.run}
+                        >{l.action.label}</button>
                     {/if}
                 </li>
             {/each}
         </ul>
+        {@render after?.()}
     </section>
 {/if}
 
@@ -145,8 +197,8 @@
         padding: 16px 18px;
         border-radius: 18px;
         text-align: left;
-        background: rgb(120 220 160 / 0.06);
-        box-shadow: inset 0 0 0 1px rgb(120 220 160 / 0.28);
+        background: var(--row-fill);
+        box-shadow: inset 0 0 0 1px rgb(120 220 160 / 0.34);
 
         & h3 {
             font-size: 15px;

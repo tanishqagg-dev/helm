@@ -18,8 +18,19 @@ export type ReceiptEntry =
         /** Importer name and profile name, stable across restarts. */
         key: string;
         label: string;
-        /** What came across, and what didn't, as import-run ItemKeys. */
+        /**
+         * What came across, as import-run ItemKeys: the browser said each
+         * finished (or, from a browser without per-item events, the import
+         * as a whole succeeded).
+         */
         items: string[];
+        /** How many of each arrived, where the browser counts them. */
+        counts?: Record<string, number>;
+        /** Finished with nothing to bring. */
+        empty?: string[];
+        /** Asked for, but the browser never said whether it arrived. */
+        unknown?: string[];
+        /** Didn't come across: the import failed before it finished. */
         failed: string[];
         ok: boolean;
     }

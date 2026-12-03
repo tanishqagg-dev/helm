@@ -18,6 +18,11 @@ export const folders = (n: number) => phrase(n, s.count.foldersOne, s.count.fold
 export const favourites = (n: number) => phrase(n, s.count.favouritesOne, s.count.favouritesMany);
 export const sites = (n: number) => phrase(n, s.count.sitesOne, s.count.sitesMany);
 export const skipped = (n: number) => phrase(n, s.count.skippedOne, s.count.skippedMany);
+export const bookmarks = (n: number) => phrase(n, s.count.bookmarksOne, s.count.bookmarksMany);
+export const historyPages = (n: number) => phrase(n, s.count.historyOne, s.count.historyMany);
+export const passwords = (n: number) => phrase(n, s.count.passwordsOne, s.count.passwordsMany);
+export const autofillEntries = (n: number) => phrase(n, s.count.autofillOne, s.count.autofillMany);
+export const searchEngines = (n: number) => phrase(n, s.count.searchEnginesOne, s.count.searchEnginesMany);
 
 /** "A, B and C" in the page's language. */
 export const list = (items: string[]) =>

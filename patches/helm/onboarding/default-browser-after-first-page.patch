@@ -1,0 +1,115 @@
+--- a/chrome/browser/ui/webui/onboarding/onboarding_handler.cc
++++ b/chrome/browser/ui/webui/onboarding/onboarding_handler.cc
+@@ -4,7 +4,10 @@
+ 
+ #include "chrome/browser/ui/webui/onboarding/onboarding_handler.h"
+ 
++#include "base/command_line.h"
+ #include "base/functional/bind.h"
++#include "base/functional/callback_helpers.h"
++#include "base/task/sequenced_task_runner.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/values.h"
+@@ -22,9 +25,16 @@
+ #include "components/prefs/pref_service.h"
+ #include "chrome/browser/ui/helm/helm_commands.h"
+ #include "chrome/browser/ui/helm/helm_setup_handoff.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"  // nogncheck
++#include "chrome/browser/ui/startup/default_browser_prompt/default_browser_prompt.h"  // nogncheck
++#include "chrome/browser/ui/tabs/tab_strip_model.h"  // nogncheck
++#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"  // nogncheck
++#include "chrome/common/chrome_switches.h"
++#include "chrome/common/pref_names.h"
+ #include "chrome/common/webui_url_constants.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_handle.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_observer.h"
+ #include "content/public/common/referrer.h"
+@@ -131,6 +141,73 @@
+   void WebContentsDestroyed() override { delete this; }
+ };
+ 
++// Helm: setup doesn't ask about the default browser. Chromium's own prompt
++// (the default-browser infobar, which checks policy, whether Helm already is
++// the default and how often the user declined) asks once the user has opened
++// a real page after setup, in whichever tab is active then. If they quit
++// first, Chromium's usual check at the next launch asks instead. Owns itself.
++class HelmAskDefaultAfterFirstPage : public TabStripModelObserver,
++                                     public content::WebContentsObserver {
++ public:
++  static void Start(BrowserWindowInterface* browser) {
++    PrefService* local_state = g_browser_process->local_state();
++    if (!browser ||
++        base::CommandLine::ForCurrentProcess()->HasSwitch(
++            switches::kNoDefaultBrowserCheck) ||
++        (local_state &&
++         local_state->GetBoolean(prefs::kHeliumDefaultBrowserRejected))) {
++      return;
++    }
++    new HelmAskDefaultAfterFirstPage(browser);
++  }
++
++ private:
++  explicit HelmAskDefaultAfterFirstPage(BrowserWindowInterface* browser)
++      : profile_(browser->GetProfile()) {
++    TabStripModel* model = browser->GetTabStripModel();
++    model->AddObserver(this);
++    Observe(model->GetActiveWebContents());
++  }
++
++  // TabStripModelObserver:
++  void OnTabStripModelChanged(
++      TabStripModel* model,
++      const TabStripModelChange& change,
++      const TabStripSelectionChange& selection) override {
++    if (selection.active_tab_changed()) {
++      Observe(selection.new_contents);
++    }
++  }
++
++  void OnTabStripModelDestroyed(TabStripModel* model) override { Stop(); }
++
++  // content::WebContentsObserver:
++  void DidFinishNavigation(content::NavigationHandle* navigation) override {
++    if (stopping_ || !navigation->IsInPrimaryMainFrame() ||
++        !navigation->HasCommitted() || navigation->IsSameDocument() ||
++        navigation->IsErrorPage() ||
++        !navigation->GetURL().SchemeIsHTTPOrHTTPS()) {
++      return;
++    }
++    ShowDefaultBrowserPrompt(profile_, base::DoNothing());
++    Stop();
++  }
++
++  void Stop() {
++    if (stopping_) {
++      return;
++    }
++    stopping_ = true;
++    Observe(nullptr);
++    TabStripModelObserver::StopObservingAll(this);
++    base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE,
++                                                              this);
++  }
++
++  raw_ptr<Profile> profile_;
++  bool stopping_ = false;
++};
++
+ }  // namespace
+ 
+ void OnboardingMessageHandler::HandleFinishOnboarding(
+@@ -144,6 +221,10 @@
+     url = GURL(chrome::kChromeUINewTabURL);
+   }
+   content::WebContents* contents = web_ui()->GetWebContents();
++  if (tabs::TabInterface* tab =
++          tabs::TabInterface::MaybeGetFromContents(contents)) {
++    HelmAskDefaultAfterFirstPage::Start(tab->GetBrowserWindowInterface());
++  }
+   // Setup's last frame stays over the tab until the new tab has painted, then
+   // fades: no blank frame between them. The sidebar and toolbar come in after
+   // that, so the page doesn't move under the fading still.

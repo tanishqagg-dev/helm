@@ -4,17 +4,20 @@
   Helm Setup
 </message>
 
-<message name="IDS_HELIUM_ONBOARDING_BUTTON_USE_DEFAULTS" desc="Button label that skips detailed setup and applies the default onboarding choices.">
-  Use defaults
+<message name="IDS_HELIUM_ONBOARDING_BUTTON_START_BROWSING" desc="Button on the first setup screen that skips import and the other choices and goes to the last screen, which starts browsing.">
+  Start browsing
 </message>
-<message name="IDS_HELIUM_ONBOARDING_BUTTON_CONFIGURE" desc="Button label that starts the detailed onboarding setup flow.">
-  Set up Helm
+<message name="IDS_HELIUM_ONBOARDING_BUTTON_CONFIGURE" desc="Button on the first setup screen that starts the short guided setup: import from another browser, then tabs and search.">
+  Import and customize
 </message>
 <message name="IDS_HELIUM_ONBOARDING_BUTTON_NEXT" desc="Button label to continue to the next onboarding step.">
   Next
 </message>
 <message name="IDS_HELIUM_ONBOARDING_BUTTON_BACK" desc="Button label to return to the previous onboarding step.">
   Back
+</message>
+<message name="IDS_HELIUM_ONBOARDING_BUTTON_SKIP" desc="Footer button on the optional import step, before anything has been imported. It moves on without importing.">
+  Skip
 </message>
 <message name="IDS_HELIUM_ONBOARDING_BUTTON_LETS_GO" desc="Button label that finishes onboarding and opens the browser. Nautical: to cast off is to untie a boat and leave the dock. Translate as a short, natural 'let's go' if there is no equivalent.">
   Cast off
@@ -40,11 +43,11 @@
 <message name="IDS_HELIUM_ONBOARDING_WELCOME_GREETING" desc="Main greeting on the first onboarding screen. Nautical welcome; translate as a warm, short welcome.">
   Welcome aboard
 </message>
-<message name="IDS_HELIUM_ONBOARDING_WELCOME_TAGLINE" desc="Helm's tagline, shown under the logo on the first onboarding screen. 'Agents' are AI assistants; 'steer' means to control the browser.">
-  The browser your agents can steer.
+<message name="IDS_HELIUM_ONBOARDING_WELCOME_TAGLINE" desc="What setup does, under the greeting on the first setup screen.">
+  Set up your tabs and bring over your bookmarks.
 </message>
 <message name="IDS_HELIUM_ONBOARDING_WELCOME_BODY" desc="Introductory body text on the first onboarding screen.">
-  Bring your bookmarks, pick how Helm works, connect your AI and learn three tricks. It takes about a minute. Or use the defaults and start browsing.
+  It takes about a minute. Or start browsing now and change anything later in Settings.
 </message>
 <message name="IDS_HELIUM_ONBOARDING_WELCOME_TERMS" desc="Legal note shown during onboarding. Keep each BEGIN/END placeholder pair around its corresponding link text, but move the pairs as needed for a natural translation.">
   By continuing, you agree to the <ph name="BEGIN_LINK_PRIVACY">$1</ph>privacy policy<ph name="END_LINK_PRIVACY">$2</ph> and <ph name="BEGIN_LINK_TERMS">$3</ph>terms of use<ph name="END_LINK_TERMS">$4</ph>.
@@ -56,8 +59,11 @@
 <message name="IDS_HELIUM_ONBOARDING_SERVICES_CONNECTION_TITLE" desc="Title of the global toggle for connecting to Helm services.">
   Allow Helm services
 </message>
-<message name="IDS_HELIUM_ONBOARDING_SERVICES_CONNECTION_DESC" desc="Description of the main Helm services switch on the first setup screen. Both buttons on that screen continue, and take the switch as shown.">
-  Extension downloads, updates and the !bangs list. Nothing runs until you continue.
+<message name="IDS_HELIUM_ONBOARDING_SERVICES_CONNECTION_DESC" desc="Description of the main Helm services switch on the first setup screen, while it is on. Both buttons below it continue, and take the switch as shown.">
+  Extension downloads, the !bangs list, filter lists and Helm's own updates. Nothing connects until you continue.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_SERVICES_CONNECTION_OFF_DESC" desc="Description of the main Helm services switch on the first setup screen, while it is off: says plainly what turning it off costs.">
+  Off: Helm won't update itself, so you'd download new versions yourself. Extensions and !bangs won't download either.
 </message>
 <message name="IDS_HELIUM_ONBOARDING_SERVICES_DETAILS" desc="Disclosure button on the first setup screen that shows a switch for each Helm service.">
   Details
@@ -110,9 +116,6 @@
 <message name="IDS_HELIUM_ONBOARDING_SERVICES_NEEDED_EXTENSIONS" desc="Shown on the import step when a chosen browser has extensions but Helm services are off.">
   Extensions can't come across while Helm services are off. Everything else can.
 </message>
-<message name="IDS_HELIUM_ONBOARDING_SERVICES_NEEDED_PACKS" desc="Shown on the AI step when Helm services are off, so extension packs cannot install.">
-  Extension packs can't install while Helm services are off.
-</message>
 
 <message name="IDS_HELIUM_ONBOARDING_COUNT_SPACES_ONE" desc="Count of exactly one Arc space.">
   1 space
@@ -150,12 +153,42 @@
 <message name="IDS_HELIUM_ONBOARDING_COUNT_SKIPPED_MANY" desc="Count of sign-ins that didn't come across, 0 or 2 and more.">
   <ph name="COUNT">$1<ex>4</ex></ph> skipped
 </message>
+<message name="IDS_HELIUM_ONBOARDING_COUNT_BOOKMARKS_ONE" desc="Count of exactly one bookmark that came across in an import.">
+  1 bookmark
+</message>
+<message name="IDS_HELIUM_ONBOARDING_COUNT_BOOKMARKS_MANY" desc="Count of bookmarks that came across in an import, 0 or 2 and more.">
+  <ph name="COUNT">$1<ex>132</ex></ph> bookmarks
+</message>
+<message name="IDS_HELIUM_ONBOARDING_COUNT_HISTORY_ONE" desc="Count of exactly one history entry that came across in an import.">
+  1 page from history
+</message>
+<message name="IDS_HELIUM_ONBOARDING_COUNT_HISTORY_MANY" desc="Count of history entries that came across in an import, 0 or 2 and more.">
+  <ph name="COUNT">$1<ex>2,410</ex></ph> pages from history
+</message>
+<message name="IDS_HELIUM_ONBOARDING_COUNT_PASSWORDS_ONE" desc="Count of exactly one saved password that came across in an import.">
+  1 saved password
+</message>
+<message name="IDS_HELIUM_ONBOARDING_COUNT_PASSWORDS_MANY" desc="Count of saved passwords that came across in an import, 0 or 2 and more.">
+  <ph name="COUNT">$1<ex>18</ex></ph> saved passwords
+</message>
+<message name="IDS_HELIUM_ONBOARDING_COUNT_AUTOFILL_ONE" desc="Count of exactly one autofill entry (a saved form value) that came across in an import.">
+  1 autofill entry
+</message>
+<message name="IDS_HELIUM_ONBOARDING_COUNT_AUTOFILL_MANY" desc="Count of autofill entries that came across in an import, 0 or 2 and more.">
+  <ph name="COUNT">$1<ex>40</ex></ph> autofill entries
+</message>
+<message name="IDS_HELIUM_ONBOARDING_COUNT_SEARCH_ENGINES_ONE" desc="Count of exactly one search engine that came across in an import.">
+  1 search engine
+</message>
+<message name="IDS_HELIUM_ONBOARDING_COUNT_SEARCH_ENGINES_MANY" desc="Count of search engines that came across in an import, 0 or 2 and more.">
+  <ph name="COUNT">$1<ex>3</ex></ph> search engines
+</message>
 
 <message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_TITLE" desc="Title of the onboarding screen for importing browser data. Nautical: cargo is what a ship carries; here it means the user's browser data.">
   Bring your cargo
 </message>
-<message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_SUBTITLE" desc="Subtitle of the onboarding screen for importing browser data.">
-  Bookmarks, history, search engines and extensions in one tap. Sign-ins too, if you want them.
+<message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_SUBTITLE" desc="Subtitle of the optional setup step for importing browser data.">
+  Bookmarks, history and extensions from your old browser, in one tap. You can skip this and import later in Settings.
 </message>
 <message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_PROMPT_TITLE" desc="Title of the prompt asking to look for other browsers before showing import options.">
   Look for your old browser
@@ -197,7 +230,7 @@
   Extensions
 </message>
 <message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_PASSWORDS" desc="Label for saved passwords as an importable data type.">
-  Passwords
+  Saved passwords
 </message>
 <message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_AUTOFILL" desc="Label for autofill data (addresses and form entries) as an importable data type.">
   Autofill
@@ -238,8 +271,11 @@
 <message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_PERM_SAFARI" desc="Explains that macOS must allow Helm to read Safari's data before it can be imported.">
   Safari's data is protected. Allow Helm in System Settings to bring it over.
 </message>
-<message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_PERM_KEYCHAIN" desc="Explains that bringing sign-ins (cookies) from a Chrome-based browser makes macOS ask for the Mac's password once, because the browser keeps their key in the Keychain.">
-  Bringing sign-ins from a Chrome-based browser makes macOS ask for your Mac's password once.
+<message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_PERM_PASSWORDS" desc="Shown above the import button when saved passwords from a Chrome-based browser are chosen: macOS will ask for the Mac password, because that browser keeps their key in the Keychain.">
+  Saved passwords from a Chrome-based browser: macOS asks for your Mac's password once, to unlock them.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_PERM_SIGNINS" desc="Explains, before anything is imported, that bringing sign-ins (cookies) from a Chrome-based browser is a separate, later choice, and makes macOS ask for the Mac password once.">
+  Staying signed in to sites is separate. If you bring sign-ins from a Chrome-based browser later, macOS asks for your Mac's password once.
 </message>
 <message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_OPEN_SETTINGS" desc="Button that opens macOS System Settings at the privacy pane.">
   Open System Settings
@@ -253,6 +289,24 @@
 <message name="IDS_HELIUM_ONBOARDING_RECEIPT_FAILED_ITEMS" desc="Under an import receipt line: the kinds of data that didn't come across. ITEMS is a list, such as Passwords and autofill.">
   <ph name="ITEMS">$1<ex>Passwords and autofill</ex></ph> didn't come across.
 </message>
+<message name="IDS_HELIUM_ONBOARDING_RECEIPT_EMPTY_ITEMS" desc="Under an import receipt line: kinds of data the other browser had none of. ITEMS is a list.">
+  <ph name="ITEMS">$1<ex>Extensions and history</ex></ph>: nothing to bring.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_RECEIPT_UNKNOWN_ITEMS" desc="Under an import receipt line: kinds of data the import was asked for but never reported finishing. ITEMS is a list.">
+  <ph name="ITEMS">$1<ex>Search engines</ex></ph>: Helm couldn't confirm these came across. Try again brings just these.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_RECEIPT_RETRY_ITEMS" desc="Accessible name of the Try again button on an import receipt line. It imports only ITEMS again, a list of the kinds of data that did not come across.">
+  Try again: <ph name="ITEMS">$1<ex>Search engines</ex></ph>
+</message>
+<message name="IDS_HELIUM_ONBOARDING_RECEIPT_NOTHING_NEW" desc="Shown as the WHAT of a receipt line when an import finished but brought nothing. Lowercase, it follows a colon.">
+  nothing came across
+</message>
+<message name="IDS_HELIUM_ONBOARDING_RECEIPT_CONTINUE" desc="Button under the import receipt that moves on to the next setup step.">
+  Continue
+</message>
+<message name="IDS_HELIUM_ONBOARDING_RECEIPT_MORE" desc="Disclosure button under the import receipt that shows the other browsers to import from.">
+  Import from another browser
+</message>
 <message name="IDS_HELIUM_ONBOARDING_RECEIPT_SIGNINS_SOURCE" desc="Names a source of sign-ins in the import receipt. BROWSER is the browser and profile, such as Chrome (Work).">
   Sign-ins from <ph name="BROWSER">$1<ex>Chrome (Work)</ex></ph>
 </message>
@@ -263,8 +317,8 @@
 <message name="IDS_HELIUM_ONBOARDING_ARC_REASON" desc="Heading of the Arc import card. Arc is a browser; its Mac app stops working on DATE. DATE is written out, such as 22 December 2026.">
   Arc for Mac stops working on <ph name="DATE">$1<ex>22 December 2026</ex></ph>
 </message>
-<message name="IDS_HELIUM_ONBOARDING_ARC_BODY" desc="What importing from Arc does. A space is a separate set of tabs. ⌃1 to ⌃9 are keyboard shortcuts (Control and a number).">
-  Each Arc space becomes a Helm space with its pinned tabs and folders. Press ⌃1 to ⌃9 to switch spaces.
+<message name="IDS_HELIUM_ONBOARDING_ARC_BODY" desc="What importing from Arc does. A space is a separate set of tabs.">
+  Each Arc space becomes a Helm space with its pinned tabs and folders, in Arc's order.
 </message>
 <message name="IDS_HELIUM_ONBOARDING_ARC_SPACES_LABEL" desc="Accessible name of the list of the user's Arc spaces.">
   Your Arc spaces
@@ -281,18 +335,66 @@
 <message name="IDS_HELIUM_ONBOARDING_ARC_FAILED" desc="Shown when the Arc import failed. A Try again button follows.">
   Your Arc spaces didn't come across.
 </message>
-<message name="IDS_HELIUM_ONBOARDING_ARC_SWITCH_SPACES" desc="Note under the Arc line of the import receipt. ⌃1 to ⌃9 are keyboard shortcuts (Control and a number).">
-  Press ⌃1 to ⌃9 to switch spaces.
+<message name="IDS_HELIUM_ONBOARDING_ARC_IN_SIDEBAR" desc="Note under the Arc line of the import receipt. Spaces is a Helm feature. ⌃1 to ⌃9 are keyboard shortcuts (Control and a number).">
+  Your imported Spaces appear in the sidebar. Press ⌃1 to ⌃9 to switch between them.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_ARC_SHARED_SIGNINS" desc="Note under the Arc line of the import receipt. Spaces is a Helm feature; they all use the one Helm profile's sign-ins (cookies), unlike Arc's separate profiles.">
+  They share this Helm profile's sign-ins, so a site you're signed in to is signed in in every Space.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_ARC_ALREADY_HERE" desc="Note under the Arc line of the import receipt when an earlier import (for example one interrupted by a quit) had already brought some of it.">
+  Already in Helm, so not added again: <ph name="COUNTS">$1<ex>1 space and 2 favourites</ex></ph>.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_ARC_PROFILE_LABEL" desc="Heading above the spaces from one of Arc's profiles, in the Arc import card. NAME is the profile's name in Arc.">
+  Arc profile: <ph name="NAME">$1<ex>Work</ex></ph>
+</message>
+<message name="IDS_HELIUM_ONBOARDING_ARC_COPIES_TITLE" desc="Label in the Arc import card for what the import brings.">
+  Comes across
+</message>
+<message name="IDS_HELIUM_ONBOARDING_ARC_COPIES" desc="What the Arc import brings. Favourites are the sites pinned at the top of Arc's sidebar.">
+  Spaces, their pinned tabs and folders, and favourites.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_ARC_LEAVES_TITLE" desc="Label in the Arc import card for what the import does not bring.">
+  Stays in Arc
+</message>
+<message name="IDS_HELIUM_ONBOARDING_ARC_LEAVES" desc="What the Arc import does not bring, and where some of it can come from instead.">
+  History, saved passwords and sign-ins. You can bring Arc's history from the list below, and its sign-ins after.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_ARC_INTO_TITLE" desc="Label in the Arc import card for the Helm profile the import goes into.">
+  Goes into
+</message>
+<message name="IDS_HELIUM_ONBOARDING_ARC_INTO_ONE" desc="The Helm profile the Arc import goes into. PROFILE is its name.">
+  This Helm profile, <ph name="PROFILE">$1<ex>Tanishq</ex></ph>.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_ARC_INTO_SHARED" desc="The Helm profile the Arc import goes into, when Arc had several profiles with their own sign-ins. PROFILE is the Helm profile's name, COUNT how many Arc profiles, NAMES their names.">
+  This Helm profile, <ph name="PROFILE">$1<ex>Tanishq</ex></ph>, takes everything from Arc's <ph name="COUNT">$2<ex>2</ex></ph> profiles (<ph name="NAMES">$3<ex>Personal and Work</ex></ph>). Their spaces share its sign-ins.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_ARC_THIS_PROFILE" desc="Stands in for the Helm profile's name when Helm can't tell it, as PROFILE in the lines about where the Arc import goes.">
+  the one you're setting up
+</message>
+<message name="IDS_HELIUM_ONBOARDING_ARC_SPACE_HERE" desc="Small label on an Arc space that an earlier import already brought into Helm.">
+  In Helm
+</message>
+<message name="IDS_HELIUM_ONBOARDING_ARC_PARTLY" desc="Shown in the Arc import card when an earlier import, cut short, brought some spaces.">
+  <ph name="HERE">$1<ex>1</ex></ph> of <ph name="TOTAL">$2<ex>3</ex></ph> spaces are already in Helm from an earlier try. Importing adds the rest without doubling anything.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_ARC_IMPORT_REST" desc="Button in the Arc import card when some spaces already came across: imports only what is missing.">
+  Import the rest
 </message>
 
 <message name="IDS_HELIUM_ONBOARDING_SIGNINS_TITLE" desc="Heading above the offer to import sign-ins (site cookies) from a browser the user just imported from.">
-  Sign-ins
+  Stay signed in
+</message>
+<message name="IDS_HELIUM_ONBOARDING_SIGNINS_WHAT" desc="Explains what importing sign-ins (cookies) does, and that it is not the same as saved passwords.">
+  Copies the browser's sign-ins, so sites keep you logged in. Saved passwords are a separate thing and stay in that browser.
 </message>
 <message name="IDS_HELIUM_ONBOARDING_SIGNINS_BRING" desc="Button that imports the sign-ins (cookies) of one browser profile. BROWSER is the browser and profile, such as Chrome (Work).">
   Also bring your sign-ins from <ph name="BROWSER">$1<ex>Chrome (Work)</ex></ph>
 </message>
+<message name="IDS_HELIUM_ONBOARDING_SIGNINS_BRING_SHORT" desc="Button next to a browser profile's name that imports its sign-ins (cookies). Its accessible name is the longer 'Also bring your sign-ins from' message.">
+  Bring sign-ins
+</message>
 <message name="IDS_HELIUM_ONBOARDING_SIGNINS_PASSWORD" desc="Note under the sign-ins button when macOS will ask for the Mac's password to unlock the browser's saved keys.">
-  macOS asks for your password once.
+  For a Chrome-based browser, macOS asks for your Mac's password once, to unlock its sign-ins.
 </message>
 <message name="IDS_HELIUM_ONBOARDING_SIGNINS_GOOGLE" desc="Note after importing sign-ins: Google sign-ins are tied to the device and do not survive the copy.">
   You may need to sign in to Google again.
@@ -343,213 +445,45 @@
 <message name="IDS_HELIUM_ONBOARDING_LOOK_NEW_TAB_AURORA" desc="New tab background: Helm's coloured glow. Same name as in the new tab page's Customize panel.">
   Aurora
 </message>
+<message name="IDS_HELIUM_ONBOARDING_LOOK_NEW_TAB_AURORA_DESC" desc="Under the Aurora new tab background choice.">
+  Helm's coloured glow
+</message>
 <message name="IDS_HELIUM_ONBOARDING_LOOK_NEW_TAB_PLAIN" desc="New tab background: one solid colour. Same name as in the new tab page's Customize panel.">
   Plain
+</message>
+<message name="IDS_HELIUM_ONBOARDING_LOOK_NEW_TAB_PLAIN_DESC" desc="Under the Plain new tab background choice.">
+  One solid, dark colour
 </message>
 <message name="IDS_HELIUM_ONBOARDING_LOOK_NEW_TAB_PAPER" desc="New tab background: light, like paper. Same name as in the new tab page's Customize panel.">
   Paper
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_SPACES_ON" desc="Shown after an Arc import while tabs are in the sidebar. Spaces is a Helm feature; Arc is a browser.">
-  Spaces are on, for your Arc spaces.
+<message name="IDS_HELIUM_ONBOARDING_LOOK_NEW_TAB_PAPER_DESC" desc="Under the Paper new tab background choice.">
+  Light, like paper
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_SPACES_OFF" desc="Shown after an Arc import when the user puts the tabs along the top. Spaces is a Helm feature; Arc is a browser.">
-  Spaces need the sidebar, so they're off. Your Arc spaces stay as folders with their tabs.
+<message name="IDS_HELIUM_ONBOARDING_LOOK_SPACES_ON" desc="Shown on the look screen after an Arc import while tabs are in the sidebar. Spaces is a Helm feature.">
+  Your imported Spaces appear in the sidebar.
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_PREVIEW" desc="Button that shows the new tab page with the chosen background, full screen.">
-  Preview new tab
+<message name="IDS_HELIUM_ONBOARDING_LOOK_SPACES_OFF" desc="Shown on the look screen after an Arc import when the user puts the tabs along the top. Spaces is a Helm feature; a tab group is a coloured, named set of tabs.">
+  Spaces need the sidebar, so they're off with tabs along the top. Each imported space shows as a tab group, and its pinned tabs come back if you turn Spaces on.
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_PREVIEW_BACK" desc="Button on the new tab preview that returns to the look screen with the same choices.">
-  Back to setup
-</message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_PREVIEW_LABEL" desc="Accessible name of the full-screen new tab preview.">
+<message name="IDS_HELIUM_ONBOARDING_LOOK_PREVIEW_LABEL" desc="Accessible name of the small new tab preview on the look screen.">
   Preview of your new tab
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_PREVIEW_LOADING" desc="Shown while the new tab preview loads.">
-  Loading your new tab
+<message name="IDS_HELIUM_ONBOARDING_LOOK_PREVIEW_ONLY" desc="Label on the small picture of the new tab on the look screen: it shows the look and does nothing when clicked or typed into.">
+  Preview only
 </message>
 
-<message name="IDS_HELIUM_ONBOARDING_AI_TITLE" desc="Title of the setup screen for connecting AI apps to Helm.">
-  Your AI
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_SUBTITLE" desc="Subtitle of the AI screen.">
-  Let the AI apps you already use work in Helm. Helm gives them its tools, and nothing else.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_LOOKING" desc="Shown while Helm checks for Hitch and AI apps on this Mac. Hitch is a product name.">
-  Looking for Hitch and your AI apps
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_HITCH_RUNNING" desc="Shown when Hitch, Helm's companion app, is running. Hitch is a product name.">
-  Hitch is running
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_HITCH_INSTALLED" desc="Shown when Hitch is installed but not running. Hitch is a product name.">
-  Hitch is installed
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_HITCH_BODY" desc="Explains that with Hitch, Helm leaves AI apps' settings alone. Hitch is a product name.">
-  Hitch brings Helm's tools to the AI apps it runs, so Helm doesn't change their settings.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_APPS_TITLE" desc="Heading above the AI apps the user can connect, such as Claude Code and Codex.">
-  Connect Helm to
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_NOT_INSTALLED" desc="Shown next to an AI app that is not installed on this Mac.">
-  Not on this Mac
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_CONNECTED" desc="Shown next to an AI app that Helm is connected to.">
-  Connected
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_WHAT" desc="Says exactly what connecting does. MCP is the name of the protocol and should not be translated.">
-  Helm adds its MCP server to each app you pick, and nothing else. You can undo it here or in Settings.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_CONNECT" desc="Button that connects the selected AI apps. APPS names every one, such as Claude Code and Codex.">
-  Connect <ph name="APPS">$1<ex>Claude Code and Codex</ex></ph>
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_CONNECT_NONE" desc="The connect button while no AI app is selected.">
-  Pick an app to connect
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_RECEIPT" desc="Shown after connecting, before an Undo button. APPS names the connected apps.">
-  Connected to <ph name="APPS">$1<ex>Claude Code and Codex</ex></ph>
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_UNDO" desc="Button that removes what connecting added.">
-  Undo
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_FAILED" desc="Shown when one AI app didn't connect. APP is its name, such as Cursor.">
-  <ph name="APP">$1<ex>Cursor</ex></ph> didn't connect.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_UNDO_FAILED" desc="Shown when Helm couldn't undo one connection. APP is the app's name.">
-  Helm couldn't undo <ph name="APP">$1<ex>Cursor</ex></ph>.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_NONE_TITLE" desc="Option for not connecting an AI assistant during setup.">
-  No AI for now
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_NONE_DESC" desc="Shown on the AI screen after the user chose No AI for now and came back.">
-  Nothing is connected. You can connect an app later.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_UNAVAILABLE" desc="Shown when Helm can't connect AI apps, for no known reason.">
-  Helm can't connect AI apps on this Mac right now.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_UNAVAILABLE_NODE" desc="Shown when Helm can't connect AI apps because Node.js is missing. Node.js is a product name.">
-  Connecting AI apps needs Node.js, and this Mac doesn't have it.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_UNAVAILABLE_SERVER" desc="Shown when this build of Helm has no MCP server. MCP is a protocol name.">
-  This copy of Helm doesn't include its AI server, so it can't connect AI apps.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_NO_API" desc="Shown on an older Helm that cannot connect AI apps from setup.">
-  This version of Helm can't connect AI apps during setup.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_PACKS_TITLE" desc="Heading of the extension packs section on the AI screen.">
-  Extension packs
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_PACKS_INSTALL" desc="Button that installs the selected extension packs. PACKS names them, such as ChatGPT, or ChatGPT and Research.">
-  Install <ph name="PACKS">$1<ex>ChatGPT</ex></ph>
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_PACKS_CONSENT" desc="Note under the install button for extension packs.">
-  Helm asks you to confirm each extension before it installs.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_PACK_CHATGPT_DESC" desc="Describes the ChatGPT extension pack. ChatGPT and OpenAI are product and company names; Work mode is the name of a ChatGPT feature.">
-  OpenAI's ChatGPT in a side panel. It reads the tabs you share with it, and in Work mode acts in them.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_EXT_WAITING" desc="Status of an extension waiting its turn to install.">
-  Waiting
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_EXT_INSTALLING" desc="Status of an extension that is installing.">
-  Installing
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_EXT_INSTALLED" desc="Status of an extension that is installed.">
-  Installed
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_EXT_CANCELLED" desc="Status of an extension the user chose not to install.">
-  Cancelled
-</message>
-<message name="IDS_HELIUM_ONBOARDING_AI_EXT_FAILED" desc="Status of an extension that didn't install.">
-  Didn't install
-</message>
 
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_TITLE" desc="Title of the setup screen that teaches three things to try.">
-  Three tricks
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_SUBTITLE" desc="Subtitle of the tricks screen.">
-  Try them in your first tab.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_BANGS_TITLE" desc="Title of the bangs card. A bang is a short code like !w that searches one site. Keep the exclamation mark.">
-  !bangs
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_BANGS_BODY" desc="What bangs do. !w and !gh are bangs and are not translated.">
-  Start or end a search with a bang to search that site.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_BANGS_FIELD" desc="Accessible name of the text field where the user tries a bang.">
-  Try a bang
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_BANGS_EXAMPLES" desc="Accessible name of two example bang buttons, such as !w and !gh, next to the demo field.">
-  Other bangs to try
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_BANGS_SEARCH" desc="Where a bang search would go. SITE is a site name, such as YouTube; QUERY is what the user typed, such as cats.">
-  Search <ph name="SITE">$1<ex>YouTube</ex></ph> for <ph name="QUERY">$2<ex>cats</ex></ph>
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_BANGS_OPEN" desc="Where a bang on its own would go. SITE is a site name, such as YouTube.">
-  Open <ph name="SITE">$1<ex>YouTube</ex></ph>
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_BANGS_NONE" desc="Shown when the demo field has no bang. !w and !gh are bangs.">
-  Add a bang, like !w or !gh, before or after your search.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_BANGS_UNKNOWN" desc="Shown when the typed bang is unknown. BANG is what the user typed, such as !xyz.">
-  Helm doesn't know <ph name="BANG">$1<ex>!xyz</ex></ph>.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_BANGS_HOW" desc="Where bangs work. ⌘L focuses the address bar; ⌘T opens the search card.">
-  Works in the address bar (⌘L), the new tab page and the ⌘T search card.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_BANGS_OFF" desc="Shown on the bangs card when Helm services or the bangs list are off. A Turn on Helm services button follows.">
-  The address bar won't do this until the !bangs list is on. The full !bangs list downloads with Helm services.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_BANGS_FULL_LIST" desc="Shown on an older Helm when the demo's short list doesn't have a bang.">
-  Setup knows only a few bangs. The address bar uses the full !bangs list.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_SPLIT_TITLE" desc="Title of the split view card: two pages side by side in one window.">
-  Split view
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_SPLIT_BODY" desc="How to open a split view by dragging.">
-  Drag a tab or a link to the left or right edge of the page to see two pages side by side.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_SPLIT_HOW" desc="Other ways to open a split view. Add Tab to New Split View is a menu item; SHORTCUT is a keyboard shortcut, such as ⌘⌥N.">
-  Or right-click a tab and choose Add Tab to New Split View, or press <ph name="SHORTCUT">$1<ex>⌘⌥N</ex></ph>.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_SLEEP_TITLE" desc="Title of the card about tabs that go to sleep to save memory.">
-  Sleeping tabs
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_SLEEP_BODY" desc="What sleeping tabs do, with the default wait of one hour.">
-  Tabs you haven't looked at for an hour go to sleep and free their memory. Their icons turn grey.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_FEATURES_SLEEP_HOW" desc="How to use sleeping tabs. Settings › Performance is a place in Settings.">
-  Click a sleeping tab and it loads again. Change the wait in Settings › Performance.
-</message>
 
-<message name="IDS_HELIUM_ONBOARDING_DEFAULT_BROWSER_TITLE" desc="Title of the setup step asking whether Helm should be the default browser.">
-  Default browser
-</message>
-<message name="IDS_HELIUM_ONBOARDING_DEFAULT_BROWSER_SUBTITLE" desc="Subtitle of the setup step asking whether Helm should be the default browser.">
-  Links you open in other apps will land in Helm. You can switch back anytime in your system settings.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_DEFAULT_BROWSER_ALREADY" desc="Shown on the default browser step once Helm is the default.">
-  Helm is your default browser.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_DEFAULT_BROWSER_MAKE" desc="Button that asks macOS to make Helm the default browser. macOS shows its own prompt.">
-  Make Helm my default
-</message>
-<message name="IDS_HELIUM_ONBOARDING_DEFAULT_BROWSER_NOT_NOW" desc="Button that leaves the default browser as it is.">
-  Not now
-</message>
-<message name="IDS_HELIUM_ONBOARDING_DEFAULT_BROWSER_ASKING" desc="Shown while macOS's prompt about the default browser is open.">
-  macOS is asking you to confirm.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_DEFAULT_BROWSER_DECLINED" desc="Shown when the user kept their old default browser in macOS's prompt.">
-  Helm isn't your default browser. You can change it any time in System Settings.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_DEFAULT_BROWSER_LATER" desc="Shown after the user chose Not now for the default browser.">
-  Helm stays as it is. You can make it your default later in System Settings.
-</message>
 
 <message name="IDS_HELIUM_ONBOARDING_SEARCH_TITLE" desc="Title of the setup step for choosing a default search engine.">
   Search engine
 </message>
 <message name="IDS_HELIUM_ONBOARDING_SEARCH_SUBTITLE" desc="Subtitle for the onboarding screen for selecting a default search engine.">
   Sorted by privacy, most private first. You can change it later in Settings.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_SEARCH_SELECTED" desc="Shown on the search engine the user has chosen, so the choice is said in words and not only by colour.">
+  Selected
 </message>
 <message name="IDS_HELIUM_ONBOARDING_SEARCH_CATEGORIES_PRIVATE" desc="Description for privacy-first search engines in onboarding.">
   A privacy-first search engine which doesn't profile or track you.
@@ -627,6 +561,18 @@
 </message>
 <message name="IDS_HELIUM_ONBOARDING_CASTOFF_SETTINGS" desc="Note on the last screen.">
   Everything here lives in Settings if you change your mind.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_CASTOFF_SEARCH" desc="On the last setup screen: the default search engine. A Change button follows.">
+  Search with <ph name="ENGINE">$1<ex>DuckDuckGo</ex></ph>
+</message>
+<message name="IDS_HELIUM_ONBOARDING_CASTOFF_SEARCH_CHANGE" desc="Button on the last setup screen that opens the search engine choice, then comes back.">
+  Change
+</message>
+<message name="IDS_HELIUM_ONBOARDING_CASTOFF_SEARCH_CHANGE_LABEL" desc="Accessible name of the Change button next to the search engine on the last setup screen.">
+  Change search engine
+</message>
+<message name="IDS_HELIUM_ONBOARDING_CASTOFF_AI" desc="One quiet line on the last setup screen, shown only while AI features are on. Claude Code is a product name. Settings › System is a place in Settings.">
+  AI apps like Claude Code can use Helm too. Turn that on in Settings › System.
 </message>
 
 </grit-part>

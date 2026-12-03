@@ -17,16 +17,18 @@
         type Tabs,
     } from "../lib/look";
     import { hasNewTabPreview, newTabPreviewUrl, ntpSettings, prefsLoaded } from "../lib/browser";
-    import { openNewTabPreview } from "../lib/ntp-preview";
-    import { pointOf, react } from "../lib/stage";
+    import { pointOf, react, reducedMotion } from "../lib/stage";
     import PageHeader from "../components/PageHeader.svelte";
     import LayoutSketch from "../components/helm/LayoutSketch.svelte";
     import NewTabThumb from "../components/helm/NewTabThumb.svelte";
+    import NewTabPreview from "../components/helm/NewTabPreview.svelte";
 
     // Pick your look, after the owner's rework of track 9: two plain choices,
-    // each with small pictures. Where the tabs sit (with one Compact switch),
-    // and the new tab's background, shown live. Every choice is written the
-    // moment it's made (lib/look.ts).
+    // each with small pictures. Where the tabs sit (with one Compact switch
+    // that moves the toolbar in the drawing), and the new tab's background:
+    // three drawn swatches that always differ, next to a "Preview only" frame
+    // of the real new tab (launch review, items 13 and 14). Every choice is
+    // written the moment it's made (lib/look.ts).
 
     const visible = $derived($currentPage === "HelmLook");
 
@@ -44,8 +46,13 @@
         plain: s.look.newTabPlain,
         paper: s.look.newTabPaper,
     };
+    const DESC: Record<NewTabBg, string> = {
+        aurora: s.look.newTabAuroraDesc,
+        plain: s.look.newTabPlainDesc,
+        paper: s.look.newTabPaperDesc,
+    };
 
-    // The thumbnails are the real new tab, laid out at the window's size.
+    // The preview is the real new tab, laid out at the window's size.
     let innerWidth = $state(1280);
     let innerHeight = $state(800);
     const viewport = $derived({
@@ -53,13 +60,10 @@
         h: Math.max(400, innerHeight),
     });
 
+    // The chosen look (helm.ntp.settings with this bg), only while the step
+    // is on screen.
     const canPreview = hasNewTabPreview();
-    const thumbSrc = (bg: NewTabBg) => {
-        if (!canPreview) return "";
-        const look: Record<string, unknown> = { ...$ntpSettings };
-        delete look.bg;
-        return newTabPreviewUrl({ ...look, bg });
-    };
+    const previewSrc = $derived(canPreview && visible ? newTabPreviewUrl($ntpSettings) : "");
 
     // The switch shows nothing until the browser has said what the prefs are.
     let shown = $state(false);
@@ -165,36 +169,34 @@
 
             <section aria-labelledby="look-new-tab-title">
                 <h3 id="look-new-tab-title" class="section-title">{s.look.newTabTitle}</h3>
-                <!-- svelte-ignore a11y_interactive_supports_focus -->
-                <div class="choices three" role="radiogroup" aria-labelledby="look-new-tab-title" onkeydown={onNewTabKeys}>
-                    {#each NEW_TAB_LOOKS as bg (bg)}
-                        {@const chosen = $newTabBg === bg}
-                        <button
-                            class="choice bg-choice"
-                            class:chosen
-                            role="radio"
-                            aria-checked={chosen}
-                            tabindex={chosen ? 0 : -1}
-                            data-bg={bg}
-                            onclick={(e) => chooseNewTab(bg, e)}
-                        >
-                            <NewTabThumb {bg} src={visible ? thumbSrc(bg) : ""} {viewport} />
-                            <span class="name">
-                                {NAME[bg]}
+                <div class="new-tab">
+                    <!-- svelte-ignore a11y_interactive_supports_focus -->
+                    <div class="bg-list" role="radiogroup" aria-labelledby="look-new-tab-title" onkeydown={onNewTabKeys}>
+                        {#each NEW_TAB_LOOKS as bg (bg)}
+                            {@const chosen = $newTabBg === bg}
+                            <button
+                                class="choice bg-choice"
+                                class:chosen
+                                role="radio"
+                                aria-checked={chosen}
+                                aria-describedby={`look-bg-${bg}-desc`}
+                                tabindex={chosen ? 0 : -1}
+                                data-bg={bg}
+                                onclick={(e) => chooseNewTab(bg, e)}
+                            >
+                                <span class="swatch"><NewTabThumb {bg} /></span>
+                                <span class="text">
+                                    <span class="name">{NAME[bg]}</span>
+                                    <span class="desc" id={`look-bg-${bg}-desc`}>{DESC[bg]}</span>
+                                </span>
                                 <span class="check" aria-hidden="true">
                                     <svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg>
                                 </span>
-                            </span>
-                        </button>
-                    {/each}
+                            </button>
+                        {/each}
+                    </div>
+                    <NewTabPreview bg={$newTabBg} src={previewSrc} {viewport} still={$reducedMotion} />
                 </div>
-
-                {#if canPreview}
-                    <button class="preview-ntp" onclick={openNewTabPreview}>
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M3 9h18" /></svg>
-                        {s.look.preview}
-                    </button>
-                {/if}
             </section>
         </div>
     </div>
@@ -226,9 +228,6 @@
             grid-template-columns: repeat(2, minmax(0, 1fr));
         }
 
-        &.three {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-        }
     }
 
     .choice {
@@ -240,7 +239,7 @@
         border-radius: 18px;
         text-align: left;
         color: var(--paper);
-        background: var(--card-bg);
+        background: var(--row-fill);
         box-shadow: inset 0 0 0 1px var(--card-line);
         transition:
             background-color 0.3s var(--ease-out),
@@ -252,7 +251,7 @@
         }
 
         &.chosen {
-            background: var(--card-bg-chosen);
+            background: var(--row-fill-chosen);
             box-shadow: inset 0 0 0 1.5px var(--paper);
         }
     }
@@ -266,7 +265,7 @@
 
     .sketch {
         flex: none;
-        width: 120px;
+        width: 112px;
     }
 
     .text {
@@ -294,15 +293,34 @@
         text-wrap: pretty;
     }
 
-    .bg-choice {
+    .new-tab {
+        display: grid;
+        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+        gap: 14px;
+        align-items: start;
+    }
+
+    .bg-list {
+        display: flex;
         flex-direction: column;
-        align-items: stretch;
-        gap: 9px;
-        padding: 8px 8px 10px;
+        gap: 8px;
+    }
+
+    .bg-choice {
+        gap: 12px;
+        padding: 8px 12px 8px 8px;
+
+        & .swatch {
+            flex: none;
+            width: 64px;
+        }
 
         & .name {
-            padding: 0 4px;
             font-size: 15px;
+        }
+
+        & .desc {
+            font-size: 13px;
         }
     }
 
@@ -358,36 +376,9 @@
         text-wrap: pretty;
     }
 
-    .preview-ntp {
-        display: inline-flex;
-        align-items: center;
-        align-self: flex-start;
-        gap: 8px;
-        margin-top: 2px;
-        padding: 9px 16px;
-        border-radius: 999px;
-        font-size: 14px;
-        font-weight: 560;
-        color: var(--paper);
-        background: rgb(247 245 240 / 0.1);
-        box-shadow: inset 0 0 0 1px rgb(247 245 240 / 0.22);
-        transition: background-color 0.2s;
-
-        & svg {
-            width: 18px;
-            height: 18px;
-            fill: none;
-            stroke: currentColor;
-            stroke-width: 1.7;
-        }
-
-        &:hover {
-            background: rgb(247 245 240 / 0.16);
-        }
-    }
-
     @media (max-width: 720px) {
-        .choices.two {
+        .choices.two,
+        .new-tab {
             grid-template-columns: 1fr;
         }
 

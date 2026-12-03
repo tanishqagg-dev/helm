@@ -3,7 +3,6 @@ import { platform } from "../platform";
 import * as Prefs from "./prefs";
 import * as Profile from "./profile";
 import * as Extensions from "./extensions";
-import * as DefaultBrowser from "./is-default";
 import * as SearchEngines from "./search-engines";
 
 let g_did_setup = false;
@@ -22,7 +21,7 @@ export const setup = () => {
         Profile.setup();
         // TODO: explore extension support on android
         Extensions.setup();
-        // TODO: wire default browser setup to android's browser role request
-        DefaultBrowser.setup();
+        // Helm asks to be the default browser after setup, once the user
+        // has opened a real page (onboarding_handler.cc), not here.
     }
 }

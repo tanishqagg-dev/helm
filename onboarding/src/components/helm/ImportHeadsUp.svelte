@@ -2,12 +2,14 @@
     import { s } from "../../lib/strings";
     import { openFilesAndFoldersSettings } from "../../lib/browser";
 
-    // The real macOS permission moments, said up front and briefly.
-    type Props = { safari?: boolean; keychain?: boolean };
-    const { safari = true, keychain = true }: Props = $props();
+    // The real macOS permission moments, said up front and briefly, before
+    // the button that causes them. Saved passwords and staying signed in are
+    // different things and each says which it is.
+    type Props = { safari?: boolean; passwords?: boolean; signIns?: boolean };
+    const { safari = true, passwords = false, signIns = true }: Props = $props();
 </script>
 
-{#if safari || keychain}
+{#if safari || passwords || signIns}
     <aside class="heads-up" aria-labelledby="import-perms-title">
         <h4 id="import-perms-title">{s.dataImport.permsTitle}</h4>
         {#if safari}
@@ -17,10 +19,16 @@
                 <button onclick={openFilesAndFoldersSettings}>{s.dataImport.openSettings}</button>
             </div>
         {/if}
-        {#if keychain}
+        {#if passwords}
             <div class="perm">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="M11 12l8-8m-3 3l3 3m-6 0l2 2" /></svg>
-                <span>{s.dataImport.permKeychain}</span>
+                <span>{s.dataImport.permPasswords}</span>
+            </div>
+        {/if}
+        {#if signIns}
+            <div class="perm">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="M11 12l8-8m-3 3l3 3m-6 0l2 2" /></svg>
+                <span>{s.dataImport.permSignins}</span>
             </div>
         {/if}
     </aside>
@@ -35,6 +43,7 @@
         padding: 14px 16px;
         border-radius: 16px;
         text-align: left;
+        background: var(--row-fill);
         box-shadow: inset 0 0 0 1px rgb(247 245 240 / 0.1);
 
         & h4 {

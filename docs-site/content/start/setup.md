@@ -1,94 +1,97 @@
 ---
 title: First-run setup
 kind: feature
-synonyms: setup, onboarding, welcome screen, first launch, first run, getting started, bring your cargo, cast off, use defaults, import from arc, arc spaces, arc shutting down, sign-ins from chrome, import cookies, connect claude code, connect codex, connect cursor, claude desktop, your ai, three tricks, skip setup
+synonyms: setup, onboarding, welcome screen, first launch, first run, getting started, bring your cargo, cast off, start browsing, import and customize, import from arc, arc spaces, arc profiles, arc shutting down, sign-ins from chrome, stay signed in, import cookies, import receipt, skip setup, default browser prompt
 origin: helm
 status: shipped
 default: Shown the first time Helm opens
-pref: helium.helm.ai.client | string | "none" | The first AI app you connected in setup ("claude" or "codex"), which Hitch reads
-pref: helm.ai.connections | dictionary | {} | Exactly what setup wrote to each AI app's settings, so Undo and Disconnect remove only that | local
-related: helium-services, import-data, presets, connect-your-ai, let-ai-agents-control-helm, bangs, default-browser
+pref: helium.helm.setup.arc_imported | boolean | false | true once setup has brought Arc's spaces in
+related: helium-services, import-data, spaces, default-browser, default-search-engine, let-ai-agents-control-helm
 order: 0
 source: onboarding/helium_onboarding_strings.grdp
+source: onboarding/src/lib/onboarding-flow.ts
 source: onboarding/src/components/ServicesConsent.svelte
-source: onboarding/src/pages/ConnectAI.svelte
+source: onboarding/src/components/helm/ArcRescue.svelte
+source: onboarding/src/components/helm/CargoReceipt.svelte
+source: onboarding/src/pages/Finish.svelte
 source: onboarding/src/lib/progress.ts
 source: patches/helm/importer/arc-sidebar-reader.patch
 source: patches/helm/importer/sign-ins-from-other-browsers.patch
 source: patches/helm/onboarding/setup-browser-api.patch
-source: patches/helm/onboarding/ai-connect.patch
 source: patches/helm/onboarding/cast-off-keys-resume-and-pins.patch
+source: patches/helm/onboarding/arc-import-profiles-and-resume.patch
+source: patches/helm/onboarding/import-receipt-counts.patch
+source: patches/helm/onboarding/default-browser-after-first-page.patch
 ---
 
-The first time you open Helm, setup walks you through seven steps in about a minute. Everything it sets can be changed later in Settings.
+The first time you open Helm, setup asks two or three things and gets out of the way. You can start browsing from the first screen. Everything it sets can be changed later in Settings.
 
 ## The steps
 
 | Step | What it does |
 |---|---|
-| **Welcome aboard** | **Set up Helm** starts. **Use defaults** skips straight to the last step. The **Allow Helm services** switch is here too. |
-| **Bring your cargo** | Brings bookmarks, history, search engines and extensions from your other browsers, your Arc spaces, and your sign-ins if you want them. |
-| **Pick your look** | Makes Helm work like Helm, Chrome, Arc or Safari. |
-| **Your AI** | Connects the AI apps you already use to Helm. |
-| **Three tricks** | Try a bang, split view and sleeping tabs. |
-| **A few defaults** | Default browser, search engine and password manager. |
-| **Ready to cast off?** | A summary of what you chose. **Cast off** opens your first new tab. |
+| **Welcome aboard** | The **Allow Helm services** switch, then two buttons. **Start browsing** goes straight to the last step. **Import and customize** goes through the steps below. |
+| **Bring your cargo** | Optional. Brings bookmarks, history and extensions from another browser, your Arc spaces, and your sign-ins if you want them. **Skip** moves on. |
+| **Pick your look** | Tabs in a sidebar or along the top, Compact or not, and the new tab's background. |
+| **Search engine** | Picks the search engine for the address bar and the new tab. |
+| **Ready to cast off?** | What you chose, and your search engine with **Change**. **Cast off** opens your first new tab. |
+
+Setup doesn't ask about the default browser. After setup, the first time you open a website, Helm asks with a bar at the top of the page: **Set as default** or **Don't ask me again**. See [[default-browser]].
 
 ## Moving around
 
 - Press <kbd>⏎</kbd> to go on and <kbd>⌘[</kbd> to go back. <kbd>esc</kbd> asks "Skip to Cast off?".
-- If you quit in the middle, setup picks up where you left off next time.
+- If you quit in the middle, setup picks up where you left off next time, with what it already brought.
+- Setup counts as finished only once Helm has saved it. If that fails, setup opens on **Ready to cast off?** next time instead of starting over.
 - At **Cast off**, setup fades into your first new tab. Anything you type straight after pressing <kbd>⏎</kbd> lands in its search box.
 
 ## Helm services
 
-**Allow Helm services** is on by default. **Details** shows each service: the !bangs list, extension downloads and updates, uBlock Origin's filter lists, automatic updates and spell check dictionaries. Nothing runs until you continue, and both Welcome buttons keep the switches as you left them. See [[helium-services]].
+**Allow Helm services** sits above both Welcome buttons, so you see it before you go on. It covers extension downloads, the !bangs list, uBlock Origin's filter lists and Helm's own updates. Turn it off and Helm stops updating itself, so you'd download new versions yourself. **Details** shows a switch for each service. Nothing connects until you continue, and both buttons keep the switches as you left them. See [[helium-services]].
 
 ## Bring your cargo
 
 1. Click **Find my browsers**. Helm only looks once you say so.
-2. Click **Bring everything from** the browser, or **Choose what to bring** to pick profiles and items.
-3. **What came across** lists what arrived. If a browser didn't come across, quit it and click **Try again**.
+2. Click **Bring everything from** the browser, or **Choose what to bring** to pick profiles and kinds of data.
+3. **What came across** counts what arrived, such as "Chrome (Work): 132 bookmarks and 2,410 pages from history". It also says what had nothing to bring and what Helm couldn't confirm.
+4. Click **Continue**, right under the list. **Import from another browser** opens the other browsers again.
 
-macOS hides some browsers from other apps. Safari's data is protected, so allow Helm in System Settings to bring it over. Passwords don't come across. See [[import-data]].
+If something didn't come across, quit that browser and click **Try again**. It brings only the kinds of data that didn't arrive, never a second copy of the rest.
+
+If macOS will ask for permission, setup says so above the import button. Safari's data is protected, so allow Helm in System Settings first. Saved passwords don't come across from other browsers. See [[import-data]].
 
 ### From Arc
 
-The Arc card lists your spaces. Click **Import from Arc**.
+The Arc card lists your spaces, grouped by Arc profile when you have more than one, and says:
 
-- Each Arc space becomes a Helm space, with its pinned tabs in Arc's order. Tabs in Arc's folders come across in place, without the folder. See [[spaces]].
-- Arc's favourites become pinned tabs.
-- Imported tabs stay unloaded until you open them. Press <kbd>⌃1</kbd> to <kbd>⌃9</kbd> to switch spaces.
-- You can import from Arc once.
-- Setup notes that Arc for Mac stops working on 22 December 2026.
+- **Comes across**: spaces, their pinned tabs and folders, and favourites. Folders keep their nesting and order. See [[spaces]].
+- **Stays in Arc**: history, saved passwords and sign-ins. Arc's history can come from its row in the browser list, and its sign-ins from **Stay signed in** after the import.
+- **Goes into**: the Helm profile you're setting up. Arc keeps sign-ins separately for each of its profiles. In Helm, every imported space shares this profile's sign-ins, and Arc's favourites from all its profiles become one set of pinned tabs.
 
-### Sign-ins
+Click **Import from Arc**. Your imported Spaces appear in the sidebar. Press <kbd>⌃1</kbd> to <kbd>⌃9</kbd> to switch between them. Imported tabs stay unloaded until you open them.
 
-Tick **Also bring your sign-ins from** a browser to stay signed in to the sites you use there. It works with Chrome-family browsers, Firefox and Zen.
+If setup was interrupted during the import, the card shows which spaces are already in Helm and the button reads **Import the rest**. Running it again never adds a space or favourite twice.
 
-- For a Chrome-family browser, macOS asks for your Mac's password once. Sign-ins are the only thing that asks.
+Setup notes that Arc for Mac stops working on 22 December 2026.
+
+### Stay signed in
+
+After an import, **Bring sign-ins** next to a browser keeps you logged in to the sites you use there. This copies the browser's sign-ins, not its saved passwords. It works with Chrome-family browsers, Firefox and Zen.
+
+- For a Chrome-family browser, macOS asks for your Mac's password once.
 - You may need to sign in to Google again.
 
 ## Pick your look
 
-The four **Work like…** cards are Helm, Chrome, Arc and Safari. Setup picks one to match what you imported, and **Preview new tab** shows your first new tab before you go on. Picking **Helm**, **Chrome** or **Safari** after an Arc import turns Spaces off, and your Arc spaces stay as folders with their tabs. See [[presets]].
+- **Tabs**: **Sidebar** or **Top**. **Compact** moves the toolbar into the sidebar, or puts the tabs and the address field in one row on top. The drawing shows the toolbar move.
+- **New tab**: **Aurora**, **Plain** or **Paper**. A small **Preview only** picture next to the choices shows your real new tab with that background.
+- After an Arc import, setup suggests the sidebar and turns Spaces on. With tabs on top, Spaces are off: each imported space shows as a tab group, and its pinned tabs come back when you turn Spaces on.
 
-## Your AI
+## Search engine
 
-- If Hitch is on your Mac, setup changes nothing. Hitch brings Helm's tools to the AI apps it runs.
-- Otherwise, under **Connect Helm to**, pick **Claude Code**, **Codex**, **Claude Desktop** or **Cursor**, then click **Connect**. Helm adds its MCP server to each app's settings, and nothing else. See [[helm-mcp]].
-- **Undo** takes back exactly what Helm wrote. So does **Disconnect** in **Settings** > **System**, under **Let AI agents control Helm**. See [[let-ai-agents-control-helm]].
-- **No AI for now** connects nothing.
-- Under **Extension packs**, **Install ChatGPT** adds OpenAI's ChatGPT in a side panel. Helm asks you to confirm each extension.
-
-## A few defaults
-
-- **Make Helm my default** or **Not now**. macOS asks you to confirm. See [[default-browser]].
-- Search engines are listed by privacy, most private first. See [[default-search-engine]].
-- Helm has no built-in password manager, so setup offers to install one from the Web Store: Proton Pass, Bitwarden, 1Password, Dashlane, iCloud Passwords or KeePassXC.
+Engines are listed by privacy, most private first. The one you pick says **Selected**. See [[default-search-engine]].
 
 ## Good to know
 
-- Connecting AI apps needs Node.js 22 or newer on your Mac. Helm finds it from Homebrew, Volta, nvm, mise or asdf, with no Terminal step.
-- The files Helm edits are `~/.claude.json` (Claude Code), `~/.codex/config.toml` (Codex), `~/Library/Application Support/Claude/claude_desktop_config.json` (Claude Desktop) and `~/.cursor/mcp.json` (Cursor). Entries you wrote yourself are never touched.
-- **Three tricks** has a live bang box: type `!yt cats` to see what it would search. Bangs work in the address bar, the new tab page and the <kbd>⌘T</kbd> card. See [[bangs]].
+- AI apps such as Claude Code connect from **Settings** > **System** > **Let AI agents control Helm**, not from setup. When AI features are on, the last step says so in one line. See [[let-ai-agents-control-helm]].
+- Setup has no password manager step. The import doesn't bring saved passwords.

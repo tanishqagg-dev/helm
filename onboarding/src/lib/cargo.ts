@@ -50,8 +50,9 @@ const loadArcPreview = async () => {
             arc.set({ status: "none" });
             return;
         }
-        // The browser knows whether Arc came across (and refuses to import
-        // twice); it wins over what setup stored before a restart.
+        // The browser knows whether Arc came across; it wins over what setup
+        // stored before a restart. Importing again is safe (API 2): it adds
+        // only what isn't here yet.
         if (preview.imported) {
             const result = savedArc() ?? countsFrom(preview);
             setReceipt({ kind: "arc", counts: result });
@@ -170,6 +171,16 @@ export const signInSourceFromLabel = (id: string, label: string) => {
     const m = /^(.*) \((.*)\)$/.exec(label);
     return { id, browser: m ? m[1] : label, profile: m ? m[2] : "" };
 };
+
+/**
+ * Something came across (or Arc did, before a restart): Bring your cargo
+ * leads with the receipt and Continue, and tucks the other browsers behind
+ * "Import from another browser".
+ */
+export const landed = derived(progress, $p => $p.receipt.some(e =>
+    e.kind === "arc"
+    || (e.kind === "profile" && e.items.length > 0)
+    || (e.kind === "signins" && !e.error)));
 
 /** True while Arc's sidebar or someone's sign-ins are coming across. */
 export const cargoBusy = derived([arc, signIns], ([$arc, $signIns]) =>

@@ -48,27 +48,28 @@
 {#if sources.length}
     <section class="signins" aria-labelledby="signins-title">
         <h3 id="signins-title" class="section-title">{s.signins.title}</h3>
+        <p class="what-it-is">{s.signins.what}</p>
         {#each sources as source (source.id)}
             {@const run = $signIns.runs[source.id]}
             {@const icon = iconFor(source)}
             {@const label = signInLabel(source)}
             <div class="source" data-focus-row>
                 <span class="icon" aria-hidden="true">{#if icon}<img src={icon} alt="" />{/if}</span>
-                <div class="what">
-                    <button
-                        class="bring"
-                        disabled={run?.status === "importing"}
-                        onclick={() => importSignIns(source)}
-                    >
-                        {#if run?.status === "importing"}<Spinner size={16} />{/if}
-                        {substituteLocalizedString(s.signins.bring, { browser: label })}
-                    </button>
-                    {#if source.asksPassword}
-                        <p class="note">{s.signins.password}</p>
-                    {/if}
-                </div>
+                <span class="label">{label}</span>
+                <button
+                    class="bring"
+                    disabled={run?.status === "importing"}
+                    aria-label={substituteLocalizedString(s.signins.bring, { browser: label })}
+                    onclick={() => importSignIns(source)}
+                >
+                    {#if run?.status === "importing"}<Spinner size={16} />{/if}
+                    {s.signins.bringShort}
+                </button>
             </div>
         {/each}
+        {#if sources.some(x => x.asksPassword)}
+            <p class="note">{s.signins.password}</p>
+        {/if}
     </section>
 {/if}
 
@@ -78,24 +79,40 @@
         flex-direction: column;
         gap: 8px;
         width: 100%;
+        margin-top: 4px;
         text-align: left;
+    }
+
+    .what-it-is {
+        font-size: 13px;
+        color: var(--secondary);
+        text-wrap: pretty;
     }
 
     .source {
         display: flex;
-        align-items: flex-start;
-        gap: 12px;
-        padding: 12px 14px;
-        border-radius: 16px;
-        background: var(--card-bg);
+        align-items: center;
+        gap: 10px;
+        padding: 6px 6px 6px 10px;
+        border-radius: 12px;
+        background: var(--row-fill);
         box-shadow: inset 0 0 0 1px var(--card-line);
+    }
+
+    .label {
+        flex: 1;
+        min-width: 0;
+        font-size: 14px;
+        color: var(--paper);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 
     .icon {
         flex: none;
-        width: 30px;
-        height: 30px;
-        margin-top: 2px;
+        width: 22px;
+        height: 22px;
 
         & img {
             display: block;
@@ -104,22 +121,15 @@
         }
     }
 
-    .what {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 6px;
-        flex: 1;
-        min-width: 0;
-    }
 
     .bring {
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        padding: 8px 14px;
+        flex: none;
+        padding: 6px 12px;
         border-radius: 999px;
-        font-size: 14px;
+        font-size: 13px;
         font-weight: 560;
         text-align: left;
         color: var(--paper);

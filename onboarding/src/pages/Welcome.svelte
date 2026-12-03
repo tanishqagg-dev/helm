@@ -2,7 +2,6 @@
     import {
         Button,
         IconArrowRight,
-        IconCheck,
         Link,
     } from "@imput/helium-prism";
     import { s } from "../lib/strings";
@@ -17,7 +16,9 @@
     import ServicesConsent from "../components/ServicesConsent.svelte";
 
     // Welcome is the first painted frame, buttons working, nothing animating
-    // in (track 9, F3).
+    // in (track 9, F3). It says what setup is for (launch review, item 11)
+    // and asks about Helm services before either button (item 6), so both
+    // take the switch as the user left it: neither accepts anything unseen.
 
     const visible = $derived($currentPage === "Welcome");
     const termsParts = parseLocalizedString(s.welcome.terms);
@@ -29,16 +30,16 @@
         await setPref("services.user_consented", true);
     };
 
-    // Straight to Cast off (track 9, O2): no import, no default browser, no
-    // AI and no extensions.
-    const useDefaults = async () => {
+    // Start browsing (launch review, item 10): straight to Cast off, which
+    // shows the search engine with a way to change it and starts browsing on
+    // Return. Setup counts as done only when Cast off's click lands.
+    const startBrowsing = async () => {
         if (leaving) return;
         leaving = true;
         try {
             await consent();
-            await setPref("completed_onboarding", true);
         } catch (err) {
-            console.warn("helm: could not save setup choices", err);
+            console.warn("helm: could not save services consent", err);
         }
         summary.update(x => ({ ...x, usedDefaults: true }));
         leaving = false;
@@ -81,19 +82,18 @@
             <p class="tagline">{s.welcome.tagline}</p>
             <p class="body">{s.welcome.body}</p>
 
-            <div id="welcome-buttons" class="action-buttons">
-                <Button onclick={useDefaults} disabled={leaving}>
-                    <IconCheck />
-                    {s.button.useDefaults}
-                </Button>
-                <Button primary onclick={setUp} disabled={leaving} data-autofocus>
-                    <IconArrowRight />
-                    {s.button.configure}
-                </Button>
-            </div>
-
             <div id="welcome-services">
                 <ServicesConsent />
+            </div>
+
+            <div id="welcome-buttons" class="action-buttons">
+                <Button onclick={startBrowsing} disabled={leaving}>
+                    {s.button.startBrowsing}
+                </Button>
+                <Button primary onclick={setUp} disabled={leaving} data-autofocus>
+                    {s.button.configure}
+                    <IconArrowRight />
+                </Button>
             </div>
 
             <p id="welcome-terms">
@@ -152,7 +152,7 @@
     }
 
     #welcome-buttons {
-        margin-top: 26px;
+        margin-top: 22px;
         gap: 10px;
 
         & :global(.button) {
@@ -165,7 +165,7 @@
     #welcome-services {
         width: 100%;
         max-width: 480px;
-        margin-top: 26px;
+        margin-top: 24px;
     }
 
     #welcome-terms {

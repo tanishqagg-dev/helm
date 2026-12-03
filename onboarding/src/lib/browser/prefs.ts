@@ -24,6 +24,10 @@ export type Preferences = {
     // The Apple native style (helium.helm.look.style 1) makes the new tab's
     // Automatic background Plain.
     'helm.look.style'?: number,
+    // Settings > System > AI features (helium.helm.ai.enabled). Setup only
+    // reads it: false leaves out Cast off's line about AI apps. Absent counts
+    // as on.
+    'helm.ai.enabled'?: boolean,
 } & HelmPreferences;
 
 // Helm's own prefs that setup writes. The handler prepends "helium.", so
@@ -61,6 +65,11 @@ export const setup = () => {
 }
 
 export const preferences = readonly(_preferences);
+/** AI features are on (helm.ai.enabled), as far as getPrefs has said. */
+export const aiEnabled = derived(
+    _preferences,
+    $prefs => $prefs?.['helm.ai.enabled'] !== false,
+);
 /** True once getPrefs has answered, so switches show real values. */
 export const prefsLoaded = readonly(_prefsLoaded);
 

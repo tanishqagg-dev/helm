@@ -1,7 +1,8 @@
-// Scroll edges (track 9 review, fix 1). Each step's list fades by 16 px only
-// at an edge with more content beyond it: the top once scrolled, the bottom
-// while more is below. When a list grows (an import finishing), the section
-// that changed is brought in with its top fully visible, never mid-line.
+// Scroll edges (track 9 review, fix 1; launch review, item 17). A step's
+// list shows a hairline edge (app.css) only where there's more beyond it:
+// the top once scrolled, the bottom while more is below. When a list grows
+// (an import finishing), the section that changed is brought in with its top
+// fully visible, never mid-line.
 
 import { get } from "svelte/store";
 import { reducedMotion } from "./stage";
