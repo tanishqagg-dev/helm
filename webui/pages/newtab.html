@@ -24,19 +24,19 @@
 
   <form class="box in" role="search" aria-label="Search" novalidate>
     <div class="inner">
-      <ul class="atts" aria-label="Attachments"></ul>
+      <ul class="atts" aria-label="Image to search with Google Lens"></ul>
       <div class="row">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
         <input id="q" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggest"
           aria-label="Search Google or type a URL" placeholder="Search Google or type a URL" autocomplete="off" spellcheck="false" autofocus>
-        <button type="button" class="tool attach" aria-label="Attach files" title="Attach files"><svg class="ico" viewBox="0 0 24 24"><path d="m21.4 11.1-8.9 8.9a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg></button>
-        <button type="button" class="tool lens" aria-label="Search with an image" title="Search with an image"><svg class="ico" viewBox="0 0 24 24"><path d="M14 4a2 2 0 0 1 1.76 1.05l.49.9A2 2 0 0 0 18 7h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2a2 2 0 0 0 1.76-1.05l.49-.9A2 2 0 0 1 10 4z"/><circle cx="12" cy="13" r="3"/></svg></button>
+        <button type="button" class="tool lens" aria-label="Search image with Google Lens" title="Search image with Google Lens"><svg class="ico" viewBox="0 0 24 24"><path d="M14 4a2 2 0 0 1 1.76 1.05l.49.9A2 2 0 0 0 18 7h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2a2 2 0 0 0 1.76-1.05l.49-.9A2 2 0 0 1 10 4z"/><circle cx="12" cy="13" r="3"/></svg></button>
         <button type="submit" class="send" aria-label="Search" tabindex="-1"><svg class="ico" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
       </div>
     </div>
-    <div class="dropzone" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M5 21h14"/></svg>Drop to search with it</div>
+    <div class="dropzone" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M5 21h14"/></svg>Drop an image to search with Google Lens</div>
     <div class="suggest" id="suggest" role="listbox" aria-label="Suggestions" hidden></div>
-    <input type="file" class="picker" multiple hidden>
+    <p class="say" role="status" aria-live="polite"></p>
+    <input type="file" class="picker" accept="image/*" hidden>
   </form>
 
   <nav class="tiles" aria-label="Shortcuts"></nav>
@@ -85,8 +85,9 @@
     </div>
     <div class="opts"><label><input type="checkbox" name="labels"><span>Show names</span></label></div>
     <p class="hint mine-only">Drag shortcuts to reorder them, or select one and press ⌥ and an arrow key.</p>
+    <button type="button" class="btn reset-tiles">Reset shortcut tiles</button>
     <div class="folder-only">
-      <label class="folder-pick"><span>Folder</span><select name="folder" aria-label="Bookmarks folder"></select></label>
+      <label class="folder-pick"><span>Choose bookmark folder</span><select name="folder" aria-label="Choose bookmark folder"><option value="">Automatic: Favourites, or the bookmarks bar</option></select></label>
       <p class="hint">Sites in this folder, in its order. Change them in Bookmarks.</p>
     </div>
   </div>
@@ -96,7 +97,7 @@
     <label><input type="checkbox" name="reading"><span>Reading list<small>Shows when you have something saved</small></span></label>
   </div>
   </div>
-  <footer><button type="button" class="btn reset">Reset new tab page</button></footer>
+  <footer><button type="button" class="btn reset">Reset appearance and layout</button><p class="hint">Keeps your shortcuts and photo.</p></footer>
 </aside>
 
 <dialog class="dlg" id="dlg">

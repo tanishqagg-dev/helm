@@ -1,9 +1,9 @@
 // Helm's new tab page (chrome://new-tab-page), served by the browser itself.
 // Works like a Chromium new tab: editable shortcuts with undo, address-bar
-// suggestions and a Customize panel that remembers your choices. Plus paste,
-// attach and drop (images search with Google Lens). Everything it shows comes
-// from the browser through host.js: most visited sites, history, the search
-// engine's suggestions and Helm's prefs.
+// suggestions and a Customize panel that remembers your choices. Plus an
+// image search with Google Lens (the camera button, paste or drop).
+// Everything it shows comes from the browser through host.js: most visited
+// sites, history, the search engine's suggestions and Helm's prefs.
 import * as host from './host.js';
 import { deletePhoto, getPhoto, savePhoto } from './photo.js';
 
@@ -50,26 +50,95 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   };
   const hostOf = u => { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'https://' + u).hostname.replace(/^www\./, ''); } catch { return String(u); } };
   const MONO = ['#5b8def', '#e0607e', '#2fae86', '#d99a2b', '#9b6cf0', '#2ea9c2', '#e06a3c'];
+  // Site icons as the browser has them (host.siteIcon, review item 24): the
+  // icon an open tab of the site shows, the same one the sidebar draws, else
+  // the favicon cache. Kept here by host with how dark the artwork is, so the
+  // first frame (boot.js's cached tiles) already has them. A host the browser
+  // has no icon for gets its coloured initial, never the grey globe.
+  let icons = store.get('icons', {});
+  const pageOf = url => (/^[a-z]+:\/\//i.test(url) ? url : 'https://' + url);
+  const isSite = url => /^https?:\/\//i.test(url) || /^[\w-]+(\.[\w-]+)+/.test(url);
+  const brandOf = h => Object.keys(BRAND).find(k => h === k || h.endsWith('.' + k));
   function favicon(url, name = '') {
     const h = hostOf(url);
-    const key = Object.keys(BRAND).find(k => h === k || h.endsWith('.' + k));
+    const key = brandOf(h);
     if (key) return `<svg class="fav" viewBox="0 0 24 24" aria-hidden="true">${BRAND[key]()}</svg>`;
     const letter = (name || h).trim().charAt(0).toUpperCase() || '?';
     const m = MONO[[...h].reduce((a, c) => a + c.charCodeAt(0), 0) % MONO.length];
-    if (/^https?:\/\//i.test(url) || /^[\w-]+(\.[\w-]+)+/.test(url)) {
-      const page = /^[a-z]+:\/\//i.test(url) ? url : 'https://' + url;
-      return `<img class="fav" src="${esc(host.favicon(page, 24))}" alt="" data-letter="${esc(letter)}" data-m="${m}">`;
+    const known = icons[h];
+    if (isSite(url) && known?.src !== null) {
+      const src = known?.src || host.favicon(pageOf(url), 24, true);
+      return `<img class="fav" src="${esc(src)}" alt="" data-letter="${esc(letter)}" data-m="${m}"${known?.tone ? ` data-tone="${known.tone}"` : ''}>`;
     }
     return `<span class="mono" style="--m:${m}" aria-hidden="true">${esc(letter)}</span>`;
   }
   // A favicon that fails to load becomes the coloured initial.
-  addEventListener('error', e => {
-    const img = e.target;
-    if (!(img instanceof HTMLImageElement) || !img.classList.contains('fav')) return;
+  const toMono = img => {
     const mono = document.createElement('span');
     mono.className = 'mono'; mono.style.setProperty('--m', img.dataset.m); mono.textContent = img.dataset.letter;
     img.replaceWith(mono);
+  };
+  addEventListener('error', e => {
+    const img = e.target;
+    if (img instanceof HTMLImageElement && img.classList.contains('fav')) toMono(img);
   }, true);
+  // Ones that failed in boot.js's tiles, before this listener existed.
+  document.querySelectorAll('img.fav').forEach(img => { if (img.complete && !img.naturalWidth && img.dataset.letter) toMono(img); });
+  // How the artwork reads on its own: 'dark' (GitHub's black mark), 'light'
+  // (a white one), or '' for mid tones and icons with their own background.
+  function toneOf(src) {
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const n = 24, c = document.createElement('canvas');
+          c.width = c.height = n;
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(img, 0, 0, n, n);
+          const px = ctx.getImageData(0, 0, n, n).data;
+          let lum = 0, ink = 0, solid = 0;
+          for (let i = 0; i < px.length; i += 4) {
+            const a = px[i + 3] / 255;
+            if (a > .9) solid++;
+            if (a < .2) continue;
+            lum += a * (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255; ink += a;
+          }
+          if (!ink || solid > n * n * .8) return resolve('');
+          lum /= ink;
+          resolve(lum < .3 ? 'dark' : lum > .88 ? 'light' : '');
+        } catch { resolve(''); }
+      };
+      img.onerror = () => resolve('');
+      img.src = src;
+    });
+  }
+  // Asks the browser once per page for each tile's icon, and redraws the
+  // tiles if any changed.
+  const iconsAsked = new Set();
+  let iconsTimer = 0;
+  function refreshIcons() {
+    clearTimeout(iconsTimer);
+    iconsTimer = setTimeout(async () => {
+      const sites = list().filter(s => isSite(s.url) && !brandOf(hostOf(s.url)) && !iconsAsked.has(hostOf(s.url)));
+      if (!sites.length) return;
+      let changed = false;
+      await Promise.all(sites.map(async s => {
+        const h = hostOf(s.url);
+        iconsAsked.add(h);
+        let src = null;
+        try { src = await host.siteIcon(pageOf(s.url), 48); } catch { return; }
+        const next = { src: typeof src === 'string' && src.startsWith('data:image/') ? src : null, tone: '' };
+        if (next.src) next.tone = await toneOf(next.src);
+        if (icons[h]?.src !== next.src || icons[h]?.tone !== next.tone) { icons[h] = next; changed = true; }
+      }));
+      if (!changed) return;
+      // Only the sites the page can show keep their icons.
+      const keep = new Set([...mostVisited, ...shortcuts, ...folderSites].map(s => hostOf(s.url)));
+      icons = Object.fromEntries(Object.entries(icons).filter(([h]) => keep.has(h)));
+      store.set('icons', icons);
+      renderTiles();
+    }, 150);
+  }
 
   // ---- data: everything comes from the browser (host.js) ----
   const DEFAULT_SHORTCUTS = [];
@@ -225,7 +294,9 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     // The same tiles as on screen (boot.js drew the last ones before the
     // first frame) stay untouched, so their icons don't reload. Different
     // ones swap at once. Only tiles arriving on an empty row fade in (.fresh).
-    const sig = JSON.stringify([settings.mode, canAdd, items.map(s => [s.url, s.name])]);
+    const iconSig = s => { const i = icons[hostOf(s.url)]; return i ? `${i.tone}:${i.src ? i.src.length + i.src.slice(-12) : '-'}` : ''; };
+    const sig = JSON.stringify([settings.mode, canAdd, items.map(s => [s.url, s.name, iconSig(s)])]);
+    refreshIcons();
     if (sig === tilesSig) return;
     const empty = !tiles.children.length;
     tilesSig = sig;
@@ -379,6 +450,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     panel.querySelector('.tile-opts').hidden = settings.mode === 'hidden';
     panel.querySelector('.mine-only').hidden = settings.mode !== 'mine';
     panel.querySelector('.folder-only').hidden = settings.mode !== 'folder';
+    panel.querySelector('.reset-tiles').hidden = !['mine', 'most'].includes(settings.mode);
     if (settings.mode === 'folder') fillFolders();
     for (const name of ['logo', 'labels', 'closed', 'reading']) panel.querySelector(`input[name="${name}"]`).checked = settings[name];
   }
@@ -391,19 +463,33 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
       const key = seg.parentElement.dataset.key, v = seg.dataset.v;
       settings[key] = key === 'rows' || key === 'blur' ? Number(v) : v;
       save(); applyLook(); renderTiles(); loadSections(); syncPanel();
-      if (key === 'mode' && v === 'folder') loadFolder();
+      // Bookmarks: the folder choice shows at once, in view.
+      if (key === 'mode' && v === 'folder') { loadFolder(); panel.querySelector('.folder-only').scrollIntoView({ block: 'nearest' }); }
     }
     const photoAct = e.target.closest('[data-photo]')?.dataset.photo;
     if (photoAct === 'change') photoPicker.click();
     if (photoAct === 'remove') {
       deletePhoto().then(() => { showPhoto(null); settings.bg = 'auto'; save(); applyBg(); syncPanel(); toast('Photo removed'); });
     }
-    // Resets this page only (app-wide looks live in Make Helm yours), with Undo.
+    // Appearance and layout only, like Settings > New tab page: your
+    // shortcuts, hidden sites and photo stay (review item 31). App-wide looks
+    // live in Make Helm yours. With Undo.
     if (e.target.closest('.reset')) {
-      const snap = JSON.parse(JSON.stringify({ settings, shortcuts, hidden }));
-      const restoreAll = s => { settings = s.settings; shortcuts = s.shortcuts; hidden = s.hidden; save(); applyBg(); loadMostVisited(); renderTiles(); loadSections(); syncPanel(); };
-      restoreAll(JSON.parse(JSON.stringify({ settings: DEFAULTS, shortcuts: DEFAULT_SHORTCUTS, hidden: [] })));
-      toast('New tab page reset', { actions: [{ label: 'Undo', fn: () => restoreAll(snap) }] });
+      const before = { ...settings };
+      const restoreLook = s => {
+        settings = s; save(); applyBg(); applyLook(); renderTiles(); loadSections(); syncPanel();
+        if (settings.mode === 'folder') loadFolder();
+      };
+      restoreLook({ ...DEFAULTS });
+      toast('Appearance and layout reset', { actions: [{ label: 'Undo', fn: () => restoreLook(before) }] });
+    }
+    // Shortcut tiles have their own reset: your shortcuts go, and sites you
+    // hid from Most visited come back. With Undo.
+    if (e.target.closest('.reset-tiles')) {
+      const before = JSON.parse(JSON.stringify({ shortcuts, hidden }));
+      const restoreTiles = s => { shortcuts = s.shortcuts; hidden = s.hidden; save(); renderTiles(); loadMostVisited(); };
+      restoreTiles({ shortcuts: DEFAULT_SHORTCUTS.map(x => ({ ...x })), hidden: [] });
+      toast('Shortcut tiles reset', { actions: [{ label: 'Undo', fn: () => restoreTiles(before) }] });
     }
   });
   panel.addEventListener('input', e => {
@@ -602,6 +688,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // ---- the search box ----
   const box = $('.box'), inner = box.querySelector('.inner'), atList = box.querySelector('.atts');
   const input = $('#q'), send = box.querySelector('.send'), suggest = $('#suggest'), picker = box.querySelector('.picker');
+  const sayEl = box.querySelector('.say');
   // Setup's Cast off: what the user typed after Return, before this page took
   // over the tab, goes in front of anything typed here since (UI council
   // track 9: the first character lands once).
@@ -623,61 +710,80 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   const say = n => dispatchEvent(new CustomEvent(n));
   new ResizeObserver(() => { box.style.height = inner.offsetHeight + 'px'; }).observe(inner);
 
-  let atts = [], seq = 0;
-  const size = n => n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
-  const ext = n => (n.includes('.') ? n.split('.').pop() : 'file').slice(0, 4).toUpperCase();
-  function add(files) {
-    const room = 10 - atts.length, take = [...files].slice(0, room);
-    if (files.length > room) toast('Up to 10 attachments');
-    take.forEach((f, n) => {
-      const a = { id: ++seq, kind: f.type.startsWith('image/') ? 'image' : 'file', name: f.name || 'pasted image', size: f.size, file: f };
-      if (a.kind === 'image') a.url = URL.createObjectURL(f);
-      atts.push(a);
-      const li = document.createElement('li');
-      li.className = `att ${a.kind === 'image' ? 'img' : 'file'} reading`;
-      li.dataset.id = a.id; li.title = a.name; li.style.animationDelay = `${n * 60}ms`;
-      if (a.kind === 'image') { const img = new Image(); img.src = a.url; img.alt = a.name; li.append(img); }
-      else {
-        li.innerHTML = '<span class="ft"></span><span class="fn"><b></b><small></small></span>';
-        li.querySelector('.ft').textContent = ext(a.name);
-        li.querySelector('b').textContent = a.name;
-        li.querySelector('small').textContent = size(a.size);
-      }
-      const x = document.createElement('button');
-      x.type = 'button'; x.className = 'x'; x.innerHTML = ICON.x; x.setAttribute('aria-label', `Remove ${a.name}`);
-      x.addEventListener('click', () => { remove(a.id); input.focus(); });
-      li.append(x); atList.append(li);
-      setTimeout(() => li.classList.remove('reading'), 520 + n * 90);
-    });
-    if (take.length) { say('helm-surge'); update(); input.focus(); closeSuggest(); }
+  // Why Return did nothing, said under the box until you type again.
+  const WHY = {
+    'no-engine': 'No search engine is set. Choose one in Settings.',
+    script: 'javascript: addresses can\'t run from the new tab page.',
+    nothing: 'Helm couldn\'t open or search for that.',
+  };
+  function explain(error) {
+    sayEl.textContent = error ? WHY[error] || WHY.nothing : '';
+    sayEl.classList.toggle('on', !!error);
+    if (error) closeSuggest();
   }
-  function remove(id) {
-    const a = atts.find(t => t.id === id); if (!a) return;
-    atts = atts.filter(t => t.id !== id);
-    if (a.url) URL.revokeObjectURL(a.url);
-    const li = atList.querySelector(`[data-id="${id}"]`);
-    li.classList.add('leaving'); setTimeout(() => li.remove(), 230);
+
+  // Google Lens: one image at a time, from the camera button, paste or drop.
+  // The chip under the field says where it goes before you press Return.
+  let image = null;
+  const isImage = f => /^image\//.test(f?.type || '');
+  function attach(files) {
+    const all = [...(files || [])];
+    const file = all.find(isImage);
+    if (!file) {
+      if (all.length) toast('Only images can be searched', { note: 'They go to Google Lens' });
+      return;
+    }
+    if (all.length > 1) toast('Google Lens takes one image at a time');
+    dropImage(false);
+    image = { file, name: file.name || 'Pasted image', url: URL.createObjectURL(file) };
+    const li = document.createElement('li');
+    li.className = 'att lens-att reading';
+    li.title = image.name;
+    li.innerHTML = '<img alt=""><span class="fn"><b>Search with Google Lens</b><small></small></span>';
+    li.querySelector('img').src = image.url;
+    li.querySelector('small').textContent = image.name;
+    const x = document.createElement('button');
+    x.type = 'button'; x.className = 'x'; x.innerHTML = ICON.x; x.setAttribute('aria-label', 'Remove image');
+    x.addEventListener('click', () => { dropImage(); input.focus(); });
+    li.append(x);
+    atList.replaceChildren(li);
+    setTimeout(() => li.classList.remove('reading'), 520);
+    explain('');
+    say('helm-surge'); update(); input.focus(); closeSuggest();
+  }
+  function dropImage(animate = true) {
+    if (!image) return;
+    URL.revokeObjectURL(image.url);
+    image = null;
+    const li = atList.firstElementChild;
+    if (li && animate) { li.classList.add('leaving'); setTimeout(() => li.remove(), 230); }
+    else atList.replaceChildren();
     update();
   }
   function clearAll() {
-    atts.forEach(a => a.url && URL.revokeObjectURL(a.url));
-    atts = []; atList.replaceChildren(); input.value = ''; update();
+    dropImage(false); input.value = ''; explain(''); update();
+  }
+  // The field and the send button say where Return goes.
+  function placeholder() {
+    input.placeholder = image ? 'Add words to search with the image' : `Search ${engineName} or type a URL`;
+    input.setAttribute('aria-label', image ? 'Add words to your Google Lens search' : input.placeholder);
   }
   function update() {
-    const ready = input.value.trim() !== '' || atts.length > 0;
+    const ready = input.value.trim() !== '' || !!image;
     send.classList.toggle('ready', ready);
     send.tabIndex = ready ? 0 : -1;
+    const label = image ? 'Search with Google Lens' : 'Go';
+    send.setAttribute('aria-label', label); send.title = label;
+    placeholder();
   }
 
-  const choose = accept => { picker.accept = accept; picker.click(); };
-  picker.addEventListener('change', () => { add(picker.files); picker.value = ''; });
-  box.querySelector('.attach').addEventListener('click', () => choose(''));
-  box.querySelector('.lens').addEventListener('click', () => choose('image/*'));
+  picker.addEventListener('change', () => { attach(picker.files); picker.value = ''; });
+  box.querySelector('.lens').addEventListener('click', () => picker.click());
 
   addEventListener('paste', e => {
     if (dlg.open) return;
     const files = [...(e.clipboardData?.files || [])];
-    if (files.length) { e.preventDefault(); add(files); }
+    if (files.length) { e.preventDefault(); attach(files); }
     else if (document.activeElement === document.body && e.clipboardData?.getData('text')) {
       e.preventDefault(); input.focus(); input.value += e.clipboardData.getData('text'); input.dispatchEvent(new Event('input'));
     }
@@ -687,11 +793,14 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   addEventListener('dragenter', e => { if (!hasFiles(e)) return; e.preventDefault(); if (++depth === 1) document.body.classList.add('dragging'); });
   addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
   addEventListener('dragleave', e => { if (!hasFiles(e)) return; if (--depth <= 0) { depth = 0; document.body.classList.remove('dragging'); } });
-  addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); depth = 0; document.body.classList.remove('dragging'); add(e.dataTransfer.files); });
+  addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); depth = 0; document.body.classList.remove('dragging'); attach(e.dataTransfer.files); });
 
   // Suggestions, built the way the address bar orders them.
   let opts = [], sel = -1;
-  const looksLikeUrl = q => /^(https?:\/\/)?(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?(\/\S*)?$/i.test(q);
+  // Only for drawing a row before the browser's answer arrives (classifyNow):
+  // what Return does is always the browser's own reading of the text.
+  const guessUrl = q => !/\s/.test(q) && (/^[a-z][\w+.-]*:\/\/./i.test(q) || /^(about|chrome|view-source):/i.test(q) ||
+    /^(localhost|\d{1,3}(\.\d{1,3}){3}|[\w-]+(\.[\w-]+)+)(:\d+)?([/?#]\S*)?$/i.test(q));
   function calc(q) {
     if (!/^[\d\s.+\-*/×÷^()]+$/.test(q) || !/\d\s*[+\-*/×÷^]\s*[\d(]/.test(q)) return null;
     try { const v = Function(`"use strict";return (${q.replace(/×/g, '*').replace(/÷/g, '/').replace(/\^/g, '**')})`)(); return Number.isFinite(v) ? +v.toPrecision(12) : null; } catch { return null; }
@@ -702,6 +811,17 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // History and the engine's suggestions come from the browser. The list is
   // drawn at once from what's known and again when the answer arrives.
   let remote = { q: '', history: [], words: [] }, remoteTimer = 0;
+  // The browser's reading of the text (helmNtpClassify), for the first row.
+  let classified = { q: '' }, classifying = '';
+  function classifyNow(q) {
+    if (classified.q === q || classifying === q) return;
+    classifying = q;
+    host.classify(q).then(r => {
+      if (classifying === q) classifying = '';
+      classified = { q, ...(r || {}) };
+      if (input.value.trim() === q && !suggest.hidden) buildSuggest(true);
+    }).catch(() => { if (classifying === q) classifying = ''; });
+  }
   // Site-search aliases (SO3): "yt cats" searches the site whose keyword is
   // "yt". The first row names the site before you press Enter.
   let aliases = new Map();
@@ -725,30 +845,36 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   }
   function buildSuggest(fromRemote = false) {
     const q = input.value.trim(), ql = q.toLowerCase();
-    if (q && remote.q !== q && !fromRemote) fetchRemote(q);
+    if (q && !fromRemote) { classifyNow(q); if (remote.q !== q) fetchRemote(q); }
     const keep = fromRemote ? opts[sel]?.value : undefined;
     opts = []; let head = '';
     if (!q) {
-      if (atts.length) return closeSuggest();
+      if (image) return closeSuggest();
       head = '<div class="head">Recent searches</div>';
       opts = recent.slice(0, 5).map(r => ({ kind: 'recent', lead: ICON.clock, html: esc(r), value: r, removable: true }));
     } else {
       // The first row is what Enter does (open the address, or search), then
       // your open tabs, then the rest. Each row says what it does.
-      const urlRow = { kind: 'url', lead: favicon(q), html: esc(q.replace(/^https?:\/\//, '')), tag: 'Open', value: q };
-      const imgs = atts.filter(a => a.kind === 'image').length;
-      const searchRow = { kind: 'search', lead: ICON.search, html: esc(q), sub: imgs ? 'Google Lens with your image' : `${esc(engineName)}`, value: q };
-      const alias = !imgs && aliasOf(q);
+      const known = classified.q === q && !classified.error ? classified : null;
+      const isUrl = !image && (known ? known.kind === 'url' : guessUrl(q));
+      const dest = known?.url || q;
+      const typedRow = image
+        ? { kind: 'typed', lead: ICON.search, html: esc(q), sub: 'Google Lens with your image', value: q }
+        : isUrl
+          ? { kind: 'typed', isUrl, url: dest, lead: /^https?:\/\//i.test(dest) || !/^[a-z][\w+.-]*:/i.test(dest) ? favicon(dest) : ICON.globe, html: esc(q.replace(/^https?:\/\//, '')), tag: 'Open', value: q }
+          : { kind: 'typed', lead: ICON.search, html: esc(q), sub: esc(known?.engine || engineName), value: q };
+      const searchRow = { kind: 'search', lead: ICON.search, html: esc(q), sub: `${esc(engineName)}`, value: q };
+      const alias = !image && aliasOf(q);
       if (alias) {
         let siteHost = '';
         try { siteHost = new URL(alias.site.url.replace(/\{[^}]*\}/g, 'x')).hostname; } catch {}
         opts.push({ kind: 'alias', lead: favicon(siteHost ? `https://${siteHost}` : ''), html: esc(alias.terms), sub: esc(alias.site.name), value: alias.terms, keyword: alias.site.keyword });
       }
-      opts.push(looksLikeUrl(q) && !imgs ? urlRow : searchRow);
+      opts.push(typedRow);
       const seenTabs = new Set();
       for (const t of openTabsList.filter(t => ((t.title || '').toLowerCase().includes(ql) || hostOf(t.url).includes(ql)) && !seenTabs.has(t.url) && seenTabs.add(t.url)).slice(0, 3))
         opts.push({ kind: 'tab', id: t.id, lead: favicon(t.url, t.title), html: boldMatch(t.title || hostOf(t.url), q), sub: esc(hostOf(t.url)), tag: 'Switch to tab', value: t.url });
-      if (looksLikeUrl(q) && !imgs) opts.push(searchRow);
+      if (isUrl) opts.push(searchRow);
       const n = calc(q);
       if (n !== null) opts.push({ kind: 'calc', lead: ICON.calc, html: `<b>${n.toLocaleString()}</b>`, sub: `${esc(q)} =`, tag: 'Copy', value: String(n) });
       for (const r of recent) if (r.toLowerCase().startsWith(ql) && r.toLowerCase() !== ql)
@@ -756,7 +882,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
       if (remote.q === q) {
         const shown = new Set([ql, ...recent.map(r => r.toLowerCase())]);
         for (const w of remote.words.slice(0, 4)) if (!shown.has(w.toLowerCase()) && shown.add(w.toLowerCase()))
-          opts.push(looksLikeUrl(w)
+          opts.push(guessUrl(w)
             ? { kind: 'url', lead: favicon(w), html: esc(w.replace(/^https?:\/\//, '')), tag: 'Open', value: w }
             : { kind: 'recent', lead: ICON.search, html: boldRest(w, q), value: w });
         for (const h of remote.history.slice(0, 3))
@@ -779,17 +905,19 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // is an address, history) collapse into the first; a tab of that page stays,
   // since switching to it is a different thing to do. Rows that still read
   // the same, two pages of one site with one title, show their paths.
+  const toUrl = q => /^[a-z][\w+.-]*:/i.test(q) ? q : 'https://' + q;
   function destKey(u) {
     try { const x = new URL(toUrl(u)); return (x.hostname.replace(/^www\./, '') + x.pathname.replace(/\/$/, '') + x.search).toLowerCase(); }
     catch { return String(u).toLowerCase(); }
   }
+  const opens = o => o.kind === 'url' || o.kind === 'history' || (o.kind === 'typed' && o.isUrl);
   function mergeDestinations(list) {
     // History of a page that's open in a tab goes; Switch to tab does that job.
     const seen = new Set(list.filter(o => o.kind === 'tab').map(o => destKey(o.value)));
     const out = list.filter((o, i) => {
-      if (o.kind !== 'url' && o.kind !== 'history') return true;
-      const key = destKey(o.value);
-      if (i === 0) return seen.add(key), true; // what Enter does always stays
+      if (!opens(o)) return true;
+      const key = destKey(o.url || o.value);
+      if (i === 0 || o.kind === 'typed') return seen.add(key), true; // what Enter does always stays
       return !seen.has(key) && seen.add(key);
     });
     const look = o => `${o.html}|${o.sub || ''}`;
@@ -820,32 +948,44 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     const el = e.target.closest('.opt'); if (el) act(opts[+el.dataset.i]);
   });
 
-  const toUrl = q => /^[a-z][\w+.-]*:/i.test(q) ? q : 'https://' + q;
+  const remember = q => { recent = [q, ...recent.filter(r => r !== q)].slice(0, 8); store.set('recent', recent); };
   function act(o) {
     if (o.kind === 'calc') { navigator.clipboard?.writeText(o.value).catch(() => {}); return toast(`Copied ${o.value}`); }
     if (o.kind === 'tab') { closeSuggest(); return host.switchTab(o.id); }
-    if (o.kind === 'url' || o.kind === 'history') return fly(() => location.assign(toUrl(o.value)));
-    if (o.kind === 'alias') {
-      const typed = input.value.trim();
-      recent = [typed, ...recent.filter(r => r !== typed)].slice(0, 8); store.set('recent', recent);
-      return fly(() => host.search(o.value, o.keyword));
-    }
-    if (o.kind === 'recent') { input.value = o.value; }
-    go();
+    if (o.kind === 'history') { fly(); return location.assign(o.value); }
+    if (o.kind === 'alias') return run(host.search(o.value, o.keyword), input.value.trim());
+    if (o.kind === 'typed') return go();
+    input.value = o.value;
+    // A suggested address goes through the browser's reading like typed
+    // text; the search row, recent searches and the engine's suggestions are
+    // always searches, even when the words look like an address.
+    if (o.kind === 'url') return go();
+    run(host.search(o.value), o.value);
   }
+  // Return: an image goes to Google Lens. Text goes to the browser, which
+  // reads it as the address bar does and opens it in this tab, or says why
+  // it can't.
   function go() {
     const q = input.value.trim();
-    if (!q && !atts.length) return;
-    if (q && looksLikeUrl(q) && !atts.length) return fly(() => location.assign(toUrl(q)));
-    const image = atts.find(a => a.kind === 'image');
-    if (atts.length && !image) return toast('Helm searches with images. Other files can\'t be searched yet.');
-    if (q) { recent = [q, ...recent.filter(r => r !== q)].slice(0, 8); store.set('recent', recent); }
-    if (image) return fly(() => lens(image, q));
-    fly(() => host.search(q));
+    if (image) {
+      if (q) remember(q);
+      fly();
+      return lens(image, q);
+    }
+    if (!q) return;
+    const alias = aliasOf(q);
+    if (alias) return run(host.search(alias.terms, alias.site.keyword), q);
+    run(host.go(q), q);
   }
-  function fly(goNow) {
+  async function run(request, typed) {
+    let answer = null;
+    try { answer = await request; } catch {}
+    if (!answer?.ok) return explain(answer?.error || 'nothing');
+    if (answer.kind === 'search' && typed) remember(typed);
+    fly();
+  }
+  function fly() {
     closeSuggest(); say('helm-send');
-    goNow();
   }
   // Google Lens: the same multipart POST Chromium's "Search image with Google
   // Lens" sends, as a normal navigation of this tab. Big images are scaled to
@@ -874,7 +1014,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   }
 
   box.addEventListener('submit', e => { e.preventDefault(); sel >= 0 && opts[sel] ? act(opts[sel]) : go(); });
-  input.addEventListener('input', () => { say('helm-keystroke'); update(); buildSuggest(); });
+  input.addEventListener('input', () => { explain(''); say('helm-keystroke'); update(); buildSuggest(); });
   // The search box's autofocus doesn't open Recent searches: a list popping
   // open on every new tab read as a flash. A click in the box, Tab into it, or
   // the down arrow opens it.
@@ -889,9 +1029,9 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     else if (e.key === 'ArrowUp' && opts.length) { e.preventDefault(); move(-1); }
     else if (e.key === 'Escape') {
       if (!suggest.hidden) { e.preventDefault(); closeSuggest(); }
-      else if (input.value || atts.length) { e.preventDefault(); clearAll(); }
+      else if (input.value || image) { e.preventDefault(); clearAll(); }
       else input.blur();
-    } else if (e.key === 'Backspace' && !input.value && atts.length) { e.preventDefault(); remove(atts[atts.length - 1].id); }
+    } else if (e.key === 'Backspace' && !input.value && image) { e.preventDefault(); dropImage(); }
     else if (e.key === 'Delete' && e.shiftKey && sel >= 0 && opts[sel]?.removable) {
       e.preventDefault(); recent = recent.filter(r => r !== opts[sel].value); store.set('recent', recent); buildSuggest();
     }
@@ -928,8 +1068,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   function showEngine(name) {
     if (!name) return;
     engineName = name;
-    input.placeholder = `Search ${name} or type a URL`;
-    input.setAttribute('aria-label', input.placeholder);
+    placeholder();
   }
   showEngine(engineName);
   host.engine().then(info => {
@@ -954,7 +1093,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   applyLook(); renderTiles(); loadMostVisited(); loadHelmPrefs(); loadSections(); refreshTabs();
   if (settings.mode === 'folder') loadFolder();
   // Coming back to an old new tab: refresh what may have changed.
-  addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadMostVisited(); });
+  addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { iconsAsked.clear(); loadMostVisited(); refreshIcons(); } });
   setTimeout(() => document.body.classList.add('settled'), 1600);
   // After the autofocus has landed: from here on the glow eases to new heights.
   setTimeout(() => document.body.classList.add('primed'), 400);

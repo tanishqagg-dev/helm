@@ -42,9 +42,23 @@ export const engine = () => call('helmNtpEngine')
 // What the user typed on setup's Cast off before this page took over.
 export const typedAhead = () => call('helmNtpTypedAhead')
 
-// Searches with Helm's engine in this tab, or with the site search whose
-// keyword is `keyword` ("yt cats").
-export const search = (text, keyword) => chrome.send('helmNtpSearch', keyword ? [String(text), String(keyword)] : [String(text)])
+// Return in the search box. The browser reads the text the way the address
+// bar does (Helium's bangs first, then AutocompleteClassifier): an address,
+// a chrome:// page, file://, localhost:3000, an IP address, or a search. It
+// answers { ok: true, kind: 'url' | 'search' } and opens it in this tab, or
+// { ok: false, error: 'no-engine' | 'nothing' | 'script' } and opens nothing.
+export const go = text => call('helmNtpGo', String(text))
+// The same reading without opening anything, for the first suggestion row:
+// { kind, url, engine } or { error }.
+export const classify = text => call('helmNtpClassify', String(text))
+// Always a search, even for words that look like an address: a bang, the
+// site search whose keyword is `keyword` ("yt cats"), else Helm's engine.
+// Answers like go().
+export const search = (text, keyword) => call('helmNtpSearch', String(text), keyword ? String(keyword) : '')
+
+// A site's icon as the browser has it: the one an open tab of that site shows
+// (the sidebar's), else the favicon cache. A data: URL, or null.
+export const siteIcon = (pageUrl, size = 48) => call('helmNtpFavicon', String(pageUrl), size)
 
 // The profile's site searches: [{ keyword, name, url }].
 export const aliases = () => call('helmNtpAliases')
@@ -81,10 +95,12 @@ export const restore = id => chrome.send('helmNtpRestore', [Number(id)])
 // Unread reading list items ({ url, title }).
 export const readingList = () => call('helmNtpReadingList')
 
-// Favicons come from the browser's own favicon service.
-export const favicon = (pageUrl, size = 32) =>
+// Favicons come from the browser's own favicon service. With `empty`, a site
+// it has no icon for fails to load instead of drawing the grey globe, so the
+// page can show the site's initial.
+export const favicon = (pageUrl, size = 32, empty = false) =>
   `chrome://favicon2/?size=${size}&scaleFactor=${Math.max(1, Math.ceil(devicePixelRatio || 1))}x` +
-  `&pageUrl=${encodeURIComponent(pageUrl)}&allowGoogleServerFallback=0`
+  `&pageUrl=${encodeURIComponent(pageUrl)}&allowGoogleServerFallback=0${empty ? '&forceEmptyDefaultFavicon=1' : ''}`
 
 // Settings storage: this page's own localStorage (chrome://new-tab-page is a
 // per-profile origin), with the shape the extension's storage had, so the rest of

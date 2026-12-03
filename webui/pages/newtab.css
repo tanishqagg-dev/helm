@@ -129,17 +129,16 @@ body.dragging .aurora { height: calc(60vh + 70px); }
 .atts { display: flex; gap: 8px; margin: 0; padding: 10px 12px 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
 .atts:empty { display: none; }
 .att { position: relative; flex: none; height: 56px; border-radius: 12px; background: var(--btn); box-shadow: inset 0 0 0 1px var(--hair); animation: pop .5s var(--spring) both; }
-.att.img { width: 56px; overflow: hidden; }
-.att.img img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.att.file { display: flex; align-items: center; gap: 10px; padding: 0 32px 0 8px; max-width: 240px; }
-.att .ft { width: 32px; height: 40px; flex: none; border-radius: 7px; display: grid; place-items: center; background: var(--btn-hover); font: 600 9.5px/1 "Geist Mono", monospace; }
+/* The one image for Google Lens: its thumbnail, where it goes and its name. */
+.att.lens-att { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; padding: 0 40px 0 8px; }
+.att.lens-att img { width: 40px; height: 40px; flex: none; border-radius: 8px; object-fit: cover; display: block; }
 .att .fn { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .att .fn b { font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.att .fn small { font-size: 11.5px; color: var(--dim); }
-.att .x { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: rgb(10 10 12 / .8); color: #fff; opacity: 0; transition: opacity .2s; }
-.att .x .ico { width: 11px; height: 11px; stroke-width: 2.6; }
-.att:hover .x, .att .x:focus-visible { opacity: 1; }
-.att.reading::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / .18) 50%, transparent 70%); background-size: 250% 100%; animation: read .9s linear infinite; }
+.att .fn small { font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.att .x { position: absolute; top: 50%; right: 8px; width: 24px; height: 24px; margin-top: -12px; border-radius: 50%; display: grid; place-items: center; color: var(--dim); transition: background-color .2s, color .2s; }
+.att .x:hover { background: var(--btn-hover); color: var(--text); }
+.att .x .ico { width: 12px; height: 12px; stroke-width: 2.4; }
+.att.reading::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / .18) 50%, transparent 70%); background-size: 250% 100%; animation: read .9s linear infinite; }
 .att.leaving { animation: out .22s var(--ease) both; }
 @keyframes pop { from { opacity: 0; transform: scale(.6); } }
 @keyframes out { to { opacity: 0; transform: scale(.7); } }
@@ -148,6 +147,14 @@ body.dragging .aurora { height: calc(60vh + 70px); }
 .dropzone { position: absolute; inset: 0; border-radius: inherit; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 15px; font-weight: 520;
   background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--accent); opacity: 0; pointer-events: none; transition: opacity .2s; }
 body.dragging .dropzone { opacity: 1; }
+
+/* Why Return did nothing, in the gap between the box and the shortcuts. */
+.say { position: absolute; top: calc(100% + 8px); left: 0; right: 0; margin: 0; padding: 0 16px; text-align: center; font-size: 13px; line-height: 18px; color: var(--text-2);
+  opacity: 0; transform: translateY(-3px); pointer-events: none; transition: opacity .2s, transform .25s var(--ease); }
+.say.on { opacity: 1; transform: none; }
+.box.open .say { visibility: hidden; }
+body[data-layout="leading"] .say { text-align: start; }
+body[data-bg="photo"] .say { text-shadow: 0 1px 12px rgb(0 0 0 / .45); }
 
 /* Suggestions hang off the box like the address bar's dropdown. */
 .suggest { position: absolute; top: 100%; left: 0; right: 0; padding: 0 0 8px; border-radius: 0 0 24px 24px; background: var(--surface);
@@ -300,6 +307,7 @@ body.settled .tile, body.settled .card { animation: none; }
 :root[data-motion="subtle"] body.settled .tile, :root[data-motion="subtle"] body.settled .card { animation: none; }
 :root[data-motion="subtle"] .tile .ic, :root[data-motion="subtle"] .panel, :root[data-motion="subtle"] .page { transition: none; }
 :root[data-motion="subtle"] .toast { transition: opacity .25s var(--ease); }
+:root[data-motion="subtle"] .say { transform: none; transition: opacity .2s; }
 /* Off: nothing animates, not even the glow's fade. */
 :root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after {
   animation-duration: 0s !important; animation-delay: 0s !important; transition-duration: 0s !important; }
@@ -307,6 +315,13 @@ body.settled .tile, body.settled .card { animation: none; }
 
 /* Real favicons sit in the same spot as the brand marks. */
 img.fav { width: 24px; height: 24px; border-radius: 4px; }
+/* Artwork that would vanish into its backing (GitHub's black mark on the dark
+   page, a white one on Paper) gets a neutral disc behind it (newtab.js
+   toneOf). Icons with their own background are left alone. */
+body:not([data-bg="paper"]):not([data-scheme="light"][data-bg="aurora"]):not([data-scheme="light"][data-bg="plain"]) :is(.tile .ic:has(> img.fav[data-tone="dark"])) { background: #e9e8e4; }
+body:is([data-bg="paper"], [data-scheme="light"][data-bg="aurora"], [data-scheme="light"][data-bg="plain"]) :is(.tile .ic:has(> img.fav[data-tone="light"])) { background: #2a2a2f; }
+body:not([data-bg="paper"]):not([data-scheme="light"][data-bg="aurora"]):not([data-scheme="light"][data-bg="plain"]) :is(.opt, .sec) img.fav[data-tone="dark"] { background: #e9e8e4; padding: 1px; border-radius: 4px; }
+body:is([data-bg="paper"], [data-scheme="light"][data-bg="aurora"], [data-scheme="light"][data-bg="plain"]) :is(.opt, .sec) img.fav[data-tone="light"] { background: #2a2a2f; padding: 1px; border-radius: 4px; }
 
 /* ---- Helm: your own photo as the background ---- */
 .photo { position: fixed; inset: 0; z-index: 0; background: center / cover no-repeat var(--photo, none); opacity: 0; transition: opacity .4s var(--ease); }
@@ -340,13 +355,18 @@ body[data-scheme="light"][data-bg="aurora"] .aurora { opacity: .5; mix-blend-mod
 .panel .seg + .opts, .panel .opts + .seg, .tile-opts > * + * { margin-top: 8px; }
 .tile-opts { margin-top: 8px; }
 .tile-opts[hidden], .photo-tune[hidden], .hint[hidden], .folder-only[hidden] { display: none; }
-.folder-pick { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 10px; font-size: 14px; }
-.folder-pick select { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: none; border-radius: 8px; background: var(--row); color: inherit; font: inherit; }
+/* "Choose bookmark folder" sits above its menu, so the menu gets the panel's width. */
+.folder-pick { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 6px 10px 0; font-size: 14px; }
+.folder-pick select { width: 100%; min-width: 0; height: 32px; padding: 0 8px; border: none; border-radius: 8px; background: var(--row); color: inherit; font: inherit; }
 .photo-tune { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .range { display: flex; align-items: center; gap: 12px; padding: 0 10px; font-size: 14px; }
 .range input { flex: 1; accent-color: var(--color-sys-primary, var(--accent)); }
 .range output { width: 36px; text-align: right; font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .panel .hint { margin: 6px 10px 0; font-size: 12px; line-height: 1.4; color: var(--dim); }
+.panel .btn { height: 32px; padding: 0 12px; border-radius: 9px; background: var(--btn); font-size: 13px; transition: background-color .2s; }
+.panel .btn:hover { background: var(--btn-hover); }
+.panel .reset-tiles { margin: 10px 10px 0; }
+.panel footer .hint { margin: 6px 0 0; }
 
 /* Photos: the search field keeps its contrast on any picture. */
 body[data-bg="photo"] .box { background: color-mix(in srgb, var(--surface) 90%, transparent);

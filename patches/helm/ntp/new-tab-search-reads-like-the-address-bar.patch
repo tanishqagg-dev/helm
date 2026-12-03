@@ -1,0 +1,511 @@
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.h
+@@ -16,12 +16,15 @@
+ #include "base/values.h"
+ #include "components/bookmarks/browser/base_bookmark_model_observer.h"
+ #include "components/bookmarks/browser/bookmark_model.h"
++#include "components/favicon_base/favicon_types.h"
+ #include "components/history/core/browser/history_types.h"
+ #include "components/prefs/pref_change_registrar.h"
+ #include "components/search_engines/template_url_service.h"
+ #include "components/search_engines/template_url_service_observer.h"
+ #include "content/public/browser/web_ui_message_handler.h"
++#include "ui/base/page_transition_types.h"
+ 
++class GURL;
+ class Profile;
+ 
+ namespace network {
+@@ -58,6 +61,19 @@
+   void HandleTopSites(const base::ListValue& args);
+   void HandleEngine(const base::ListValue& args);
+   void HandleTypedAhead(const base::ListValue& args);
++  // Return in the search box: Helium's bangs first, then the address bar's
++  // own reading of the text (AutocompleteClassifier, as the realbox), so
++  // chrome:// pages, file://, localhost:3000, IP addresses and intranet names
++  // open as they do there. Answers { ok, kind } or { ok: false, error }, then
++  // opens it in this tab.
++  void HandleGo(const base::ListValue& args);
++  // The same reading without opening anything ({ kind, url, engine } or
++  // { error }), so the first suggestion row says what Return will do.
++  void HandleClassify(const base::ListValue& args);
++  // Always a search, never an address: a bang, the site search whose keyword
++  // the page passes ("yt cats"), else the default engine. For the "Search
++  // Google" row, recent searches and the engine's suggestions. Answers like
++  // HandleGo.
+   void HandleSearch(const base::ListValue& args);
+   // Site-search aliases ("yt cats"): the profile's site searches by keyword.
+   void HandleAliases(const base::ListValue& args);
+@@ -78,6 +94,12 @@
+   // folder for the picker, and one folder's sites in its order.
+   void HandleBookmarkFolders(const base::ListValue& args);
+   void HandleFolderSites(const base::ListValue& args);
++  // A site's icon as the browser has it, for the page's shortcut tiles: the
++  // icon an open tab of that site shows (what the sidebar draws), else the
++  // favicon cache. A data: URL, or null.
++  void HandleFavicon(const base::ListValue& args);
++  void OnFavicon(std::string callback_id,
++                 const favicon_base::FaviconRawBitmapResult& result);
+ 
+   void OnHistory(std::string callback_id, history::QueryResults results);
+ 
+@@ -87,6 +109,9 @@
+                        std::optional<std::string> body);
+   void OnPrefChanged();
+   base::DictValue EngineInfo() const;
++  // Opens `url` in this tab the way the address bar does (Navigate, so a page
++  // that can't open in this profile goes to one where it can).
++  void OpenHere(const GURL& url, ui::PageTransition transition);
+ 
+   const raw_ptr<Profile> profile_;
+   raw_ptr<TemplateURLService> template_url_service_;
+@@ -94,6 +119,7 @@
+       engine_observation_{this};
+   PrefChangeRegistrar pref_registrar_;
+   base::CancelableTaskTracker history_tracker_;
++  base::CancelableTaskTracker favicon_tracker_;
+ 
+   // One suggestion request at a time; a newer one answers the older with null.
+   std::unique_ptr<network::SimpleURLLoader> suggest_loader_;
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
+@@ -10,6 +10,7 @@
+ #include <vector>
+ #include <utility>
+ 
++#include "base/base64.h"
+ #include "base/functional/bind.h"
+ #include "ui/base/models/tree_node_iterator.h"
+ #include "components/bookmarks/browser/bookmark_utils.h"
+@@ -19,6 +20,8 @@
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/time/time.h"
++#include "chrome/browser/autocomplete/autocomplete_classifier_factory.h"
++#include "chrome/browser/favicon/favicon_service_factory.h"
+ #include "chrome/browser/history/history_service_factory.h"
+ #include "chrome/browser/history/top_sites_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -37,11 +40,15 @@
+ #include "components/tabs/public/tab_interface.h"
+ #include "ui/base/base_window.h"
+ #include "chrome/common/pref_names.h"
++#include "components/favicon/content/content_favicon_driver.h"
++#include "components/favicon/core/favicon_service.h"
+ #include "components/history/core/browser/history_service.h"
+ #include "components/history/core/browser/top_sites.h"
+ #include "components/keyed_service/core/service_access_type.h"
+ #include "components/prefs/pref_service.h"
++#include "components/omnibox/browser/autocomplete_classifier.h"
+ #include "components/omnibox/browser/autocomplete_input.h"
++#include "components/omnibox/browser/autocomplete_match.h"
+ #include "components/search_engines/template_url.h"
+ #include "components/search_engines/template_url_starter_pack_data.h"
+ #include "components/search_engines/util.h"
+@@ -57,8 +64,13 @@
+ #include "services/network/public/cpp/shared_url_loader_factory.h"
+ #include "services/network/public/cpp/simple_url_loader.h"
+ #include "services/network/public/mojom/url_response_head.mojom.h"
++#include "third_party/metrics_proto/omnibox_event.pb.h"
+ #include "ui/base/page_transition_types.h"
+ #include "ui/base/window_open_disposition.h"
++#include "ui/gfx/codec/png_codec.h"
++#include "ui/gfx/image/image.h"
++#include "ui/gfx/image/image_skia.h"
++#include "ui/gfx/image/image_skia_rep.h"
+ #include "url/url_constants.h"
+ #include "url/gurl.h"
+ 
+@@ -119,6 +131,157 @@
+           policy_exception_justification: "Not implemented."
+         })");
+ 
++// Where Return in the search box goes.
++struct Destination {
++  GURL url;
++  ui::PageTransition transition = ui::PAGE_TRANSITION_GENERATED;
++  // "url" or "search": the page's first row says which, and only searches
++  // go in Recent searches.
++  std::string kind;
++  // The engine or site a search goes to, named in that row.
++  std::u16string engine;
++  // Why nothing can open: "no-engine", "nothing" or "script".
++  std::string error;
++};
++
++Destination Failed(std::string error) {
++  Destination out;
++  out.error = std::move(error);
++  return out;
++}
++
++// The page's answer: { ok, kind } or { ok: false, error }.
++base::DictValue Answer(const Destination& to) {
++  base::DictValue answer;
++  answer.Set("ok", to.error.empty());
++  if (to.error.empty()) {
++    answer.Set("kind", to.kind);
++  } else {
++    answer.Set("error", to.error);
++  }
++  return answer;
++}
++
++std::string_view WithoutWww(std::string_view host) {
++  return base::StartsWith(host, "www.") ? host.substr(4) : host;
++}
++
++std::string PngDataUrl(base::span<const uint8_t> png) {
++  return "data:image/png;base64," + base::Base64Encode(png);
++}
++
++std::u16string TrimmedText(const base::ListValue& args, size_t index) {
++  std::u16string text;
++  if (args.size() > index && args[index].is_string()) {
++    base::TrimWhitespace(base::UTF8ToUTF16(args[index].GetString()),
++                         base::TRIM_ALL, &text);
++  }
++  return text;
++}
++
++// A search for `terms` on `site`, or on the default engine when `site` is
++// null or can't take search terms.
++Destination SearchDestination(const TemplateURLService* service,
++                              const TemplateURL* site,
++                              const std::u16string& terms) {
++  if (!service) {
++    return Failed("no-engine");
++  }
++  const SearchTermsData& data = service->search_terms_data();
++  if (!site || !site->url_ref().SupportsReplacement(data)) {
++    site = service->GetDefaultSearchProvider();
++  }
++  if (!site || !site->url_ref().SupportsReplacement(data)) {
++    return Failed("no-engine");
++  }
++  TemplateURLRef::SearchTermsArgs args(terms);
++  args.append_extra_query_params_from_command_line = true;
++  Destination out;
++  out.url = GURL(site->url_ref().ReplaceSearchTerms(args, data));
++  if (!out.url.is_valid()) {
++    return Failed("nothing");
++  }
++  out.kind = "search";
++  out.engine = site->short_name();
++  return out;
++}
++
++// Helium's bangs, as the address bar reads them: "!yt cats" or "cats !yt"
++// searches YouTube, and "!yt" alone opens it. Nothing for text without one.
++std::optional<Destination> BangDestination(const TemplateURLService* service,
++                                           const std::u16string& text) {
++  if (!service) {
++    return std::nullopt;
++  }
++  std::u16string rest;
++  const std::u16string token = base::ToLowerASCII(
++      AutocompleteInput::SplitKeywordFromInput(text, true, &rest));
++  if (token.size() < 2 || token[0] != u'!') {
++    return std::nullopt;
++  }
++  const TemplateURL* bang = service->GetTemplateURLForKeyword(token);
++  if (!bang || !bang->bang_id()) {
++    return std::nullopt;
++  }
++  if (!rest.empty()) {
++    return SearchDestination(service, bang, rest);
++  }
++  const GURL home(bang->url_ref().ReplaceSearchTerms(
++      TemplateURLRef::SearchTermsArgs(std::u16string()),
++      service->search_terms_data()));
++  if (!home.is_valid()) {
++    return Failed("nothing");
++  }
++  Destination out;
++  out.url = home.GetWithEmptyPath();
++  out.kind = "url";
++  out.engine = bang->short_name();
++  return out;
++}
++
++// Bangs first, then the address bar's own reading of the text.
++Destination AddressDestination(Profile* profile,
++                               const TemplateURLService* service,
++                               const std::u16string& text) {
++  if (std::optional<Destination> bang = BangDestination(service, text)) {
++    return *bang;
++  }
++  AutocompleteClassifier* classifier =
++      AutocompleteClassifierFactory::GetForProfile(profile);
++  if (!classifier) {
++    return Failed("nothing");
++  }
++  AutocompleteMatch match;
++  classifier->Classify(text, /*in_keyword_mode=*/false,
++                       /*allow_exact_keyword_match=*/false,
++                       metrics::OmniboxEventProto::NTP_REALBOX, &match,
++                       /*alternate_nav_url=*/nullptr);
++  if (!match.destination_url.is_valid()) {
++    return Failed(service && service->GetDefaultSearchProvider()
++                      ? "nothing"
++                      : "no-engine");
++  }
++  // The address bar runs a javascript: address in the page you're on, which
++  // here is Helm's own page, with its chrome.send bindings. Not from here.
++  if (match.destination_url.SchemeIs(url::kJavaScriptScheme)) {
++    return Failed("script");
++  }
++  Destination out;
++  out.url = match.destination_url;
++  out.transition = match.transition;
++  if (AutocompleteMatch::IsSearchType(match.type)) {
++    out.kind = "search";
++    const TemplateURL* engine = service ? match.GetTemplateURL(service)
++                                        : nullptr;
++    if (engine) {
++      out.engine = engine->short_name();
++    }
++  } else {
++    out.kind = "url";
++  }
++  return out;
++}
++
+ }  // namespace
+ 
+ HelmNewTabHandler::HelmNewTabHandler(Profile* profile)
+@@ -146,6 +309,13 @@
+       "helmNtpEngine", base::BindRepeating(&HelmNewTabHandler::HandleEngine,
+                                            base::Unretained(this)));
+   web_ui()->RegisterMessageCallback(
++      "helmNtpGo", base::BindRepeating(&HelmNewTabHandler::HandleGo,
++                                       base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpClassify",
++      base::BindRepeating(&HelmNewTabHandler::HandleClassify,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
+       "helmNtpSearch", base::BindRepeating(&HelmNewTabHandler::HandleSearch,
+                                            base::Unretained(this)));
+   web_ui()->RegisterMessageCallback(
+@@ -191,6 +361,9 @@
+       "helmNtpFolderSites",
+       base::BindRepeating(&HelmNewTabHandler::HandleFolderSites,
+                           base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmNtpFavicon", base::BindRepeating(&HelmNewTabHandler::HandleFavicon,
++                                            base::Unretained(this)));
+ 
+ }
+ 
+@@ -297,63 +470,80 @@
+   ResolveJavascriptCallback(args[0], EngineInfo());
+ }
+ 
+-void HelmNewTabHandler::HandleSearch(const base::ListValue& args) {
+-  if (args.empty() || !args[0].is_string() || !template_url_service_) {
++void HelmNewTabHandler::OpenHere(const GURL& url,
++                                 ui::PageTransition transition) {
++  web_ui()->GetWebContents()->OpenURL(
++      content::OpenURLParams(url, content::Referrer(),
++                             WindowOpenDisposition::kCurrentTab, transition,
++                             /*is_renderer_initiated=*/false),
++      /*navigation_handle_callback=*/{});
++}
++
++void HelmNewTabHandler::HandleGo(const base::ListValue& args) {
++  AllowJavascript();
++  if (args.empty()) {
+     return;
+   }
+-  std::u16string text;
+-  base::TrimWhitespace(base::UTF8ToUTF16(args[0].GetString()), base::TRIM_ALL,
+-                       &text);
+-  if (text.empty()) {
++  const std::u16string text = TrimmedText(args, 1);
++  const Destination to =
++      text.empty() ? Failed("nothing")
++                   : AddressDestination(profile_, template_url_service_, text);
++  // The answer goes first: opening can start this page's unload.
++  ResolveJavascriptCallback(args[0], Answer(to));
++  if (to.error.empty()) {
++    OpenHere(to.url, to.transition);
++  }
++}
++
++void HelmNewTabHandler::HandleClassify(const base::ListValue& args) {
++  AllowJavascript();
++  if (args.empty()) {
+     return;
+   }
+-  GURL url;
++  const std::u16string text = TrimmedText(args, 1);
++  base::DictValue answer;
++  if (!text.empty()) {
++    const Destination to =
++        AddressDestination(profile_, template_url_service_, text);
++    if (to.error.empty()) {
++      answer.Set("kind", to.kind);
++      answer.Set("url", to.url.spec());
++      answer.Set("engine", to.engine);
++    } else {
++      answer.Set("error", to.error);
++    }
++  }
++  ResolveJavascriptCallback(args[0], answer);
++}
++
++void HelmNewTabHandler::HandleSearch(const base::ListValue& args) {
++  AllowJavascript();
++  if (args.empty()) {
++    return;
++  }
++  const std::u16string text = TrimmedText(args, 1);
+   // UI council track 3, SO3: "yt cats" searches the site whose keyword is
+   // "yt", with the profile's own site searches.
++  const std::u16string keyword = TrimmedText(args, 2);
+   const TemplateURL* site =
+-      args.size() > 1 && args[1].is_string()
+-          ? template_url_service_->GetTemplateURLForKeyword(
+-                base::UTF8ToUTF16(args[1].GetString()))
++      template_url_service_ && !keyword.empty()
++          ? template_url_service_->GetTemplateURLForKeyword(keyword)
+           : nullptr;
+-  // Helium's bangs, as the address bar reads them: "!yt cats" or "cats !yt"
+-  // searches YouTube, and "!yt" alone opens it.
+-  if (!site) {
+-    std::u16string rest;
+-    const std::u16string token = base::ToLowerASCII(
+-        AutocompleteInput::SplitKeywordFromInput(text, true, &rest));
+-    if (token.size() > 1 && token[0] == u'!') {
+-      if (const TemplateURL* bang =
+-              template_url_service_->GetTemplateURLForKeyword(token);
+-          bang && bang->bang_id()) {
+-        site = bang;
+-        text = rest;
+-        if (text.empty()) {
+-          const GURL home(bang->url_ref().ReplaceSearchTerms(
+-              TemplateURLRef::SearchTermsArgs(std::u16string()),
+-              template_url_service_->search_terms_data()));
+-          if (home.is_valid()) {
+-            web_ui()->GetWebContents()->GetController().LoadURL(
+-                home.GetWithEmptyPath(), content::Referrer(),
+-                ui::PAGE_TRANSITION_GENERATED, std::string());
+-          }
+-          return;
+-        }
+-      }
+-    }
+-  }
+-  if (site && site->url_ref().SupportsReplacement(
+-                  template_url_service_->search_terms_data())) {
+-    url = GURL(site->url_ref().ReplaceSearchTerms(
+-        TemplateURLRef::SearchTermsArgs(text),
+-        template_url_service_->search_terms_data()));
+-  } else {
+-    url = GetDefaultSearchURLForSearchTerms(template_url_service_, text);
++  Destination to;
++  if (text.empty()) {
++    to = Failed("nothing");
++  } else if (site) {
++    to = SearchDestination(template_url_service_, site, text);
++  } else if (std::optional<Destination> bang =
++                 BangDestination(template_url_service_, text)) {
++    to = *bang;
++  } else {
++    to = SearchDestination(template_url_service_, nullptr, text);
+   }
+-  if (!url.is_valid()) {
+-    return;
++  ResolveJavascriptCallback(args[0], Answer(to));
++  if (to.error.empty()) {
++    OpenHere(to.url, to.transition);
+   }
+-  web_ui()->GetWebContents()->GetController().LoadURL(
+-      url, content::Referrer(), ui::PAGE_TRANSITION_GENERATED, std::string());
+ }
+ 
+ void HelmNewTabHandler::HandleAliases(const base::ListValue& args) {
+@@ -757,4 +947,82 @@
+     }
+   }
+   ResolveJavascriptCallback(args[0], base::Value(std::move(list)));
++}
++
++// ---- Site icons for the shortcut tiles (review item 24): the same icon the
++// sidebar shows for an open tab of the site, else the favicon cache. Never the
++// grey globe: no icon answers null and the page draws the site's initial.
++
++void HelmNewTabHandler::HandleFavicon(const base::ListValue& args) {
++  AllowJavascript();
++  if (args.size() < 2 || !args[0].is_string() || !args[1].is_string()) {
++    return;
++  }
++  std::string callback_id = args[0].GetString();
++  const GURL page(args[1].GetString());
++  int size = 48;
++  if (args.size() > 2 && args[2].is_int()) {
++    size = std::clamp(args[2].GetInt(), 16, 128);
++  }
++  if (!page.is_valid() || !page.SchemeIsHTTPOrHTTPS()) {
++    ResolveJavascriptCallback(base::Value(callback_id), base::Value());
++    return;
++  }
++  const std::string site(WithoutWww(page.host()));
++  content::WebContents* self = web_ui()->GetWebContents();
++  std::optional<std::vector<uint8_t>> png;
++  ProfileBrowserCollection::GetForProfile(profile_)->ForEach(
++      [&](BrowserWindowInterface* browser) {
++        TabStripModel* model = browser->GetTabStripModel();
++        for (int i = 0; i < model->count() && !png; ++i) {
++          content::WebContents* contents = model->GetWebContentsAt(i);
++          if (contents == self ||
++              WithoutWww(contents->GetLastCommittedURL().host()) != site) {
++            continue;
++          }
++          auto* driver =
++              favicon::ContentFaviconDriver::FromWebContents(contents);
++          if (!driver || !driver->FaviconIsValid()) {
++            continue;
++          }
++          const gfx::Image icon = driver->GetFavicon();
++          if (icon.IsEmpty()) {
++            continue;
++          }
++          // The sharpest copy the tab has (2x on a Retina screen).
++          const gfx::ImageSkiaRep& rep =
++              icon.AsImageSkia().GetRepresentation(2.0f);
++          if (!rep.is_null()) {
++            png = gfx::PNGCodec::EncodeBGRASkBitmap(
++                rep.GetBitmap(), /*discard_transparency=*/false);
++          }
++        }
++        return !png;
++      });
++  if (png && !png->empty()) {
++    ResolveJavascriptCallback(base::Value(callback_id),
++                              base::Value(PngDataUrl(*png)));
++    return;
++  }
++  favicon::FaviconService* service = FaviconServiceFactory::GetForProfile(
++      profile_, ServiceAccessType::EXPLICIT_ACCESS);
++  if (!service) {
++    ResolveJavascriptCallback(base::Value(callback_id), base::Value());
++    return;
++  }
++  service->GetRawFaviconForPageURL(
++      page, {favicon_base::IconType::kFavicon}, size,
++      /*fallback_to_host=*/true,
++      base::BindOnce(&HelmNewTabHandler::OnFavicon,
++                     weak_factory_.GetWeakPtr(), std::move(callback_id)),
++      &favicon_tracker_);
+ }
++
++void HelmNewTabHandler::OnFavicon(
++    std::string callback_id,
++    const favicon_base::FaviconRawBitmapResult& result) {
++  ResolveJavascriptCallback(
++      base::Value(callback_id),
++      result.is_valid() ? base::Value(PngDataUrl(*result.bitmap_data))
++                        : base::Value());
++}
