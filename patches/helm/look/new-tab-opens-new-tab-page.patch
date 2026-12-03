@@ -1,0 +1,38 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -159,8 +159,10 @@
+   // Helm: compact sidebar by default (toolbar in the sidebar, Arc-style).
+   registry->RegisterBooleanPref("helium.helm.look.compact", true);
+   registry->RegisterBooleanPref("helium.helm.look.ntp_glow", true);
+-  // ⌘T and New Tab open a search card over the page, Arc-style.
+-  registry->RegisterBooleanPref("helium.helm.look.new_tab_card", true);
++  // ⌘T and New Tab open a real new tab page; the Arc-style search card over
++  // the page is an option (the owner, 2026-12-03: "new tab should go to new
++  // tab" by default).
++  registry->RegisterBooleanPref("helium.helm.look.new_tab_card", false);
+   // The UI council's customisation (helm/design/council.nosync), read by views:
+   // row height 0 compact (28 pt), 1 standard (32), 2 spacious (36), 3 the
+   // system's (System Settings > Appearance > Sidebar icon size: 24, 28, 32).
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -329,7 +329,7 @@
+     'vertical_tabs.expand_on_hover': false,
+     'helium.helm.look.fullscreen_sidebar': 0, 'helium.browser.zen_mode': false,
+     'helium.browser.rounded_frame': true,
+-    'helium.helm.look.new_tab_card': true,
++    'helium.helm.look.new_tab_card': false,
+     'helium.helm.tabs.new_tab_position': 0,
+     'helium.helm.look.new_tab_row': true,
+     'helium.helm.ntp.settings': {
+@@ -371,9 +371,9 @@
+     'helium.helm.look.motion': 0, 'helium.helm.look.motion_character': 1,
+     'helium.helm.look.effects': 0x7F, 'helium.helm.look.collapse_style': 0,
+   }, {
+-    about: 'Sidebar with the toolbar inside, search card, Helm shortcuts',
++    about: 'Sidebar with the toolbar inside, new tab page, Helm shortcuts',
+     lines: [
+-      '⌘T opens a search card over the page.',
++      '⌘T opens a new tab page.',
+       'Tabs live in the sidebar, with favourites on top.',
+       '⌘E finds any tab or command.',
+     ],
