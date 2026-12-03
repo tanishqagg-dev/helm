@@ -54,32 +54,3 @@
      }
  
      model->AddSubMenuWithStringId(IDC_BROWSER_LAYOUT_MENU,
---- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
-+++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
-@@ -302,12 +302,15 @@
-       return Label(IDS_OPENS_MANAGEMENT_PAGE);
-     case IDC_PERFORMANCE:
-       return Label(IDS_SHOW_PERFORMANCE);
-+    // Helm: Settings' names for the Tabs choice.
-     case IDC_BROWSER_LAYOUT_CLASSIC:
--      return Label(IDS_SHORTCUT_COMMAND_SWITCH_TO_CLASSIC_LAYOUT);
-+      return HelmLabel(u"Tabs on top");
-     case IDC_BROWSER_LAYOUT_COMPACT:
--      return Label(IDS_SHORTCUT_COMMAND_SWITCH_TO_COMPACT_LAYOUT);
-+      return HelmLabel(u"Compact tabs");
-     case IDC_BROWSER_LAYOUT_VERTICAL:
--      return Label(IDS_SHORTCUT_COMMAND_SWITCH_TO_VERTICAL_LAYOUT);
-+      return HelmLabel(u"Tabs in the sidebar");
-+    case IDC_BROWSER_LAYOUT_DYNAMIC:
-+      return HelmLabel(u"Tabs on top when needed");
-     case IDC_OPTIONS:
-       return Label(IDS_SETTINGS);
-     case IDC_HELP_PAGE_VIA_KEYBOARD:
-@@ -438,6 +441,7 @@
-   commands.push_back(IDC_BROWSER_LAYOUT_CLASSIC);
-   commands.push_back(IDC_BROWSER_LAYOUT_COMPACT);
-   commands.push_back(IDC_BROWSER_LAYOUT_VERTICAL);
-+  commands.push_back(IDC_BROWSER_LAYOUT_DYNAMIC);
-   commands.push_back(IDC_OPTIONS);
-   for (int command_id :
-        {IDC_HELM_RESET_SIDEBAR_WIDTH, IDC_HELM_SHARE,

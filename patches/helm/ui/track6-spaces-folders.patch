@@ -1,17 +1,17 @@
 --- a/chrome/browser/ui/views/tabs/vertical/BUILD.gn
 +++ b/chrome/browser/ui/views/tabs/vertical/BUILD.gn
-@@ -8,6 +8,7 @@
+@@ -8,5 +8,7 @@
  source_set("vertical") {
    sources = [
-     "helm_spaces_bar.h",
++    "helm_spaces_bar.h",
 +    "helm_tab_overview.h",
      "top_container_button.h",
      "vertical_new_tab_button.h",
      "vertical_tab_strip_bottom_container.h",
-@@ -40,6 +41,7 @@
+@@ -39,5 +41,7 @@
  source_set("impl") {
    sources = [
-     "helm_spaces_bar.cc",
++    "helm_spaces_bar.cc",
 +    "helm_tab_overview.cc",
      "top_container_button.cc",
      "vertical_new_tab_button.cc",
