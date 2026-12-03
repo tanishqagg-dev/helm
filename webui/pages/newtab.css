@@ -402,3 +402,8 @@ body.panel-on .box { width: min(640px, calc(100vw - 440px)); }
 .panel-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -18px; padding: 0 18px 18px; }
 .panel footer { flex: none; margin: 0 -18px; padding: 14px 18px 16px; border-top: 1px solid var(--hair); }
 .panel .reset { margin-top: 0; }
+
+/* Setup's preview (#preview, boot.js): the page as it will look, without the
+ * controls that look clickable but aren't there (the frame is inert). */
+:root[data-preview] .customize,
+:root[data-preview] .panel { display: none; }

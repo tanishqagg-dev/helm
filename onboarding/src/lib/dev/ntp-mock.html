@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- Dev only (`pnpm dev`, ?ntp): a stand-in for chrome://new-tab-page/#preview,
+     which can't load outside the browser. It reads the look from `s` once, at
+     load, like the real page (webui/pages/boot.js), and paints its background
+     in the new tab's own swatch colours. Never part of a production build. -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; font: 15px system-ui, sans-serif; }
+  body { display: grid; place-items: center; background: #0b0b0d; color: #ecebe8; }
+  body[data-bg="aurora"] { background: radial-gradient(130% 75% at 50% 125%, #ffc21a 0%, #ff2d3a 28%, #7b3bff 52%, transparent 78%), #0b0b0d; }
+  body[data-bg="plain"] { background: #18181b; }
+  body[data-bg="paper"] { background: radial-gradient(130% 70% at 50% 130%, #ffd3a8 0%, #f6b3d8 35%, #c9c4ff 55%, transparent 80%), #f7f5f0; color: #17171a; }
+  main { display: flex; flex-direction: column; align-items: center; gap: 28px; margin-top: -8vh; }
+  .logo { font-size: 64px; font-weight: 700; letter-spacing: -0.04em; }
+  .search { width: min(620px, 80vw); height: 52px; border-radius: 999px; background: rgb(127 127 127 / 0.18); box-shadow: inset 0 0 0 1px rgb(127 127 127 / 0.35); display: flex; align-items: center; padding-left: 22px; box-sizing: border-box; opacity: 0.8; }
+  .tiles { display: flex; gap: 16px; }
+  .tiles i { width: 56px; height: 56px; border-radius: 14px; background: rgb(127 127 127 / 0.18); }
+  .tag { position: fixed; left: 12px; bottom: 10px; font-size: 12px; opacity: 0.6; }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo">helm</div>
+  <div class="search">Search Google or type a URL</div>
+  <div class="tiles"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+</main>
+<div class="tag">dev mock of the new tab</div>
+<script>
+  let look = {};
+  try { look = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('s') || '{}') || {}; } catch {}
+  const light = matchMedia('(prefers-color-scheme: light)').matches;
+  document.body.dataset.bg = ['aurora', 'plain', 'paper'].includes(look.bg) ? look.bg : light ? 'paper' : 'aurora';
+</script>
+</body>
+</html>

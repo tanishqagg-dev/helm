@@ -6,7 +6,6 @@
     import { setPref, finishOnboarding, hasNewTabPreview } from "../lib/browser";
     import { holdTypedAhead, keepDrawing } from "../lib/handoff";
     import { currentPage, previousPage, summary } from "../lib/onboarding-flow";
-    import { PRESETS } from "../lib/presets";
     import { reducedMotion } from "../lib/stage";
     import { focusStep } from "../lib/focus";
     import { stepKeys } from "../lib/keys";
@@ -31,6 +30,12 @@
         return () => clearTimeout(t);
     });
 
+    const NEW_TAB_NAME = {
+        aurora: s.look.newTabAurora,
+        plain: s.look.newTabPlain,
+        paper: s.look.newTabPaper,
+    };
+
     const lines = $derived.by(() => {
         const x = $summary;
         const out: string[] = [];
@@ -50,9 +55,11 @@
         } else if (x.hitch) {
             out.push(s.castoff.hitch);
         }
-        const preset = PRESETS.find(p => p.id === x.preset);
-        if (preset) {
-            out.push(substituteLocalizedString(s.castoff.preset, { preset: preset.name }));
+        if (x.look) {
+            out.push(substituteLocalizedString(s.castoff.look, {
+                tabs: x.look.tabs === "sidebar" ? s.castoff.tabsSidebar : s.castoff.tabsTop,
+                newTab: substituteLocalizedString(s.castoff.newTab, { name: NEW_TAB_NAME[x.look.bg] }),
+            }));
         }
         return out;
     });
@@ -126,10 +133,13 @@
     }
 
     /* Over the new tab, the card sits at the bottom centre, clear of its
-     * logo and search field. */
+     * logo and search field. There's no scrim over the new tab, and Paper
+     * (or a light Mac) makes it nearly white, so the glass takes much more
+     * tint here: secondary text holds about 5.7:1 even over Paper's white. */
     #finish-page.with-preview {
         justify-content: flex-end;
         padding-bottom: 32px;
+        --glass: rgb(12 12 17 / 0.72);
     }
 
     .card {
@@ -143,10 +153,11 @@
         box-sizing: border-box;
         padding: 24px 26px 22px;
         border-radius: 24px;
-        background: var(--surface);
-        box-shadow:
-            inset 0 0 0 1px var(--surface-line),
-            0 30px 80px -30px rgb(0 0 0 / 0.7);
+        background: var(--glass);
+        -webkit-backdrop-filter: var(--glass-blur);
+        backdrop-filter: var(--glass-blur);
+        box-shadow: var(--glass-edge);
+        text-shadow: var(--text-lift);
 
         & h1 {
             outline: none;

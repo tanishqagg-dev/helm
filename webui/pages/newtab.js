@@ -556,7 +556,9 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // Look > Motion: 0 System, 1 Subtle (fades only, like Reduce motion), 2 Off
   // (nothing animates). <html data-motion> carries it to newtab.css.
   const MOTION_PREF = 'helium.helm.look.motion';
-  let glowMotion = 'system';
+  // Setup's small previews (#preview&still) draw the still frame, so a row
+  // of them costs nothing; a preview frame never hears the pref.
+  let glowMotion = /(^#|&)still(&|$)/.test(location.hash) || document.documentElement.dataset.motion === 'off' ? 'off' : 'system';
   const helm = { ready: false, icon: 'glow', vertical: false, compact: false };
   async function loadHelmPrefs() {
     try {

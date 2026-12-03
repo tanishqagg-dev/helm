@@ -47,6 +47,17 @@
         node.style.top = `${top}px`;
         node.style.visibility = "visible";
         main.style.setProperty("--wipe-angle", dir > 0 ? "to right" : "to left");
+        // The mask is on each step's card (app.css), so the cut is measured
+        // from the card's leading edge.
+        const placeWipe = (mastX: number) => {
+            for (const card of main.querySelectorAll<HTMLElement>(".onboarding-page > *")) {
+                const r = card.getBoundingClientRect();
+                const wipe = dir > 0 ? mastX - r.left : r.right - mastX;
+                card.style.setProperty("--wipe-x", `${wipe.toFixed(1)}px`);
+            }
+        };
+        // Before the first frame too, or the new step shows whole for one.
+        placeWipe(dir > 0 ? startX + W * MAST : vw - startX - W * MAST);
         main.dataset.wiping = "";
 
         const engine = glow();
@@ -79,8 +90,7 @@
 
             // The new step is revealed behind the mast.
             const mastX = dir > 0 ? x + W * MAST : x + W * (1 - MAST);
-            const wipe = dir > 0 ? mastX : vw - mastX;
-            main.style.setProperty("--wipe-x", `${wipe.toFixed(1)}px`);
+            placeWipe(mastX);
 
             // Bow wave and wake: push the water ahead of the hull and let it
             // curl in behind.
@@ -100,7 +110,9 @@
             }
             node.style.visibility = "hidden";
             delete main.dataset.wiping;
-            main.style.removeProperty("--wipe-x");
+            for (const card of main.querySelectorAll<HTMLElement>(".onboarding-page > *")) {
+                card.style.removeProperty("--wipe-x");
+            }
             resolve();
         };
         requestAnimationFrame(frame);

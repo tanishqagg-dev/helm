@@ -45,6 +45,12 @@ const prefs: Record<string, unknown> = {
     'browser.vertical_right_aligned': false,
     // Helm prefs (stored as helium.helm.* in the browser).
     'helm.ai.client': 'none',
+    'helm.look.compact': true,
+    'helm.look.style': 0,
+    'helm.spaces.enabled': false,
+    // The new tab's options; Pick your look writes its bg. The browser
+    // registers it empty: the new tab fills it in once it has run.
+    'helm.ntp.settings': {},
 };
 
 // Dev only: start from stored values, e.g. ?pref.services.bangs=false or
@@ -109,10 +115,13 @@ for (const [ name, id, keyword, isDefault, isPrepopulated ] of actualDefaults) {
     searchEngines.defaults.push(engine);
 }
 
+// ?is-default starts with Helm as the default browser (Default browser is
+// skipped); ?no-default makes it impossible (also skipped).
+const defaultFlags = new URLSearchParams(location.search);
 const defaultBrowser: DefaultBrowserInfo = {
-    canBeDefault: true,
+    canBeDefault: !defaultFlags.has('no-default'),
     canPin: true,
-    isDefault: false,
+    isDefault: defaultFlags.has('is-default'),
     isDisabledByPolicy: false,
     isUnknownError: false,
 };
@@ -280,21 +289,6 @@ const track9 = (msg: string, params: any[]): boolean => {
             ? { error: 'denied' }
             : source?.browser === 'Safari' ? { error: 'unsupported' }
             : { imported: 312, skipped: 4 }, 900);
-        return true;
-    }
-    case 'helmApplyPreset': {
-        const values = params[1] as Record<string, unknown>;
-        const rejected: string[] = [];
-        let applied = 0;
-        for (const [name, value] of Object.entries(values)) {
-            const local = name.startsWith('helium.') ? name.slice(7) : name;
-            if (local in prefs) prefs[local] = value;
-            applied++;
-        }
-        later(() => {
-            cr.webUIResponse(id, true, { applied, rejected });
-            cr.webUIListenerCallback('helium-prefs-changed', { ...prefs });
-        });
         return true;
     }
     case 'helmGetAIStatus':

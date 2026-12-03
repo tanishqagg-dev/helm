@@ -5,55 +5,53 @@ import { derived, get, writable } from "svelte/store";
 import {
     canBeDefault,
     isDefaultBrowser,
-    preferences,
     searchEngines,
     type ArcImportCounts,
 } from "./browser";
-import { presetForBrowser, type Preset } from "./presets";
 import { progress, saved } from "./progress";
 
-// Track 9 (design/council.nosync/track9-consensus.md, O1 and O2): seven
-// screens at most. Helm services consent lives on Welcome, because import
-// (extensions), the AI packs and bangs all need it and come before Defaults.
+// The owner's rework of track 9: Defaults was cramped, so the default
+// browser and the search engine are their own short steps again, and the
+// password manager step is gone. Helm services consent lives on Welcome,
+// because import (extensions), the AI packs and bangs all need it.
 export const flow = [
     "Welcome",
     "DataImport",
     "HelmLook",
     "ConnectAI",
     "HelmFeatures",
-    "Defaults",
+    "DefaultBrowser",
+    "SearchEngine",
     "Finish",
 ] as const;
 
 export type Page = typeof flow[number];
 
-// P1: reopen on the step setup was on when it was interrupted.
+// P1: reopen on the step setup was on when it was interrupted. A setup
+// interrupted on the old Defaults step reopens on Default browser.
 const isPage = (p: unknown): p is Page => flow.includes(p as Page);
-const index = writable(isPage(saved.step) ? flow.indexOf(saved.step) : 0);
+const savedStep = saved.step === "Defaults" ? "DefaultBrowser" : saved.step;
+const index = writable(isPage(savedStep) ? flow.indexOf(savedStep) : 0);
 
 export const currentPage = derived(
     index,
     $index => flow[$index]
 );
 
-/**
- * What each Defaults section shows. The old DefaultBrowser, SearchEngine and
- * PasswordManager steps keep their skip rules, per section.
- */
-export const defaultsSections = derived(
-    [preferences, isDefaultBrowser, canBeDefault, searchEngines],
-    ([$prefs, $isDefault, $canBeDefault, $engines]) => ({
-        // We can't undefault ourselves, so "already default" just says so.
-        browser: platform.is.android || !$canBeDefault
-            ? "hidden" as const
-            : $isDefault ? "already" as const : "ask" as const,
-        search: $engines.length > 0,
-        // Password managers install from the Web Store through Helm services.
-        passwords: platform.is.android
-            ? "hidden" as const
-            : $prefs["services.enabled"] && $prefs["services.ext_proxy"]
-                ? "list" as const
-                : "needs-services" as const,
+// Default browser is skipped when Helm already is the default, but only until
+// the user has seen the step: making Helm the default there mustn't take the
+// step away while they're on it, or shorten "Step 6 of 8" under them.
+const defaultStepSeen = writable(false);
+currentPage.subscribe(page => {
+    if (page === "DefaultBrowser") defaultStepSeen.set(true);
+});
+
+const skipRules = derived(
+    [isDefaultBrowser, canBeDefault, defaultStepSeen, searchEngines],
+    ([$isDefault, $canBeDefault, $seen, $engines]) => ({
+        // We can't undefault ourselves, and some Macs can't set it at all.
+        DefaultBrowser: platform.is.android || !$canBeDefault || ($isDefault && !$seen),
+        SearchEngine: $engines.length === 0,
     }),
 );
 
@@ -61,10 +59,9 @@ const shouldSkip = (page: Page): boolean => {
     switch (page) {
         case "DataImport":
             return platform.is.android;
-        case "Defaults": {
-            const d = get(defaultsSections);
-            return d.browser === "hidden" && !d.search && d.passwords === "hidden";
-        }
+        case "DefaultBrowser":
+        case "SearchEngine":
+            return get(skipRules)[page];
         default:
             return false;
     }
@@ -84,9 +81,9 @@ const getPageNumber = (current: number, direction = 1) => {
     return Math.max(0, Math.min(next, flow.length - 1));
 }
 
-/** Steps the user will actually see, for "Step 3 of 7". */
+/** Steps the user will actually see, for "Step 3 of 8". */
 export const visibleSteps = derived(
-    [index, defaultsSections],
+    [index, skipRules],
     () => flow.filter(page => !shouldSkip(page))
 );
 
@@ -129,7 +126,7 @@ export type SetupSummary = {
     usedDefaults: boolean;
     /** Profiles imported, as shown: "Chrome (Work)". */
     imported: string[];
-    /** The importer's browser names, for the preset to suggest. */
+    /** The importer's browser names. */
     importedBrowsers: string[];
     arc: ArcImportCounts | null;
     /** Profiles whose sign-ins came across. */
@@ -137,9 +134,19 @@ export type SetupSummary = {
     /** AI apps connected, by name. */
     connected: string[];
     hitch: boolean;
-    /** The preset applied on Pick your look. */
-    preset: Preset["id"] | null;
+    /** What Pick your look settled on, once the user chose or moved on. */
+    look: LookSummary | null;
 };
+
+export type LookSummary = {
+    tabs: "sidebar" | "top";
+    bg: "aurora" | "plain" | "paper";
+};
+
+// A summary saved before the rework has a preset; Pick your look now says
+// what it chose in plain words instead.
+const { preset: _oldPreset, ...savedSummary } =
+    (saved.summary ?? {}) as Partial<SetupSummary> & { preset?: unknown };
 
 export const summary = writable<SetupSummary>({
     usedDefaults: false,
@@ -149,19 +156,14 @@ export const summary = writable<SetupSummary>({
     signIns: [],
     connected: [],
     hitch: false,
-    preset: null,
-    ...(saved.summary as Partial<SetupSummary> | null),
+    look: null,
+    ...savedSummary,
 });
 
 // Keep both where a restart can find them.
 currentPage.subscribe(page => progress.update(p => ({ ...p, step: page })));
 summary.subscribe(x => progress.update(p => ({ ...p, summary: x })));
 
-/**
- * The "Work like…" card to preselect (track 9, O1): Arc after an Arc import,
- * Chrome for Chrome-family browsers, Safari for Safari, otherwise Helm.
- */
-export const suggestedPreset = derived(summary, $s => {
-    if ($s.arc || $s.importedBrowsers.some(b => /arc/i.test(b))) return "arc";
-    return presetForBrowser($s.importedBrowsers[0]);
-});
+/** Arc came across, so Pick your look suggests the sidebar and Spaces. */
+export const arcImported = derived(summary, $s =>
+    !!$s.arc || $s.importedBrowsers.some(b => /arc/i.test(b)));

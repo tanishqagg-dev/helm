@@ -35,8 +35,8 @@
     --font: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
     --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-    /* prism variables. Secondary and tertiary text hold 4.5:1 on the text
-     * column's surface (track 9, F7); see .column below. */
+    /* prism variables. Secondary and tertiary text hold 4.5:1 on the glass
+     * over the liquid's brightest parts; see --glass below. */
     --primary: var(--paper);
     --secondary: rgb(247 245 240 / 0.78);
     --tertiary: rgb(247 245 240 / 0.66);
@@ -52,10 +52,12 @@
     --tooltip-shadow: rgb(0 0 0 / 0.5);
     --glass-filter: none;
 
-    --card-bg: rgb(10 10 12 / 0.52);
-    --card-bg-hover: rgb(24 24 30 / 0.66);
-    --card-line: rgb(247 245 240 / 0.1);
-    --card-line-hover: rgb(247 245 240 / 0.22);
+    /* Cards sit on the glass: a little darker, still see-through. */
+    --card-bg: rgb(8 8 12 / 0.22);
+    --card-bg-hover: rgb(247 245 240 / 0.07);
+    --card-bg-chosen: rgb(247 245 240 / 0.1);
+    --card-line: rgb(247 245 240 / 0.11);
+    --card-line-hover: rgb(247 245 240 / 0.24);
 
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
     --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -71,18 +73,49 @@
     /* Kept for Helium components that still reference it. */
     --navigation-clearance: 40px;
 
-    /* The text column's surface (F7): dark enough that every text colour,
-     * focus ring and switch holds 4.5:1 even over pure white liquid with no
-     * scrim (tertiary 5.4:1, secondary 6.9:1, paper 10:1). Measured over
-     * the real liquid: secondary about 9.7:1, tertiary about 7.3:1. */
-    --surface: rgb(11 11 15 / 0.8);
-    --surface-line: rgb(247 245 240 / 0.09);
+    /* Glass (the owner's call after track 9): each step's card is
+     * translucent again, so the ink-in-water liquid shows through, softly
+     * blurred, as it did before track 9. The glow already dims under each
+     * card (its scrim, lib/stage.ts); the blur spreads what's left of its
+     * bright streaks and a light tint does the rest. Measured over the
+     * liquid's brightest parts on every step, stirred and surging, body
+     * text (--secondary) holds 6.9:1 or better; see CONTRACT.md, "Glass".
+     * Never a flat, opaque slab. */
+    --glass: rgb(12 12 17 / 0.16);
+    --glass-blur: blur(28px) saturate(1.5) brightness(0.94);
+    --glass-line: rgb(247 245 240 / 0.13);
+    --glass-edge:
+        inset 0 0 0 1px var(--glass-line),
+        inset 0 1px 0 rgb(255 255 255 / 0.06);
+    /* The small pieces (step indicator, footer): more tint, since they sit
+     * at the scrim's soft edge. */
+    --glass-chrome: rgb(12 12 17 / 0.42);
+    /* Lifts text off the brightest liquid without a visible halo. */
+    --text-lift: 0 0 1px rgb(0 0 0 / 0.25), 0 1px 18px rgb(0 0 0 / 0.35);
+    /* Kept for the components that still name it. */
+    --surface: var(--glass-chrome);
+    --surface-line: var(--glass-line);
 
 
     font-family: var(--font);
     font-weight: 420;
     letter-spacing: -0.005em;
     color: var(--paper);
+}
+
+/* Without WebGL the glow is a still picture with no scrim under the cards,
+ * and with Reduce transparency the user asked for less of it: more tint. */
+:root.still-glow {
+    --glass: rgb(12 12 17 / 0.58);
+    --glass-chrome: rgb(12 12 17 / 0.62);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    :root {
+        --glass: rgb(14 14 19 / 0.86);
+        --glass-chrome: rgb(14 14 19 / 0.9);
+        --card-bg: rgb(247 245 240 / 0.04);
+    }
 }
 
 html,
@@ -325,38 +358,39 @@ label.checkbox input:checked + .checkbox-control {
 }
 
 /* The sail wipe: the new step appears in the sail's wake, the old one is
- * cut away ahead of it. --wipe-x is set every frame by SailCross. */
-main[data-wiping] .onboarding-page.visible {
+ * cut away ahead of it. The mask sits on each step's card, not the page:
+ * a masked (or fading) page would cut the card's glass off from the liquid
+ * behind it, and the blur would drop out until the wipe ended. SailCross
+ * sets --wipe-x on each card every frame, measured from the card's own
+ * leading edge, so the cut still follows the sail's mast. */
+main[data-wiping] .onboarding-page.visible > * {
     -webkit-mask-image: linear-gradient(
         var(--wipe-angle),
-        #000 calc(var(--wipe-x) - 160px),
-        transparent calc(var(--wipe-x) + 20px)
+        #000 calc(var(--wipe-x, -9999px) - 160px),
+        transparent calc(var(--wipe-x, -9999px) + 20px)
     );
     mask-image: linear-gradient(
         var(--wipe-angle),
-        #000 calc(var(--wipe-x) - 160px),
-        transparent calc(var(--wipe-x) + 20px)
+        #000 calc(var(--wipe-x, -9999px) - 160px),
+        transparent calc(var(--wipe-x, -9999px) + 20px)
     );
-
-    & > * {
-        animation: drift-in 1.15s var(--ease-out) both;
-    }
+    animation: drift-in 1.15s var(--ease-out) both;
 }
 
 main[data-wiping] .onboarding-page:not(.visible) {
     visibility: visible;
-    -webkit-mask-image: linear-gradient(
-        var(--wipe-angle),
-        transparent calc(var(--wipe-x) - 20px),
-        #000 calc(var(--wipe-x) + 160px)
-    );
-    mask-image: linear-gradient(
-        var(--wipe-angle),
-        transparent calc(var(--wipe-x) - 20px),
-        #000 calc(var(--wipe-x) + 160px)
-    );
 
     & > * {
+        -webkit-mask-image: linear-gradient(
+            var(--wipe-angle),
+            transparent calc(var(--wipe-x, -9999px) - 20px),
+            #000 calc(var(--wipe-x, -9999px) + 160px)
+        );
+        mask-image: linear-gradient(
+            var(--wipe-angle),
+            transparent calc(var(--wipe-x, -9999px) - 20px),
+            #000 calc(var(--wipe-x, -9999px) + 160px)
+        );
         animation: drift-out 1.05s cubic-bezier(0.5, 0, 0.75, 0) both;
     }
 }
@@ -378,14 +412,19 @@ main[data-wiping] .onboarding-page:not(.visible) {
     }
 }
 
-/* Reduced motion: a plain crossfade, once a step has changed. */
-main.calm.moved .onboarding-page.visible {
+/* Reduced motion: a plain crossfade, once a step has changed. On the card,
+ * like the wipe, so its glass keeps its blur while it fades. */
+main.calm.moved .onboarding-page.visible > * {
     animation: calm-in 0.45s ease both;
 }
 
 main.calm.moved .onboarding-page:not(.visible) {
     visibility: visible;
-    animation: calm-out 0.3s ease forwards;
+    animation: calm-hide 0.3s step-end forwards;
+
+    & > * {
+        animation: calm-out 0.3s ease forwards;
+    }
 }
 
 @keyframes calm-in {
@@ -393,13 +432,17 @@ main.calm.moved .onboarding-page:not(.visible) {
 }
 
 @keyframes calm-out {
-    to { opacity: 0; visibility: hidden; }
+    to { opacity: 0; }
 }
 
-/* One consistent surface for each step's text column (F7). The list
- * scrolls inside it, above the footer, and a focused item always scrolls
- * fully into view with its ring (F1): see scroll-padding here and the
- * focusin handler in App.svelte. */
+@keyframes calm-hide {
+    to { visibility: hidden; }
+}
+
+/* Each step's card: glass over the liquid (see --glass). The list scrolls
+ * inside it, above the footer, and a focused item always scrolls fully into
+ * view with its ring (F1): see scroll-padding here and the focusin handler
+ * in App.svelte. Buttons don't inherit the text lift (the UA resets it). */
 .column {
     position: relative;
     display: flex;
@@ -410,13 +453,18 @@ main.calm.moved .onboarding-page:not(.visible) {
     min-height: 0;
     box-sizing: border-box;
     border-radius: 28px;
-    background: var(--surface);
-    box-shadow:
-        inset 0 0 0 1px var(--surface-line),
-        0 30px 80px -40px rgb(0 0 0 / 0.7);
+    background: var(--glass);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-edge);
+    text-shadow: var(--text-lift);
 
     &.wide {
         max-width: 980px;
+    }
+
+    &.narrow {
+        max-width: 560px;
     }
 }
 

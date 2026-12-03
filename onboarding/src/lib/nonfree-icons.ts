@@ -22,10 +22,3 @@ export const browserIcons = mapFromGlob(
         { eager: true, query: '?url', import: 'default' }
     )
 );
-
-export const passwordManagerIcons = mapFromGlob(
-    import.meta.glob(
-        "../../node_modules/nonfree-icons/password-managers/*.avif",
-        { eager: true, query: '?url', import: 'default' }
-    )
-);

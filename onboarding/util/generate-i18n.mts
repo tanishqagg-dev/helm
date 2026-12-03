@@ -49,7 +49,6 @@ const LONG_SECTIONS = [
     'SEARCH_ENGINES',
     'DEFAULT_BROWSER',
     'DATA_IMPORT',
-    'PASSWORD_MANAGERS',
 ];
 
 const parseKey = (key: string): [string, string] => {

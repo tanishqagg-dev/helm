@@ -11,9 +11,14 @@
 // nothing, so the new tab that follows starts exactly as it would have.
 if (location.hash.startsWith('#preview')) {
   document.documentElement.dataset.preview = ''
+  if (/&still(&|$)/.test(location.hash)) document.documentElement.dataset.motion = 'off'
   document.documentElement.inert = true
-  Storage.prototype.setItem = () => {}
-  Storage.prototype.removeItem = () => {}
+  // Nothing persists: storage is a map that lives as long as this frame, so
+  // the look from #preview&s=… reaches newtab.js and nothing else does.
+  const mem = new Map()
+  Storage.prototype.getItem = function (k) { k = String(k); return mem.has(k) ? mem.get(k) : null }
+  Storage.prototype.setItem = function (k, v) { mem.set(String(k), String(v)) }
+  Storage.prototype.removeItem = function (k) { mem.delete(String(k)) }
 }
 const helmBoot = () => {
   let saved = {}

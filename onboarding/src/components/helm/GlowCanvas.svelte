@@ -19,6 +19,8 @@
         } catch (err) {
             console.warn("helm: glow unavailable, using a still image", err);
             fallback = true;
+            // The still picture has no scrim: the glass takes more tint.
+            document.documentElement.classList.add("still-glow");
             return;
         }
 

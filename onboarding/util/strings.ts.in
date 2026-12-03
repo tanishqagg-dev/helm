@@ -78,8 +78,9 @@ const DEV_BOOLEANS: Record<string, boolean> = import.meta.env.DEV ? {
     ...(platform.is.macos ? { showMacImportPermissionNotice: true } : {}),
     // Add ?immersive to the dev URL to preview the immersive first run.
     helmImmersiveSetup: !!devFlags?.has("immersive"),
-    // chrome://newtab can't load in dev, so Cast off shows its plain backdrop.
-    helmNewTabPreview: false,
+    // chrome://new-tab-page can't load in dev. Add ?ntp to see the preview
+    // frames with a stand-in page (src/lib/dev/ntp-mock.html).
+    helmNewTabPreview: !!devFlags?.has("ntp"),
 } : {};
 const DEV_INTEGERS: Record<string, number> = import.meta.env.DEV ? {
     // Track 9's messages (CONTRACT.md). Add ?noapi to try every fallback.

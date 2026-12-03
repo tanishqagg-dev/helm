@@ -1,0 +1,1878 @@
+--- a/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h
++++ b/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h
+@@ -5,6 +5,7 @@
+ #ifndef CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_HELM_SPACES_BAR_H_
+ #define CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_HELM_SPACES_BAR_H_
+ 
++#include <memory>
+ #include <optional>
+ #include <vector>
+ 
+@@ -13,10 +14,13 @@
+ #include "components/prefs/pref_change_registrar.h"
+ #include "components/tab_groups/tab_group_id.h"
+ #include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/menus/simple_menu_model.h"
+ #include "ui/views/context_menu_controller.h"
+ #include "ui/views/view.h"
+ 
+ namespace views {
++class Button;
++class MenuRunner;
+ class Widget;
+ }  // namespace views
+ 
+@@ -26,11 +30,14 @@
+ 
+ // Helm: Spaces (UI council track 6, G1, design C). A space is a tab group
+ // shown in focus mode, so only its tabs fill the sidebar; favourites
+-// (pinned tabs) stay. This row at the foot of the sidebar has a dot per
+-// space, in its colour, and "+" for a new one.
++// (pinned tabs) stay. The switcher sits in the sidebar's top bar, after the
++// sidebar toggle (the owner, 2026-12-03: no row of its own): a dot per
++// space, in its colour, and "+" for a new one. Given less than its full
++// width it shows the space you're in and a chevron that lists them all.
+ class HelmSpacesBar : public views::View,
+                       public TabStripModelObserver,
+-                      public views::ContextMenuController {
++                      public views::ContextMenuController,
++                      public ui::SimpleMenuModel::Delegate {
+   METADATA_HEADER(HelmSpacesBar, views::View)
+ 
+  public:
+@@ -51,11 +58,26 @@
+   // A new space with one new tab, focused.
+   static void NewSpace(BrowserWindowInterface* browser);
+ 
++  // Whether it shows the compact form (the space you're in and a chevron).
++  bool IsCompactForTesting() const { return compact_; }
++
++  // views::View:
++  gfx::Size CalculatePreferredSize(
++      const views::SizeBounds& available_size) const override;
++  gfx::Size GetMinimumSize() const override;
++  void Layout(PassKey) override;
++
+  private:
+   void Rebuild();
++  void OnDotPressed(tab_groups::TabGroupId group);
+   // The space's tabs slide in from the side they're on (UI council track 6,
+   // G1); a crossfade under Reduce motion.
+   void Slide(bool forward);
++  // The chevron's list of spaces.
++  void ShowSpacesMenu();
++  // Rename or recolour `group` (Chromium's group editor), anchored on its
++  // dot.
++  void EditSpace(const tab_groups::TabGroupId& group);
+ 
+   // TabStripModelObserver:
+   void OnTabStripModelChanged(
+@@ -77,12 +99,24 @@
+       const gfx::Point& point,
+       ui::mojom::MenuSourceType source_type) override;
+ 
++  // ui::SimpleMenuModel::Delegate:
++  void ExecuteCommand(int command_id, int event_flags) override;
++  bool GetAcceleratorForCommandId(int command_id,
++                                  ui::Accelerator* accelerator) const override;
++
+   std::unique_ptr<views::Widget> editor_;
++  std::unique_ptr<ui::SimpleMenuModel> menu_model_;
++  std::unique_ptr<views::MenuRunner> menu_runner_;
+ 
+   const raw_ptr<BrowserWindowInterface> browser_;
+   PrefChangeRegistrar prefs_;
++  // One dot per space, in `shown_` order; "+" and the chevron always exist.
++  std::vector<raw_ptr<views::View>> dots_;
++  raw_ptr<views::Button> add_ = nullptr;
++  raw_ptr<views::Button> chevron_ = nullptr;
+   std::vector<tab_groups::TabGroupId> shown_;
+   std::optional<tab_groups::TabGroupId> shown_focus_;
++  bool compact_ = false;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_HELM_SPACES_BAR_H_
+--- a/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.cc
++++ b/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.cc
+@@ -20,6 +20,8 @@
+ #include "chrome/browser/ui/tabs/tab_group_theme.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/ui_features.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
+ #include "chrome/browser/ui/views/animations/helm_motion.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_view.h"
+ #include "chrome/browser/ui/views/tabs/groups/tab_group_editor_bubble_view.h"
+@@ -28,52 +30,76 @@
+ #include "components/tab_groups/tab_group_visual_data.h"
+ #include "components/vector_icons/vector_icons.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/base/accelerators/accelerator.h"
++#include "ui/base/models/image_model.h"
+ #include "ui/base/mojom/menu_source_type.mojom.h"
++#include "ui/color/color_id.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/compositor/layer.h"
++#include "ui/events/event_constants.h"
++#include "ui/events/keycodes/keyboard_codes.h"
+ #include "ui/compositor/layer_animator.h"
+ #include "ui/gfx/canvas.h"
+ #include "ui/gfx/geometry/transform.h"
++#include "ui/gfx/image/canvas_image_source.h"
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/animation/animation_builder.h"
+ #include "ui/views/controls/button/button.h"
+ #include "ui/views/controls/button/image_button.h"
+ #include "ui/views/controls/button/image_button_factory.h"
++#include "ui/views/controls/menu/menu_runner.h"
+ #include "ui/views/controls/scroll_view.h"
+-#include "ui/views/layout/box_layout.h"
+ #include "ui/views/view_utils.h"
+ #include "ui/views/widget/widget.h"
+ 
+ namespace {
+ 
+ constexpr char kSpacesPref[] = "helium.helm.spaces.enabled";
++// A dot's square (and the "+"'s), and the chevron's width. The dots touch,
++// so the row reads as one control beside the toolbar's buttons.
+ constexpr int kDotBox = 20;
++constexpr int kChevronWidth = 12;
++constexpr int kMenuIconSize = 16;
++// Menu commands: a space is kSpaceCommand + its place; then these.
++constexpr int kSpaceCommand = 1;
++constexpr int kEditCommand = 1000;
++constexpr int kNewCommand = 1001;
+ 
+ bool FocusingOn() {
+   return base::FeatureList::IsEnabled(features::kTabGroupsFocusing);
+ }
+ 
++std::u16string NameOf(const TabStripModel* model,
++                      const tab_groups::TabGroupId& group,
++                      size_t place) {
++  const TabGroup* const tab_group = model->group_model()->GetTabGroup(group);
++  const std::u16string& title = tab_group->visual_data()->title();
++  return title.empty() ? u"Space " + base::NumberToString16(place + 1)
++                       : title;
++}
++
+ // One space: a dot in its colour, ringed when it's the space you're in.
+ class SpaceDot : public views::Button {
+   METADATA_HEADER(SpaceDot, views::Button)
+ 
+  public:
+-  SpaceDot(PressedCallback callback,
+-           tab_groups::TabGroupId group,
+-           tab_groups::TabGroupColorId color,
+-           bool active,
+-           const std::u16string& name)
+-      : views::Button(std::move(callback)),
+-        group_(group),
+-        color_(color),
+-        active_(active) {
++  SpaceDot(PressedCallback callback, tab_groups::TabGroupId group)
++      : views::Button(std::move(callback)), group_(group) {}
++
++  const tab_groups::TabGroupId& group() const { return group_; }
++  bool active() const { return active_; }
++
++  void Update(tab_groups::TabGroupColorId color,
++              bool active,
++              const std::u16string& name) {
++    color_ = color;
++    active_ = active;
+     SetTooltipText(name + u"\nRight-click to rename or recolour");
+     GetViewAccessibility().SetName(name);
+     GetViewAccessibility().SetIsSelected(active);
++    SchedulePaint();
+   }
+ 
+-  const tab_groups::TabGroupId& group() const { return group_; }
+-
+   gfx::Size CalculatePreferredSize(
+       const views::SizeBounds& available_size) const override {
+     return gfx::Size(kDotBox, kDotBox);
+@@ -103,24 +129,93 @@
+ 
+  private:
+   const tab_groups::TabGroupId group_;
+-  const tab_groups::TabGroupColorId color_;
+-  const bool active_;
++  tab_groups::TabGroupColorId color_ = tab_groups::TabGroupColorId::kGrey;
++  bool active_ = false;
+ };
+ 
+ BEGIN_METADATA(SpaceDot)
+ END_METADATA
+ 
++// A space's dot for its menu item, ringed for the space you're in.
++class DotImageSource : public gfx::CanvasImageSource {
++ public:
++  DotImageSource(SkColor color, bool ring)
++      : gfx::CanvasImageSource(gfx::Size(kMenuIconSize, kMenuIconSize)),
++        color_(color),
++        ring_(ring) {}
++
++  void Draw(gfx::Canvas* canvas) override {
++    const gfx::PointF centre(kMenuIconSize / 2.f, kMenuIconSize / 2.f);
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setColor(color_);
++    canvas->DrawCircle(centre, ring_ ? 4.f : 3.5f, flags);
++    if (ring_) {
++      flags.setStyle(cc::PaintFlags::kStroke_Style);
++      flags.setStrokeWidth(1.5f);
++      flags.setColor(SkColorSetA(color_, 0x80));
++      canvas->DrawCircle(centre, 6.75f, flags);
++    }
++  }
++
++ private:
++  const SkColor color_;
++  const bool ring_;
++};
++
++// The list of the window's tabs in the sidebar, which slides when the space
++// changes.
++views::ScrollView* SidebarTabList(BrowserWindowInterface* browser) {
++  BrowserView* const browser_view =
++      BrowserView::GetBrowserViewForBrowser(browser);
++  if (!browser_view) {
++    return nullptr;
++  }
++  for (views::View* child : browser_view->children()) {
++    if (!views::IsViewClass<VerticalTabStripRegionView>(child)) {
++      continue;
++    }
++    std::vector<views::View*> pending = {child};
++    while (!pending.empty()) {
++      views::View* const view = pending.back();
++      pending.pop_back();
++      if (auto* strip = views::AsViewClass<TabStripView>(view)) {
++        return strip->unpinned_tabs_scroll_view();
++      }
++      for (views::View* grandchild : view->children()) {
++        pending.push_back(grandchild);
++      }
++    }
++  }
++  return nullptr;
++}
++
+ }  // namespace
+ 
+ HelmSpacesBar::HelmSpacesBar(BrowserWindowInterface* browser)
+     : browser_(browser) {
+-  auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
+-      views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(4, 6), 2));
+-  layout->set_main_axis_alignment(views::BoxLayout::MainAxisAlignment::kCenter);
+-  layout->set_cross_axis_alignment(
+-      views::BoxLayout::CrossAxisAlignment::kCenter);
+   GetViewAccessibility().SetRole(ax::mojom::Role::kTabList);
+   GetViewAccessibility().SetName(u"Spaces");
++
++  auto add = views::CreateVectorImageButtonWithNativeTheme(
++      base::BindRepeating(&HelmSpacesBar::NewSpace,
++                          base::Unretained(browser_.get())),
++      vector_icons::kAdd2Icon, 14);
++  add->SetTooltipText(u"New space");
++  add->GetViewAccessibility().SetName(u"New space");
++  add->SetPreferredSize(gfx::Size(kDotBox, kDotBox));
++  add_ = AddChildView(std::move(add));
++
++  auto chevron = views::CreateVectorImageButtonWithNativeTheme(
++      base::BindRepeating(&HelmSpacesBar::ShowSpacesMenu,
++                          base::Unretained(this)),
++      vector_icons::kKeyboardArrowDownIcon, 12);
++  chevron->SetTooltipText(u"Spaces");
++  chevron->GetViewAccessibility().SetName(u"All spaces");
++  chevron->SetPreferredSize(gfx::Size(kChevronWidth, kDotBox));
++  chevron->SetVisible(false);
++  chevron_ = AddChildView(std::move(chevron));
++
+   browser_->GetTabStripModel()->AddObserver(this);
+   PrefService* const prefs = browser_->GetProfile()->GetPrefs();
+   if (prefs->FindPreference(kSpacesPref)) {
+@@ -204,56 +299,120 @@
+   model->EnterFocusMode(group);
+ }
+ 
++gfx::Size HelmSpacesBar::CalculatePreferredSize(
++    const views::SizeBounds& available_size) const {
++  // Every dot, then "+".
++  return gfx::Size(static_cast<int>(dots_.size() + 1) * kDotBox, kDotBox);
++}
++
++gfx::Size HelmSpacesBar::GetMinimumSize() const {
++  // The space you're in and the chevron.
++  return dots_.empty() ? GetPreferredSize()
++                       : gfx::Size(kDotBox + kChevronWidth, kDotBox);
++}
++
++void HelmSpacesBar::Layout(PassKey) {
++  // Visibility changes here don't reach the parent's layout: this view has
++  // no layout manager, and View::ChildVisibilityChanged does nothing.
++  compact_ = !dots_.empty() && width() < GetPreferredSize().width();
++  const int y = (height() - kDotBox) / 2;
++  int x = 0;
++  views::View* shown_dot = nullptr;
++  if (compact_) {
++    for (views::View* dot : dots_) {
++      if (static_cast<SpaceDot*>(dot)->active()) {
++        shown_dot = dot;
++      }
++    }
++    if (!shown_dot && !dots_.empty()) {
++      shown_dot = dots_.front();
++    }
++  }
++  for (views::View* dot : dots_) {
++    const bool visible = !compact_ || dot == shown_dot;
++    dot->SetVisible(visible);
++    if (visible) {
++      dot->SetBounds(x, y, kDotBox, kDotBox);
++      x += kDotBox;
++    }
++  }
++  add_->SetVisible(!compact_);
++  chevron_->SetVisible(compact_);
++  if (compact_) {
++    chevron_->SetBounds(x, y, kChevronWidth, kDotBox);
++  } else {
++    add_->SetBounds(x, y, kDotBox, kDotBox);
++  }
++}
++
+ void HelmSpacesBar::Rebuild() {
+   TabStripModel* const model = browser_->GetTabStripModel();
+   const bool on = IsOn(browser_->GetProfile()->GetPrefs(), model);
+-  SetVisible(on);
+   if (!on) {
+-    RemoveAllChildViews();
+-    shown_.clear();
+-    shown_focus_.reset();
++    if (GetVisible() || !dots_.empty()) {
++      for (views::View* dot : dots_) {
++        RemoveChildViewT(dot);
++      }
++      dots_.clear();
++      shown_.clear();
++      shown_focus_.reset();
++      SetVisible(false);
++      PreferredSizeChanged();
++    }
+     return;
+   }
+   const std::vector<tab_groups::TabGroupId> order = SpacesInOrder(model);
+   const std::optional<tab_groups::TabGroupId> focused =
+       model->GetFocusedGroup();
+-  if (order == shown_ && focused == shown_focus_ && !children().empty()) {
+-    return;
++  const bool resized = !GetVisible() || order != shown_;
++  if (order != shown_) {
++    // A dot is never pressed while the order changes (pressing one only
++    // focuses its space), so the dots can be replaced at once; "+" and the
++    // chevron stay.
++    for (views::View* dot : dots_) {
++      RemoveChildViewT(dot);
++    }
++    dots_.clear();
++    for (size_t i = 0; i < order.size(); ++i) {
++      auto dot = std::make_unique<SpaceDot>(
++          base::BindRepeating(&HelmSpacesBar::OnDotPressed,
++                              base::Unretained(this), order[i]),
++          order[i]);
++      dot->set_context_menu_controller(this);
++      dots_.push_back(AddChildViewAt(std::move(dot), i));
++    }
++    shown_ = order;
+   }
+-  shown_ = order;
+   shown_focus_ = focused;
+-  RemoveAllChildViews();
+-  for (size_t i = 0; i < order.size(); ++i) {
+-    const tab_groups::TabGroupId group = order[i];
+-    const TabGroup* const tab_group = model->group_model()->GetTabGroup(group);
+-    const tab_groups::TabGroupVisualData* const visuals =
+-        tab_group->visual_data();
+-    const std::u16string name =
+-        visuals->title().empty()
+-            ? u"Space " + base::NumberToString16(i + 1)
+-            : visuals->title();
+-    SpaceDot* const dot = AddChildView(std::make_unique<SpaceDot>(
+-        base::BindRepeating(
+-            [](TabStripModel* model, tab_groups::TabGroupId group) {
+-              if (model->group_model()->ContainsTabGroup(group)) {
+-                model->EnterFocusMode(group);
+-              }
+-            },
+-            base::Unretained(model), group),
+-        group, visuals->color(), group == focused, name));
+-    dot->set_context_menu_controller(this);
++  for (size_t i = 0; i < dots_.size(); ++i) {
++    static_cast<SpaceDot*>(dots_[i].get())
++        ->Update(model->group_model()
++                     ->GetTabGroup(shown_[i])
++                     ->visual_data()
++                     ->color(),
++                 shown_[i] == focused, NameOf(model, shown_[i], i));
+   }
+-  auto add = views::CreateVectorImageButtonWithNativeTheme(
+-      base::BindRepeating(&HelmSpacesBar::NewSpace,
+-                          base::Unretained(browser_.get())),
+-      vector_icons::kAdd2Icon, 14);
+-  add->SetTooltipText(u"New space");
+-  add->GetViewAccessibility().SetName(u"New space");
+-  AddChildView(std::move(add));
+-  PreferredSizeChanged();
++  SetVisible(true);
++  if (resized) {
++    PreferredSizeChanged();
++  } else {
++    InvalidateLayout();
++  }
+   SchedulePaint();
+ }
+ 
++void HelmSpacesBar::OnDotPressed(tab_groups::TabGroupId group) {
++  // In the compact form the dot and the chevron are one control: the list.
++  if (compact_) {
++    ShowSpacesMenu();
++    return;
++  }
++  TabStripModel* const model = browser_->GetTabStripModel();
++  if (model->group_model()->ContainsTabGroup(group)) {
++    model->EnterFocusMode(group);
++  }
++}
++
+ void HelmSpacesBar::OnTabStripModelChanged(
+     TabStripModel* tab_strip_model,
+     const TabStripModelChange& change,
+@@ -265,7 +424,6 @@
+ 
+ void HelmSpacesBar::OnTabGroupChanged(const TabGroupChange& change) {
+   // Created, renamed, recoloured, moved or closed.
+-  shown_.clear();
+   Rebuild();
+ }
+ 
+@@ -284,18 +442,9 @@
+ }
+ 
+ void HelmSpacesBar::Slide(bool forward) {
+-  // The tab list sits beside this row in the sidebar's content area; the
+-  // favourites above it are global and stay put.
+-  TabStripView* strip = nullptr;
+-  if (parent()) {
+-    for (views::View* sibling : parent()->children()) {
+-      if ((strip = views::AsViewClass<TabStripView>(sibling))) {
+-        break;
+-      }
+-    }
+-  }
+-  views::ScrollView* const list =
+-      strip ? strip->unpinned_tabs_scroll_view() : nullptr;
++  // The space's own tabs slide; the favourites above them are global and
++  // stay put.
++  views::ScrollView* const list = SidebarTabList(browser_);
+   if (!list || !helm_motion::ShouldAnimate()) {
+     return;
+   }
+@@ -334,28 +483,101 @@
+       .SetOpacity(layer, 1.f, gfx::Tween::EASE_OUT);
+ }
+ 
++void HelmSpacesBar::EditSpace(const tab_groups::TabGroupId& group) {
++  if (!browser_->GetTabStripModel()->group_model()->ContainsTabGroup(group)) {
++    return;
++  }
++  // Anchored on this view with the dot's rect (or the bar's, when the dot
++  // isn't shown): renaming rebuilds the dots' state, and the editor
++  // outlives a menu.
++  gfx::Rect anchor = GetBoundsInScreen();
++  for (views::View* dot : dots_) {
++    if (static_cast<SpaceDot*>(dot)->group() == group && dot->GetVisible()) {
++      anchor = dot->GetBoundsInScreen();
++    }
++  }
++  editor_ = TabGroupEditorBubbleView::Show(browser_, group, this, anchor,
++                                           /*stop_context_menu_propagation=*/
++                                           true);
++}
++
+ void HelmSpacesBar::ShowContextMenuForViewImpl(
+     views::View* source,
+     const gfx::Point& point,
+     ui::mojom::MenuSourceType source_type) {
+-  const auto* dot = views::AsViewClass<SpaceDot>(source);
+-  if (!dot ||
+-      !browser_->GetTabStripModel()->group_model()->ContainsTabGroup(
+-          dot->group())) {
++  if (const auto* dot = views::AsViewClass<SpaceDot>(source)) {
++    EditSpace(dot->group());
++  }
++}
++
++void HelmSpacesBar::ShowSpacesMenu() {
++  const ui::ColorProvider* const colors = GetColorProvider();
++  if (!colors || !GetWidget()) {
+     return;
+   }
+-  // Anchored on this row with the dot's rect: renaming rebuilds the dots, so
+-  // the dot itself may go away while the editor is open.
+-  editor_ = TabGroupEditorBubbleView::Show(browser_, dot->group(), this,
+-                                           dot->GetBoundsInScreen(),
+-                                           /*stop_context_menu_propagation=*/
+-                                           true);
++  TabStripModel* const model = browser_->GetTabStripModel();
++  menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
++  for (size_t i = 0; i < shown_.size(); ++i) {
++    if (!model->group_model()->ContainsTabGroup(shown_[i])) {
++      continue;
++    }
++    const SkColor color = colors->GetColor(GetTabGroupTabStripColorId(
++        model->group_model()->GetTabGroup(shown_[i])->visual_data()->color(),
++        true));
++    menu_model_->AddItemWithIcon(
++        kSpaceCommand + static_cast<int>(i), NameOf(model, shown_[i], i),
++        ui::ImageModel::FromImageSkia(
++            gfx::CanvasImageSource::MakeImageSkia<DotImageSource>(
++                color, shown_[i] == shown_focus_)));
++  }
++  menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
++  if (shown_focus_) {
++    menu_model_->AddItem(kEditCommand, u"Rename or Recolour This Space…");
++  }
++  menu_model_->AddItemWithIcon(
++      kNewCommand, u"New Space",
++      ui::ImageModel::FromVectorIcon(vector_icons::kAdd2Icon,
++                                     ui::kColorMenuIcon, kMenuIconSize));
++  menu_runner_ = std::make_unique<views::MenuRunner>(
++      menu_model_.get(), views::MenuRunner::HAS_MNEMONICS);
++  menu_runner_->RunMenuAt(GetWidget(), nullptr, chevron_->GetBoundsInScreen(),
++                          views::MenuAnchorPosition::kTopLeft,
++                          ui::mojom::MenuSourceType::kMouse);
+ }
+ 
++void HelmSpacesBar::ExecuteCommand(int command_id, int event_flags) {
++  TabStripModel* const model = browser_->GetTabStripModel();
++  if (command_id == kNewCommand) {
++    NewSpace(browser_);
++  } else if (command_id == kEditCommand) {
++    if (shown_focus_) {
++      EditSpace(*shown_focus_);
++    }
++  } else if (command_id >= kSpaceCommand &&
++             command_id < kSpaceCommand + static_cast<int>(shown_.size())) {
++    const tab_groups::TabGroupId group = shown_[command_id - kSpaceCommand];
++    if (model->group_model()->ContainsTabGroup(group)) {
++      model->EnterFocusMode(group);
++    }
++  }
++}
++
++bool HelmSpacesBar::GetAcceleratorForCommandId(
++    int command_id,
++    ui::Accelerator* accelerator) const {
++  // ⌃1 to ⌃9 (IDC_HELM_SPACE_1…9).
++  const int place = command_id - kSpaceCommand;
++  if (place < 0 || place >= 9 || command_id >= kEditCommand) {
++    return false;
++  }
++  *accelerator = ui::Accelerator(
++      static_cast<ui::KeyboardCode>(ui::VKEY_1 + place), ui::EF_CONTROL_DOWN);
++  return true;
++}
++
+ void HelmSpacesBar::OnThemeChanged() {
+   views::View::OnThemeChanged();
+-  shown_.clear();
+-  Rebuild();
++  SchedulePaint();
+ }
+ 
+ BEGIN_METADATA(HelmSpacesBar)
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+@@ -64,7 +64,6 @@
+ #include "chrome/browser/ui/views/tabs/common/unpinned_tab_container_view.h"
+ #include "chrome/browser/ui/views/tabs/organizer/organizer_panel_view.h"
+ #include "chrome/browser/ui/views/tabs/shared/drop_arrow.h"
+-#include "chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h"
+ #include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.h"
+ #include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.h"
+ #include "chrome/browser/ui/web_applications/app_browser_controller.h"
+@@ -199,19 +198,8 @@
+   gemini_button_ =
+       content_area_view_->AddChildView(std::make_unique<views::View>());
+ 
+-  // Helm: Spaces, a dot per space at the foot of the sidebar (UI council
+-  // track 6, G1). The spacer takes the height the tab list doesn't use, so
+-  // the dots stay on the sidebar's bottom row instead of under the last tab.
+-  content_area_view_->AddChildView(std::make_unique<views::View>())
+-      ->SetProperty(
+-          views::kFlexBehaviorKey,
+-          views::FlexSpecification(views::MinimumFlexSizeRule::kScaleToZero,
+-                                   views::MaximumFlexSizeRule::kUnbounded));
+-  content_area_view_
+-      ->AddChildView(std::make_unique<HelmSpacesBar>(browser_view->browser()))
+-      ->SetProperty(views::kMarginsKey,
+-                    gfx::Insets::TLBR(kBottomContainerGap, 0,
+-                                      kBottomContainerGap * 3, 0));
++  // Helm: Spaces switch from the sidebar's top bar (HelmSpacesBar, in the
++  // toolbar), not a row of their own here (the owner, 2026-12-03).
+ 
+   // Views that go into the content area above
+   // --------------
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
++#include "chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h"
+ 
+ #include "content/public/browser/helm_scroll_edge.h"
+ #include "base/memory/weak_ptr.h"
+@@ -18,6 +19,7 @@
+ #include <memory>
+ #include <initializer_list>
+ #include <string_view>
++#include <tuple>
+ #include <utility>
+ #include <vector>
+ 
+@@ -996,6 +998,18 @@
+       views::kElementIdentifierKey,
+       kToolbarVerticalTabsCollapseButtonElementId);
+ 
++  // Helm Spaces: the switcher follows the sidebar toggle in the sidebar's
++  // top bar (the owner, 2026-12-03); hidden while Spaces is off. It shrinks
++  // to the space you're in and a chevron before the address field gives way.
++  if (browser_->GetType() == BrowserWindowInterface::TYPE_NORMAL) {
++    AddChildView(std::make_unique<HelmSpacesBar>(browser_))
++        ->SetProperty(views::kFlexBehaviorKey,
++                      views::FlexSpecification(
++                          views::MinimumFlexSizeRule::kScaleToMinimum,
++                          views::MaximumFlexSizeRule::kPreferred)
++                          .WithOrder(kToolbarFlexOrderOffset));
++  }
++
+   if (!features::IsWebUIBackForwardButtonEnabled()) {
+     back_ = AddChildView(std::make_unique<BackForwardButton>(
+         BackForwardButton::Direction::kBack,
+@@ -2466,7 +2480,21 @@
+   if (vertical_tabs_collapse_button_ &&
+       vertical_tabs_collapse_button_->GetVisible()) {
+     lead.push_back(vertical_tabs_collapse_button_);
++  }
++  // Helm Spaces: the switcher, after the toggle. Like navigation it gives
++  // way only for lack of room, not for the drag area. Its dots outrank
++  // Forward and Reload, which go into "»" first if that lets every dot
++  // show; otherwise it shrinks to the space you're in and a chevron, before
++  // Back goes.
++  HelmSpacesBar* spaces = nullptr;
++  for (views::View* child : children()) {
++    if (auto* bar = views::AsViewClass<HelmSpacesBar>(child);
++        bar && bar->GetVisible()) {
++      spaces = bar;
++      lead.push_back(bar);
++    }
+   }
++  int spaces_width = spaces ? spaces->GetPreferredSize().width() : 0;
+   bool past_address = false;
+   for (const RowItem& item : items) {
+     if (item.id == "address") {
+@@ -2499,6 +2527,9 @@
+                                          extensions->GetInsets().width());
+   }
+   auto width_of = [&](views::View* view) {
++    if (view == spaces) {
++      return spaces_width;
++    }
+     return view == extensions ? extensions_width
+                               : view->GetPreferredSize().width();
+   };
+@@ -2555,12 +2586,41 @@
+       }
+       drop(id);
+     }
++    if (spaces && !fits(/*with_overflow=*/!dropped.empty(),
++                        /*drag_gap=*/false)) {
++      const auto saved = std::make_tuple(lead, trail, dropped);
++      for (std::string_view id : {"forward", "reload"}) {
++        if (fits(/*with_overflow=*/!dropped.empty(), /*drag_gap=*/false)) {
++          break;
++        }
++        drop(id);
++      }
++      if (!fits(/*with_overflow=*/!dropped.empty(), /*drag_gap=*/false)) {
++        std::tie(lead, trail, dropped) = saved;
++        spaces_width = spaces->GetMinimumSize().width();
++      }
++    }
+     for (std::string_view id : kNavigation) {
+       if (fits(/*with_overflow=*/!dropped.empty(), /*drag_gap=*/false)) {
+         break;
+       }
+       drop(id);
+     }
++    // Back in full if what went into "»" left room for every dot.
++    if (spaces && spaces_width < spaces->GetPreferredSize().width()) {
++      spaces_width = spaces->GetPreferredSize().width();
++      if (!fits(/*with_overflow=*/!dropped.empty(), /*drag_gap=*/false)) {
++        spaces_width = spaces->GetMinimumSize().width();
++      }
++    }
++    // Last of all, in a sidebar too narrow even for that, the switcher
++    // leaves the row rather than push ⋯ off it (⌃1 to ⌃9 and swipes still
++    // switch spaces).
++    if (spaces && !fits(/*with_overflow=*/!dropped.empty(),
++                        /*drag_gap=*/false)) {
++      std::erase(lead, spaces);
++      spaces = nullptr;
++    }
+   }
+   // "»" lists what it holds in the row's order.
+   std::vector<int> hidden_commands;
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1374,6 +1374,7 @@
+       "helm/helm_arc_import.h",
+       "helm/helm_profile_routes_throttle.cc",
+       "helm/helm_profile_routes_throttle.h",
++      "helm/helm_space_pins.h",
+       "helm/helm_spaces.cc",
+       "helm/helm_spaces.h",
+       "helm/helm_tab_archiver.cc",
+--- a/chrome/browser/ui/tabs/tab_menu_model.cc
++++ b/chrome/browser/ui/tabs/tab_menu_model.cc
+@@ -25,6 +25,7 @@
+ #include "chrome/browser/glic/resources/grit/glic_browser_resources.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "base/values.h"
++#include "chrome/browser/ui/helm/helm_space_pins.h"
+ #include "components/prefs/pref_service.h"
+ #include "chrome/browser/send_tab_to_self/send_tab_to_self_util.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+@@ -570,17 +571,12 @@
+     const GURL url = contents->GetLastCommittedURL().is_valid()
+                          ? contents->GetLastCommittedURL()
+                          : contents->GetVisibleURL();
+-    bool pinned = false;
+-    if (const base::ListValue* pins =
+-            helm_profile->GetPrefs()
+-                ->GetDict("helium.helm.spaces.pins")
+-                .FindList(space.token().ToString())) {
+-      for (const base::Value& pin : *pins) {
+-        const std::string* pinned_url =
+-            pin.is_dict() ? pin.GetDict().FindString("url") : nullptr;
+-        pinned = pinned || (pinned_url && *pinned_url == url.spec());
+-      }
+-    }
++    // In any of the space's folders too.
++    const bool pinned = helm::space_pins::Contains(
++        helm_profile->GetPrefs()
++            ->GetDict(helm::space_pins::kPref)
++            .FindList(space.token().ToString()),
++        url);
+     if (pinned) {
+       AddItem(TabStripModel::CommandHelmUnpinFromSpace,
+               u"Unpin from this space");
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -62,6 +62,7 @@
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
++#include "chrome/browser/ui/helm/helm_space_pins.h"
+ #include "chrome/browser/ui/send_tab_to_self/send_tab_to_self_bubble.h"
+ #include "chrome/browser/ui/tab_ui_helper.h"
+ #include "chrome/browser/ui/tabs/alert/tab_alert_controller.h"
+@@ -3296,8 +3297,10 @@
+       break;
+ 
+     // Helm (Spaces, track 6 G1): a space's Pinned section is a list of
+-    // {url, title} per group token, in pin order. Pinned tabs are ordinary
+-    // tabs; helm_spaces.cc keeps them first and brings closed ones back.
++    // {url, title} per group token, in pin order, with Arc's folders
++    // (helm_space_pins.h). Pinned tabs are ordinary tabs; helm_spaces.cc
++    // keeps them first and brings closed ones back. A new pin goes at the
++    // end, outside any folder; unpinning finds it in any folder.
+     case CommandHelmPinToSpace:
+     case CommandHelmUnpinFromSpace: {
+       const std::optional<tab_groups::TabGroupId> space =
+@@ -3312,11 +3315,7 @@
+       ScopedDictPrefUpdate update(profile_->GetPrefs(),
+                                   "helium.helm.spaces.pins");
+       base::ListValue* pins = update->EnsureList(space->token().ToString());
+-      pins->EraseIf([&url](const base::Value& pin) {
+-        const std::string* pinned =
+-            pin.is_dict() ? pin.GetDict().FindString("url") : nullptr;
+-        return pinned && *pinned == url.spec();
+-      });
++      helm::space_pins::Erase(*pins, url);
+       if (command_id == CommandHelmPinToSpace) {
+         pins->Append(base::DictValue()
+                          .Set("url", url.spec())
+--- /dev/null
++++ b/chrome/browser/ui/helm/helm_space_pins.h
+@@ -0,0 +1,231 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_HELM_HELM_SPACE_PINS_H_
++#define CHROME_BROWSER_UI_HELM_HELM_SPACE_PINS_H_
++
++#include <cstddef>
++#include <optional>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include "base/strings/utf_string_conversions.h"
++#include "base/values.h"
++#include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
++#include "url/gurl.h"
++
++// Helm Spaces: a space's Pinned section (`helium.helm.spaces.pins`, a dict
++// keyed by the space's tab group token). Each list holds, in order:
++//  - pinned pages, {url, title};
++//  - folders (Arc's), {folder: name, collapsed: bool, children: [...]},
++//    whose children are pages and folders again.
++// A page's folder comes from where it sits in this tree, never from the tab
++// strip: the pages are ordinary tabs that lead the space's group in tree
++// order (helm_spaces.cc), and dragging a tab can't move it between folders.
++// Header-only, so the tab strip model, its menus and views can share it
++// without a new dependency.
++namespace helm::space_pins {
++
++inline constexpr char kPref[] = "helium.helm.spaces.pins";
++
++// A pinned page's URL, or null for a folder or anything else.
++inline const std::string* UrlOf(const base::Value& entry) {
++  return entry.is_dict() ? entry.GetDict().FindString("url") : nullptr;
++}
++
++// A folder's entries, or null when `entry` isn't a folder. (An entry with a
++// URL is a page, even with a "folder" name from before folders were real.)
++inline const base::ListValue* ChildrenOf(const base::Value& entry) {
++  if (!entry.is_dict() || entry.GetDict().Find("url")) {
++    return nullptr;
++  }
++  return entry.GetDict().FindList("children");
++}
++
++inline base::ListValue* ChildrenOf(base::Value& entry) {
++  if (!entry.is_dict() || entry.GetDict().Find("url")) {
++    return nullptr;
++  }
++  return entry.GetDict().FindList("children");
++}
++
++// Calls `visit(const base::DictValue& page)` for each pinned page in order,
++// a folder's pages where the folder is.
++template <typename Visit>
++void ForEachPin(const base::ListValue& list, const Visit& visit) {
++  for (const base::Value& entry : list) {
++    if (const base::ListValue* children = ChildrenOf(entry)) {
++      ForEachPin(*children, visit);
++    } else if (UrlOf(entry)) {
++      visit(entry.GetDict());
++    }
++  }
++}
++
++// Whether `url` is pinned anywhere in `list` (null means no pins).
++inline bool Contains(const base::ListValue* list, const GURL& url) {
++  if (!list || !url.is_valid()) {
++    return false;
++  }
++  bool found = false;
++  ForEachPin(*list, [&](const base::DictValue& page) {
++    found = found || GURL(*page.FindString("url")) == url;
++  });
++  return found;
++}
++
++// Unpins `url` wherever it is; folders stay, even when they empty.
++inline void Erase(base::ListValue& list, const GURL& url) {
++  list.EraseIf([&url](const base::Value& entry) {
++    const std::string* pinned = UrlOf(entry);
++    return pinned && GURL(*pinned) == url;
++  });
++  for (base::Value& entry : list) {
++    if (base::ListValue* children = ChildrenOf(entry)) {
++      Erase(*children, url);
++    }
++  }
++}
++
++// One row of the Pinned section as the sidebar shows it, in order.
++struct Row {
++  bool folder = false;
++  // How many folders it's inside.
++  int depth = 0;
++  // Its place: an index into the space's list, then into each folder's
++  // children.
++  std::vector<size_t> path;
++  std::string url;      // A page's.
++  std::u16string name;  // A folder's.
++  bool collapsed = false;  // A folder's own state.
++  bool hidden = false;     // Inside a collapsed folder.
++};
++
++inline void AppendRows(const base::ListValue& list,
++                       std::vector<size_t>& path,
++                       bool hidden,
++                       std::vector<Row>& rows) {
++  for (size_t i = 0; i < list.size(); ++i) {
++    const base::Value& entry = list[i];
++    path.push_back(i);
++    if (const base::ListValue* children = ChildrenOf(entry)) {
++      Row row;
++      row.folder = true;
++      row.depth = static_cast<int>(path.size()) - 1;
++      row.path = path;
++      const std::string* name = entry.GetDict().FindString("folder");
++      row.name = name ? base::UTF8ToUTF16(*name) : std::u16string();
++      row.collapsed = entry.GetDict().FindBool("collapsed").value_or(false);
++      row.hidden = hidden;
++      rows.push_back(std::move(row));
++      AppendRows(*children, path, hidden || rows.back().collapsed, rows);
++    } else if (const std::string* url = UrlOf(entry)) {
++      Row row;
++      row.depth = static_cast<int>(path.size()) - 1;
++      row.path = path;
++      row.url = *url;
++      row.hidden = hidden;
++      rows.push_back(std::move(row));
++    }
++    path.pop_back();
++  }
++}
++
++// The section's rows: folders and pages, depth first.
++inline std::vector<Row> Rows(const base::ListValue* list) {
++  std::vector<Row> rows;
++  if (list) {
++    std::vector<size_t> path;
++    AppendRows(*list, path, /*hidden=*/false, rows);
++  }
++  return rows;
++}
++
++// The folder at `path` in `list`, or null if there's none there now.
++inline base::DictValue* FolderAt(base::ListValue& list,
++                                 const std::vector<size_t>& path) {
++  base::ListValue* level = &list;
++  base::Value* entry = nullptr;
++  for (size_t index : path) {
++    if (!level || index >= level->size()) {
++      return nullptr;
++    }
++    entry = &(*level)[index];
++    level = ChildrenOf(*entry);
++  }
++  return entry && ChildrenOf(*entry) ? &entry->GetDict() : nullptr;
++}
++
++// Session restore gives every restored tab group a new token (session
++// restore's `new_group_ids`, old to new); the Pinned sections move to them,
++// or they'd be lost on every relaunch.
++template <typename GroupIdMap>
++void FollowNewTokens(PrefService* prefs, const GroupIdMap& new_ids) {
++  if (!prefs || new_ids.empty() || !prefs->FindPreference(kPref)) {
++    return;
++  }
++  bool found = false;
++  for (const auto& [old_id, new_id] : new_ids) {
++    found = found ||
++            (old_id != new_id &&
++             prefs->GetDict(kPref).Find(old_id.token().ToString()));
++  }
++  if (!found) {
++    return;
++  }
++  ScopedDictPrefUpdate update(prefs, kPref);
++  for (const auto& [old_id, new_id] : new_ids) {
++    if (old_id == new_id) {
++      continue;
++    }
++    if (std::optional<base::Value> list =
++            update->Extract(old_id.token().ToString())) {
++      update->Set(new_id.token().ToString(), std::move(*list));
++    }
++  }
++}
++
++// Before folders were real, Arc's import flattened them and kept each page's
++// folder name ({url, title, folder}). Each run of pages with the same name
++// becomes a folder in its place. Returns whether anything changed.
++inline bool MigrateFlatFolders(base::ListValue& list) {
++  bool changed = false;
++  base::ListValue out;
++  for (size_t i = 0; i < list.size();) {
++    const std::string* name =
++        UrlOf(list[i]) ? list[i].GetDict().FindString("folder") : nullptr;
++    if (!name || name->empty()) {
++      out.Append(list[i].Clone());
++      ++i;
++      continue;
++    }
++    const std::string folder = *name;
++    base::ListValue children;
++    while (i < list.size() && UrlOf(list[i])) {
++      const std::string* next = list[i].GetDict().FindString("folder");
++      if (!next || *next != folder) {
++        break;
++      }
++      base::DictValue page = list[i].GetDict().Clone();
++      page.Remove("folder");
++      children.Append(std::move(page));
++      ++i;
++    }
++    out.Append(base::DictValue()
++                   .Set("folder", folder)
++                   .Set("collapsed", false)
++                   .Set("children", std::move(children)));
++    changed = true;
++  }
++  if (changed) {
++    list = std::move(out);
++  }
++  return changed;
++}
++
++}  // namespace helm::space_pins
++
++#endif  // CHROME_BROWSER_UI_HELM_HELM_SPACE_PINS_H_
+--- a/chrome/browser/ui/helm/helm_spaces.cc
++++ b/chrome/browser/ui/helm/helm_spaces.cc
+@@ -29,11 +29,13 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
++#include "chrome/browser/ui/helm/helm_space_pins.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "components/prefs/pref_change_registrar.h"
+ #include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
+ #include "components/tab_groups/tab_group_id.h"
+ #include "components/tab_groups/tab_group_visual_data.h"
+ #include "components/tabs/public/tab_group.h"
+@@ -117,7 +119,8 @@
+       chrome::RestoredTabLoadPolicy::kDeferUntilActivation);
+ }
+ 
+-// The space's pinned pages lead it, in pin order. With `restore`, a pinned
++// The space's pinned pages lead it, in pin order (folders' pages where the
++// folder is, so each folder's tabs stay together). With `restore`, a pinned
+ // page with no tab comes back, unloaded, in its place.
+ void SyncPins(TabStripModel* model,
+               Profile* profile,
+@@ -128,16 +131,25 @@
+   if (!groups || !groups->ContainsTabGroup(space)) {
+     return;
+   }
+-  const base::ListValue* pins =
++  const base::ListValue* list =
+       prefs->GetDict(kPinsPref).FindList(space.token().ToString());
+-  if (!pins) {
++  if (!list) {
+     return;
+   }
++  // Copied out: adding and moving tabs runs observers that may write prefs.
++  struct Pin {
++    GURL url;
++    std::optional<std::string> title;
++  };
++  std::vector<Pin> pins;
++  space_pins::ForEachPin(*list, [&pins](const base::DictValue& page) {
++    const std::string* title = page.FindString("title");
++    pins.push_back({GURL(*page.FindString("url")),
++                    title ? std::make_optional(*title) : std::nullopt});
++  });
+   int place = 0;
+-  for (const base::Value& pin : *pins) {
+-    const std::string* spec =
+-        pin.is_dict() ? pin.GetDict().FindString("url") : nullptr;
+-    const GURL url = spec ? GURL(*spec) : GURL();
++  for (const Pin& pin : pins) {
++    const GURL& url = pin.url;
+     if (!url.is_valid() || !groups->ContainsTabGroup(space)) {
+       continue;
+     }
+@@ -154,8 +166,8 @@
+       if (!restore) {
+         continue;
+       }
+-      AddPinUnloaded(model, profile, url, pin.GetDict().FindString("title"),
+-                     target, space);
++      AddPinUnloaded(model, profile, url,
++                     pin.title ? &*pin.title : nullptr, target, space);
+     } else if (found != target) {
+       model->MoveWebContentsAt(found, target, /*select_after_move=*/false,
+                                space);
+@@ -264,10 +276,35 @@
+   }
+ }
+ 
++// Pins saved before folders were real (Arc's import kept only each page's
++// folder name) get their folders.
++void MigrateFlatFolders(PrefService* prefs) {
++  bool flat = false;
++  for (const auto [token, list] : prefs->GetDict(kPinsPref)) {
++    if (!list.is_list()) {
++      continue;
++    }
++    for (const base::Value& entry : list.GetList()) {
++      flat = flat || (space_pins::UrlOf(entry) &&
++                      entry.GetDict().FindString("folder"));
++    }
++  }
++  if (!flat) {
++    return;
++  }
++  ScopedDictPrefUpdate update(prefs, kPinsPref);
++  for (auto [token, list] : *update) {
++    if (list.is_list()) {
++      space_pins::MigrateFlatFolders(list.GetList());
++    }
++  }
++}
++
+ class Spaces : public base::SupportsUserData::Data {
+  public:
+   explicit Spaces(Profile* profile) : profile_(profile) {
+     OffOutsideSidebar(profile->GetPrefs());
++    MigrateFlatFolders(profile->GetPrefs());
+     registrar_.Init(profile->GetPrefs());
+     registrar_.Add(kLayoutPref,
+                    base::BindRepeating(&OffOutsideSidebar,
+--- a/chrome/browser/ui/helm/helm_tab_archiver.cc
++++ b/chrome/browser/ui/helm/helm_tab_archiver.cc
+@@ -17,6 +17,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
++#include "chrome/browser/ui/helm/helm_space_pins.h"
+ #include "chrome/browser/ui/tabs/tab_enums.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "components/prefs/pref_change_registrar.h"
+@@ -77,15 +78,13 @@
+     tabs::TabInterface* tab = model->GetTabAtIndex(index);
+     content::WebContents* contents = tab->GetContents();
+     if (space.has_value() && tab->GetGroup() == space) {
+-      if (space_pins) {
+-        const std::string url = contents->GetLastCommittedURL().spec();
+-        for (const base::Value& pin : *space_pins) {
+-          const std::string* pinned =
+-              pin.is_dict() ? pin.GetDict().FindString("url") : nullptr;
+-          if (pinned && *pinned == url) {
+-            return true;
+-          }
+-        }
++      // Pinned in the space, in a folder or not. An unloaded pin has no
++      // committed URL yet, only the one it will load.
++      const GURL url = contents->GetLastCommittedURL().is_valid()
++                           ? contents->GetLastCommittedURL()
++                           : contents->GetVisibleURL();
++      if (::helm::space_pins::Contains(space_pins, url)) {
++        return true;
+       }
+     } else if (tab->GetGroup()) {
+       return true;
+--- a/chrome/browser/ui/helm/helm_arc_import.cc
++++ b/chrome/browser/ui/helm/helm_arc_import.cc
+@@ -61,8 +61,28 @@
+     } else {
+       ++folders;
+       Flatten(node.children, node.title, pins, folders);
++    }
++  }
++}
++
++// The space's Pinned section for helium.helm.spaces.pins, in Arc's order:
++// pages as {url, title}, folders as {folder, collapsed, children}
++// (helm_space_pins.h). Folders open; Arc's sidebar file doesn't say.
++base::ListValue PinTree(const std::vector<ArcNode>& nodes) {
++  base::ListValue list;
++  for (const ArcNode& node : nodes) {
++    if (node.url.is_valid()) {
++      list.Append(base::DictValue()
++                      .Set("url", node.url.spec())
++                      .Set("title", TitleOf(node)));
++    } else {
++      list.Append(base::DictValue()
++                      .Set("folder", node.title)
++                      .Set("collapsed", false)
++                      .Set("children", PinTree(node.children)));
+     }
+   }
++  return list;
+ }
+ 
+ // Arc's favourites from every Arc profile, the default profile first, each
+@@ -215,17 +235,7 @@
+       model->ChangeTabGroupVisuals(
+           group, tab_groups::TabGroupVisualData(space.title,
+                                                 GroupColorOf(space.color)));
+-      base::ListValue list;
+-      for (const Pin& pin : pins) {
+-        base::DictValue entry;
+-        entry.Set("url", pin.url.spec());
+-        entry.Set("title", pin.title);
+-        if (!pin.folder.empty()) {
+-          entry.Set("folder", pin.folder);
+-        }
+-        list.Append(std::move(entry));
+-      }
+-      pins_update->Set(group.token().ToString(), std::move(list));
++      pins_update->Set(group.token().ToString(), PinTree(space.pinned));
+       if (!first_space) {
+         first_space = group;
+       }
+--- a/chrome/browser/ui/helm/helm_arc_import.h
++++ b/chrome/browser/ui/helm/helm_arc_import.h
+@@ -29,10 +29,10 @@
+ //  - Arc's favourites, from every Arc profile, become pinned tabs (Helm's
+ //    favourites), skipping pages already pinned there.
+ //  - Each space becomes a Helm space: a tab group named and coloured like the
+-//    space, whose pinned pages (helium.helm.spaces.pins) are the space's
+-//    pinned tabs in Arc's order, folders flattened in place. The group holds
+-//    one tab, the first pin; Spaces brings the rest back when the space is
+-//    shown.
++//    space, whose Pinned section (helium.helm.spaces.pins) is the space's
++//    pinned tabs and folders, nested, in Arc's order. The group holds one
++//    tab, the first pin; Spaces brings the rest back, unloaded, when the
++//    space is shown.
+ // Every tab it adds stays unloaded until it's opened. `setup` (the setup
+ // page's tab) joins the first space, so the new tab it becomes after Cast off
+ // isn't left on its own in a space of its own. Doesn't turn Spaces on: the
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view.cc
+@@ -4,7 +4,14 @@
+ 
+ #include "chrome/browser/ui/views/tabs/common/tab_group_view.h"
+ 
++#include <algorithm>
++#include <initializer_list>
++#include <memory>
++#include <utility>
++
+ #include "base/values.h"
++#include "cc/paint/paint_flags.h"
++#include "chrome/app/vector_icons/vector_icons.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+@@ -35,16 +42,24 @@
+ #include "chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.h"
+ #include "chrome/browser/ui/views/tabs/shared/tab_strip_types.h"
+ #include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
+ #include "components/tabs/public/tab_collection_storage.h"
+ #include "components/tabs/public/tab_collection_types.h"
+ #include "components/tabs/public/tab_group.h"
+ #include "components/tabs/public/tab_group_tab_collection.h"
++#include "components/vector_icons/vector_icons.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/base/models/image_model.h"
+ #include "ui/base/models/list_selection_model.h"
++#include "ui/gfx/canvas.h"
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/views/background.h"
++#include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/controls/button/button.h"
+ #include "ui/views/controls/button/label_button.h"
++#include "ui/views/controls/image_view.h"
++#include "ui/views/controls/label.h"
+ #include "ui/views/controls/scroll_view.h"
+ #include "ui/views/layout/delegating_layout_manager.h"
+ #include "ui/views/layout/proposed_layout.h"
+@@ -64,6 +79,132 @@
+       ->GetTabGroup();
+ }
+ 
++// Helm Spaces: a folder in a space's Pinned section (Arc's folders, the
++// owner, 2026-12-03): the folder icon where a tab's favicon sits, the name,
++// and a chevron that says whether it's open. Pressing it opens or closes
++// the folder.
++class HelmPinFolderRow : public views::Button {
++  METADATA_HEADER(HelmPinFolderRow, views::Button)
++
++ public:
++  static constexpr int kIconSize = 16;
++  // A tab's gap after its favicon (TabViewVerticalLayout).
++  static constexpr int kIconGap = 10;
++
++  explicit HelmPinFolderRow(PressedCallback callback)
++      : views::Button(std::move(callback)) {
++    icon_ = AddChildView(std::make_unique<views::ImageView>());
++    name_ = AddChildView(std::make_unique<views::Label>());
++    chevron_ = AddChildView(std::make_unique<views::ImageView>());
++    // The sidebar is translucent: no subpixel text (Label::PaintText).
++    name_->SetSubpixelRenderingEnabled(false);
++    name_->SetAutoColorReadabilityEnabled(false);
++    name_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++    name_->SetElideBehavior(gfx::ELIDE_TAIL);
++    // Semibold, like a sidebar folder (TabGroupHeaderView).
++    name_->SetFontList(
++        name_->font_list().DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));
++    for (views::View* child :
++         std::initializer_list<views::View*>{icon_.get(), name_.get(),
++                                             chevron_.get()}) {
++      child->SetCanProcessEventsWithinSubtree(false);
++    }
++    SetFocusBehavior(FocusBehavior::ACCESSIBLE_ONLY);
++  }
++
++  void Update(const std::u16string& name, bool collapsed) {
++    collapsed_ = collapsed;
++    const std::u16string text = name.empty() ? std::u16string(u"Folder") : name;
++    name_->SetText(text);
++    SetTooltipText(text);
++    GetViewAccessibility().SetName(text + u", folder");
++    if (collapsed) {
++      GetViewAccessibility().SetIsCollapsed();
++    } else {
++      GetViewAccessibility().SetIsExpanded();
++    }
++    UpdateColors();
++    InvalidateLayout();
++  }
++
++  void UpdateColors() {
++    const ui::ColorProvider* const colors = GetColorProvider();
++    if (!colors) {
++      return;
++    }
++    const bool frame_active = GetWidget() && GetWidget()->ShouldPaintAsActive();
++    foreground_ = colors->GetColor(frame_active
++                                       ? kColorTabForegroundInactiveFrameActive
++                                       : kColorTabForegroundInactiveFrameInactive);
++    name_->SetEnabledColor(foreground_);
++    icon_->SetImage(ui::ImageModel::FromVectorIcon(
++        collapsed_ ? vector_icons::kFolderChromeRefreshOldIcon
++                   : vector_icons::kFolderOpenIcon,
++        SkColorSetA(foreground_, 0xD0), kIconSize));
++    chevron_->SetImage(ui::ImageModel::FromVectorIcon(
++        collapsed_ ? kKeyboardArrowRightIcon : kKeyboardArrowDownIcon,
++        SkColorSetA(foreground_, 0x99), kIconSize));
++    SchedulePaint();
++  }
++
++  // views::Button:
++  gfx::Size CalculatePreferredSize(
++      const views::SizeBounds& available_size) const override {
++    return gfx::Size(kIconSize, GetLayoutConstant(
++                                    LayoutConstant::kVerticalTabHeight));
++  }
++
++  void Layout(PassKey) override {
++    const int inset = GetLayoutConstant(LayoutConstant::kTabHorizontalPadding);
++    const int y = (height() - kIconSize) / 2;
++    // In the collapsed rail only the folder icon shows, centred like a
++    // favicon.
++    const bool rail = width() < 3 * kIconSize + 2 * inset + kIconGap;
++    name_->SetVisible(!rail);
++    chevron_->SetVisible(!rail);
++    if (rail) {
++      icon_->SetBounds((width() - kIconSize) / 2, y, kIconSize, kIconSize);
++      return;
++    }
++    icon_->SetBounds(inset, y, kIconSize, kIconSize);
++    const int chevron_x = width() - inset - kIconSize;
++    chevron_->SetBounds(chevron_x, y, kIconSize, kIconSize);
++    const int name_x = inset + kIconSize + kIconGap;
++    name_->SetBounds(name_x, 0, std::max(0, chevron_x - 4 - name_x),
++                     height());
++  }
++
++  void OnThemeChanged() override {
++    views::Button::OnThemeChanged();
++    UpdateColors();
++  }
++
++  void PaintButtonContents(gfx::Canvas* canvas) override {
++    // Hover and press wash, under the icon and name, shaped like a tab.
++    const ButtonState state = GetState();
++    if (state != STATE_HOVERED && state != STATE_PRESSED) {
++      return;
++    }
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setColor(
++        SkColorSetA(foreground_, state == STATE_PRESSED ? 0x24 : 0x14));
++    canvas->DrawRoundRect(
++        GetLocalBounds(),
++        GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius), flags);
++  }
++
++ private:
++  raw_ptr<views::ImageView> icon_ = nullptr;
++  raw_ptr<views::Label> name_ = nullptr;
++  raw_ptr<views::ImageView> chevron_ = nullptr;
++  bool collapsed_ = false;
++  SkColor foreground_ = SK_ColorWHITE;
++};
++
++BEGIN_METADATA(HelmPinFolderRow)
++END_METADATA
++
+ std::unique_ptr<TabGroupView::LayoutManager> CreateTabGroupViewLayout(
+     TabStripOrientation orientation) {
+   if (orientation == TabStripOrientation::kVertical) {
+@@ -186,10 +327,25 @@
+   paint_as_active_subscription_ =
+       GetWidget()->RegisterPaintAsActiveChangedCallback(base::BindRepeating(
+           &TabGroupView::OnDataChanged, base::Unretained(this)));
++  // Helm Spaces: the Pinned section's folders follow the pref.
++  if (orientation_ == TabStripOrientation::kVertical &&
++      !helm_pins_registrar_.prefs()) {
++    if (PrefService* const prefs = HelmPrefs();
++        prefs && prefs->FindPreference(helm::space_pins::kPref)) {
++      helm_pins_registrar_.Init(prefs);
++      helm_pins_registrar_.Add(
++          helm::space_pins::kPref,
++          base::BindRepeating(&TabGroupView::HelmUpdatePins,
++                              base::Unretained(this)));
++    }
++  }
++  HelmUpdatePins();
+ }
+ 
+ void TabGroupView::RemovedFromWidget() {
+   paint_as_active_subscription_ = {};
++  // A group dragged to another window may change profile.
++  helm_pins_registrar_.Reset();
+ }
+ 
+ void TabGroupView::OnThemeChanged() {
+@@ -365,6 +521,10 @@
+   if (!collection_node_) {
+     return;
+   }
++  // Helm: the folder rows' colours follow the window's active state.
++  for (views::View* row : helm_folder_rows_) {
++    static_cast<HelmPinFolderRow*>(row)->UpdateColors();
++  }
+ 
+   const tabs::TabGroupData& tab_group_data =
+       tab_group_data_observer_->tab_group_data();
+@@ -637,34 +797,95 @@
+   if (!url.is_valid() || !collection_node_) {
+     return false;
+   }
++  const PrefService* const prefs = HelmPrefs();
++  if (!prefs || !prefs->FindPreference(helm::space_pins::kPref)) {
++    return false;
++  }
++  // In any of the space's folders too.
++  return helm::space_pins::Contains(
++      prefs->GetDict(helm::space_pins::kPref)
++          .FindList(GetTabGroup().id().token().ToString()),
++      url);
++}
++
++PrefService* TabGroupView::HelmPrefs() const {
+   const views::Widget* const widget = GetWidget();
+   const BrowserView* const browser_view =
+       widget ? BrowserView::GetBrowserViewForNativeWindow(
+                    widget->GetTopLevelWidget()->GetNativeWindow())
+              : nullptr;
+-  if (!browser_view) {
+-    return false;
++  return browser_view ? browser_view->GetProfile()->GetPrefs() : nullptr;
++}
++
++void TabGroupView::HelmUpdatePins() {
++  if (orientation_ != TabStripOrientation::kVertical || !collection_node_) {
++    return;
+   }
+-  const PrefService* const prefs = browser_view->GetProfile()->GetPrefs();
+-  constexpr char kPinsPref[] = "helium.helm.spaces.pins";
+-  if (!prefs->FindPreference(kPinsPref)) {
+-    return false;
+-  }
+-  const base::ListValue* const pins = prefs->GetDict(kPinsPref).FindList(
+-      GetTabGroup().id().token().ToString());
+-  if (!pins) {
+-    return false;
++  const PrefService* const prefs = HelmPrefs();
++  std::vector<helm::space_pins::Row> rows;
++  if (prefs && prefs->FindPreference(helm::space_pins::kPref)) {
++    rows = helm::space_pins::Rows(
++        prefs->GetDict(helm::space_pins::kPref)
++            .FindList(GetTabGroup().id().token().ToString()));
+   }
+-  for (const base::Value& pin : *pins) {
+-    const std::string* const pinned_url =
+-        pin.is_dict() ? pin.GetDict().FindString("url") : nullptr;
+-    if (pinned_url && GURL(*pinned_url) == url) {
+-      return true;
++  const size_t folders = static_cast<size_t>(std::ranges::count_if(
++      rows, [](const helm::space_pins::Row& row) { return row.folder; }));
++  // Rows are reused, so the one you pressed outlives its own toggle.
++  while (helm_folder_rows_.size() > folders) {
++    views::View* const row = helm_folder_rows_.back();
++    helm_folder_rows_.pop_back();
++    RemoveChildViewT(row);
++  }
++  while (helm_folder_rows_.size() < folders) {
++    auto row = std::make_unique<HelmPinFolderRow>(
++        base::BindRepeating(&TabGroupView::HelmToggleFolder,
++                            base::Unretained(this), helm_folder_rows_.size()));
++    row->SetVisible(false);
++    helm_folder_rows_.push_back(AddChildView(std::move(row)));
++  }
++  size_t folder = 0;
++  for (const helm::space_pins::Row& row : rows) {
++    if (row.folder) {
++      static_cast<HelmPinFolderRow*>(helm_folder_rows_[folder++].get())
++          ->Update(row.name, row.collapsed);
+     }
+   }
+-  return false;
++  helm_pin_rows_ = std::move(rows);
++  InvalidateLayout();
+ }
+ 
++void TabGroupView::HelmToggleFolder(size_t folder) {
++  PrefService* const prefs = HelmPrefs();
++  if (!prefs || !collection_node_ ||
++      !prefs->FindPreference(helm::space_pins::kPref)) {
++    return;
++  }
++  const helm::space_pins::Row* target = nullptr;
++  size_t index = 0;
++  for (const helm::space_pins::Row& row : helm_pin_rows_) {
++    if (row.folder && index++ == folder) {
++      target = &row;
++      break;
++    }
++  }
++  if (!target) {
++    return;
++  }
++  const std::vector<size_t> path = target->path;
++  const bool collapsed = target->collapsed;
++  // The pref's observers run as the update commits, inside this scope, so
++  // the tabs below slide to their new places.
++  auto allow_animation =
++      collection_node_->GetController()->ScopedAnimateLayout();
++  ScopedDictPrefUpdate update(prefs, helm::space_pins::kPref);
++  base::ListValue* const list =
++      update->FindList(GetTabGroup().id().token().ToString());
++  if (base::DictValue* const entry =
++          list ? helm::space_pins::FolderAt(*list, path) : nullptr) {
++    entry->Set("collapsed", !collapsed);
++  }
++}
++
+ bool TabGroupView::IsGroupFocused() const {
+   if (is_ephemeral_) {
+     return true;
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
+@@ -8,6 +8,7 @@
+ #include <set>
+ #include <utility>
+ 
++#include "chrome/browser/ui/helm/helm_space_pins.h"
+ #include "chrome/browser/ui/views/tabs/common/helm_clear_row.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/sessions/tab_restore_service_factory.h"
+@@ -513,27 +514,18 @@
+     return false;
+   }
+   const PrefService* const prefs = model->profile()->GetPrefs();
+-  constexpr char kPinsPref[] = "helium.helm.spaces.pins";
+-  if (!prefs->FindPreference(kPinsPref)) {
+-    return false;
+-  }
+-  const base::ListValue* const pins =
+-      prefs->GetDict(kPinsPref).FindList(space->token().ToString());
+-  if (!pins) {
++  if (!prefs->FindPreference(helm::space_pins::kPref)) {
+     return false;
+   }
+   content::WebContents* const contents = model->GetWebContentsAt(index);
+   const GURL url = contents->GetLastCommittedURL().is_valid()
+                        ? contents->GetLastCommittedURL()
+                        : contents->GetVisibleURL();
+-  for (const base::Value& pin : *pins) {
+-    const std::string* const pinned_url =
+-        pin.is_dict() ? pin.GetDict().FindString("url") : nullptr;
+-    if (pinned_url && GURL(*pinned_url) == url) {
+-      return true;
+-    }
+-  }
+-  return false;
++  // In any of the space's folders too.
++  return helm::space_pins::Contains(
++      prefs->GetDict(helm::space_pins::kPref)
++          .FindList(space->token().ToString()),
++      url);
+ }
+ }  // namespace
+ 
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.h"
+ 
+ #include <algorithm>
++#include <vector>
+ 
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
+@@ -142,58 +143,31 @@
+ 
+   // Layout children in order. Children will have their preferred height and
+   // fill available width.
+-  // Helm Spaces: a space's pinned tabs lead its list, then a divider, then
+-  // the rest (Arc's Pinned over Today; UI council track 6, G1).
+-  auto helm_pinned = [this](const views::View* child) {
+-    const auto* tab = views::AsViewClass<TabView>(child);
+-    if (!tab) {
+-      return false;
+-    }
+-    const GURL& url = tab->data().last_committed_url.is_valid()
+-                          ? tab->data().last_committed_url
+-                          : tab->data().visible_url;
+-    return TabGroupView().HelmIsPinnedHere(url);
+-  };
+-  bool helm_pin_run =
+-      helm_space && !children.empty() && helm_pinned(children[0]);
+-  gfx::Rect helm_divider_bounds;
+-
+-  size_t helm_index = 0;
+-  for (auto* child : children) {
+-    if (helm_truncate && helm_index++ >= TabGroupView::kHelmFolderPreview) {
+-      layouts.child_layouts.emplace_back(child, false,
+-                                         gfx::Rect(0, height, 0, 0));
+-      continue;
+-    }
+-    if (helm_pin_run && !helm_pinned(child)) {
+-      // The divider: inset like the Clear row's, with room either side.
+-      constexpr int kDividerGap = 6;
+-      height += kDividerGap;
+-      const int divider_width = size_bounds.width().is_bounded()
+-                                    ? size_bounds.width().value() - 20
+-                                    : 0;
+-      helm_divider_bounds =
+-          gfx::Rect(10, height, std::max(0, divider_width), 1);
+-      height += 1 + kDividerGap;
+-      helm_pin_run = false;
+-    }
+-    gfx::Rect bounds = gfx::Rect(child->GetPreferredSize(size_bounds));
+-
++  const bool expanded = tab_strip_collapse_state ==
++                        tabs::VerticalTabStripCollapseState::kExpanded;
++  // If the tab strip is not collapsed and not focused then the groups tabs
++  // should be inset.
++  int child_x = 0;
++  if (!expanded) {
++    child_x =
++        GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding);
++  }
++  // A tab or split, `indent` in from the rest; `shown` false keeps it out of
++  // sight (in a closed folder) unless it's being dragged.
++  auto place_child = [&](views::View* child, int indent, bool shown) {
+     auto drag_data = TabGroupView().GetVisualDataForDraggedView(*child);
+     CHECK(!drag_data || !drag_data->should_hide);
+-    bounds.set_y(drag_data ? drag_data->offset.y() : height);
+-
+-    // If the tab strip is not collapsed and not focused then the groups tabs
+-    // should be inset.
+-    int child_x = 0;
+-    if (tab_strip_collapse_state !=
+-        tabs::VerticalTabStripCollapseState::kExpanded) {
+-      child_x =
+-          GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding);
++    if (!shown && !drag_data) {
++      layouts.child_layouts.emplace_back(
++          child, false, gfx::Rect(child_x + indent, height, 0, 0));
++      return;
+     }
++    gfx::Rect bounds = gfx::Rect(child->GetPreferredSize(size_bounds));
++    bounds.set_y(drag_data ? drag_data->offset.y() : height);
+     // Helm: a folder's tabs line up under its icon, unindented, as in
+-    // Codex's sidebar (was kTabLeadingPadding when not focused).
+-    bounds.set_x(child_x);
++    // Codex's sidebar (was kTabLeadingPadding when not focused); a space's
++    // pinned folders indent theirs (Arc's).
++    bounds.set_x(child_x + indent);
+     // If width is bounded, child views should respect the width constraints
+     // and take up the available width excluding trailing horizontal padding.
+     if (size_bounds.width().is_bounded()) {
+@@ -206,7 +180,98 @@
+         bounds);
+     height += bounds.height() + kTabVerticalPadding;
+     width = std::max(width, bounds.width() + bounds.x());
++  };
++
++  // Helm Spaces: a space's Pinned section leads its list (Arc's Pinned over
++  // Today; UI council track 6, G1): its folders, each a row above its pages'
++  // tabs, then a divider, then the rest. A page's folder comes from the pref
++  // (TabGroupView::helm_pin_rows_), never from where its tab was dragged:
++  // the leading tabs match the pinned pages in order, as helm_spaces.cc
++  // keeps them, and a page with no tab (closed) is skipped.
++  const std::vector<helm::space_pins::Row>& pin_rows =
++      TabGroupView().helm_pin_rows_;
++  const auto& folder_rows = TabGroupView().helm_folder_rows_;
++  size_t next_child = 0;
++  size_t next_folder = 0;
++  gfx::Rect helm_divider_bounds;
++  if (helm_space && !pin_rows.empty()) {
++    auto url_of = [](const views::View* child) {
++      const auto* tab = views::AsViewClass<TabView>(child);
++      if (!tab) {
++        return GURL();
++      }
++      return tab->data().last_committed_url.is_valid()
++                 ? tab->data().last_committed_url
++                 : tab->data().visible_url;
++    };
++    std::vector<size_t> child_row;
++    for (size_t row = 0;
++         row < pin_rows.size() && child_row.size() < children.size(); ++row) {
++      if (!pin_rows[row].folder &&
++          url_of(children[child_row.size()]) == GURL(pin_rows[row].url)) {
++        child_row.push_back(row);
++      }
++    }
++    // Arc indents a folder's pages; the collapsed rail has no room to.
++    constexpr int kFolderIndent = 12;
++    bool any_folder = false;
++    for (size_t row = 0; row < pin_rows.size(); ++row) {
++      const helm::space_pins::Row& pin = pin_rows[row];
++      const int indent = expanded ? pin.depth * kFolderIndent : 0;
++      if (pin.folder) {
++        if (next_folder >= folder_rows.size()) {
++          continue;
++        }
++        views::View* const folder = folder_rows[next_folder++];
++        any_folder = true;
++        if (pin.hidden) {
++          layouts.child_layouts.emplace_back(
++              folder, false, gfx::Rect(child_x + indent, height, 0, 0));
++          continue;
++        }
++        gfx::Rect bounds(child_x + indent, height, 0,
++                         folder->GetPreferredSize().height());
++        if (size_bounds.width().is_bounded()) {
++          bounds.set_width(size_bounds.width().value() - bounds.x());
++        }
++        layouts.child_layouts.emplace_back(folder, true, bounds);
++        height += bounds.height() + kTabVerticalPadding;
++        width = std::max(width, bounds.right());
++      } else if (next_child < child_row.size() &&
++                 child_row[next_child] == row) {
++        views::View* const child = children[next_child++];
++        // The tab you're on shows even in a closed folder.
++        const auto* tab = views::AsViewClass<TabView>(child);
++        place_child(child, indent, !pin.hidden || (tab && tab->IsActive()));
++      }
++    }
++    if ((next_child > 0 || any_folder) && next_child < children.size()) {
++      // The divider: inset like the Clear row's, with room either side.
++      constexpr int kDividerGap = 6;
++      height += kDividerGap;
++      const int divider_width = size_bounds.width().is_bounded()
++                                    ? size_bounds.width().value() - 20
++                                    : 0;
++      helm_divider_bounds =
++          gfx::Rect(10, height, std::max(0, divider_width), 1);
++      height += 1 + kDividerGap;
++    }
+   }
++  // Folder rows outside a space (or left over) stay hidden.
++  for (; next_folder < folder_rows.size(); ++next_folder) {
++    layouts.child_layouts.emplace_back(folder_rows[next_folder].get(), false,
++                                       gfx::Rect(0, height, 0, 0));
++  }
++
++  for (size_t index = next_child; index < children.size(); ++index) {
++    views::View* const child = children[index];
++    if (helm_truncate && index >= TabGroupView::kHelmFolderPreview) {
++      layouts.child_layouts.emplace_back(child, false,
++                                         gfx::Rect(0, height, 0, 0));
++      continue;
++    }
++    place_child(child, 0, true);
++  }
+   // Remove excess padding.
+   height -= kTabVerticalPadding;
+ 
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view.h
+@@ -7,18 +7,21 @@
+ 
+ #include "base/callback_list.h"
+ #include "base/memory/raw_ptr.h"
++#include "chrome/browser/ui/helm/helm_space_pins.h"
+ #include "chrome/browser/ui/views/frame/browser_root_view.h"
+ #include "chrome/browser/ui/views/tabs/common/dragged_tabs_container.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_z_order_manager.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_group_header_view.h"
+ #include "chrome/browser/ui/views/tabs/shared/tab_strip_types.h"
++#include "components/prefs/pref_change_registrar.h"
+ #include "components/tab_groups/tab_group_visual_data.h"
+ #include "ui/base/metadata/metadata_header_macros.h"
+ #include "ui/views/layout/layout_manager_base.h"
+ #include "ui/views/view.h"
+ 
+ class GURL;
++class PrefService;
+ class TabCollectionNode;
+ class TabGroupHeaderView;
+ class TabGroupLineView;
+@@ -176,6 +179,17 @@
+   raw_ptr<views::LabelButton> helm_more_ = nullptr;
+   // Helm Spaces: the line between a space's pinned tabs and the rest.
+   raw_ptr<views::View> helm_pin_divider_ = nullptr;
++  // Helm Spaces: the space's Pinned section as the sidebar shows it, its
++  // folders and pinned pages in order (helm_space_pins.h), and a row per
++  // folder, in the same order. A folder is a row above its pages' tabs,
++  // which stay ordinary tabs leading the group (helm_spaces.cc keeps them
++  // in this order); collapsing it, kept in the pref, hides their rows.
++  PrefService* HelmPrefs() const;
++  void HelmUpdatePins();
++  void HelmToggleFolder(size_t folder);
++  std::vector<helm::space_pins::Row> helm_pin_rows_;
++  std::vector<raw_ptr<views::View>> helm_folder_rows_;
++  PrefChangeRegistrar helm_pins_registrar_;
+ 
+   const raw_ptr<TabGroupUnfocusButton> unfocus_header_ = nullptr;
+   const raw_ptr<TabGroupHeaderView> group_header_ = nullptr;
+--- a/chrome/browser/sessions/session_restore.cc
++++ b/chrome/browser/sessions/session_restore.cc
+@@ -69,6 +69,7 @@
+ #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
++#include "chrome/browser/ui/helm/helm_space_pins.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+ #include "chrome/browser/ui/startup/startup_browser_creator.h"
+@@ -953,6 +954,10 @@
+       RestoreTabsToBrowser(*window, browser, initial_tab_count,
+                            browser == browser_to_activate, restored_tabs,
+                            &new_group_ids, did_show_browser);
++      // Helm Spaces: each space's Pinned section (and its folders) is keyed
++      // by its group's token, which restore just replaced.
++      helm::space_pins::FollowNewTokens(browser->GetProfile()->GetPrefs(),
++                                        new_group_ids);
+       // Newly created browsers should be shown by RestoreTabsToBrowser. If they
+       // aren't shown, they are likely to be never shown.
+       if (browser != browser_) {

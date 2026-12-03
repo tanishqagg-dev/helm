@@ -17,7 +17,7 @@
     import { transitioning } from "../lib/stage";
     import { importing } from "../lib/import-run";
     import { cargoBusy } from "../lib/cargo";
-    import { confirmPreset } from "../lib/look";
+    import { confirmLook } from "../lib/look";
     import { focusStep } from "../lib/focus";
     import { footerKeys, skipPrompt } from "../lib/keys";
 
@@ -43,9 +43,9 @@
     const doNext = async () => {
         switch ($currentPage) {
         case "HelmLook":
-            // The preselected "Work like…" card is the user's choice once
-            // they move on with it (track 6, G10: suggest, the user confirms).
-            await confirmPreset();
+            // A suggested look (the sidebar, after an Arc import) is the
+            // user's choice once they move on with it (track 6, G10).
+            await confirmLook();
             break;
 
         }
@@ -136,8 +136,10 @@
         padding: 2px;
         box-sizing: border-box;
         border-radius: 999px;
-        background: var(--surface);
-        box-shadow: inset 0 0 0 1px var(--surface-line);
+        background: var(--glass-chrome);
+        -webkit-backdrop-filter: var(--glass-blur);
+        backdrop-filter: var(--glass-blur);
+        box-shadow: var(--glass-edge);
         visibility: hidden;
 
         &.visible {

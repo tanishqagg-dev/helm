@@ -1,7 +1,7 @@
 import { get } from "svelte/store";
 import { platform } from "../platform";
 import { getBoolean } from "../strings";
-import { preferences } from "./prefs";
+import { ntpSettings } from "./prefs";
 
 export * from "./prefs";
 export * from "./profile";
@@ -14,21 +14,25 @@ export * from "./helm-setup";
 export { setup } from "./setup";
 
 /**
- * The new tab look the chosen preset wrote, for the new tab page's URL. On
- * first run the page hasn't saved it yet, and the framed preview can't read
- * prefs at all (CONTRACT.md, "Cast off").
+ * The new tab look Pick your look chose (helm.ntp.settings), for the new tab
+ * page's URL. On first run the page hasn't saved it yet, and the framed
+ * preview can't read prefs at all (CONTRACT.md, "Cast off").
  */
 const encodeLook = (look: unknown) => encodeURIComponent(JSON.stringify(look ?? {}));
-const newTabLook = () => encodeLook(get(preferences)["helm.ntp.settings"]);
+const newTabLook = () => encodeLook(get(ntpSettings));
 
 /**
- * Cast off's backdrop: the real new tab's first frame, inert. `look`
- * overrides the saved one, for "Preview new tab" on Pick your look.
+ * The real new tab's first frame, inert: Pick your look's preview and
+ * thumbnails, and Cast off's backdrop. `look` overrides the chosen one.
  */
 // chrome://newtab is rewritten to the new tab page's own host only for a
 // tab's top-level navigation; in a frame it's an error page.
-export const newTabPreviewUrl = (look?: unknown) =>
-    `chrome://new-tab-page/#preview&s=${look === undefined ? newTabLook() : encodeLook(look)}`;
+export const newTabPreviewUrl = (look?: unknown) => {
+    const s = look === undefined ? newTabLook() : encodeLook(look);
+    // Dev only (?ntp): chrome:// can't load outside the browser.
+    if (import.meta.env.DEV) return `/src/lib/dev/ntp-mock.html#preview&s=${s}`;
+    return `chrome://new-tab-page/#preview&s=${s}`;
+};
 
 /**
  * The new tab page, told that it's taking over from setup, so it skips its

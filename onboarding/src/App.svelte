@@ -14,6 +14,7 @@
     import { focusStep } from "./lib/focus";
     import { keyAction, keysFor, skipPrompt } from "./lib/keys";
     import { closeNewTabPreview, ntpPreview } from "./lib/ntp-preview";
+    import { ntpSettings } from "./lib/browser";
 
     import GlowCanvas from "./components/helm/GlowCanvas.svelte";
     import SailCross from "./components/helm/SailCross.svelte";
@@ -25,27 +26,22 @@
 
     Browser.setup();
 
-    // Cast off's frame of the real new tab (track 9, H2). Loaded from Tricks
-    // on, once the look is chosen, and kept across steps, so it has drawn by
-    // the time Cast off shows it (a cold new tab can take a second or two).
-    // Coming back through Pick your look and forward again rebuilds it.
-    const WARM_FROM: Page[] = ["HelmFeatures", "Defaults", "Finish"];
+    // The real new tab in a frame (track 9, H2, and the owner's rework). It
+    // loads as soon as Pick your look opens and stays across steps, so
+    // "Preview new tab" and Cast off show it at once (a cold new tab can take
+    // a second or two). It shows the look chosen on the step: the page reads
+    // its look (`s`) only when it loads, and a src that differs only after
+    // the # wouldn't reload it, so a new look gets a new frame ({#key}).
+    const WARM_FROM = flow.indexOf("HelmLook");
     const preview = Browser.hasNewTabPreview();
-    let previewSrc = $state("");
-    let previewLoaded = $state(false);
-    // "Preview new tab" (P2) shows the same frame with the chosen card's
-    // look, rebuilt each time it opens.
-    const previewOpen = $derived(preview && $ntpPreview.open);
+    let warm = $state(false);
     $effect(() => {
-        if (!preview) return;
-        const open = $ntpPreview.open;
-        if (!open && !WARM_FROM.includes($currentPage)) return;
-        const src = Browser.newTabPreviewUrl(open ? $ntpPreview.look : undefined);
-        if (src !== previewSrc) {
-            previewLoaded = false;
-            previewSrc = src;
-        }
+        if (flow.indexOf($currentPage) >= WARM_FROM) warm = true;
     });
+    const previewSrc = $derived(preview && warm ? Browser.newTabPreviewUrl($ntpSettings) : "");
+    let loadedSrc = $state("");
+    const previewLoaded = $derived(!!previewSrc && loadedSrc === previewSrc);
+    const previewOpen = $derived(preview && $ntpPreview);
 
     let previewClose = $state<HTMLButtonElement>();
     let previewOpener: HTMLElement | null = null;
@@ -167,18 +163,20 @@
 {/key}
 
 {#if previewSrc}
-    <iframe
-        class="ntp-preview"
-        class:shown={previewLoaded && ($currentPage === "Finish" || previewOpen)}
-        class:open={previewOpen}
-        class:calm={$reducedMotion}
-        src={previewSrc}
-        title=""
-        tabindex="-1"
-        aria-hidden="true"
-        inert
-        onload={() => (previewLoaded = true)}
-    ></iframe>
+    {#key previewSrc}
+        <iframe
+            class="ntp-preview"
+            class:shown={previewLoaded && ($currentPage === "Finish" || previewOpen)}
+            class:open={previewOpen}
+            class:calm={$reducedMotion}
+            src={previewSrc}
+            title=""
+            tabindex="-1"
+            aria-hidden="true"
+            inert
+            onload={() => (loadedSrc = previewSrc)}
+        ></iframe>
+    {/key}
 {/if}
 
 {#if previewOpen}
@@ -263,8 +261,10 @@
         translate: -50% 0;
         padding: 4px;
         border-radius: 999px;
-        background: var(--surface);
-        box-shadow: inset 0 0 0 1px var(--surface-line), 0 20px 50px -20px rgb(0 0 0 / 0.7);
+        background: var(--glass-chrome);
+        -webkit-backdrop-filter: var(--glass-blur);
+        backdrop-filter: var(--glass-blur);
+        box-shadow: var(--glass-edge), 0 20px 50px -20px rgb(0 0 0 / 0.5);
 
         & :global(.button) {
             --size: 44px;

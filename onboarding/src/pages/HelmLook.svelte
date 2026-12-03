@@ -1,153 +1,245 @@
 <script lang="ts">
+    import { Toggle } from "@imput/helium-prism";
     import { s } from "../lib/strings";
     import { scrollFades } from "../lib/scroll";
-    import { substituteLocalizedString } from "../lib/i18n";
-    import { currentPage, summary } from "../lib/onboarding-flow";
-    import { PRESETS, type Preset } from "../lib/presets";
-    import { applyResult, chosenPreset, newTabLookFor, pickPreset, preselectPreset } from "../lib/look";
-    import { hasNewTabPreview } from "../lib/browser";
+    import { arcImported, currentPage } from "../lib/onboarding-flow";
+    import {
+        compact,
+        compactFor,
+        flipCompact,
+        NEW_TAB_LOOKS,
+        newTabBg,
+        pickNewTab,
+        pickTabs,
+        suggestLook,
+        tabs,
+        type NewTabBg,
+        type Tabs,
+    } from "../lib/look";
+    import { hasNewTabPreview, newTabPreviewUrl, ntpSettings, prefsLoaded } from "../lib/browser";
     import { openNewTabPreview } from "../lib/ntp-preview";
     import { pointOf, react } from "../lib/stage";
     import PageHeader from "../components/PageHeader.svelte";
-    import PresetSchematic from "../components/helm/PresetSchematic.svelte";
+    import LayoutSketch from "../components/helm/LayoutSketch.svelte";
+    import NewTabThumb from "../components/helm/NewTabThumb.svelte";
 
-    // Pick your look (track 9, O1 and O4): "Work like…" Helm, Chrome, Arc or
-    // Safari, Settings' own built-in presets. The card matching the import is
-    // preselected; applying happens on pick, or on Next for the preselected
-    // card (lib/look.ts).
+    // Pick your look, after the owner's rework of track 9: two plain choices,
+    // each with small pictures. Where the tabs sit (with one Compact switch),
+    // and the new tab's background, shown live. Every choice is written the
+    // moment it's made (lib/look.ts).
 
     const visible = $derived($currentPage === "HelmLook");
 
-    // Shown through the strings file, so they can be translated. Same words
-    // as the presets' `about` and first `lines` entry in Settings.
-    const COPY: Record<Preset["id"], { about: string; newTab: string }> = {
-        helm: { about: s.look.aboutHelm, newTab: s.look.newTabHelm },
-        chrome: { about: s.look.aboutChrome, newTab: s.look.newTabChrome },
-        arc: { about: s.look.aboutArc, newTab: s.look.newTabArc },
-        safari: { about: s.look.aboutSafari, newTab: s.look.newTabSafari },
-    };
-
     $effect(() => {
-        if (visible) preselectPreset();
+        if (visible) suggestLook();
     });
 
-    const chosen = $derived($chosenPreset);
-    const chosenName = $derived(PRESETS.find(p => p.id === chosen)?.name ?? "");
+    const TABS: { id: Tabs; name: string; desc: string }[] = [
+        { id: "sidebar", name: s.look.tabsSidebar, desc: s.look.tabsSidebarDesc },
+        { id: "top", name: s.look.tabsTop, desc: s.look.tabsTopDesc },
+    ];
 
-    const status = $derived.by(() => {
-        const r = $applyResult;
-        if (r.state === "applying") return s.look.applying;
-        if (r.state === "failed") return s.look.failed;
-        if (r.state === "done") {
-            const name = PRESETS.find(p => p.id === r.id)?.name ?? "";
-            return r.result.rejected.length
-                ? substituteLocalizedString(s.look.appliedPart, { preset: name })
-                : substituteLocalizedString(s.look.applied, { preset: name });
-        }
-        return "";
-    });
-
-    // P2: see the real new tab the chosen card leads to, then come back to
-    // the same choices. Only where the browser can show it.
-    const canPreview = hasNewTabPreview();
-    const previewNewTab = () => openNewTabPreview(newTabLookFor(chosen ?? "helm"));
-
-    // Spaces need tabs in the sidebar: every card but Arc turns them off.
-    const spacesNote = $derived(!!$summary.arc && chosen !== null && chosen !== "arc");
-
-    const pick = (id: Preset["id"], e: Event) => {
-        if (id !== chosen) react("look-change", pointOf(e));
-        pickPreset(id);
+    const NAME: Record<NewTabBg, string> = {
+        aurora: s.look.newTabAurora,
+        plain: s.look.newTabPlain,
+        paper: s.look.newTabPaper,
     };
 
-    // Arrow keys move through the cards, like any radio group.
-    const onKeys = (e: KeyboardEvent) => {
+    // The thumbnails are the real new tab, laid out at the window's size.
+    let innerWidth = $state(1280);
+    let innerHeight = $state(800);
+    const viewport = $derived({
+        w: Math.max(640, innerWidth),
+        h: Math.max(400, innerHeight),
+    });
+
+    const canPreview = hasNewTabPreview();
+    const thumbSrc = (bg: NewTabBg) => {
+        if (!canPreview) return "";
+        const look: Record<string, unknown> = { ...$ntpSettings };
+        delete look.bg;
+        return newTabPreviewUrl({ ...look, bg });
+    };
+
+    // The switch shows nothing until the browser has said what the prefs are.
+    let shown = $state(false);
+    $effect(() => {
+        if (!$prefsLoaded || shown) return;
+        const frame = requestAnimationFrame(() => (shown = true));
+        return () => cancelAnimationFrame(frame);
+    });
+
+    const chooseTabs = (id: Tabs, e: Event) => {
+        if (id !== $tabs) react("look-change", pointOf(e));
+        pickTabs(id);
+    };
+
+    const chooseNewTab = (bg: NewTabBg, e: Event) => {
+        if (bg !== $newTabBg) react("look-change", pointOf(e));
+        pickNewTab(bg);
+    };
+
+    // Arrow keys move through a group and pick, like native radios.
+    const arrows = <T extends string>(
+        e: KeyboardEvent, ids: readonly T[], current: T, pick: (id: T) => void, attr: string,
+    ) => {
         const dir = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1
             : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
         if (!dir) return;
         e.preventDefault();
-        const ids = PRESETS.map(p => p.id);
-        const i = Math.max(0, ids.indexOf(chosen ?? "helm"));
+        const i = Math.max(0, ids.indexOf(current));
         const next = ids[(i + dir + ids.length) % ids.length];
-        pickPreset(next);
-        document.querySelector<HTMLElement>(`[data-preset="${next}"]`)?.focus();
+        pick(next);
+        document.querySelector<HTMLElement>(`[${attr}="${next}"]`)?.focus();
     };
+
+    const onTabsKeys = (e: KeyboardEvent) => arrows(
+        e, TABS.map(t => t.id), $tabs, id => chooseTabs(id, e), "data-tabs");
+    const onNewTabKeys = (e: KeyboardEvent) => arrows(
+        e, NEW_TAB_LOOKS, $newTabBg, bg => chooseNewTab(bg, e), "data-bg");
 </script>
 
+<svelte:window bind:innerWidth bind:innerHeight />
+
 <div id="helm-look-page" class="onboarding-page" class:visible inert={!visible} data-page="HelmLook">
-    <div class="column wide" data-scrim>
+    <div class="column look" data-scrim>
         <div class="scrollable-page" use:scrollFades>
             <PageHeader title={s.look.title} subtitle={s.look.subtitle} />
 
-            <!-- svelte-ignore a11y_interactive_supports_focus -->
-            <div
-                class="presets"
-                role="radiogroup"
-                aria-label={s.look.groupLabel}
-                onkeydown={onKeys}
-            >
-                {#each PRESETS as preset (preset.id)}
-                    <button
-                        class="preset"
-                        class:chosen={chosen === preset.id}
-                        role="radio"
-                        aria-checked={chosen === preset.id}
-                        tabindex={chosen === preset.id || (!chosen && preset.id === "helm") ? 0 : -1}
-                        data-preset={preset.id}
-                        data-autofocus={chosen === preset.id || (!chosen && preset.id === "helm") || undefined}
-                        onclick={(e) => pick(preset.id, e)}
-                    >
-                        <PresetSchematic {preset} />
-                        <span class="text">
+            <section aria-labelledby="look-tabs-title">
+                <h3 id="look-tabs-title" class="section-title">{s.look.tabsTitle}</h3>
+                <!-- svelte-ignore a11y_interactive_supports_focus -->
+                <div class="choices two" role="radiogroup" aria-labelledby="look-tabs-title" onkeydown={onTabsKeys}>
+                    {#each TABS as option (option.id)}
+                        {@const chosen = $tabs === option.id}
+                        <button
+                            class="choice tabs-choice"
+                            class:chosen
+                            role="radio"
+                            aria-checked={chosen}
+                            aria-describedby={`look-tabs-${option.id}-desc`}
+                            tabindex={chosen ? 0 : -1}
+                            data-tabs={option.id}
+                            data-autofocus={chosen || undefined}
+                            onclick={(e) => chooseTabs(option.id, e)}
+                        >
+                            <span class="sketch">
+                                <LayoutSketch tabs={option.id} compact={$compactFor[option.id]} />
+                            </span>
+                            <span class="text">
+                                <span class="name">
+                                    {option.name}
+                                    <span class="check" aria-hidden="true">
+                                        <svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg>
+                                    </span>
+                                </span>
+                                <span class="desc" id={`look-tabs-${option.id}-desc`}>{option.desc}</span>
+                            </span>
+                        </button>
+                    {/each}
+                </div>
+
+                <div class="compact">
+                    <Toggle
+                        class={{ pending: !shown }}
+                        name={s.look.compact}
+                        desc={$tabs === "sidebar" ? s.look.compactSidebarDesc : s.look.compactTopDesc}
+                        checked={$compact}
+                        disabled={!$prefsLoaded}
+                        aria-busy={!$prefsLoaded}
+                        onclick={(e) => {
+                            // The switch is drawn from the prefs; flipCompact writes them.
+                            e.preventDefault();
+                            flipCompact();
+                            react("look-change", pointOf(e));
+                        }}
+                    />
+                </div>
+
+                {#if $arcImported}
+                    <p class="note" role="status">
+                        {$tabs === "sidebar" ? s.look.spacesOn : s.look.spacesOff}
+                    </p>
+                {/if}
+            </section>
+
+            <section aria-labelledby="look-new-tab-title">
+                <h3 id="look-new-tab-title" class="section-title">{s.look.newTabTitle}</h3>
+                <!-- svelte-ignore a11y_interactive_supports_focus -->
+                <div class="choices three" role="radiogroup" aria-labelledby="look-new-tab-title" onkeydown={onNewTabKeys}>
+                    {#each NEW_TAB_LOOKS as bg (bg)}
+                        {@const chosen = $newTabBg === bg}
+                        <button
+                            class="choice bg-choice"
+                            class:chosen
+                            role="radio"
+                            aria-checked={chosen}
+                            tabindex={chosen ? 0 : -1}
+                            data-bg={bg}
+                            onclick={(e) => chooseNewTab(bg, e)}
+                        >
+                            <NewTabThumb {bg} src={visible ? thumbSrc(bg) : ""} {viewport} />
                             <span class="name">
-                                {preset.name}
+                                {NAME[bg]}
                                 <span class="check" aria-hidden="true">
                                     <svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg>
                                 </span>
                             </span>
-                            <span class="about">{COPY[preset.id].about}</span>
-                            <span class="line">{COPY[preset.id].newTab}</span>
-                        </span>
+                        </button>
+                    {/each}
+                </div>
+
+                {#if canPreview}
+                    <button class="preview-ntp" onclick={openNewTabPreview}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M3 9h18" /></svg>
+                        {s.look.preview}
                     </button>
-                {/each}
-            </div>
-
-            {#if canPreview}
-                <button class="preview-ntp" onclick={previewNewTab}>
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M3 9h18" /></svg>
-                    {s.look.preview}
-                </button>
-            {/if}
-
-            <p class="status" aria-live="polite">
-                {status}
-                {#if spacesNote}
-                    <span class="spaces-note">{substituteLocalizedString(s.look.spacesOff, { preset: chosenName })}</span>
                 {/if}
-            </p>
+            </section>
         </div>
     </div>
 </div>
 
 <style>
-    .presets {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 12px;
-        width: 100%;
-        margin-top: 26px;
+    .column.look {
+        max-width: 760px;
     }
 
-    .preset {
+    section {
         display: flex;
         flex-direction: column;
-        /* Buttons centre their content; every card's text starts at its
-         * padding so the four line up. */
-        align-items: stretch;
-        gap: 12px;
-        padding: 12px 12px 14px;
-        border-radius: 20px;
+        gap: 10px;
+        width: 100%;
+        margin-top: 26px;
         text-align: left;
+
+        & + section {
+            margin-top: 24px;
+        }
+    }
+
+    .choices {
+        display: grid;
+        gap: 10px;
+
+        &.two {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        &.three {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
+
+    .choice {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 10px;
+        border-radius: 18px;
+        text-align: left;
+        color: var(--paper);
         background: var(--card-bg);
         box-shadow: inset 0 0 0 1px var(--card-line);
         transition:
@@ -160,47 +252,73 @@
         }
 
         &.chosen {
-            background: rgb(247 245 240 / 0.08);
+            background: var(--card-bg-chosen);
             box-shadow: inset 0 0 0 1.5px var(--paper);
         }
     }
 
     @media (hover: hover) {
-        .preset:not(.chosen):hover {
+        .choice:not(.chosen):hover {
             background: var(--card-bg-hover);
             box-shadow: inset 0 0 0 1px var(--card-line-hover);
         }
     }
 
+    .sketch {
+        flex: none;
+        width: 120px;
+    }
+
     .text {
         display: flex;
+        flex: 1;
         flex-direction: column;
         gap: 3px;
-        padding: 0 4px;
+        min-width: 0;
     }
 
     .name {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        font-size: 17px;
-        font-weight: 620;
-        letter-spacing: -0.015em;
+        gap: 8px;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
         color: var(--paper);
     }
 
+    .desc {
+        font-size: 13.5px;
+        color: var(--secondary);
+        text-wrap: pretty;
+    }
+
+    .bg-choice {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 9px;
+        padding: 8px 8px 10px;
+
+        & .name {
+            padding: 0 4px;
+            font-size: 15px;
+        }
+    }
+
     .check {
+        flex: none;
         display: grid;
         place-items: center;
-        width: 22px;
-        height: 22px;
+        width: 20px;
+        height: 20px;
         border-radius: 50%;
-        box-shadow: inset 0 0 0 1.5px rgb(247 245 240 / 0.4);
+        box-shadow: inset 0 0 0 1.5px rgb(247 245 240 / 0.45);
         transition: background-color 0.2s, box-shadow 0.2s;
 
         & svg {
-            width: 13px;
-            height: 13px;
+            width: 12px;
+            height: 12px;
             fill: none;
             stroke: var(--ink);
             stroke-width: 2.4;
@@ -219,28 +337,41 @@
         }
     }
 
-    .about {
-        font-size: 14px;
-        color: var(--secondary);
+    .compact :global(.toggle-button.card) {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 12px 16px;
+        border-radius: 16px;
     }
 
-    .line {
+    .compact :global(.toggle-button h4) {
+        font-size: 15px;
+    }
+
+    .compact :global(.toggle-button p) {
         font-size: 13.5px;
-        color: var(--paper);
+    }
+
+    .note {
+        font-size: 13.5px;
+        color: var(--secondary);
+        text-wrap: pretty;
     }
 
     .preview-ntp {
         display: inline-flex;
         align-items: center;
+        align-self: flex-start;
         gap: 8px;
-        margin-top: 16px;
+        margin-top: 2px;
         padding: 9px 16px;
         border-radius: 999px;
         font-size: 14px;
         font-weight: 560;
         color: var(--paper);
-        background: rgb(247 245 240 / 0.08);
+        background: rgb(247 245 240 / 0.1);
         box-shadow: inset 0 0 0 1px rgb(247 245 240 / 0.22);
+        transition: background-color 0.2s;
 
         & svg {
             width: 18px;
@@ -251,25 +382,17 @@
         }
 
         &:hover {
-            background: rgb(247 245 240 / 0.14);
+            background: rgb(247 245 240 / 0.16);
         }
     }
 
-    .status {
-        min-height: 1.4em;
-        margin-top: 16px;
-        font-size: 13.5px;
-        color: var(--secondary);
-    }
-
-    .spaces-note {
-        display: block;
-        margin-top: 4px;
-    }
-
     @media (max-width: 720px) {
-        .presets {
+        .choices.two {
             grid-template-columns: 1fr;
+        }
+
+        .sketch {
+            width: 104px;
         }
     }
 </style>

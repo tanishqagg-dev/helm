@@ -84,13 +84,8 @@ export const helmGetSignInSources = () => send<SignInSource[]>("helmGetSignInSou
 export const helmImportSignIns = (id: string) =>
     send<SignInImportResult>("helmImportSignIns", id);
 
-// ---- Pick your look -----------------------------------------------------
-
-export type PresetApplyResult = { applied: number; rejected: string[] };
-
-/** Full pref names, as in Settings' BUILTIN_PRESETS. */
-export const helmApplyPreset = (values: Record<string, unknown>) =>
-    send<PresetApplyResult>("helmApplyPreset", values);
+// Pick your look writes its prefs with setPref (prefs.ts); since the
+// owner's rework it sends no helmApplyPreset.
 
 // ---- Your AI ------------------------------------------------------------
 

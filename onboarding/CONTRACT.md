@@ -27,12 +27,13 @@ second prefix. Tell me and I'll change the page to match.
 
 ## New prefs
 
-> **Track 9 (2026-12-02):** setup no longer writes `helm.features.*`,
-> `helm.look.*` or `browser.layout` itself. Pick your look applies a whole
-> "Work like…" preset through `helmApplyPreset` (see the Track 9 section), and
-> Your AI writes `helm.ai.client` as `"claude"`, `"codex"` or `"none"` from
-> the apps the user connects. The table below is kept for the prefs'
-> meanings.
+> **The owner's rework (2026-12-03):** Pick your look writes its prefs with
+> `setPref` again, as before track 9: `browser.layout`, `helm.look.compact`,
+> the `bg` of `helm.ntp.settings` and, after an Arc import,
+> `helm.spaces.enabled`. It no longer sends `helmApplyPreset`. Setup writes
+> no `helm.features.*` and no `helm.look.ntp_glow`. Your AI writes
+> `helm.ai.client` as `"claude"`, `"codex"` or `"none"` from the apps the user
+> connects. See "The owner's rework" at the end.
 
 All are profile prefs. "Stored as" is the name to register in C++.
 
@@ -43,8 +44,10 @@ All are profile prefs. "Stored as" is the name to register in C++.
 | `helm.features.auto_pip` | `helium.helm.features.auto_pip` | bool | `true` | | Pick a few tricks |
 | `helm.features.command_bar` | `helium.helm.features.command_bar` | bool | `true` | | Pick a few tricks |
 | `helm.look.vertical_tabs` | `helium.helm.look.vertical_tabs` | bool | `false` | | Not written (see below) |
-| `helm.look.compact` | `helium.helm.look.compact` | bool | `true` | | Pick your look, vertical tabs only |
-| `helm.look.ntp_glow` | `helium.helm.look.ntp_glow` | bool | `true` | | Pick your look |
+| `helm.look.compact` | `helium.helm.look.compact` | bool | `true` | | Pick your look, sidebar only |
+| `helm.look.ntp_glow` | `helium.helm.look.ntp_glow` | bool | `true` | | Not written (see below) |
+| `helm.ntp.settings` | `helium.helm.ntp.settings` | dict | `{}` | the new tab's options | Pick your look writes `bg`: `"aurora"`, `"plain"` or `"paper"`, keeping every other key |
+| `helm.spaces.enabled` | `helium.helm.spaces.enabled` | bool | `false` | | Pick your look, after an Arc import |
 
 What each one means:
 
@@ -69,7 +72,18 @@ What each one means:
   moves into the sidebar). Defaults to on. Setup offers and writes it only
   while vertical tabs are chosen, and the switch starts from the value
   `getPrefs` returns. Compact with top tabs is layout 1, not this pref.
-- **`helm.look.ntp_glow`**: the Helm glow as the new tab background.
+- **`helm.look.ntp_glow`**: no longer written. The new tab's background is
+  `bg` in `helm.ntp.settings` (below).
+- **`helm.ntp.settings`**: the new tab page's own options, the dict its
+  Customize panel keeps (`webui/pages/newtab.js`, `SETTINGS_PREF`). Pick your
+  look reads it from `getPrefs`, sets `bg` to `"aurora"`, `"plain"` or
+  `"paper"` and writes the whole dict back with every other key kept. Before
+  the user picks, an absent or `"auto"` `bg` shows as what the new tab draws
+  now (Plain with `helm.look.style` 1, Paper in light mode, Aurora in dark),
+  and nothing is written.
+- **`helm.spaces.enabled`**: Spaces. They need tabs in the sidebar. After an
+  Arc import, Pick your look suggests the sidebar and turns Spaces on with
+  it; picking Top turns them off again.
 
 Pages write each value the moment the user changes it, as Helium's toggles do.
 "Use defaults" on the first screen writes none of these, so the defaults
@@ -109,7 +123,10 @@ So picking compact top tabs and later moving to vertical never turns on the
 compact sidebar. If the user tries vertical and goes back to top tabs, the
 step restores their top-tab compact choice. Helm doesn't send
 `browser.vertical_right_aligned` yet, since there's no right-hand sidebar
-option in the step. The step starts from the current `browser.layout`.
+option in the step. The step starts from the current `browser.layout`
+(2 shows as Sidebar, anything else as Top). After an Arc import it suggests
+Sidebar instead, and writes layout 2 and `helm.spaces.enabled` when the user
+moves on with it or touches the step's Tabs controls.
 
 ## Existing calls (unchanged)
 
@@ -127,7 +144,8 @@ Existing prefs keep their behaviour, with one change from track 9: there's no
 services step any more, so `services.user_consented` is set by either Welcome
 button ("Set up Helm" or "Use defaults"), with the services switches exactly
 as Welcome shows them. `completed_onboarding` is set at Cast off (and by
-"Use defaults").
+"Use defaults"). Setup no longer offers password managers, so it never
+installs one (the import still brings saved passwords).
 
 ## Load-time data
 
@@ -271,8 +289,8 @@ up the new messages automatically.
 New messages: `INTRO_SKIP`, `PROGRESS_LABEL`, `WELCOME_TAGLINE`, everything
 under `AI_*` (including `AI_READY`, which takes the client name as `$1`),
 `FEATURES_*`, `LOOK_*` and `NTP_*` (copies of the new tab page's own strings,
-see "Hand-off to the new tab page"). User-facing "Helium" is now "Helm",
-except the partner badge and its tooltip, which credit Helium.
+see "Hand-off to the new tab page"). User-facing "Helium" is now "Helm".
+The partner badge went with the password manager step.
 
 Product names (Claude, Codex, T3 Code, Hitch) live in
 `src/pages/ConnectAI.svelte` and are not translated.
@@ -311,9 +329,10 @@ so regenerate the node_modules tarball (`util/generate-package-tarball.sh`).
 ## Size
 
 Production build: 686 KB raw, 271 KB after the brotli compression `BUILD.gn`
-applies in the `.pak`. That covers both fonts, the Paper Boat (14 states,
-about 215 KB raw), the three AI logos (13 KB) and Helium's browser and
-password-manager icons. No network requests, remote assets or analytics.
+applies in the `.pak` (measured before track 9 removed the Paper Boat). That
+covers both fonts, the AI logos and Helium's browser and search-engine
+icons. The password-manager icons are no longer bundled. No network
+requests, remote assets or analytics.
 
 ## Before a public release
 
@@ -345,6 +364,12 @@ Dev builds expose `__helm` (glow engine, boat, intro phase), `__launch` (the
 launch timeline; set `timeScale` or `paused`) and `__go('ConnectAI')` (jump to
 a step). They are stripped from production builds.
 
+Dev URL flags added with the owner's rework: `?ntp` shows the new tab
+frames (warm preview, thumbnails, Cast off backdrop) with a stand-in page,
+`src/lib/dev/ntp-mock.html`, since `chrome://new-tab-page` can't load in dev;
+`?is-default` starts with Helm as the default browser and `?no-default` makes
+it impossible (both skip Default browser).
+
 Credit: built on [Helium](https://github.com/imputnet/helium)'s onboarding by
 imput, GPL-3.0.
 
@@ -352,7 +377,9 @@ imput, GPL-3.0.
 
 UI council track 9 (`design/council.nosync/track9-consensus.md`) reorders
 setup into seven screens: Welcome → Bring your cargo → Pick your look → Your
-AI → Tricks → Defaults → Cast off. These messages back it. The browser
+AI → Tricks → Defaults → Cast off. (The owner's rework splits Defaults back
+into Default browser and Search engine and drops the password manager; see
+the last section.) These messages back it. The browser
 registers all of them together and advertises them with the load-time integer
 **`helmSetupApi`** (1). The page must check `helmSetupApi >= 1` before sending
 any of them (an unregistered `chrome.send` is a hard error) and fall back
@@ -390,8 +417,8 @@ type ArcPreview = {
 **`helmImportArc()`** → `{ spaces, pins, folders, favourites }` (numbers) or
 `{ error: string }`. Makes each Arc space a Helm space with its pinned tabs
 and folders (pinned tabs load only when opened), and Arc's favourites become
-Helm favourites. One call; no per-space choice. Spaces turn on with the Arc
-preset, not here (they work only with the sidebar). The profile pref
+Helm favourites. One call; no per-space choice. Spaces turn on with the sidebar
+on Pick your look, not here (they work only with the sidebar). The profile pref
 `helium.helm.setup.arc_imported` records it, and a second call returns
 `{ error: "already-imported" }`, even after a quit.
 
@@ -419,14 +446,17 @@ in to Google again."
 
 ### Pick your look
 
+> **Not sent since the owner's rework.** Pick your look writes its few prefs
+> with `setPref` (see "The owner's rework"). The browser can keep the
+> handler for Settings or drop it from setup; nothing here depends on it.
+
 **`helmApplyPreset(values)`** → `{ applied: number, rejected: string[] }`.
 `values` is a `{ prefName: value }` object with the full pref names
 (`helium.browser.layout`, `browser.show_home_button`, …), as in Settings'
 `BUILTIN_PRESETS` (`chrome/browser/resources/settings/appearance_page/helm_look_page.ts`).
 Each goes through Settings' own allowlist and type check, so the page can't
 write anything Settings couldn't. The page's copy of the four built-in
-presets (Helm, Chrome, Arc, Safari) is `src/lib/presets.ts`; keep it in step
-with Settings.
+presets (`src/lib/presets.ts`) was deleted with the rework.
 
 ### Your AI
 
@@ -478,10 +508,14 @@ Load-time boolean **`helmNewTabPreview`**: the setup page may show
 `chrome://new-tab-page/#preview&s=<look>` in an iframe (the browser allows
 that frame for `chrome://setup` only). It must be the new tab page's own
 host: `chrome://newtab` is rewritten to it only for a tab's own navigation,
-and in a frame it's an error page. Setup loads the frame from Tricks on and
-keeps it across steps (App.svelte), so it has drawn by Cast off. `<look>` is
-`encodeURIComponent(JSON.stringify(prefs["helm.ntp.settings"] ?? {}))`, the
-new tab settings the chosen preset wrote. A framed WebUI page gets no
+and in a frame it's an error page. Since the owner's rework, setup loads the
+frame as soon as Pick your look opens and keeps it across steps (App.svelte),
+so "Preview new tab" and Cast off show it at once. `<look>` is
+`encodeURIComponent(JSON.stringify(settings))`, where `settings` is
+`helm.ntp.settings` from `getPrefs` with the `bg` chosen on Pick your look
+(kept locally too, so the frame follows the choice even if `setPref` is
+rejected). The page reads `s` only when it loads, and a src that differs only
+after the `#` wouldn't reload the frame, so each new look gets a new frame. A framed WebUI page gets no
 `chrome.send` and its storage is partitioned, so it can't read them itself.
 In preview mode the new tab page draws its real first frame (background,
 logo, search field) from that look, takes no input or focus, saves nothing
@@ -502,3 +536,89 @@ takes it once: it puts it in front of anything typed since, in one change,
 and submits when it ends in `\n`. Setup also keeps one invisible pixel
 changing for 300 ms after Cast off, so the browser's read-back of its last
 frame resolves on the next frame.
+
+## The owner's rework (2026-12-03)
+
+The owner's feedback on track 9: the translucent look was better, and the
+flow felt like "password manager and browser and presets". So:
+
+### Flow
+
+Eight screens at most: Welcome → Bring your cargo → Pick your look → Your
+AI → Tricks → Default browser → Search engine → Cast off. The step indicator
+counts the steps actually shown:
+
+- **Default browser** is skipped when Helm can't be the default
+  (`canBeDefault` false, disabled by policy, or an unknown error) or already
+  is. Once the user has seen the step it stays in the count, so making Helm
+  the default there doesn't shorten "Step 6 of 8" under them; the step then
+  says "Helm is your default browser." The two buttons and the settle on
+  window refocus are unchanged.
+- **Search engine** is skipped when `getSearchEnginesList` returns nothing.
+- A setup interrupted on the old Defaults step reopens on Default browser.
+
+The password manager step is gone: no list, no `installExtension` for
+password managers, no strings. The import still brings saved passwords.
+
+### Pick your look
+
+Two plain choices instead of the four "Work like…" cards, each with small
+pictures:
+
+- **Tabs**: Sidebar (`browser.layout` 2) or Top (0), and one Compact switch
+  whose meaning follows the layout, as in "Tab layout goes through Helium's
+  own pref": with Top it's layout 1 against 0, with Sidebar it's
+  `helm.look.compact`.
+- **New tab**: Aurora, Plain or Paper, written as `bg` into
+  `helm.ntp.settings` (every other key kept). Each choice shows a small live
+  picture of the new tab: with `helmNewTabPreview`, the real
+  `chrome://new-tab-page/#preview&s=<look with that bg>` in a frame laid out
+  at the window's size and scaled down; without it, a drawing in the new
+  tab's own swatch colours. The thumbnails exist only while the step is on
+  screen. "Preview new tab" shows App's frame, already loaded with the chosen
+  look.
+
+After an Arc import the step suggests Sidebar and turns Spaces on with it
+(`helm.spaces.enabled` true), because Spaces need the sidebar; picking Top
+turns Spaces off. Cast off's summary says what was picked in plain words:
+"Tabs in the sidebar · Aurora new tab". Everything is written with
+`setPref` the moment it changes, except the Arc suggestion, which is written
+when the user moves on with it.
+
+### What the browser needs to check
+
+No new messages. Three things to confirm:
+
+1. `setPref("helm.ntp.settings", {...})` must accept a dictionary value for
+   `helium.helm.ntp.settings` (so far it has only had booleans, integers and
+   strings from setup), and `getPrefs` must return it as an object. If the
+   handler can't take a dict yet, the page logs a warning, still shows the
+   choice and still passes it to the new tab in `#from=setup&s=…`, so the
+   new tab saves it on first run.
+2. `helium.helm.spaces.enabled` must be registered (the Arc preset already
+   wrote it).
+3. Pick your look can show four `chrome://new-tab-page` frames at once (the
+   kept preview and three thumbnails). If that's too heavy, tell me and the
+   thumbnails can go back to drawings.
+
+### Glass
+
+Every step's card, list, the step indicator and the footer are translucent
+glass again: `backdrop-filter: blur(28px) saturate(1.5) brightness(0.94)`
+over a light tint (`rgb(12 12 17 / 0.16)` for cards, `/ 0.42` for the
+indicator and footer), with a hairline edge and a faint text shadow. The
+glow still dims under each card (its scrim), and the scrim now moves to the
+new step as the sail sets off, so a card's text is never over undimmed
+water. The sail wipe's mask moved from the page onto each card: a masked
+page cut the card's glass off from the liquid, so its blur dropped out until
+the wipe ended.
+
+Measured in the dev build at 1280 × 820, reading the glow's own pixels under
+each card while stirring the water and surging it, then applying the blur,
+filter and tint: the worst body text (`--secondary`, 78% paper) is 6.9:1
+(Welcome), 8.2 to 8.9:1 on the other steps; the worst `--tertiary` is 5.4:1;
+headings 10.4:1 or better. Cast off over the new tab preview has no scrim,
+so its card takes a 72% tint there (about 5.7:1 over Paper's white). Without
+WebGL (a still glow, no scrim) and with Reduce transparency the tint goes up
+to 58% and 86%.
+

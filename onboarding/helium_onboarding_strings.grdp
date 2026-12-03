@@ -20,18 +20,12 @@
   Cast off
 </message>
 
-<message name="IDS_HELIUM_ONBOARDING_PARTNER_TITLE" desc="Badge title shown for partner services in onboarding. Helm is built on Helium; the partnership belongs to Helium.">
-  Helium Partner
-</message>
-<message name="IDS_HELIUM_ONBOARDING_PARTNER_TOOLTIP" desc="Tooltip explaining why a listed service is marked as a Helium partner.">
-  Paying for this service will support the development of Helium, the browser Helm is built on.
-</message>
 
 <message name="IDS_HELIUM_ONBOARDING_PROGRESS_LABEL" desc="The step indicator above each setup step, also read by screen readers. CURRENT is this step, TOTAL is how many steps the user will see.">
-  Step <ph name="CURRENT">$1<ex>3</ex></ph> of <ph name="TOTAL">$2<ex>7</ex></ph>
+  Step <ph name="CURRENT">$1<ex>3</ex></ph> of <ph name="TOTAL">$2<ex>8</ex></ph>
 </message>
 <message name="IDS_HELIUM_ONBOARDING_PROGRESS_LABEL_NAMED" desc="What screen readers say for the step indicator. CURRENT is this step, TOTAL how many there are, NAME the step's title, such as Pick your look.">
-  Step <ph name="CURRENT">$1<ex>3</ex></ph> of <ph name="TOTAL">$2<ex>7</ex></ph>, <ph name="NAME">$3<ex>Pick your look</ex></ph>
+  Step <ph name="CURRENT">$1<ex>3</ex></ph> of <ph name="TOTAL">$2<ex>8</ex></ph>, <ph name="NAME">$3<ex>Pick your look</ex></ph>
 </message>
 <message name="IDS_HELIUM_ONBOARDING_SKIP_QUESTION" desc="Shown in the footer after the user presses Escape. Cast off is the last setup screen.">
   Skip to Cast off?
@@ -118,9 +112,6 @@
 </message>
 <message name="IDS_HELIUM_ONBOARDING_SERVICES_NEEDED_PACKS" desc="Shown on the AI step when Helm services are off, so extension packs cannot install.">
   Extension packs can't install while Helm services are off.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_SERVICES_NEEDED_PASSWORDS" desc="Shown in the password manager section when Helm services are off, so password manager extensions cannot install.">
-  Password managers can't install from the Web Store while Helm services are off.
 </message>
 
 <message name="IDS_HELIUM_ONBOARDING_COUNT_SPACES_ONE" desc="Count of exactly one Arc space.">
@@ -319,58 +310,52 @@
 <message name="IDS_HELIUM_ONBOARDING_LOOK_TITLE" desc="Title of the onboarding screen for choosing how Helm looks.">
   Pick your look
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_SUBTITLE" desc="Subtitle of the look screen. ⌘T is the new tab shortcut. Settings › Look is a place in Settings.">
-  Make Helm work like the browser you know. This sets the tabs, what ⌘T opens and the shortcuts. Change it later in Settings › Look.
+<message name="IDS_HELIUM_ONBOARDING_LOOK_SUBTITLE" desc="Subtitle of the look screen. Settings › Look is a place in Settings.">
+  Where your tabs sit, and what a new tab looks like. Change either later in Settings › Look.
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_GROUP_LABEL" desc="Accessible name of the cards that make Helm work like another browser. Matches Settings › Look › Work like…">
-  Work like…
-</message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_PANEL_TABS" desc="Caption under a small drawing of where the tabs sit.">
+<message name="IDS_HELIUM_ONBOARDING_LOOK_TABS_TITLE" desc="Heading of the choice of where the tabs sit.">
   Tabs
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_PANEL_NEW_TAB" desc="Caption under a small drawing of the new tab page.">
+<message name="IDS_HELIUM_ONBOARDING_LOOK_TABS_SIDEBAR" desc="Choice that puts the tabs in a sidebar on the left of the window.">
+  Sidebar
+</message>
+<message name="IDS_HELIUM_ONBOARDING_LOOK_TABS_SIDEBAR_DESC" desc="Under the Sidebar choice.">
+  Tabs down the left side
+</message>
+<message name="IDS_HELIUM_ONBOARDING_LOOK_TABS_TOP" desc="Choice that puts the tabs in a row along the top of the window.">
+  Top
+</message>
+<message name="IDS_HELIUM_ONBOARDING_LOOK_TABS_TOP_DESC" desc="Under the Top choice.">
+  Tabs in a row along the top
+</message>
+<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT" desc="Switch for a more compact window. What it does depends on where the tabs are; the line under it says.">
+  Compact
+</message>
+<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT_TOP_DESC" desc="Under the Compact switch when the tabs are along the top.">
+  Tabs and the address field share one row.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT_SIDEBAR_DESC" desc="Under the Compact switch when the tabs are in the sidebar.">
+  The toolbar moves into the sidebar, so pages get the full height.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_LOOK_NEW_TAB_TITLE" desc="Heading of the choice of the new tab page's background.">
   New tab
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_ABOUT_HELM" desc="Summary of the Helm card. Same words as Settings' Helm preset.">
-  Sidebar with the toolbar inside, search card, Helm shortcuts
+<message name="IDS_HELIUM_ONBOARDING_LOOK_NEW_TAB_AURORA" desc="New tab background: Helm's coloured glow. Same name as in the new tab page's Customize panel.">
+  Aurora
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_NEW_TAB_HELM" desc="What the new tab shortcut opens with the Helm card.">
-  ⌘T opens a search card over the page.
+<message name="IDS_HELIUM_ONBOARDING_LOOK_NEW_TAB_PLAIN" desc="New tab background: one solid colour. Same name as in the new tab page's Customize panel.">
+  Plain
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_ABOUT_CHROME" desc="Summary of the Chrome card. Same words as Settings' Chrome preset.">
-  Top tabs, new tab page, Chrome shortcuts
+<message name="IDS_HELIUM_ONBOARDING_LOOK_NEW_TAB_PAPER" desc="New tab background: light, like paper. Same name as in the new tab page's Customize panel.">
+  Paper
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_NEW_TAB_CHROME" desc="What the new tab shortcut opens with the Chrome card.">
-  ⌘T opens a new tab page.
+<message name="IDS_HELIUM_ONBOARDING_LOOK_SPACES_ON" desc="Shown after an Arc import while tabs are in the sidebar. Spaces is a Helm feature; Arc is a browser.">
+  Spaces are on, for your Arc spaces.
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_ABOUT_ARC" desc="Summary of the Arc card. Same words as Settings' Arc preset.">
-  Sidebar with favourites, search card, Arc shortcuts
+<message name="IDS_HELIUM_ONBOARDING_LOOK_SPACES_OFF" desc="Shown after an Arc import when the user puts the tabs along the top. Spaces is a Helm feature; Arc is a browser.">
+  Spaces need the sidebar, so they're off. Your Arc spaces stay as folders with their tabs.
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_NEW_TAB_ARC" desc="What the new tab shortcut opens with the Arc card.">
-  ⌘T opens a search card over the page.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_ABOUT_SAFARI" desc="Summary of the Safari card. Same words as Settings' Safari preset. Liquid Glass is Apple's name for a material.">
-  One row of tabs, Liquid Glass, Safari shortcuts
-</message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_NEW_TAB_SAFARI" desc="What the new tab shortcut opens with the Safari card.">
-  ⌘T opens your start page, with your Favourites.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_APPLYING" desc="Shown while Helm changes how it works to match a card.">
-  Changing Helm to match
-</message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_APPLIED" desc="Shown after a card was applied. PRESET is a browser name, such as Arc.">
-  Helm now works like <ph name="PRESET">$1<ex>Arc</ex></ph>. Change it in Settings › Look.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_APPLIED_PART" desc="Shown when this version of Helm could apply only part of a card. PRESET is a browser name.">
-  This version of Helm applied only part of the <ph name="PRESET">$1<ex>Arc</ex></ph> card. Settings › Look has the rest.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_FAILED" desc="Shown when Helm couldn't apply a card.">
-  Helm couldn't change how it works. Try again, or use Settings › Look later.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_SPACES_OFF" desc="Shown after an Arc import when the user picks a card other than Arc. PRESET is that card, such as Chrome.">
-  <ph name="PRESET">$1<ex>Chrome</ex></ph> turns Spaces off. Your Arc spaces stay as folders with their tabs.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_PREVIEW" desc="Button that shows the new tab page the chosen card leads to, full screen.">
+<message name="IDS_HELIUM_ONBOARDING_LOOK_PREVIEW" desc="Button that shows the new tab page with the chosen background, full screen.">
   Preview new tab
 </message>
 <message name="IDS_HELIUM_ONBOARDING_LOOK_PREVIEW_BACK" desc="Button on the new tab preview that returns to the look screen with the same choices.">
@@ -535,19 +520,13 @@
   Click a sleeping tab and it loads again. Change the wait in Settings › Performance.
 </message>
 
-<message name="IDS_HELIUM_ONBOARDING_DEFAULTS_TITLE" desc="Title of the setup screen for the default browser, search engine and password manager.">
-  A few defaults
-</message>
-<message name="IDS_HELIUM_ONBOARDING_DEFAULTS_SUBTITLE" desc="Subtitle of the defaults screen.">
-  Your browser, search engine and password manager. Change any of them later in Settings.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_DEFAULT_BROWSER_TITLE" desc="Heading of the section asking whether Helm should be the default browser.">
+<message name="IDS_HELIUM_ONBOARDING_DEFAULT_BROWSER_TITLE" desc="Title of the setup step asking whether Helm should be the default browser.">
   Default browser
 </message>
-<message name="IDS_HELIUM_ONBOARDING_DEFAULT_BROWSER_SUBTITLE" desc="Subtitle of the onboarding screen asking whether Helm should be the default browser.">
+<message name="IDS_HELIUM_ONBOARDING_DEFAULT_BROWSER_SUBTITLE" desc="Subtitle of the setup step asking whether Helm should be the default browser.">
   Links you open in other apps will land in Helm. You can switch back anytime in your system settings.
 </message>
-<message name="IDS_HELIUM_ONBOARDING_DEFAULT_BROWSER_ALREADY" desc="Shown in the default browser section when Helm already is the default.">
+<message name="IDS_HELIUM_ONBOARDING_DEFAULT_BROWSER_ALREADY" desc="Shown on the default browser step once Helm is the default.">
   Helm is your default browser.
 </message>
 <message name="IDS_HELIUM_ONBOARDING_DEFAULT_BROWSER_MAKE" desc="Button that asks macOS to make Helm the default browser. macOS shows its own prompt.">
@@ -566,7 +545,7 @@
   Helm stays as it is. You can make it your default later in System Settings.
 </message>
 
-<message name="IDS_HELIUM_ONBOARDING_SEARCH_TITLE" desc="Heading of the section for choosing a default search engine.">
+<message name="IDS_HELIUM_ONBOARDING_SEARCH_TITLE" desc="Title of the setup step for choosing a default search engine.">
   Search engine
 </message>
 <message name="IDS_HELIUM_ONBOARDING_SEARCH_SUBTITLE" desc="Subtitle for the onboarding screen for selecting a default search engine.">
@@ -609,48 +588,6 @@
   Its own independent index. Says it doesn't profile you. May promote Brave's services.
 </message>
 
-<message name="IDS_HELIUM_ONBOARDING_PASSWORD_TITLE" desc="Heading of the section for choosing a password manager.">
-  Password manager
-</message>
-<message name="IDS_HELIUM_ONBOARDING_PASSWORD_SUBTITLE" desc="Subtitle of the onboarding screen for choosing a password manager.">
-  Helm doesn't have a built-in password manager. Want to install one from the Web Store?
-</message>
-<message name="IDS_HELIUM_ONBOARDING_PASSWORD_IMPORT_GUIDE" desc="Link label linking to a password manager import guide. Short title for a guide.">
-  Import
-</message>
-<message name="IDS_HELIUM_ONBOARDING_PASSWORD_SETUP_GUIDE" desc="Link label linking to a password manager setup guide. Short title for a guide.">
-  Setup
-</message>
-<message name="IDS_HELIUM_ONBOARDING_PASSWORD_PRIVACY" desc="Link label linking to a password manager privacy policy. Short title for privacy policy.">
-  Privacy
-</message>
-<message name="IDS_HELIUM_ONBOARDING_PASSWORD_INSTALL" desc="Button label to install a password manager extension, CTA.">
-  Install
-</message>
-<message name="IDS_HELIUM_ONBOARDING_PASSWORD_INSTALLED" desc="Status label shown when a password manager extension is installed.">
-  Installed
-</message>
-<message name="IDS_HELIUM_ONBOARDING_PASSWORD_ERROR" desc="Prefix label shown before a password manager install error.">
-  Error:
-</message>
-<message name="IDS_HELIUM_ONBOARDING_PASSWORD_MANAGERS_PROTON_PASS" desc="Onboarding description of Proton Pass as a password manager option.">
-  Secure and privacy-focused password manager with open-source clients. Stores data only in Europe. Free with an optional paid plan.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_PASSWORD_MANAGERS_BITWARDEN" desc="Onboarding description of Bitwarden as a password manager option.">
-  Secure and the most popular open-source password manager. Offers data storage in Europe or US. Free with an optional paid plan. Can be self-hosted.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_PASSWORD_MANAGERS_ONE_PASSWORD" desc="Onboarding description of 1Password as a password manager option.">
-  Popular, paid, and closed-source password manager. Offers data storage in Europe or US. May not work correctly with Helm without extra configuration.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_PASSWORD_MANAGERS_DASHLANE" desc="Onboarding description of Dashlane as a password manager option.">
-  Popular, paid, and closed-source password manager. Stores data in Europe. Known for aggressive upselling tactics.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_PASSWORD_MANAGERS_ICLOUD_PASSWORDS" desc="Onboarding description of iCloud Passwords as a password manager option.">
-  Free and closed-source password manager by Apple. Nags about using Safari, requires re-authentication on browser restart, and can't generate passwords.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_PASSWORD_MANAGERS_KEE_PASS_XC" desc="Onboarding description of KeePassXC as a password manager option.">
-  Free, local, and open-source password manager for advanced users. Requires technical knowledge to set up and use. Cannot sync without extra software.
-</message>
 
 <message name="IDS_HELIUM_ONBOARDING_CASTOFF_TITLE" desc="Title of the last setup screen. Nautical: to cast off is to leave the dock.">
   Ready to cast off?
@@ -670,8 +607,17 @@
 <message name="IDS_HELIUM_ONBOARDING_CASTOFF_HITCH" desc="Summary line on the last screen when Hitch is installed. Hitch is a product name.">
   Hitch connects your AI apps
 </message>
-<message name="IDS_HELIUM_ONBOARDING_CASTOFF_PRESET" desc="Summary line on the last screen. PRESET is the browser Helm now works like, such as Arc.">
-  Works like <ph name="PRESET">$1<ex>Arc</ex></ph>
+<message name="IDS_HELIUM_ONBOARDING_CASTOFF_LOOK" desc="Summary line on the last screen: what the user picked on the look screen. TABS is where the tabs sit, NEW_TAB the new tab background, such as Tabs in the sidebar and Aurora new tab.">
+  <ph name="TABS">$1<ex>Tabs in the sidebar</ex></ph> · <ph name="NEW_TAB">$2<ex>Aurora new tab</ex></ph>
+</message>
+<message name="IDS_HELIUM_ONBOARDING_CASTOFF_TABS_SIDEBAR" desc="Part of the look summary on the last screen.">
+  Tabs in the sidebar
+</message>
+<message name="IDS_HELIUM_ONBOARDING_CASTOFF_TABS_TOP" desc="Part of the look summary on the last screen.">
+  Tabs along the top
+</message>
+<message name="IDS_HELIUM_ONBOARDING_CASTOFF_NEW_TAB" desc="Part of the look summary on the last screen. NAME is the new tab background: Aurora, Plain or Paper.">
+  <ph name="NAME">$1<ex>Aurora</ex></ph> new tab
 </message>
 <message name="IDS_HELIUM_ONBOARDING_CASTOFF_DEFAULTS" desc="Shown on the last screen after the user chose Use defaults.">
   Helm starts with its defaults.

@@ -1,7 +1,8 @@
 // Resume after an interruption (track 9, phase 2, P1). Setup keeps its place
 // and what it has done in chrome://setup's localStorage, which survives a
 // quit or a restart: the step, the import receipt, the AI apps it connected
-// and the preset it applied. Done actions show as done and never run again.
+// and what Pick your look chose (in the summary). Done actions show as done
+// and never run again. The look itself lives in the browser's prefs.
 // Nothing imports on its own, so a skipped import stays skipped.
 // Where the browser knows better (ArcPreview.imported, AIStatus.connected),
 // the browser wins over what's stored here.
@@ -43,7 +44,6 @@ export type Progress = {
     receipt: ReceiptEntry[];
     /** AI apps setup connected, so Undo still works after a restart. */
     aiConnected: string[];
-    preset: string | null;
 };
 
 const KEY = "helm.setup.progress";
@@ -55,7 +55,6 @@ const EMPTY: Progress = {
     summary: null,
     receipt: [],
     aiConnected: [],
-    preset: null,
 };
 
 const load = (): Progress => {
@@ -66,7 +65,10 @@ const load = (): Progress => {
         }
         const raw = localStorage.getItem(KEY);
         const saved = raw ? JSON.parse(raw) : null;
-        return saved?.v === 1 ? { ...EMPTY, ...saved } : { ...EMPTY };
+        if (saved?.v !== 1) return { ...EMPTY };
+        // Saved before the rework: the preset is gone.
+        delete saved.preset;
+        return { ...EMPTY, ...saved };
     } catch {
         return { ...EMPTY };
     }

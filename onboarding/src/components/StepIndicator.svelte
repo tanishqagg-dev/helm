@@ -5,7 +5,7 @@
 
     // Track 9, F6 (the owner's call): a quiet step indicator, centred above
     // the text column. One short segment per step the user will see, the
-    // current one marked, and "Step 3 of 7", which VoiceOver reads too.
+    // current one marked, and "Step 3 of 8", which VoiceOver reads too.
     // Welcome and Cast off have none.
 
     const visible = $derived($currentPage !== "Welcome" && $currentPage !== "Finish");
@@ -15,14 +15,15 @@
         total: $visibleSteps.length,
     }));
 
-    // VoiceOver reads the step's name too: "Step 3 of 7, Pick your look" (P6).
+    // VoiceOver reads the step's name too: "Step 3 of 8, Pick your look" (P6).
     const NAME: Record<Page, string> = {
         Welcome: s.welcome.greeting,
         DataImport: s.dataImport.title,
         HelmLook: s.look.title,
         ConnectAI: s.ai.title,
         HelmFeatures: s.features.title,
-        Defaults: s.defaults.title,
+        DefaultBrowser: s.defaultBrowser.title,
+        SearchEngine: s.search.title,
         Finish: s.castoff.title,
     };
     const spoken = $derived(substituteLocalizedString(s.progress.labelNamed, {
@@ -55,8 +56,11 @@
         height: 30px;
         padding: 0 14px;
         border-radius: 999px;
-        background: var(--surface);
-        box-shadow: inset 0 0 0 1px var(--surface-line);
+        background: var(--glass-chrome);
+        -webkit-backdrop-filter: var(--glass-blur);
+        backdrop-filter: var(--glass-blur);
+        box-shadow: var(--glass-edge);
+        text-shadow: var(--text-lift);
         visibility: hidden;
         opacity: 0;
         transition: opacity 0.3s, visibility 0s 0.3s;
