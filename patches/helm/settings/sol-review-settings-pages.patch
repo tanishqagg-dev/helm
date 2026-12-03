@@ -1,0 +1,1158 @@
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -224,6 +224,52 @@
+ const COLLAPSE_PREF = 'helium.helm.look.collapse_style';
+ const COLLAPSE_BIT = 5;
+ 
++// What each effect needs to play (helm_motion.h): any animation (fades),
++// movement (not with Reduce motion), or Full motion too (travel).
++const EFFECT_NEEDS: Record<number, 'fade'|'move'|'travel'> = {
++  0: 'travel',
++  1: 'fade',
++  2: 'fade',
++  3: 'travel',
++  4: 'move',
++  5: 'move',
++  6: 'move',
++};
++// The ring's settle plays only with the Fluid address ring.
++const RING_SETTLE_BIT = 3;
++
++// The command bar (IDC_HELM_COMMAND_BAR), its switch and its default key.
++const COMMAND_BAR_PREF = 'helium.helm.features.command_bar';
++const COMMAND_BAR_COMMAND = 40710;
++const COMMAND_BAR_DEFAULT_KEY = 'Meta+KeyE';
++
++// A stored key ("Shift+Meta+KeyR") as the Mac writes it ("⇧⌘R").
++const KEY_NAMES: Record<string, string> = {
++  Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: '\'',
++  BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`',
++  Minus: '-', Equal: '=', Space: 'Space', Enter: '↩', Escape: '⎋', Tab: '⇥',
++  Backspace: '⌫', Delete: '⌦', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←',
++  ArrowRight: '→',
++};
++
++const MODIFIER_NAMES: Array<[string, string]> =
++    [['Control', '⌃'], ['Alt', '⌥'], ['Shift', '⇧'], ['Meta', '⌘']];
++
++function keyText(key: string): string {
++  const parts = key.split('+');
++  const code = parts.pop() || '';
++  const mods = MODIFIER_NAMES.filter(([name]) => parts.includes(name))
++                   .map(([, symbol]) => symbol)
++                   .join('');
++  let name = KEY_NAMES[code] || code;
++  if (/^Key[A-Z]$/.test(code)) {
++    name = code.slice(3);
++  } else if (/^Digit\d$/.test(code)) {
++    name = code.slice(5);
++  }
++  return mods + name;
++}
++
+ function addressChoice(values: Record<string, unknown>): number {
+   const display = Number(values[ADDRESS_PREF] ?? 0);
+   return display === 0 && values[MINIMAL_PREF] === true ? ADDRESS_CENTRED :
+@@ -741,7 +787,8 @@
+    choices: [{value: 'centred', label: 'Centred'}, {value: 'leading', label: 'Left'},
+              {value: 'minimal', label: 'Search only'}]},
+   {key: 'mode', label: 'Shortcuts', hint: 'new tab most visited favourites',
+-   choices: [{value: 'most', label: 'Most visited'}, {value: 'mine', label: 'Mine'},
++   choices: [{value: 'most', label: 'Most visited'},
++             {value: 'mine', label: 'My shortcuts'},
+              {value: 'folder', label: 'Bookmarks'}, {value: 'hidden', label: 'Hidden'}]},
+   {key: 'rows', label: 'Rows of shortcuts', hint: 'new tab shortcuts rows',
+    choices: [{value: '1', label: '1'}, {value: '2', label: '2'}]},
+@@ -763,7 +810,10 @@
+   {key: 'duplicate', label: 'Duplicate'},
+   {key: 'pin', label: 'Pin or unpin'},
+   {key: 'mute', label: 'Mute site'},
+-  {key: 'folders', label: 'Folders and spaces'},
++  // Each only in its own mode: Spaces on turns the folder items into
++  // Move to space (tab_menu_model.cc).
++  {key: 'folders', label: 'Folders'},
++  {key: 'spaces', label: 'Spaces'},
+   {key: 'split', label: 'Split view'},
+   {key: 'move_window', label: 'Move to another window'},
+   {key: 'copy_url', label: 'Copy link'},
+@@ -869,6 +919,8 @@
+       pendingOptIns_: {type: Array},
+       presetMessage_: {type: String},
+       appearanceUndo_: {type: Object},
++      reduceMotion_: {type: Boolean},
++      ntpFolders_: {type: Array},
+     };
+   }
+ 
+@@ -1017,8 +1069,9 @@
+     }
+     const applied = this.applied_();
+     if (!applied) {
+-      return 'Make Helm work like another browser, then look like it. Try ' +
+-          'one on this window first; it changes only what it lists.';
++      return 'Make Helm work like another browser, then look like it. ' +
++          'Choosing one tries it at once on every window in this profile, ' +
++          'changing only what it lists. Keep it or revert.';
+     }
+     const changes = this.changedKeys_().length;
+     return changes ?
+@@ -1113,32 +1166,89 @@
+     return this.pendingGroups_.includes(group);
+   }
+ 
+-  // A small drawing of the preset's window: sidebar tint, row spacing, where
+-  // the toolbar sits, and whether favourites show. Colour falls back to the
+-  // current colour when the preset doesn't set one.
++  // A small drawing of the preset's window (Sol review 27): where the tabs
++  // and the toolbar sit, whether the sidebar and favourites show, Spaces'
++  // dots, glass, and row spacing. The preset's colour marks only the selected
++  // tab, so no card looks chosen because of its colour. Values the preset
++  // doesn't set come from the current ones.
+   protected thumbStyle_(preset: Preset): string {
+     const look = {...this.presetState_, ...presetValues(preset)};
+     const grey = look['browser.theme.is_grayscale2'] === true ||
+         !look['browser.theme.user_color2'];
+     const colour =
+         grey ? '#8e8e93' : prefToHex(Number(look['browser.theme.user_color2']));
+-    const tint = [10, 18, 32][Number(look['helium.helm.look.tint'] ?? 1)] ?? 18;
+-    const gap = [4, 5, 7, 5][Number(look['helium.helm.look.density'] ?? 1)] ?? 5;
+-    return `--thumb-colour: ${colour}; --thumb-tint: ${tint}%; ` +
+-        `--thumb-gap: ${gap}px`;
++    const gap = [3, 4, 6, 4][Number(look['helium.helm.look.density'] ?? 1)] ?? 4;
++    return `--thumb-colour: ${colour}; --thumb-gap: ${gap}px`;
+   }
+ 
+   protected thumbClass_(preset: Preset): string {
+     const look = {...this.presetState_, ...presetValues(preset)};
++    const layout = Number(look['helium.browser.layout'] ?? 2);
++    const material = Number(look['helium.helm.look.material'] ?? 0);
++    const favourites = Number(look['helium.helm.look.favourites'] ?? 0);
+     return [
+       'thumb',
+-      look['helium.helm.look.compact'] === false ? 'toolbar-top' : '',
+-      look['helium.browser.layout'] === 2 ? '' : 'top-tabs',
+-      look['helium.helm.look.favourites'] === 2 ? 'no-favourites' : '',
+-      look['helium.helm.look.material'] === 2 ? 'material' : '',
+-    ].join(' ');
++      // 2 is the sidebar; 1 is tabs and address in one row; 0 and 3 are
++      // tabs across the top.
++      layout === 2 ? 'sidebar' : layout === 1 ? 'one-row' : 'top-tabs',
++      layout === 2 && look['helium.helm.look.compact'] === false ?
++          'toolbar-top' :
++          '',
++      layout === 2 && look['helium.browser.vertical_right_aligned'] === true ?
++          'right' :
++          '',
++      layout === 2 && look['helium.helm.spaces.enabled'] === true ? 'spaces' :
++                                                                    '',
++      favourites === 2 ? 'no-favourites' : favourites === 1 ? 'fav-strip' : '',
++      // Hidden until you point at the edge (Focus).
++      look['helium.browser.zen_mode'] === true ? 'zen' : '',
++      material >= 2 ? 'glass' : '',
++    ].filter(c => c).join(' ');
+   }
+ 
++  // Under a card's name: the preset in use, or the one being tried.
++  protected presetStatus_(preset: Preset): string {
++    if (this.pendingPreset_) {
++      return this.pendingPreset_ === preset.id ? 'Trying' : '';
++    }
++    if (!this.isPresetActive_(preset)) {
++      return '';
++    }
++    return this.isPresetModified_() ? 'In use, changed' : 'In use';
++  }
++
++  protected isPresetTrying_(preset: Preset): boolean {
++    return this.pendingPreset_ === preset.id;
++  }
++
++  // One card reads as chosen: the one being tried, else the one in use.
++  protected isPresetPressed_(preset: Preset): boolean {
++    return this.pendingPreset_ ? this.isPresetTrying_(preset) :
++                                 this.isPresetActive_(preset);
++  }
++
++  // Work like… and Looks, each with the Keep and Revert panel right under
++  // it while one of its presets is tried (where the click was).
++  protected presetGrids_():
++      Array<{id: 'work'|'looks', label: string, heading: string,
++             presets: Preset[]}> {
++    return [
++      {id: 'work', label: 'Work like', heading: '',
++       presets: this.experiencePresets_()},
++      {id: 'looks', label: 'Looks', heading: 'Looks',
++       presets: this.lookPresets_()},
++    ];
++  }
++
++  protected isTryingIn_(grid: 'work'|'looks'): boolean {
++    const preset = this.findPreset_(this.pendingPreset_);
++    if (!preset) {
++      return false;
++    }
++    const isLook = this.lookPresets_().some(p => p.id === preset.id);
++    return grid === 'looks' ? isLook : !isLook;
++  }
++
+   // A preset's values for `groups`, filled in against the current values
+   // (the new tab page's options, your own shortcuts).
+   private resolved_(preset: Preset, groups: Set<PresetGroup>,
+@@ -1187,6 +1297,11 @@
+     this.setMany_(
+         this.resolved_(preset, new Set(this.pendingGroups_), this.tryBefore_),
+         /*undoable=*/ false);
++    // Keep and Revert open under the grid; bring them into view.
++    void this.updateComplete.then(() => {
++      this.shadowRoot.querySelector('#trial')?.scrollIntoView(
++          {block: 'nearest'});
++    });
+   }
+ 
+   protected onPresetGroupChange_(e: Event) {
+@@ -1636,12 +1751,14 @@
+       sub: 'Top when needed shows the row of tabs only once a second tab ' +
+           'is open',
+       hint: 'layout vertical horizontal classic compact sidebar dynamic ' +
+-          'auto hide one tab',
++          'auto hide one tab row safari address',
+       fallback: 2,
++      // Sol review 28: Compact is only a row density; this layout says
++      // what it does.
+       choices: [
+         {value: 2, label: 'In the sidebar'},
+         {value: 0, label: 'On top'},
+-        {value: 1, label: 'Compact'},
++        {value: 1, label: 'Tabs and address in one row'},
+         {value: 3, label: 'Top when needed'},
+       ],
+     },
+@@ -1824,10 +1941,13 @@
+       group: 'motion.motion',
+       hint: 'reduce motion animation',
+       label: 'Motion',
+-      sub: 'How much Helm animates. Reduce motion in macOS always wins.',
++      sub: 'How much Helm animates. Subtle keeps fades and short moves. ' +
++          'With Reduce motion on in macOS, Helm only fades.',
+       fallback: 0,
++      // Sol review 30: one "System" per page. Full still gives way to
++      // Reduce motion (helm_motion.h).
+       choices: [
+-        {value: 0, label: 'System'},
++        {value: 0, label: 'Full'},
+         {value: 1, label: 'Subtle'},
+         {value: 2, label: 'Off'},
+       ],
+@@ -1850,13 +1970,13 @@
+       group: 'motion.motion',
+       hint: 'animation spring bounce speed',
+       label: 'Motion character',
+-      sub: 'How movement feels when it happens. System never overshoots.',
++      sub: 'How movement feels when it happens. macOS never overshoots.',
+       fallback: 1,
+       choices: [
+         {value: 0, label: 'Snappy'},
+         {value: 1, label: 'Balanced'},
+         {value: 2, label: 'Bouncy'},
+-        {value: 3, label: 'System'},
++        {value: 3, label: 'macOS'},
+       ],
+     },
+     {
+@@ -1930,6 +2050,22 @@
+       ],
+     },
+     {
++      // Sol review 29: what ⌘T opens stays here; the command bar's own
++      // switch and key are in Keyboard & commands (linked below it).
++      pref: 'helium.helm.look.new_tab_card',
++      group: 'toolbar.commands',
++      bool: true,
++      label: '⌘T opens',
++      sub: 'The search card opens over the page and finds tabs, history and ' +
++          'commands as you type',
++      hint: 'new tab search card command t start page',
++      fallback: 0,
++      choices: [
++        {value: 0, label: 'New tab page'},
++        {value: 1, label: 'Search card'},
++      ],
++    },
++    {
+       pref: 'helium.helm.tabs.new_tab_position',
+       group: 'sidebar.behaviour',
+       hint: 'tab position placement order newest',
+@@ -2178,7 +2314,8 @@
+                     after: 'homeUrl'}] :
+                   []),
+           {title: 'Address field', group: 'toolbar.address'},
+-          {title: 'Command bar and new tabs', group: 'toolbar.commands'},
++          {title: 'New tabs', group: 'toolbar.commands',
++           after: 'commandBarLink'},
+           {title: 'Bookmarks bar', group: 'toolbar.bookmarks'},
+         ];
+       case 'motion':
+@@ -2225,9 +2362,67 @@
+   protected onShortcutsClick_() {
+     if (routes.SHORTCUTS) {
+       Router.getInstance().navigateTo(routes.SHORTCUTS);
++    }
++  }
++
++  // Sol review 29: the command bar's keys as they work now. Its default ⌘E
++  // goes while the switch is off (BrowserShortcutService); keys you set in
++  // Shortcuts stay.
++  protected commandBarKeys_(): string[] {
++    const on = this.presetState_[COMMAND_BAR_PREF] !== false;
++    const accelerators =
++        (this.presetState_['helium.browser.custom_accelerators'] || {}) as
++        Record<string, {added?: string[], removed?: string[]}>;
++    const change = accelerators[String(COMMAND_BAR_COMMAND)] || {};
++    const keys = [
++      ...(on ? [COMMAND_BAR_DEFAULT_KEY] : []),
++      ...(change.added || []),
++    ].filter(key => !(change.removed || []).includes(key));
++    return [...new Set(keys)].map(keyText);
++  }
++
++  // A row's small text. The side panel only holds the agent panel while AI
++  // features are on (Settings > System).
++  protected rowSub_(row: LookRow): string {
++    if (row.pref === 'side_panel.is_right_aligned' &&
++        this.toolbarValues_[AI_ENABLED_PREF] === false) {
++      return 'Reading list and bookmarks';
+     }
++    return row.sub;
+   }
+ 
++  // A switch's small text; the command bar's names its key.
++  protected toggleSub_(toggle: LookToggle): string {
++    if (toggle.pref !== COMMAND_BAR_PREF) {
++      return toggle.sub || '';
++    }
++    const keys = this.commandBarKeys_().join(' or ');
++    if (this.presetState_[COMMAND_BAR_PREF] === false) {
++      return 'Off, so ⌘E goes to the page. View › Command Bar still ' +
++          'opens it' + (keys ? `, and so does ${keys}.` : '.');
++    }
++    return keys ?
++        `${keys} opens it to switch tabs, go anywhere and run commands. ` +
++            'Change the key in Shortcuts.' :
++        'On, with no key. Give it one in Shortcuts.';
++  }
++
++  // Toolbar & address › New tabs links to the command bar's own switch.
++  protected commandBarNote_(): string {
++    if (this.presetState_[COMMAND_BAR_PREF] === false) {
++      return 'Off. Turn it on in Keyboard & commands';
++    }
++    const keys = this.commandBarKeys_().join(' or ');
++    return `On${keys ? `, ${keys}` : ''}. Its switch and key are in ` +
++        'Keyboard & commands';
++  }
++
++  protected onCommandBarLinkClick_() {
++    if (routes.KEYBOARD) {
++      Router.getInstance().navigateTo(routes.KEYBOARD);
++    }
++  }
++
+   protected isVertical_(): boolean {
+     return (this.lookValues_['helium.browser.layout'] ?? 2) === 2;
+   }
+@@ -2261,8 +2456,10 @@
+     {pref: 'helium.helm.spaces.enabled', group: 'sidebar.layout',
+      label: 'Spaces',
+      sub: 'Your folders become spaces, each with its own tabs, and one ' +
+-         'shows at a time. Switch with the dots at the foot of the ' +
+-         'sidebar, a two-finger swipe or ⌃1 to ⌃9',
++         'shows at a time. Switch from the Space\'s name at the top of the ' +
++         'sidebar, next to the sidebar button (with a dot for each Space ' +
++         'when there\'s room), a two-finger swipe or ⌃1 to ⌃9. Spaces ' +
++         'share this profile\'s sign-ins.',
+      when: v => v['helium.browser.layout'] === 2},
+     {pref: 'helium.helm.look.compact', group: 'sidebar.layout',
+      label: 'Toolbar in the sidebar',
+@@ -2311,13 +2508,6 @@
+      group: 'sidebar.showing', label: 'Page previews on tab hover'},
+     {pref: 'browser.hovercard.memory_usage_enabled', group: 'sidebar.showing',
+      label: 'Memory use on tab hover'},
+-    {pref: 'helium.helm.features.command_bar', group: 'toolbar.commands',
+-     label: 'Command bar',
+-     sub: 'Press ⌘E to switch tabs, go anywhere and run any command'},
+-    {pref: 'helium.helm.look.new_tab_card', group: 'toolbar.commands',
+-     label: 'New tabs open as a search card',
+-     sub: '⌘T shows a search card over the page. Off, it opens a new tab ' +
+-         'page.'},
+     {pref: 'helium.browser.show_progress_bar', group: 'toolbar.toolbar',
+      label: 'Loading bar'},
+     {pref: 'helium.helm.look.address_in_tab', group: 'toolbar.address',
+@@ -2362,10 +2552,15 @@
+     {pref: 'helium.helm.look.mac_menus', group: 'keyboard.menus',
+      label: 'Mac menu wording',
+      sub: 'New Private Window and Share… in the menus, with no icon column'},
++    // Sol review 29: the command bar's switch with its real key
++    // (toggleSub_), next to the other keys.
++    {pref: 'helium.helm.features.command_bar', group: 'keyboard.keys',
++     label: 'Command bar'},
+     {pref: 'helium.settings.a11y.copy_page_url_shortcut',
+      group: 'keyboard.keys', label: '⇧⌘C copies the page address'},
+     {pref: 'helium.settings.behavior.vertical_collapse_shortcut',
+-     group: 'keyboard.keys', label: '⌘S shows or hides the sidebar'},
++     group: 'keyboard.keys', label: '⌘S shows or hides the sidebar',
++     sub: 'Off, ⌘S is Save Page As again'},
+     {pref: 'helium.browser.shift_right_click_context_menu',
+      group: 'keyboard.keys',
+      label: '⇧ right-click shows Helm\'s menu on any page'},
+@@ -2410,6 +2605,15 @@
+         0;
+   }
+ 
++  // Sol review 28: Auto again.
++  protected onSidebarWidthResetClick_() {
++    this.set_(
++        this.presetState_['helium.helm.look.compact'] === true ?
++            'helium.helm.look.sidebar_width_compact' :
++            'helium.helm.look.sidebar_width_full',
++        0);
++  }
++
+   protected onWidthChange_(e: Event) {
+     const input = e.target as HTMLInputElement;
+     let pref = input.dataset['pref'] || '';
+@@ -2434,8 +2638,36 @@
+ 
+   protected isNtpShown_(key: string): boolean {
+     return this.ntpOptions_[key] === true;
++  }
++
++  // Sol review 31: Bookmarks shows its folder choice here at once. The
++  // folders come from settings_ui.cc (helmBookmarkFolders), as the new tab
++  // page's Customise lists them.
++  protected accessor ntpFolders_:
++      Array<{id: string, title: string, depth: number}> = [];
++
++  protected async loadNtpFolders_() {
++    try {
++      this.ntpFolders_ = await sendWithPromise<
++          Array<{id: string, title: string, depth: number}>>(
++          'helmBookmarkFolders');
++    } catch {
++      this.ntpFolders_ = [];
++    }
+   }
+ 
++  protected ntpFolder_(): string {
++    return String(this.ntpOptions_['folder'] || '');
++  }
++
++  protected folderIndent_(depth: number): string {
++    return '\u00a0\u00a0\u00a0'.repeat(depth);
++  }
++
++  protected onNtpFolderChange_(e: Event) {
++    this.setNtp_({folder: (e.target as HTMLSelectElement).value});
++  }
++
+   protected isNtpFolder_(): boolean {
+     return this.ntpOptions_['mode'] === 'folder';
+   }
+@@ -2449,6 +2681,9 @@
+     const key = button.dataset['key'] || '';
+     const value = button.dataset['value'] || '';
+     this.setNtp_({[key]: key === 'rows' ? Number(value) : value});
++    if (key === 'mode' && value === 'folder') {
++      void this.loadNtpFolders_();
++    }
+   }
+ 
+   protected onNtpShowChange_(e: Event) {
+@@ -2682,12 +2917,77 @@
+     {bit: 5, label: 'Sidebar collapse'},
+     {bit: 6, label: 'Tabs open and close'},
+   ];
++
++  // Sol review 30: what plays now. Motion Off stops every effect; Reduce
++  // motion in macOS keeps only fades; Subtle keeps fades and short moves
++  // (helm_motion.h: ShouldAnimate, ShouldMove, ShouldTravel). The ticks
++  // you set stay saved and come back.
++  protected accessor reduceMotion_: boolean = false;
++  private reduceMotionQuery_ =
++      window.matchMedia('(prefers-reduced-motion: reduce)');
++  private onReduceMotionChange_ = () => {
++    this.reduceMotion_ = this.reduceMotionQuery_.matches;
++  };
+ 
++  private motionLevel_(): number {
++    return this.lookValues_['helium.helm.look.motion'] ?? 0;
++  }
++
++  // Why an effect isn't playing now, or ''.
++  protected effectBlocked_(bit: number): string {
++    // The sidebar's Fade collapse only fades (collapse_style 1).
++    const fades =
++        bit === COLLAPSE_BIT && this.presetState_[COLLAPSE_PREF] === 1;
++    const need = fades ? 'fade' : EFFECT_NEEDS[bit] || 'move';
++    if (this.motionLevel_() === 2) {
++      return 'Motion is Off';
++    }
++    if (need !== 'fade' && this.reduceMotion_) {
++      return 'Reduce motion is on in macOS';
++    }
++    if (need === 'travel' && this.motionLevel_() === 1) {
++      return 'Motion is Subtle';
++    }
++    if (bit === RING_SETTLE_BIT &&
++        (this.lookValues_['helium.helm.look.address_ring'] ?? 0) !== 0) {
++      return 'Only with the Fluid address ring';
++    }
++    return '';
++  }
++
++  protected isEffectPlaying_(bit: number): boolean {
++    return this.isEffectOn_(bit) && !this.effectBlocked_(bit);
++  }
++
++  protected effectsNote_(): string {
++    if (this.motionLevel_() === 2) {
++      return 'Motion is Off, so none of these play. Your ticks come back ' +
++          'when you turn it on.';
++    }
++    if (this.reduceMotion_) {
++      return 'Reduce motion is on in macOS (System Settings › ' +
++          'Accessibility › Display), so only fades play.';
++    }
++    if (this.motionLevel_() === 1) {
++      return 'Subtle plays fades and short moves. The selection slide and ' +
++          'the ring\'s settle need Full.';
++    }
++    return 'Turn off any you\'d rather not see. Agent status always shows.';
++  }
++
++  // The new tab page's glow drifts only with Full motion (glow.js).
++  protected glowNote_(): string {
++    return this.motionLevel_() === 0 && !this.reduceMotion_ ?
++        'The new tab page\'s drifting background, also in New tab page. ' +
++            'Off, Automatic uses Plain.' :
++        'Holds still while Motion is Subtle or Off, or Reduce motion is on.';
++  }
++
+   protected isEffectOn_(bit: number): boolean {
+     // The sidebar collapse is also instant when a preset chose Instant
+     // (helium.helm.look.collapse_style 2); this checkbox is its only control
+     // (council verification F3).
+-    if (bit === COLLAPSE_BIT && this.lookValues_[COLLAPSE_PREF] === 2) {
++    if (bit === COLLAPSE_BIT && this.presetState_[COLLAPSE_PREF] === 2) {
+       return false;
+     }
+     return ((this.lookValues_[EFFECTS_PREF] ?? 0x7F) & (1 << bit)) !== 0;
+@@ -2700,7 +3000,7 @@
+     this.set_(EFFECTS_PREF,
+               target.checked ? current | (1 << bit) : current & ~(1 << bit));
+     if (bit === COLLAPSE_BIT && target.checked &&
+-        this.lookValues_[COLLAPSE_PREF] === 2) {
++        this.presetState_[COLLAPSE_PREF] === 2) {
+       this.set_(COLLAPSE_PREF, 0);
+     }
+   }
+@@ -2763,7 +3063,13 @@
+     super.connectedCallback();
+     if (this.section === 'content') {
+       void this.loadPlayerSites_();
++    }
++    if (this.section === 'newtab') {
++      void this.loadNtpFolders_();
+     }
++    this.reduceMotion_ = this.reduceMotionQuery_.matches;
++    this.reduceMotionQuery_.addEventListener(
++        'change', this.onReduceMotionChange_);
+     window.addEventListener('keydown', this.onTryKeydown_);
+     window.addEventListener('pagehide', this.onPageHide_);
+     // The look rows: read once the prefs are in, then follow changes.
+@@ -2876,6 +3182,8 @@
+     super.disconnectedCallback();
+     window.removeEventListener('keydown', this.onTryKeydown_);
+     window.removeEventListener('pagehide', this.onPageHide_);
++    this.reduceMotionQuery_.removeEventListener(
++        'change', this.onReduceMotionChange_);
+     for (const id of this.lookObservers_) {
+       PrefService.getInstance().removeObserver(id);
+     }
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -23,73 +23,77 @@
+   ${g.before === 'presets' ? html`
+     <div class="look-row column" id="presets">
+       <div class="look-label">${this.presetNote_()}</div>
+-      <div class="presets" role="list" aria-label="Work like">
+-        ${this.experiencePresets_().map(p => html`
+-          <button class="preset" role="listitem" data-id="${p.id}"
+-              aria-pressed="${this.isPresetActive_(p)}"
+-              @click="${this.onPresetClick_}">
+-            <span class="${this.thumbClass_(p)}" style="${this.thumbStyle_(p)}"
+-                aria-hidden="true">
+-              <span class="side"><b></b><i></i><i></i><i></i><i></i></span>
+-              <span class="page"><b></b></span>
+-            </span>
+-            <span class="preset-name">${p.name}</span>
+-            ${p.about ? html`
+-              <span class="preset-about">${p.about}</span>` : ''}
+-          </button>`)}
+-      </div>
+-      <div class="preset-heading" id="looks">Looks</div>
+-      <div class="presets" role="list" aria-labelledby="looks">
+-        ${this.lookPresets_().map(p => html`
+-          <button class="preset" role="listitem" data-id="${p.id}"
+-              aria-pressed="${this.isPresetActive_(p)}"
+-              @click="${this.onPresetClick_}">
+-            <span class="${this.thumbClass_(p)}" style="${this.thumbStyle_(p)}"
+-                aria-hidden="true">
+-              <span class="side"><b></b><i></i><i></i><i></i><i></i></span>
+-              <span class="page"><b></b></span>
+-            </span>
+-            <span class="preset-name">${p.name}</span>
+-            ${p.about ? html`
+-              <span class="preset-about">${p.about}</span>` : ''}
+-          </button>`)}
+-      </div>
+-      ${this.pendingPreset_ ? html`
+-        <div class="apply-preset" role="group"
+-            aria-label="Trying ${this.pendingPresetName_()}">
+-          ${this.pendingLines_().length ? html`
+-            <ul class="preset-lines">
+-              ${this.pendingLines_().map(line => html`<li>${line}</li>`)}
+-            </ul>` : ''}
+-          ${this.pendingLacks_() ? html`
+-            <p class="preset-note">${this.pendingLacks_()}</p>` : ''}
+-          <div class="apply-row">
+-            <span>Trying ${this.pendingPresetName_()} on this window:</span>
+-            ${this.pendingPresetGroups_().map(pg => html`
+-              <label class="effect">
+-                <input type="checkbox" data-group="${pg.id}"
+-                    .checked="${this.isPendingGroup_(pg.id)}"
+-                    @change="${this.onPresetGroupChange_}">
+-                <span>${pg.label}</span>
++      ${this.presetGrids_().map(grid => html`
++        ${grid.heading ? html`
++          <div class="preset-heading" id="${grid.id}">${grid.heading}</div>` : ''}
++        <div class="presets" role="list" aria-label="${grid.label}">
++          ${grid.presets.map(p => html`
++            <button class="preset ${this.isPresetTrying_(p) ? 'trying' : ''}"
++                role="listitem" data-id="${p.id}" title="Try ${p.name}"
++                aria-pressed="${this.isPresetPressed_(p)}"
++                @click="${this.onPresetClick_}">
++              <span class="${this.thumbClass_(p)}" style="${this.thumbStyle_(p)}"
++                  aria-hidden="true">
++                <span class="side">
++                  <span class="dots"><i></i><i></i><i></i></span>
++                  <b class="bar"></b>
++                  <span class="favs"><i></i><i></i><i></i><i></i></span>
++                  <span class="rows"><i></i><i></i><i></i></span>
++                </span>
++                <span class="main">
++                  <span class="strip"><i></i><b class="addr"></b><i></i><i></i></span>
++                  <b class="bar"></b>
++                  <span class="page"></span>
++                </span>
++                <span class="edge"></span>
++              </span>
++              <span class="preset-name">${p.name}</span>
++              ${this.presetStatus_(p) ? html`
++                <span class="preset-status">${this.presetStatus_(p)}</span>` : ''}
++              ${p.about ? html`
++                <span class="preset-about">${p.about}</span>` : ''}
++            </button>`)}
++        </div>
++        ${this.isTryingIn_(grid.id) ? html`
++          <div class="apply-preset" id="trial" role="group"
++              aria-label="Trying ${this.pendingPresetName_()}">
++            <div class="apply-head">
++              <div class="look-label">
++                <span>Trying ${this.pendingPresetName_()}</span>
++                <small>Every window in this profile shows it now. Keep it,
++                  or Revert to put back what you had.</small>
++              </div>
++              <cr-button @click="${this.onCancelPresetClick_}"
++                  title="Esc">Revert</cr-button>
++              <cr-button class="action-button"
++                  @click="${this.onApplyPresetClick_}">Keep</cr-button>
++            </div>
++            ${this.pendingLines_().length ? html`
++              <ul class="preset-lines">
++                ${this.pendingLines_().map(line => html`<li>${line}</li>`)}
++              </ul>` : ''}
++            ${this.pendingLacks_() ? html`
++              <p class="preset-note">${this.pendingLacks_()}</p>` : ''}
++            <div class="apply-row">
++              <span>What it changes:</span>
++              ${this.pendingPresetGroups_().map(pg => html`
++                <label class="effect">
++                  <input type="checkbox" data-group="${pg.id}"
++                      .checked="${this.isPendingGroup_(pg.id)}"
++                      @change="${this.onPresetGroupChange_}">
++                  <span>${pg.label}</span>
++                </label>`)}
++            </div>
++            ${this.pendingOptInList_().map(o => html`
++              <label class="effect">
++                <input type="checkbox" data-pref="${o.pref}"
++                    .checked="${this.isPendingOptIn_(o.pref)}"
++                    @change="${this.onPresetOptInChange_}">
++                <span>${o.label}</span>
+               </label>`)}
+-          </div>
+-          ${this.pendingOptInList_().map(o => html`
+-            <label class="effect">
+-              <input type="checkbox" data-pref="${o.pref}"
+-                  .checked="${this.isPendingOptIn_(o.pref)}"
+-                  @change="${this.onPresetOptInChange_}">
+-              <span>${o.label}</span>
+-            </label>`)}
+-          ${this.keyboardNote_() ? html`
+-            <p class="preset-note">${this.keyboardNote_()}</p>` : ''}
+-          <div class="apply-row">
+-            <span class="spacer"></span>
+-            <cr-button @click="${this.onCancelPresetClick_}"
+-                title="Esc">Revert</cr-button>
+-            <cr-button class="action-button"
+-                @click="${this.onApplyPresetClick_}">Keep</cr-button>
+-          </div>
+-        </div>` : ''}
++            ${this.keyboardNote_() ? html`
++              <p class="preset-note">${this.keyboardNote_()}</p>` : ''}
++          </div>` : ''}`)}
+       ${this.isPresetModified_() && !this.pendingPreset_ ? html`
+         <ul class="changes" aria-label="Changed since ${this.activePresetName_()}">
+           ${this.changes_().map(c => html`
+@@ -233,7 +237,7 @@
+ 
+   ${g.before === 'shortcutsLink' ? html`
+     <cr-link-row label="Shortcuts"
+-        sub-label="Every command, shortcut sets, import and export"
++        sub-label="Change Helm's keys, pick a shortcut set, import and export. Some keys are fixed, such as ones set in macOS Keyboard settings."
+         @click="${this.onShortcutsClick_}">
+     </cr-link-row>` : ''}
+ 
+@@ -241,7 +245,7 @@
+     <div class="look-row">
+       <div class="look-label">
+         <span search-hint="${row.hint || ''}">${this.isRowModified_(row.pref) ? html`<span class="mod-dot" title="Changed since ${this.activePresetName_()}"></span>` : ''}${row.label}</span>
+-        ${row.sub ? html`<small>${row.sub}</small>` : ''}
++        ${this.rowSub_(row) ? html`<small>${this.rowSub_(row)}</small>` : ''}
+       </div>
+       <div class="segmented" role="radiogroup" aria-label="${row.label}">
+         ${row.choices.map(c => html`
+@@ -254,9 +258,15 @@
+     </div>`)}
+   ${repeat(this.togglesIn_(g.group), t => t.pref, t => html`
+     <settings-toggle-button class="hr" pref-key="${t.pref}" label="${t.label}"
+-        sub-label="${t.sub || ''}">
++        sub-label="${this.toggleSub_(t)}">
+     </settings-toggle-button>`)}
+ 
++  ${g.after === 'commandBarLink' ? html`
++    <cr-link-row class="hr" label="Command bar"
++        sub-label="${this.commandBarNote_()}"
++        @click="${this.onCommandBarLinkClick_}">
++    </cr-link-row>` : ''}
++
+   ${g.after === 'customColours' ? html`
+     <div class="look-row">
+       <div class="look-label">Custom colours<small>${this.customColoursNote_()}</small></div>
+@@ -285,11 +295,16 @@
+   ${g.after === 'widths' ? html`
+     ${this.isVertical_() ? html`
+       <div class="look-row">
+-        <div class="look-label"><span search-hint="sidebar width wide narrow">Sidebar width</span><small>In points. Empty is Helm's width. Dragging the sidebar's edge changes it too.</small></div>
+-        <input class="number" type="number" min="0" max="600" step="10"
+-            placeholder="Auto" aria-label="Sidebar width" data-pref="sidebar"
+-            .value="${this.sidebarWidth_() ? String(this.sidebarWidth_()) : ''}"
+-            @change="${this.onWidthChange_}">
++        <div class="look-label"><span search-hint="sidebar width wide narrow auto">Sidebar width</span><small>Auto is Helm's width. Type a width in points or drag the sidebar's edge; Auto puts Helm's back.</small></div>
++        <span class="widths">
++          <input class="number" type="number" min="0" max="600" step="10"
++              placeholder="Auto" aria-label="Sidebar width in points"
++              data-pref="sidebar"
++              .value="${this.sidebarWidth_() ? String(this.sidebarWidth_()) : ''}"
++              @change="${this.onWidthChange_}">
++          ${this.sidebarWidth_() ? html`
++            <cr-button @click="${this.onSidebarWidthResetClick_}">Auto</cr-button>` : ''}
++        </span>
+       </div>` : html`
+       <div class="look-row">
+         <div class="look-label"><span search-hint="tab width narrow wide">Tab width</span><small>Narrowest and widest, in points. Empty is Helm's.</small></div>
+@@ -344,17 +359,22 @@
+ 
+   ${g.after === 'effects' ? html`
+     <div class="look-row column">
+-      <div class="look-label"><small>Turn off any you'd rather not see. Agent status always shows.</small></div>
++      <div class="look-label"><small>${this.effectsNote_()}</small></div>
+       <div class="effects">
+         ${this.effects_.map(fx => html`
+-          <label class="effect">
++          <label class="effect" title="${this.effectBlocked_(fx.bit)}">
+             <input type="checkbox" data-bit="${fx.bit}"
+-                .checked="${this.isEffectOn_(fx.bit)}"
++                .checked="${this.isEffectPlaying_(fx.bit)}"
++                ?disabled="${!!this.effectBlocked_(fx.bit)}"
+                 @change="${this.onEffectChange_}">
+             <span>${fx.label}</span>
+           </label>`)}
+       </div>
+-    </div>` : ''}
++    </div>
++    <settings-toggle-button class="hr" pref-key="helium.helm.look.ntp_glow"
++        label="Moving glow on the new tab page"
++        sub-label="${this.glowNote_()}">
++    </settings-toggle-button>` : ''}
+ 
+   ${g.after === 'siteFilters' ? html`
+     ${!this.siteFilterHosts_().length ? html`
+@@ -415,7 +435,17 @@
+                 data-key="${row.key}" data-value="${c.value}"
+                 @click="${this.onNtpChoiceClick_}">${c.label}</button>`)}
+         </div>
+-      </div>`)}
++      </div>
++      ${row.key === 'mode' && this.isNtpFolder_() ? html`
++        <div class="look-row">
++          <div class="look-label"><span search-hint="bookmarks folder favourites favorites shortcuts">Choose bookmark folder</span><small>Its sites become your shortcuts, in its order. Change them in Bookmarks.</small></div>
++          <select class="md-select" aria-label="Choose bookmark folder"
++              @change="${this.onNtpFolderChange_}">
++            <option value="" ?selected="${!this.ntpFolder_()}">Automatic: Favourites, or the bookmarks bar</option>
++            ${this.ntpFolders_.map(f => html`
++              <option value="${f.id}" ?selected="${this.ntpFolder_() === f.id}">${this.folderIndent_(f.depth)}${f.title}</option>`)}
++          </select>
++        </div>` : ''}`)}
+     <div class="look-row column">
+       <div class="look-label">Show</div>
+       <div class="effects">
+@@ -429,14 +459,13 @@
+       </div>
+     </div>
+     <div class="look-row">
+-      <div class="look-label">Reset the new tab page<small>Its options here go back to Helm's. Your shortcuts and photo stay.</small></div>
++      <div class="look-label"><span search-hint="reset new tab page background layout">Reset appearance and layout</span><small>Background, layout, the kind of shortcuts and what shows go back to Helm's. Your shortcut tiles stay, and your photo stays saved.</small></div>
+       ${this.ntpUndo_ ? html`
+         <cr-button @click="${this.onNtpUndoClick_}">Undo</cr-button>` : html`
+         <cr-button @click="${this.onNtpResetClick_}">Reset</cr-button>`}
+     </div>
+-    <cr-link-row class="hr"
+-        label="${this.isNtpFolder_() ? 'Choose the bookmarks folder, a photo and your shortcuts' : 'A photo background and your own shortcuts'}"
+-        sub-label="In Customise on the new tab page itself"
++    <cr-link-row class="hr" label="Your photo and shortcut tiles"
++        sub-label="Add a photo, edit your own shortcuts, or Reset shortcut tiles (with Undo) in Customise on the new tab page"
+         @click="${this.onOpenNewTabPageClick_}" external>
+     </cr-link-row>` : ''}
+ </settings-section>`)}
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.css
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.css
+@@ -199,6 +199,17 @@
+   margin: 0;
+ }
+ 
++/* An effect that can't play now (Motion Off, Reduce motion, Subtle). */
++.effect input:disabled + span {
++  color: var(--cr-secondary-text-color);
++}
++
++/* The new tab page's bookmark folder. */
++.look-row > .md-select {
++  flex: none;
++  width: 330px;
++}
++
+ /* The toolbar editor: one row per item, a grip to drag by, and a switch
+    for the ones that can hide. */
+ .toolbar-items {
+@@ -309,13 +320,22 @@
+   outline-offset: 2px;
+ }
+ 
+-.preset[aria-pressed='true'] .thumb {
++.preset[aria-pressed='true'] .thumb,
++.preset.trying .thumb {
+   box-shadow: 0 0 0 2px var(--cr-checked-color);
+ }
+ 
+ .preset-name {
+   font-size: 12px;
++  font-weight: 500;
++}
++
++/* In use, or being tried: said in words, not only by the ring. */
++.preset-status {
++  color: var(--cr-checked-color);
++  font-size: 11px;
+   font-weight: 500;
++  margin-top: -4px;
+ }
+ 
+ /* Work like…: what each card changes in use. */
+@@ -326,6 +346,10 @@
+   text-align: center;
+ }
+ 
++/* A drawing of the preset's window (Sol review 27). Its parts show by
++   layout: .sidebar, .one-row (tabs and address in one row) or .top-tabs;
++   .zen hides everything but the page. The preset's colour marks only the
++   selected tab. */
+ .thumb {
+   aspect-ratio: 16 / 10;
+   background: var(--cr-card-background-color);
+@@ -335,12 +359,16 @@
+   gap: 3px;
+   overflow: hidden;
+   padding: 4px;
++  position: relative;
+   width: 100%;
++}
++
++.thumb.right {
++  flex-direction: row-reverse;
+ }
+ 
+ .thumb .side {
+-  background: color-mix(in srgb, var(--thumb-colour) var(--thumb-tint),
+-      transparent);
++  background: rgba(127, 127, 127, .14);
+   border-radius: 5px;
+   display: flex;
+   flex: 0 0 30%;
+@@ -349,70 +377,182 @@
+   padding: 4px 3px;
+ }
+ 
+-.thumb.material .side {
+-  backdrop-filter: blur(4px);
+-  background: color-mix(in srgb, var(--thumb-colour) 8%,
+-      rgba(127, 127, 127, .18));
++.thumb .main {
++  display: flex;
++  flex: 1;
++  flex-direction: column;
++  gap: 3px;
++  min-width: 0;
+ }
+ 
+-.thumb .side b {
+-  background: rgba(127, 127, 127, .35);
++.thumb b,
++.thumb i {
++  display: block;
++}
++
++/* The address field. */
++.thumb .bar,
++.thumb .addr {
++  background: rgba(127, 127, 127, .4);
+   border-radius: 3px;
+   height: 6px;
+ }
+ 
+-.thumb .side i {
++.thumb .main > .bar {
++  display: none;
++}
++
++/* Spaces' dots in the sidebar's top bar. */
++.thumb .dots {
++  display: none;
++  gap: 2px;
++}
++
++.thumb.spaces .dots {
++  display: flex;
++}
++
++.thumb .dots i {
++  background: rgba(127, 127, 127, .45);
++  border-radius: 50%;
++  height: 4px;
++  width: 4px;
++}
++
++.thumb .dots i:first-child {
++  background: var(--thumb-colour);
++}
++
++/* Favourites: a grid, a strip, or none. */
++.thumb .favs {
++  display: grid;
++  gap: 2px;
++  grid-template-columns: repeat(2, 1fr);
++}
++
++.thumb .favs i {
+   background: rgba(127, 127, 127, .3);
+   border-radius: 2px;
+-  height: 3px;
++  height: 5px;
+ }
+ 
+-.thumb .side i:first-of-type {
+-  background: var(--thumb-colour);
+-  opacity: .8;
++.thumb.fav-strip .favs {
++  grid-template-columns: repeat(4, 1fr);
+ }
+ 
+-.thumb .page {
+-  background: rgba(127, 127, 127, .1);
+-  border-radius: 5px;
++.thumb.no-favourites .favs {
++  display: none;
++}
++
++/* Tab rows; the first is the selected tab. */
++.thumb .rows {
+   display: flex;
+-  flex: 1;
+   flex-direction: column;
+-  padding: 3px;
++  gap: var(--thumb-gap);
+ }
+ 
+-.thumb .page b {
++.thumb .rows i {
++  background: rgba(127, 127, 127, .3);
++  border-radius: 2px;
++  height: 3px;
++}
++
++.thumb .rows i:first-child,
++.thumb .strip i:first-child {
++  background: var(--thumb-colour);
++  opacity: .85;
++}
++
++/* Tabs across the top: a row of tabs, then the toolbar. */
++.thumb .strip {
+   display: none;
++  gap: 2px;
+ }
+ 
+-/* The toolbar above the page instead of in the sidebar. */
+-.thumb.toolbar-top .side b {
++.thumb .strip i {
++  background: rgba(127, 127, 127, .3);
++  border-radius: 2px;
++  flex: 0 0 20%;
++  height: 5px;
++}
++
++.thumb .strip .addr {
+   display: none;
+ }
+ 
+-.thumb.toolbar-top .page b {
+-  background: rgba(127, 127, 127, .35);
+-  border-radius: 3px;
++.thumb.top-tabs .side,
++.thumb.one-row .side {
++  display: none;
++}
++
++.thumb.top-tabs .strip,
++.thumb.one-row .strip {
++  display: flex;
++}
++
++.thumb.top-tabs .main > .bar,
++.thumb.toolbar-top .main > .bar {
+   display: block;
+-  height: 6px;
+ }
+ 
+-.thumb.no-favourites .side i:nth-of-type(n + 3) {
++.thumb.toolbar-top .side .bar {
+   display: none;
+ }
+ 
+-/* Tabs across the top: no sidebar, the toolbar above the page. */
+-.thumb.top-tabs .side {
+-  display: none;
++/* Tabs and address in one row: the field sits among the tabs. */
++.thumb.one-row .strip {
++  align-items: center;
+ }
+ 
+-.thumb.top-tabs .page b {
+-  background: rgba(127, 127, 127, .35);
+-  border-radius: 3px;
++.thumb.one-row .strip .addr {
+   display: block;
+-  height: 6px;
++  flex: 1;
+ }
+ 
++.thumb.one-row .strip i {
++  flex-basis: 14%;
++}
++
++.thumb .page {
++  background: rgba(127, 127, 127, .1);
++  border-radius: 4px;
++  flex: 1;
++}
++
++/* Glass (system material or Liquid Glass): lighter, with an edge. */
++.thumb.glass .side,
++.thumb.glass .strip {
++  background: rgba(255, 255, 255, .1);
++  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14);
++}
++
++.thumb.glass .strip {
++  border-radius: 4px;
++  padding: 2px;
++}
++
++/* Hidden until needed: only the page, and the edge you point at. */
++.thumb.zen .side,
++.thumb.zen .strip,
++.thumb.zen .main > .bar {
++  display: none;
++}
++
++.thumb .edge {
++  display: none;
++}
++
++.thumb.zen .edge {
++  background: rgba(127, 127, 127, .55);
++  border-radius: 1px;
++  display: block;
++  height: 40%;
++  left: 2px;
++  position: absolute;
++  top: 30%;
++  width: 2px;
++}
++
+ .apply-preset,
+ .preset-actions {
+   align-items: center;
+@@ -437,6 +577,22 @@
+   gap: 8px;
+ }
+ 
++/* Trying a preset: what it is, then Revert and Keep, at the top where the
++   click was (Sol review 27). */
++.apply-head {
++  align-items: center;
++  display: flex;
++  gap: 8px;
++}
++
++.apply-head .look-label {
++  flex: 1;
++}
++
++.apply-head .look-label span {
++  font-weight: 500;
++}
++
+ .preset-lines {
+   font-size: 13px;
+   line-height: 1.45;

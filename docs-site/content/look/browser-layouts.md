@@ -8,7 +8,7 @@ path: helm://settings/sidebarAndTabs
 menu: Settings > Sidebar & tabs > Layout > Tabs
 default: In the sidebar
 helm: Helm starts with tabs in the sidebar. Helium and Chrome start with tabs on top.
-pref: helium.browser.layout | integer | 2 | 0 = On top (Classic), 1 = Compact, 2 = In the sidebar (Vertical), 3 = Top when needed (Dynamic)
+pref: helium.browser.layout | integer | 2 | 0 = On top (Classic), 1 = Tabs and address in one row (Compact), 2 = In the sidebar (Vertical), 3 = Top when needed (Dynamic)
 related: classic-layout, dynamic-layout, compact-layout, vertical-tabs, compact-sidebar, frameless-mode
 order: 1
 source: chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts:14
@@ -28,7 +28,7 @@ Helm has four ways to arrange the tabs and the toolbar. Pick one in Settings and
 ## Steps
 
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
-2. Under **Layout**, next to **Tabs**, pick **In the sidebar**, **On top**, **Compact** or **Top when needed**.
+2. Under **Layout**, next to **Tabs**, pick **In the sidebar**, **On top**, **Tabs and address in one row** or **Top when needed**.
 
 ## What each layout looks like
 
@@ -36,14 +36,14 @@ Helm has four ways to arrange the tabs and the toolbar. Pick one in Settings and
 |---|---|---|---|
 | On top | A row along the top | A second row under the tabs | Below both rows |
 | Top when needed | A row under the toolbar, shown only once a second tab is open | The top row | Below |
-| Compact | On the right of the one top row | On the left of the same row, with a shorter address bar | Below the single row |
+| Tabs and address in one row | On the right of the one top row | On the left of the same row, with a shorter address bar | Below the single row |
 | In the sidebar | A sidebar on the left (or right) | A row across the top | Beside the sidebar |
 
 Each layout has its own page: [[classic-layout]], [[dynamic-layout]], [[compact-layout]] and [[vertical-tabs]].
 
 ## Good to know
 
-- Helm used to call these layouts Vertical, Classic, Compact and Dynamic. Settings, the **Browser Layout** menu and the command bar all use the new names now; the old ones only survive in the pref values.
-- To switch without opening Settings, right-click an empty part of the top of the window and use **Browser Layout**, which lists the same four names. Or choose **Tabs in the sidebar**, **Tabs on top**, **Compact tabs** or **Tabs on top when needed** in the command bar (<kbd>⌘E</kbd>).
-- Some switches under **Layout** only show for one layout. The sidebar switches need **In the sidebar**. **Centered address bar** is hidden in **Compact**.
+- Helm used to call these layouts Vertical, Classic, Compact and Dynamic. Settings, the **Browser Layout** menu and the command bar all use the new names now; the old ones only survive in the pref values. **Compact** is now only a tab row density. See [[tab-density]].
+- To switch without opening Settings, right-click an empty part of the top of the window and use **Browser Layout**, which lists the same four names. Or choose **Tabs in the sidebar**, **Tabs on top**, **Tabs and address in one row** or **Tabs on top when needed** in the command bar (<kbd>⌘E</kbd>).
+- Some switches under **Layout** only show for one layout. The sidebar switches need **In the sidebar**. **Centered address bar** is hidden in **Tabs and address in one row**.
 - To give pages even more room, see [[compact-sidebar]] (tabs in the sidebar only) and [[frameless-mode]] (any layout).

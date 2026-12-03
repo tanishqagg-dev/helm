@@ -1,0 +1,89 @@
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -17,7 +17,9 @@
+ #include "base/mac/mac_util.h"
+ #endif
+ #include "base/memory/ptr_util.h"
++#include "base/functional/bind.h"
+ #include "base/strings/strcat.h"
++#include "base/strings/string_number_conversions.h"
+ #include "base/values.h"
+ #include "build/branding_buildflags.h"
+ #include "build/build_config.h"
+@@ -43,6 +45,11 @@
+ #include "chrome/browser/personal_context/personal_context_eligibility_service_factory.h"
+ #include "chrome/browser/preloading/preloading_features.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/bookmarks/bookmark_model_factory.h"
++#include "components/bookmarks/browser/bookmark_model.h"
++#include "components/bookmarks/browser/bookmark_node.h"
++#include "content/public/browser/web_ui_message_handler.h"
++#include "ui/base/models/tree_node_iterator.h"
+ #include "chrome/browser/profiles/profile_manager.h"
+ #include "chrome/browser/regional_capabilities/regional_capabilities_service_factory.h"
+ #include "chrome/browser/search_engines/template_url_service_factory.h"
+@@ -253,7 +260,56 @@
+                .HidesSettingsUntilCompleted() ||
+           glic_service->enabling().HasConsented());
+ }
++
++// Helm (Sol review 31): Settings > New tab page > Choose bookmark folder
++// lists the folders the new tab page's Customise lists
++// (helm_new_tab_handler.cc): helmBookmarkFolders() resolves to
++// [{id, title, depth}], in tree order.
++class HelmBookmarkFoldersHandler : public content::WebUIMessageHandler {
++ public:
++  HelmBookmarkFoldersHandler() = default;
++  HelmBookmarkFoldersHandler(const HelmBookmarkFoldersHandler&) = delete;
++  HelmBookmarkFoldersHandler& operator=(const HelmBookmarkFoldersHandler&) =
++      delete;
++  ~HelmBookmarkFoldersHandler() override = default;
+ 
++  void RegisterMessages() override {
++    web_ui()->RegisterMessageCallback(
++        "helmBookmarkFolders",
++        base::BindRepeating(&HelmBookmarkFoldersHandler::HandleFolders,
++                            base::Unretained(this)));
++  }
++
++ private:
++  void HandleFolders(const base::ListValue& args) {
++    AllowJavascript();
++    base::ListValue folders;
++    bookmarks::BookmarkModel* model =
++        BookmarkModelFactory::GetForBrowserContext(
++            Profile::FromWebUI(web_ui()));
++    if (model && model->loaded()) {
++      ui::TreeNodeIterator<const bookmarks::BookmarkNode> it(
++          model->root_node());
++      while (it.has_next()) {
++        const bookmarks::BookmarkNode* node = it.Next();
++        if (!node->is_folder() || !node->IsVisible()) {
++          continue;
++        }
++        int depth = 0;
++        for (const bookmarks::BookmarkNode* up = node->parent();
++             up && up != model->root_node(); up = up->parent()) {
++          ++depth;
++        }
++        folders.Append(base::DictValue()
++                           .Set("id", base::NumberToString(node->id()))
++                           .Set("title", node->GetTitle())
++                           .Set("depth", depth));
++      }
++    }
++    ResolveJavascriptCallback(args[0], folders);
++  }
++};
++
+ }  // namespace
+ 
+ // static
+@@ -520,6 +576,7 @@
+   web_ui->AddMessageHandler(std::make_unique<MetricsHandler>());
+   // Helm: Apple's player data (UI council track 8).
+   web_ui->AddMessageHandler(std::make_unique<HelmPlayerDataHandler>());
++  web_ui->AddMessageHandler(std::make_unique<HelmBookmarkFoldersHandler>());
+ 
+   webui::SetupWebUIDataSource(html_source, kSettingsResources,
+                               IDR_SETTINGS_SETTINGS_HTML);

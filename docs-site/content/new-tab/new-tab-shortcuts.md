@@ -37,9 +37,13 @@ With **My shortcuts**:
 ## Show a bookmarks folder
 
 1. Under **Shortcuts**, pick **Bookmarks**.
-2. Pick a folder in **Folder**. The first choice, **Automatic: Favourites, or the bookmarks bar**, uses a folder called Favourites (or Favorites) if you have one, and the bookmarks bar if not.
+2. **Choose bookmark folder** shows at once. Pick a folder there. The first choice, **Automatic: Favourites, or the bookmarks bar**, uses a folder called Favourites (or Favorites) if you have one, and the bookmarks bar if not.
 
 The tiles are the folder's sites, in the folder's order. To change them, edit the folder in Bookmarks: the tiles follow straight away. Folders inside it are skipped, and the tiles have no **⋯** menu.
+
+## Reset shortcut tiles
+
+With **Most visited** or **My shortcuts**, **Reset shortcut tiles** in **Customise** removes the shortcuts you added and brings back the sites you hid from **Most visited**. A notice offers **Undo**. **Reset appearance and layout**, at the bottom of the panel, leaves your tiles alone.
 
 ## Hide a most visited site
 
@@ -48,9 +52,10 @@ With **Most visited**, the **⋯** button has **Don't show on this page**. The n
 ## Or in Settings
 
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **New tab page** in the sidebar.
-2. Next to **Shortcuts**, pick **Most visited**, **Mine**, **Bookmarks** or **Hidden**, and set **Rows of shortcuts** to **1** or **2**. Under **Show**, tick or untick **Shortcut names**.
+2. Next to **Shortcuts**, pick **Most visited**, **My shortcuts**, **Bookmarks** or **Hidden**, and set **Rows of shortcuts** to **1** or **2**. Under **Show**, tick or untick **Shortcut names**.
+3. With **Bookmarks**, **Choose bookmark folder** shows right under it. Pick a folder, or **Automatic: Favourites, or the bookmarks bar**.
 
-Choosing the bookmarks folder and editing your own shortcuts happen on the page itself: the link at the bottom of Settings opens its **Customise** panel.
+Editing your own shortcuts, and **Reset shortcut tiles**, happen on the page itself: **Your photo and shortcut tiles** at the bottom of Settings opens its **Customise** panel.
 
 ## Good to know
 

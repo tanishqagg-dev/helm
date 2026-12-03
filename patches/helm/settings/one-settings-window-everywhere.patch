@@ -1,0 +1,341 @@
+--- a/chrome/browser/ui/chrome_pages.cc
++++ b/chrome/browser/ui/chrome_pages.cc
+@@ -74,6 +74,9 @@
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/page_transition_types.h"
+ #include "ui/base/window_open_disposition.h"
++#include "ui/display/display.h"
++#include "ui/display/screen.h"
++#include "ui/gfx/geometry/rect.h"
+ #include "url/url_util.h"
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+@@ -460,32 +463,8 @@
+   }
+   GURL url(web_contents->GetURL());
+   return url.SchemeIs(scheme);
+-}
+-
+-void ShowSettings(BrowserWindowInterface* browser) {
+-  ShowSettingsSubPage(browser, std::string());
+-}
+-
+-void ShowSettingsSubPage(BrowserWindowInterface* browser,
+-                         std::string_view sub_page) {
+-#if BUILDFLAG(IS_CHROMEOS)
+-  ShowSettingsSubPageForProfile(browser->GetProfile(), sub_page);
+-#else
+-  ShowSettingsSubPageInTabbedBrowser(browser, sub_page);
+-#endif
+ }
+ 
+-void ShowSettingsSubPageForProfile(Profile* profile,
+-                                   std::string_view sub_page) {
+-#if BUILDFLAG(IS_CHROMEOS)
+-  // OS settings sub-pages are handled else where and should never be
+-  // encountered here.
+-  DCHECK(!chromeos::settings::IsOSSettingsSubPage(sub_page)) << sub_page;
+-#endif
+-  BrowserWindowInterface* browser = GetOrCreateBrowserForProfile(profile);
+-  ShowSettingsSubPageInTabbedBrowser(browser, sub_page);
+-}
+-
+ namespace {
+ 
+ // AST4 (UI council track 5): Settings lives in one window per profile, as
+@@ -525,14 +504,27 @@
+   return pane;
+ }
+ 
+-bool HelmShowSettingsWindow(BrowserWindowInterface* browser,
++}  // namespace
++
++// Every way into Settings ends here: ⌘, and the app menu (with or without a
++// window open), the command bar, other pages' links and the address field
++// (browser_navigator.cc sends chrome://settings here). `near` is the window
++// to centre a new Settings window over, or null. A private window's Settings
++// are its profile's.
++bool HelmShowSettingsWindow(Profile* profile,
++                            BrowserWindowInterface* near,
+                             std::string_view sub_page) {
+-  Profile* profile = browser->GetProfile();
+-  if (profile->IsOffTheRecord() || profile->IsGuestSession()) {
++  if (!profile || profile->IsGuestSession() || profile->IsSystemProfile()) {
+     return false;
+   }
++  profile = profile->GetOriginalProfile();
++  if (profile->ShutdownStarted()) {
++    return false;
++  }
++  ProfileBrowserCollection* windows =
++      ProfileBrowserCollection::GetForProfile(profile);
+   BrowserWindowInterface* existing = nullptr;
+-  ProfileBrowserCollection::GetForProfile(profile)->ForEach(
++  windows->ForEach(
+       [&existing](BrowserWindowInterface* candidate) {
+         if (HelmIsSettingsWindow(candidate)) {
+           existing = candidate;
+@@ -542,13 +534,16 @@
+       },
+       ProfileBrowserCollection::Order::kActivation);
+   if (existing) {
+-    // Asked for a pane: go there. Otherwise it stays where it was.
+-    if (!sub_page.empty()) {
+-      existing->GetTabStripModel()
+-          ->GetWebContentsAt(0)
+-          ->GetController()
+-          .LoadURL(GetSettingsUrl(sub_page), content::Referrer(),
+-                   ui::PAGE_TRANSITION_AUTO_BOOKMARK, std::string());
++    // Asked for a pane: go there, as one more step in the window's own
++    // history, so Back returns to the pane before. Otherwise it stays where
++    // it was.
++    content::WebContents* contents =
++        existing->GetTabStripModel()->GetWebContentsAt(0);
++    const GURL url = GetSettingsUrl(sub_page);
++    if (!sub_page.empty() && contents->GetVisibleURL() != url) {
++      contents->GetController().LoadURL(url, content::Referrer(),
++                                        ui::PAGE_TRANSITION_AUTO_BOOKMARK,
++                                        std::string());
+     }
+     existing->GetWindow()->Show();
+     return true;
+@@ -560,25 +555,60 @@
+   nav.disposition = WindowOpenDisposition::kNewPopup;
+   nav.trusted_source = true;
+   nav.window_action = NavigateParams::WindowAction::kShowWindow;
+-  // Centred over the window it came from, as big as Settings needs for its
+-  // menu beside the page (or that window's size, if it's smaller).
+-  if (browser->GetWindow()) {
+-    gfx::Rect bounds = browser->GetWindow()->GetBounds();
+-    bounds.ClampToCenteredSize(gfx::Size(1040, 760));
+-    nav.window_features.bounds = bounds;
+-    nav.window_features.has_x = nav.window_features.has_y = true;
+-    nav.window_features.has_width = nav.window_features.has_height = true;
++  // Centred over the window it came from (else the last one used, else the
++  // screen), as big as Settings needs for its menu beside the page, or that
++  // window's size if it's smaller.
++  if (!near) {
++    near = windows->GetLastActiveBrowser();
+   }
++  gfx::Rect bounds = near && near->GetWindow()
++                         ? near->GetWindow()->GetBounds()
++                         : display::Screen::Get()
++                               ->GetDisplayForNewWindows()
++                               .work_area();
++  bounds.ClampToCenteredSize(gfx::Size(1040, 760));
++  nav.window_features.bounds = bounds;
++  nav.window_features.has_x = nav.window_features.has_y = true;
++  nav.window_features.has_width = nav.window_features.has_height = true;
+   Navigate(&nav);
+   return true;
+ }
+ 
+-}  // namespace
++void ShowSettings(BrowserWindowInterface* browser) {
++  ShowSettingsSubPage(browser, std::string());
++}
++
++void ShowSettingsSubPage(BrowserWindowInterface* browser,
++                         std::string_view sub_page) {
++#if BUILDFLAG(IS_CHROMEOS)
++  ShowSettingsSubPageForProfile(browser->GetProfile(), sub_page);
++#else
++  ShowSettingsSubPageInTabbedBrowser(browser, sub_page);
++#endif
++}
++
++void ShowSettingsSubPageForProfile(Profile* profile,
++                                   std::string_view sub_page) {
++#if BUILDFLAG(IS_CHROMEOS)
++  // OS settings sub-pages are handled else where and should never be
++  // encountered here.
++  DCHECK(!chromeos::settings::IsOSSettingsSubPage(sub_page)) << sub_page;
++#else
++  // Helm: Settings' window needs no browser window to open from, so none is
++  // made for it (one used to be left behind, empty and hidden).
++  if (HelmShowSettingsWindow(profile, nullptr, sub_page)) {
++    base::RecordAction(UserMetricsAction("ShowOptions"));
++    return;
++  }
++#endif
++  BrowserWindowInterface* browser = GetOrCreateBrowserForProfile(profile);
++  ShowSettingsSubPageInTabbedBrowser(browser, sub_page);
++}
+ 
+ void ShowSettingsSubPageInTabbedBrowser(BrowserWindowInterface* browser,
+                                         std::string_view sub_page) {
+   base::RecordAction(UserMetricsAction("ShowOptions"));
+-  if (HelmShowSettingsWindow(browser, sub_page)) {
++  if (HelmShowSettingsWindow(browser->GetProfile(), browser, sub_page)) {
+     return;
+   }
+ 
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -15,6 +15,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/notimplemented.h"
+ #include "base/notreached.h"
++#include "base/strings/strcat.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/trace_event/trace_event.h"
+@@ -117,6 +118,13 @@
+ using content::NavigationController;
+ using content::WebContents;
+ using WebExposedIsolationLevel = content::WebExposedIsolationLevel;
++
++namespace chrome {
++// Settings' one window per profile (chrome_pages.cc).
++bool HelmShowSettingsWindow(Profile* profile,
++                            BrowserWindowInterface* near,
++                            std::string_view sub_page);
++}  // namespace chrome
+ 
+ namespace {
+ 
+@@ -667,6 +675,74 @@
+ #endif
+ 
+   return WebContents::Create(create_params);
++}
++
++// Helm: chrome://settings opens in Settings' own window, however a tab asks
++// for it: a link, the address field, the command bar or an extension, so
++// tabs don't fill up with copies of Settings. DevTools' and startup's own
++// tabs (AUTO_TOPLEVEL) still get the tab they asked for, and a page already
++// showing Settings navigates itself.
++bool HelmOpenInSettingsWindow(const NavigateParams& params) {
++  // helm://settings is chrome://settings. helm isn't a standard scheme, so
++  // its URLs have no host until they're rewritten, as NavigateImpl does
++  // later.
++  GURL url = params.url;
++  if (url.SchemeIs(content::kHeliumUIScheme)) {
++    GURL::Replacements replacements;
++    replacements.SetSchemeStr(content::kChromeUIScheme);
++    url = url.ReplaceComponents(replacements);
++  }
++  // chrome://help is Settings' About pane (ChromeContentBrowserClient's
++  // rewrite to chrome://settings/help).
++  const bool ui_page = url.SchemeIs(content::kChromeUIScheme);
++  const bool about = ui_page && url.host() == chrome::kChromeUIHelpHost;
++  if (params.contents_to_insert ||
++      !(about || (ui_page && url.host() == chrome::kChromeUISettingsHost)) ||
++      ui::PageTransitionCoreTypeIs(params.transition,
++                                   ui::PAGE_TRANSITION_AUTO_TOPLEVEL)) {
++    return false;
++  }
++  switch (params.disposition) {
++    case WindowOpenDisposition::kCurrentTab:
++    case WindowOpenDisposition::kSingletonTab:
++    case WindowOpenDisposition::kNewForegroundTab:
++    case WindowOpenDisposition::kNewBackgroundTab:
++    case WindowOpenDisposition::kNewWindow:
++      break;
++    default:
++      return false;
++  }
++  BrowserWindowInterface* browser = params.browser;
++  if (browser && (browser->IsDeleteScheduled() ||
++                  (browser->GetType() != BrowserWindowInterface::TYPE_NORMAL &&
++                   browser->GetType() != BrowserWindowInterface::TYPE_POPUP))) {
++    return false;
++  }
++  if (params.disposition == WindowOpenDisposition::kCurrentTab) {
++    WebContents* current =
++        params.source_contents
++            ? params.source_contents.get()
++            : (browser ? browser->GetTabStripModel()->GetActiveWebContents()
++                       : nullptr);
++    if (current &&
++        current->GetLastCommittedURL().SchemeIs(content::kChromeUIScheme) &&
++        current->GetLastCommittedURL().host() ==
++            chrome::kChromeUISettingsHost) {
++      return false;
++    }
++  }
++  std::string sub_page(about ? std::string_view(chrome::kChromeUIHelpHost)
++                             : url.path());
++  sub_page.erase(0, sub_page.find_first_not_of('/'));
++  if (url.has_query()) {
++    sub_page = base::StrCat({sub_page, "?", url.query()});
++  }
++  if (url.has_ref()) {
++    sub_page = base::StrCat({sub_page, "#", url.ref()});
++  }
++  Profile* profile = browser ? browser->GetProfile()
++                             : params.initiating_profile.get();
++  return chrome::HelmShowSettingsWindow(profile, browser, sub_page);
+ }
+ 
+ }  // namespace
+@@ -1312,6 +1388,10 @@
+ }  // namespace internal
+ 
+ base::WeakPtr<content::NavigationHandle> Navigate(NavigateParams* params) {
++  if (HelmOpenInSettingsWindow(*params)) {
++    params->navigated_or_inserted_contents = nullptr;
++    return nullptr;
++  }
+   AdditionalParams additional_params;
+   return internal::NavigateImpl(params, additional_params);
+ }
+--- a/chrome/browser/ui/browser_mac.cc
++++ b/chrome/browser/ui/browser_mac.cc
+@@ -4,13 +4,26 @@
+ 
+ #include "chrome/browser/ui/browser_mac.h"
+ 
++#include <string_view>
++
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
++#include "chrome/common/webui_url_constants.h"
+ #include "ui/base/base_window.h"
+ 
+ namespace chrome {
+ 
++// Helm: Settings' one window per profile (chrome_pages.cc). The Settings
++// panes below open there, with no browser window made for them (it used to
++// show, empty, beside Settings).
++bool HelmShowSettingsWindow(Profile* profile,
++                            BrowserWindowInterface* near,
++                            std::string_view sub_page);
++
+ void OpenAboutWindow(Profile* profile) {
++  if (HelmShowSettingsWindow(profile, nullptr, kChromeUIHelpHost)) {
++    return;
++  }
+   BrowserWindowInterface* browser =
+       CreateBrowserWindow(BrowserWindowCreateParams(profile, true));
+   ShowAboutChrome(browser);
+@@ -39,6 +52,9 @@
+ }
+ 
+ void OpenOptionsWindow(Profile* profile) {
++  if (HelmShowSettingsWindow(profile, nullptr, std::string_view())) {
++    return;
++  }
+   BrowserWindowInterface* browser =
+       CreateBrowserWindow(BrowserWindowCreateParams(profile, true));
+   ShowSettings(browser);
+@@ -46,6 +62,9 @@
+ }
+ 
+ void OpenClearBrowsingDataDialogWindow(Profile* profile) {
++  if (HelmShowSettingsWindow(profile, nullptr, kClearBrowserDataSubPage)) {
++    return;
++  }
+   BrowserWindowInterface* browser =
+       CreateBrowserWindow(BrowserWindowCreateParams(profile, true));
+   ShowClearBrowsingDataDialog(browser);
+@@ -53,6 +72,9 @@
+ }
+ 
+ void OpenImportSettingsDialogWindow(Profile* profile) {
++  if (HelmShowSettingsWindow(profile, nullptr, kImportDataSubPage)) {
++    return;
++  }
+   BrowserWindowInterface* browser =
+       CreateBrowserWindow(BrowserWindowCreateParams(profile, true));
+   ShowImportDialog(browser);

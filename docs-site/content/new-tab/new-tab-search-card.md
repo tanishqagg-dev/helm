@@ -5,17 +5,17 @@ synonyms: new tab card, cmd t, ⌘T, arc new tab, little arc, search card, new t
 origin: helm
 status: shipped
 path: helm://settings/toolbarAndAddress
-menu: Settings > Toolbar & address > Command bar and new tabs > New tabs open as a search card
-default: On
-helm: Like Arc, ⌘T opens a search card over the page you're on instead of an empty tab.
-pref: helium.helm.look.new_tab_card | boolean | true | true opens the search card on ⌘T; false opens a new tab page
+menu: Settings > Toolbar & address > New tabs > ⌘T opens
+default: Off. ⌘T opens a new tab page.
+helm: Like Arc, ⌘T can open a search card over the page you're on instead of an empty tab. The Arc card under Work like… turns it on.
+pref: helium.helm.look.new_tab_card | boolean | false | true opens the search card on ⌘T; false opens a new tab page
 related: new-tab-page, command-bar, switch-tabs, customize-helm
 order: 0
 source: patches/helm/command/new-tab-card.patch
 source: webui/pages/command.js
 ---
 
-Press ⌘T and a search card opens over the page you're on. Type where you want to go, and Helm opens it in a new tab. Nothing is added until you pick something.
+With **⌘T opens** set to **Search card**, press ⌘T and a search card opens over the page you're on. Type where you want to go, and Helm opens it in a new tab. Nothing is added until you pick something.
 
 ## Use it
 
@@ -30,7 +30,7 @@ The selected row fills with your accent colour. Rows that go to a tab you have o
 ## Get an ordinary new tab
 
 - Press <kbd>⏎</kbd> with nothing typed. Helm opens the [[new-tab-page]].
-- Or turn the card off: press <kbd>⌘,</kbd>, click **Toolbar & address**, and under **Command bar and new tabs** turn off **New tabs open as a search card**.
+- Or set it back: press <kbd>⌘,</kbd>, click **Toolbar & address**, and under **New tabs**, next to **⌘T opens**, pick **New tab page**.
 
 ## Good to know
 

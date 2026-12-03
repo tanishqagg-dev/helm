@@ -8,10 +8,11 @@ path: helm://flags/#enable-webmcp-testing
 menu: helm://flags > WebMCP for testing
 default: On
 helm: Chrome keeps WebMCP behind a flag. Helm turns it on, so sites can offer tools to your AI agents.
-related: helm-mcp, let-ai-agents-control-helm, for-ai-agents
+related: ai-features, helm-mcp, let-ai-agents-control-helm, for-ai-agents
 order: 4
 source: patches/helm/mcp/webmcp-on-by-default.patch
 source: chrome/browser/flag_descriptions.h:3549
+source: patches/helm/ai/ai-features-switch.patch
 ---
 
 Websites can offer ready-made tools to your AI agents, such as "search this shop" or "add to cart", through WebMCP. An agent that uses a site's own tool is faster and more reliable than one clicking through the page.
@@ -21,6 +22,10 @@ Websites can offer ready-made tools to your AI agents, such as "search this shop
 Agents connected through Helm MCP list a page's tools and call them with the `webmcp` tool. Nothing changes for you: sites without WebMCP work as before. See [[helm-mcp]].
 
 ## Turn it off
+
+Turning off **AI features** in **Settings** > **System** turns WebMCP off for new pages. Pages already open keep it until you reload or close them. See [[ai-features]].
+
+To turn off only WebMCP:
 
 1. Go to helm://flags/#enable-webmcp-testing.
 2. Set **WebMCP for testing** to **Disabled**.

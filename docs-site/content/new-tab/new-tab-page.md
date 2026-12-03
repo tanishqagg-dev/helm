@@ -25,7 +25,7 @@ Helm's new tab page is a search page: the Helm mark, one search box, and a row o
 
 ## Steps
 
-1. Press <kbd>⌘T</kbd>, then <kbd>⏎</kbd> with nothing typed. (<kbd>⌘T</kbd> opens a search card first; see [[new-tab-search-card]].)
+1. Press <kbd>⌘T</kbd>. (If you set **⌘T opens** to **Search card**, press <kbd>⏎</kbd> with nothing typed; see [[new-tab-search-card]].)
 2. Click **Customise** in the bottom right corner.
 3. Change any section. Changes apply at once.
 4. Close the panel with the ✕, <kbd>esc</kbd>, or a click outside it.
@@ -40,12 +40,13 @@ The page slides aside while the panel is open, so you can still see the search b
 | **Layout** | Centred (default), Left, Search only; **Show the Helm logo** | [[new-tab-layout]] |
 | **Shortcuts** | Most visited (default), My shortcuts, Bookmarks (a folder you pick), Hidden; 1 or 2 rows; **Show names** | [[new-tab-shortcuts]] |
 | **Sections** | **Recently closed** and **Reading list**, both off | [[new-tab-sections]] |
-| **Reset new tab page** | Puts this page back the way it started, with **Undo** | |
+| **Reset shortcut tiles** | Removes the shortcuts you added and brings back sites you hid, with **Undo** | [[new-tab-shortcuts]] |
+| **Reset appearance and layout** | Puts the choices above back to Helm's, with **Undo**. Your shortcut tiles stay, and your photo stays saved. | |
 
 ## Good to know
 
-- **Settings** > **New tab page** has the same options (all but the photo and your own shortcuts), the **Moving glow** switch, and a link that opens this panel. Changes there show on open new tab pages straight away.
-- **Reset the new tab page** in Settings puts the options back to Helm's, with **Undo** for 10 seconds. Your shortcuts and photo stay.
+- **Settings** > **New tab page** has the same options (all but the photo and your own shortcuts), **Choose bookmark folder** for **Bookmarks**, the **Moving glow** switch, and **Your photo and shortcut tiles**, which opens this panel. Changes there show on open new tab pages straight away.
+- **Reset appearance and layout** in Settings does what the panel's button does: the options go back to Helm's, with **Undo** for 10 seconds. Your shortcut tiles stay, and your photo stays saved.
 - When a new tab page opens, the cursor is in its search box, not the address bar. Press <kbd>⌘L</kbd> to jump to the address bar, or <kbd>/</kbd> to come back to the box.
 - The box has a steady ring in your accent colour. With **Ink**, it uses the macOS focus colour.
 - Light or dark follows **Mode** in **Settings** > **Look**, not a setting on this page. See [[light-and-dark]].

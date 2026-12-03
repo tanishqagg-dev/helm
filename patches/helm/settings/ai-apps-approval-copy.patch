@@ -1,0 +1,84 @@
+--- a/chrome/browser/resources/settings/system_page/system_page.ts
++++ b/chrome/browser/resources/settings/system_page/system_page.ts
+@@ -103,6 +103,7 @@
+       proxyOverrideRulesPref_: {type: Object},
+       hardwareAccelerationModeEnabledPref_: {type: Object},
+       helmAiEnabledPref_: {type: Object},
++      helmAgentsPref_: {type: Object},
+       helmTrustedAgentsPref_: {type: Object},
+       helmAIConnectionsPref_: {type: Object},
+       helmAIError_: {type: String},
+@@ -146,6 +147,28 @@
+ 
+   protected helmAiOn_(): boolean {
+     return this.helmAiEnabledPref_?.value !== false;
++  }
++
++  // Sol review 32: each switch says plainly what On and Off mean.
++  protected helmAiSub_(): string {
++    return this.helmAiOn_() ?
++        'AI mode, the agent panel, agent tab states and AI apps ' +
++            'controlling Helm.' :
++        'Off. No AI mode, no agent panel, and no AI app can connect to Helm.';
++  }
++
++  // "Let AI agents control Helm" (devtools.remote_debugging.user-enabled).
++  protected accessor helmAgentsPref_:
++      chrome.settingsPrivate.PrefObject<boolean>|undefined;
++
++  protected helmAgentsSub_(): string {
++    return this.helmAgentsPref_?.value === true ?
++        'Claude Code, Codex and other AI apps on this Mac can use your tabs ' +
++            'through Helm MCP. Approve new apps before they connect; apps ' +
++            'you always allow connect without asking.' :
++        'Off. No AI app can use your tabs, not even one you always ' +
++            'allowed. Turn it on to let apps on this Mac connect through ' +
++            'Helm MCP after you approve them.';
+   }
+ 
+   // Helm: apps that may control Helm without asking ("Always allow").
+@@ -242,6 +265,7 @@
+ 
+     this.mirrorPrefs({
+       'helium.helm.ai.enabled': 'helmAiEnabledPref_',
++      'devtools.remote_debugging.user-enabled': 'helmAgentsPref_',
+       'helm.agents.trusted': 'helmTrustedAgentsPref_',
+       'helm.ai.connections': 'helmAIConnectionsPref_',
+       'proxy': 'proxyPref_',
+--- a/chrome/browser/resources/settings/system_page/system_page.html.ts
++++ b/chrome/browser/resources/settings/system_page/system_page.html.ts
+@@ -39,27 +39,29 @@
+   <settings-toggle-button id="helmAi"
+       pref-key="helium.helm.ai.enabled"
+       label="AI features"
+-      sub-label="AI mode, AI apps controlling Helm, agent tab states.">
++      sub-label="${this.helmAiSub_()}">
+   </settings-toggle-button>
+   ${this.helmAiOn_() ? html`
+   <!-- Helm: Chromium's chrome://inspect switch, said plainly. It starts the
+        DevTools server in approval mode, so Helm MCP can attach to this Helm
+-       and Helm asks before each new connection. -->
++       and Helm asks before each new app connects. The apps you always
++       allowed and the ones setup connected follow right under it, each with
++       Forget or Disconnect (Sol review 32). -->
+   <settings-toggle-button id="helmAgents" class="hr"
+       pref-key="devtools.remote_debugging.user-enabled"
+       label="Let AI agents control Helm"
+-      sub-label="Claude Code, Codex and other AI apps on this Mac can use your tabs through Helm MCP. Helm asks you before each one connects.">
++      sub-label="${this.helmAgentsSub_()}">
+   </settings-toggle-button>
+   ${this.helmTrustedAgents_().map((agent, index) => html`
+     <div class="settings-box continuation">
+       <div class="start">
+         <div>${agent.name}</div>
+         <div class="secondary">
+-          Connects without asking${agent.since ? ` · since ${agent.since}` : ''}
++          Always allowed: connects without asking${agent.since ? ` · since ${agent.since}` : ''}
+         </div>
+       </div>
+       <cr-button data-index="${index}" @click="${this.onHelmForgetAgentClick_}">
+-        Remove
++        Forget
+       </cr-button>
+     </div>`)}
+   ${this.helmAIConnections_().map(app => html`

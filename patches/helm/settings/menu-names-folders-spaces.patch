@@ -1,0 +1,114 @@
+--- a/chrome/browser/ui/tabs/tab_menu_model.h
++++ b/chrome/browser/ui/tabs/tab_menu_model.h
+@@ -106,6 +106,8 @@
+   std::unique_ptr<ui::SimpleMenuModel> glic_tab_sub_menu_model_;
+   std::unique_ptr<ui::SimpleMenuModel> contextual_tasks_tab_sub_menu_model_;
+   std::unique_ptr<ui::SimpleMenuModel> send_tab_to_self_submenu_;
++  // Helm Spaces: a pinned page's "Move to folder" (helm_pin_folder_menu.h).
++  std::unique_ptr<ui::SimpleMenuModel> helm_folder_submenu_;
+ 
+   // `tab_strip_` needs to outlive this class.
+   raw_ptr<TabStripModel> tab_strip_;
+--- a/chrome/browser/ui/tabs/tab_menu_model.cc
++++ b/chrome/browser/ui/tabs/tab_menu_model.cc
+@@ -26,6 +26,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "base/values.h"
+ #include "chrome/browser/ui/helm/helm_space_pins.h"
++#include "chrome/browser/ui/helm/helm_pin_folder_menu.h"
+ #include "components/prefs/pref_service.h"
+ #include "chrome/browser/send_tab_to_self/send_tab_to_self_util.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+@@ -314,11 +315,16 @@
+ namespace {
+ 
+ // Helm (UI council track 3, SO4): tab menu items hidden in Settings by name
+-// (helium.helm.menus.tab_hidden). Close tab can't be hidden.
+-std::vector<int> HelmTabMenuCommands(std::string_view key) {
++// (helium.helm.menus.tab_hidden). Close tab can't be hidden. With Spaces on,
++// the folder commands move tabs between spaces instead, so "folders" and
++// "spaces" each hide them only in their own mode.
++std::vector<int> HelmTabMenuCommands(std::string_view key, bool spaces) {
++  if ((key == "folders" && spaces) || (key == "spaces" && !spaces)) {
++    return {};
++  }
+   static constexpr struct {
+     std::string_view key;
+-    int commands[3];
++    int commands[4];
+   } kItems[] = {
+       {"new_tab", {TabStripModel::CommandNewTabToRight}},
+       {"reload", {TabStripModel::CommandReload}},
+@@ -331,6 +337,11 @@
+        {TabStripModel::CommandAddToNewGroup,
+         TabStripModel::CommandAddToExistingGroup,
+         TabStripModel::CommandRemoveFromGroup}},
++      {"spaces",
++       {TabStripModel::CommandAddToNewGroup,
++        TabStripModel::CommandAddToExistingGroup,
++        TabStripModel::CommandHelmPinToSpace,
++        TabStripModel::CommandHelmUnpinFromSpace}},
+       {"split",
+        {TabStripModel::CommandAddToSplit,
+         TabStripModel::CommandSwapWithActiveSplit,
+@@ -580,6 +591,25 @@
+     if (pinned) {
+       AddItem(TabStripModel::CommandHelmUnpinFromSpace,
+               u"Unpin from this space");
++      // Move to folder, unless Settings hides folder items (Keyboard &
++      // commands > Menus > Folders).
++      bool folders_hidden = false;
++      for (const base::Value& key :
++           helm_profile->GetPrefs()->GetList("helium.helm.menus.tab_hidden")) {
++        folders_hidden |= key.is_string() && key.GetString() == "folders";
++      }
++      helm_folder_submenu_ =
++          folders_hidden ? nullptr
++                         : helm::space_pins::PageFolderMenu::Create(
++                               helm_profile->GetPrefs(),
++                               space.token().ToString(), url);
++      if (helm_folder_submenu_) {
++        // CommandHelmPinToSpace isn't otherwise in a pinned page's menu, and
++        // a submenu's own item never runs: it only needs an id the tab menu
++        // knows (enabled whenever Spaces is on).
++        AddSubMenu(TabStripModel::CommandHelmPinToSpace, u"Move to folder",
++                   helm_folder_submenu_.get());
++      }
+     } else {
+       AddItem(TabStripModel::CommandHelmPinToSpace, u"Pin to this space");
+     }
+@@ -837,7 +867,8 @@
+     for (const base::Value& key :
+          profile->GetPrefs()->GetList("helium.helm.menus.tab_hidden")) {
+       if (key.is_string()) {
+-        for (int command : HelmTabMenuCommands(key.GetString())) {
++        for (int command :
++             HelmTabMenuCommands(key.GetString(), helm_spaces)) {
+           hidden.insert(command);
+         }
+       }
+@@ -845,7 +876,12 @@
+   }
+   if (!hidden.empty()) {
+     for (size_t i = GetItemCount(); i-- > 0;) {
+-      if (GetTypeAt(i) != TYPE_SEPARATOR &&
++      // "Move to folder" borrows Pin to this space's id; Folders, not
++      // Spaces, decides whether it shows (above).
++      const bool folder_menu =
++          GetTypeAt(i) == TYPE_SUBMENU &&
++          GetCommandIdAt(i) == TabStripModel::CommandHelmPinToSpace;
++      if (GetTypeAt(i) != TYPE_SEPARATOR && !folder_menu &&
+           hidden.contains(GetCommandIdAt(i))) {
+         RemoveItemAt(i);
+       }
+--- a/chrome/browser/ui/views/frame/system_menu_model_builder.cc
++++ b/chrome/browser/ui/views/frame/system_menu_model_builder.cc
+@@ -192,7 +192,7 @@
+     browser_layout_menu_contents_->AddCheckItem(IDC_BROWSER_LAYOUT_CLASSIC,
+                                                 u"On top");
+     browser_layout_menu_contents_->AddCheckItem(IDC_BROWSER_LAYOUT_COMPACT,
+-                                                u"Compact");
++                                                u"Tabs and address in one row");
+     browser_layout_menu_contents_->AddCheckItem(IDC_BROWSER_LAYOUT_DYNAMIC,
+                                                 u"Top when needed");
+     auto* layout_controller = HeliumLayoutStateController::From(browser());

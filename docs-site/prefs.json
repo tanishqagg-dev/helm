@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-02",
+ "generated": "2026-12-04",
  "note": "Prefs documented in Helm's docs. 'scope' is profile (Preferences file) or local (Local State). 'agents_can_set' means Settings can change it, so the Helm MCP server's prefs tool can too.",
  "prefs": [
   {
@@ -162,7 +162,7 @@
    "name": "helium.helm.look.address_in_tab",
    "type": "boolean",
    "default": "false",
-   "values": "true shows the address inside the current tab, with the Compact layout",
+   "values": "true shows the address inside the current tab, with tabs and address in one row",
    "scope": "profile",
    "page": "pages/address-in-tab.html",
    "title": "Address field in the active tab",
@@ -229,6 +229,30 @@
    "settings_path": "helm://settings/sidebarAndTabs",
    "status": "shipped",
    "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.ai.enabled",
+   "type": "boolean",
+   "default": "true",
+   "values": "false turns off AI mode, the agent panel, agent tab states, AI apps controlling Helm and WebMCP for new pages",
+   "scope": "profile",
+   "page": "pages/ai-features.html",
+   "title": "AI features",
+   "settings_path": "helm://settings/system",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helm.ai.off",
+   "type": "boolean",
+   "default": "false",
+   "values": "true while any open profile has AI features off. The server AI apps connect through stays off while it is, into the next launch",
+   "scope": "local",
+   "page": "pages/ai-features.html",
+   "title": "AI features",
+   "settings_path": "helm://settings/system",
+   "status": "shipped",
+   "agents_can_set": false
   },
   {
    "name": "helium.helm.ai_mode",
@@ -426,7 +450,7 @@
    "name": "helium.browser.layout",
    "type": "integer",
    "default": "2",
-   "values": "0 = On top (Classic), 1 = Compact, 2 = In the sidebar (Vertical), 3 = Top when needed (Dynamic)",
+   "values": "0 = On top (Classic), 1 = Tabs and address in one row (Compact), 2 = In the sidebar (Vertical), 3 = Top when needed (Dynamic)",
    "scope": "profile",
    "page": "pages/browser-layouts.html",
    "title": "Browser layouts",
@@ -634,7 +658,7 @@
    "scope": "profile",
    "page": "pages/command-bar.html",
    "title": "Command bar",
-   "settings_path": "helm://settings/toolbarAndAddress",
+   "settings_path": "helm://settings/keyboard",
    "status": "shipped",
    "agents_can_set": true
   },
@@ -642,10 +666,10 @@
    "name": "helium.browser.layout",
    "type": "integer",
    "default": "2",
-   "values": "0 = On top (Classic), 1 = Compact, 2 = In the sidebar (Vertical), 3 = Top when needed (Dynamic)",
+   "values": "0 = On top (Classic), 1 = Tabs and address in one row (Compact), 2 = In the sidebar (Vertical), 3 = Top when needed (Dynamic)",
    "scope": "profile",
    "page": "pages/compact-layout.html",
-   "title": "Compact layout",
+   "title": "Tabs and address in one row",
    "settings_path": "helm://settings/sidebarAndTabs",
    "status": "shipped",
    "agents_can_set": true
@@ -666,7 +690,7 @@
    "name": "helium.helm.ai.client",
    "type": "string",
    "default": "\"none\"",
-   "values": "\"none\", \"claude\", \"codex\" or \"t3code\". Setup sets it to the first app you connect there, and Hitch reads it.",
+   "values": "\"none\", \"claude\", \"codex\" or \"t3code\". Hitch reads it. Earlier versions of setup set it to the first app connected there.",
    "scope": "profile",
    "page": "pages/connect-your-ai.html",
    "title": "Connect your AI",
@@ -1362,7 +1386,7 @@
    "name": "helm.agents.trusted",
    "type": "list",
    "default": "[]",
-   "values": "The apps you picked **Always allow** for: a name, a hash of the app's token and the date added. Remove entries in Settings.",
+   "values": "The apps you picked **Always allow** for: a name, a hash of the app's token and the date added. **Forget** removes one in Settings.",
    "scope": "local",
    "page": "pages/let-ai-agents-control-helm.html",
    "title": "Let AI agents control Helm",
@@ -1422,7 +1446,7 @@
    "name": "helium.helm.look.motion",
    "type": "integer",
    "default": "0",
-   "values": "0 = System (full motion), 1 = Subtle (fades only, nothing slides), 2 = Off",
+   "values": "0 = Full (all motion, unless macOS Reduce motion is on), 1 = Subtle (fades and short moves, nothing slides or sweeps), 2 = Off",
    "scope": "profile",
    "page": "pages/motion.html",
    "title": "Motion",
@@ -1434,7 +1458,7 @@
    "name": "helium.helm.look.motion_character",
    "type": "integer",
    "default": "1",
-   "values": "0 = Snappy, 1 = Balanced, 2 = Bouncy, 3 = System",
+   "values": "0 = Snappy, 1 = Balanced, 2 = Bouncy, 3 = macOS",
    "scope": "profile",
    "page": "pages/motion-character.html",
    "title": "Motion character",
@@ -1505,7 +1529,7 @@
   {
    "name": "helium.helm.look.new_tab_card",
    "type": "boolean",
-   "default": "true",
+   "default": "false",
    "values": "true opens the search card on \u2318T; false opens a new tab page",
    "scope": "profile",
    "page": "pages/new-tab-search-card.html",
@@ -1911,28 +1935,16 @@
    "agents_can_set": true
   },
   {
-   "name": "helium.helm.ai.client",
-   "type": "string",
-   "default": "\"none\"",
-   "values": "The first AI app you connected in setup (\"claude\" or \"codex\"), which Hitch reads",
+   "name": "helium.helm.setup.arc_imported",
+   "type": "boolean",
+   "default": "false",
+   "values": "true once setup has brought Arc's spaces in",
    "scope": "profile",
    "page": "pages/setup.html",
    "title": "First-run setup",
    "settings_path": null,
    "status": "shipped",
-   "agents_can_set": true
-  },
-  {
-   "name": "helm.ai.connections",
-   "type": "dictionary",
-   "default": "{}",
-   "values": "Exactly what setup wrote to each AI app's settings, so Undo and Disconnect remove only that",
-   "scope": "local",
-   "page": "pages/setup.html",
-   "title": "First-run setup",
-   "settings_path": null,
-   "status": "shipped",
-   "agents_can_set": true
+   "agents_can_set": false
   },
   {
    "name": "helium.helm.look.share_button",

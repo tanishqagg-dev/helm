@@ -21,7 +21,7 @@ Set an exact width for the sidebar, or the narrowest and widest a tab on top can
 ## Steps
 
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
-2. Under **Layout**, type a width in **Sidebar width** (with tabs in the sidebar), or in **Narrowest tab** and **Widest tab** (with tabs **On top**). Leave a box empty for **Auto**.
+2. Under **Layout**, type a width in **Sidebar width** (with tabs in the sidebar), or in **Narrowest tab** and **Widest tab** (with tabs **On top**). Leave a box empty for **Auto**, Helm's own width. With a sidebar width set, the **Auto** button beside the box puts Helm's back.
 
 ## Good to know
 

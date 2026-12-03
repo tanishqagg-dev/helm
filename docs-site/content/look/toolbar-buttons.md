@@ -22,7 +22,7 @@ pref: helium.browser.show_menu_button | boolean | true | Menu. The editor can mo
 pref: helium.helm.look.bars | dictionary | {} | Not used yet. For arranging more bars later: each bar's items in order
 pref: helium.helm.look.bar_labels | dictionary | {} | Not used yet. Icon, or icon and name, for each item
 pref: helium.helm.look.sidebar_sections | list | [] | Not used yet. The sidebar's sections in order
-related: home-button, share-a-page, customize-helm, compact-sidebar
+related: home-button, share-a-page, customize-helm, compact-sidebar, ai-features
 order: 12
 source: patches/helm/look/apple-native-presets-toolbar.patch
 source: patches/helm/look/council-colour.patch
@@ -59,5 +59,5 @@ Choose which buttons the toolbar shows and in what order. You arrange them on th
 - Some items only show when they have something to do. **Media Controls** shows while something plays, **Pinned Actions** while you've pinned something, and **Split View** while you use split view.
 - **Profile** stays hidden while you have only one profile.
 - **Reset** in the palette, or **Reset Toolbar** on right-click, puts back Helm's default toolbar.
-- **AI Mode** is the [[ai-mode]] button. It sits just before **Extensions**.
+- **AI Mode** is the [[ai-mode]] button. It sits just before **Extensions**. While **AI features** is off in **Settings** > **System**, it's gone from the toolbar and the palette says **AI features are off**. See [[ai-features]].
 - **Share** opens the macOS share menu. See [[share-a-page]].

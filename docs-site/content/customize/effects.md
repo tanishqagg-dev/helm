@@ -22,8 +22,12 @@ Turns single animations on or off, so you can keep the ones you like and drop th
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Motion** in the sidebar.
 2. Under **Effects**, turn each effect on or off.
 
+The ticks show what plays now. When **Motion** or macOS stops an effect, its box is greyed out and unticked, and the line above says why. Your own choice is kept and comes back when the effect can play again.
+
 ## Good to know
 
-- **Motion** set to **Off**, or **Reduce motion** in macOS, turns them all off whatever this says. See [[motion]].
+- **Motion** set to **Off** stops them all. **Reduce motion** in macOS keeps only **Hover fades** and **Press flash**. **Subtle** also stops **Selection slides between tabs** and **Address ring settles on focus**. See [[motion]].
+- **Address ring settles on focus** only plays with the **Fluid** address ring. See [[address-ring]].
+- **Moving glow on the new tab page**, under the effects, is the new tab page's glow switch. See [[new-tab-background]].
 - **Sidebar collapse** is the only control for the sidebar's animation. The **Chrome** and **Focus** cards turn it off. See [[sidebar-collapse-style]].
 - For a calm, Mac-like feel, turn off **Press flash** and **Address ring settles on focus**. See [[apple-native-style]].

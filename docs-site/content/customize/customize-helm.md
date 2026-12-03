@@ -22,10 +22,10 @@ Helm's own look settings are spread over a few pages in Settings, one per topic.
 |---|---|---|
 | **Look** | Work like…, Colour, Material, Shape, App icon, Reset | [[presets]], [[accent-colour]], [[light-and-dark]], [[colour-style]], [[controls-accent]], [[tint]], [[grayscale]], [[colour-from-the-page]], [[custom-colours]], [[sidebar-material]], [[corner-style]], [[ui-size]], [[icons]], [[app-icon]] |
 | **Sidebar & tabs** | Layout, Tab rows, Tab behaviour, Showing and hiding | [[browser-layouts]], [[spaces]], [[vertical-tabs-on-right]], [[compact-sidebar]], [[tabs-along-the-bottom]], [[sidebar-and-tab-width]], [[tab-density]], [[tab-titles]], [[close-buttons]], [[favourites-layout]], [[new-tab-row]], [[new-tab-position]], [[after-closing-a-tab]], [[swipe-a-tab]], [[archive-unused-tabs]], [[fullscreen-sidebar]], [[rounder-corners]], [[side-panel-position]], [[edge-peek]], [[frameless-mode]], [[tab-hover-previews]] |
-| **Toolbar & address** | Toolbar, Home button, Address field, Command bar and new tabs, Bookmarks bar | [[toolbar-buttons]], [[button-labels]], [[home-button]], [[address-field-display]], [[address-ring]], [[address-bar-options]], [[address-bar-url]], [[command-bar]], [[new-tab-search-card]], [[bookmarks-bar]] |
-| **Motion** | Motion, Effects | [[motion]], [[motion-character]], [[sidebar-collapse-style]], [[effects]] |
-| **New tab page** | New tab page | [[new-tab-background]], [[new-tab-page]] |
-| **Keyboard & commands** | Keyboard shortcuts, Menus | [[change-keyboard-shortcuts]], [[copy-link-shortcut]], [[save-page]], [[shift-right-click]], [[mac-menu-wording]], [[right-click-menus]] |
+| **Toolbar & address** | Toolbar, Home button, Address field, New tabs, Bookmarks bar | [[toolbar-buttons]], [[button-labels]], [[home-button]], [[address-field-display]], [[address-ring]], [[address-bar-options]], [[address-bar-url]], [[command-bar]], [[new-tab-search-card]], [[bookmarks-bar]] |
+| **Motion** | Motion, Effects (with the new tab page's Moving glow) | [[motion]], [[motion-character]], [[sidebar-collapse-style]], [[effects]], [[new-tab-background]] |
+| **New tab page** | New tab page | [[new-tab-background]], [[new-tab-page]], [[new-tab-shortcuts]] |
+| **Keyboard & commands** | Keyboard shortcuts, Menus | [[change-keyboard-shortcuts]], [[command-bar]], [[copy-link-shortcut]], [[save-page]], [[shift-right-click]], [[mac-menu-wording]], [[right-click-menus]] |
 | **Website content** | Font size, fonts, page zoom, page filters, protected content | [[font-size]], [[fonts]], [[page-zoom]], [[page-filters]], [[site-protected-content]] |
 
 **Increase contrast** is on the **Accessibility** page. See [[increase-contrast]].

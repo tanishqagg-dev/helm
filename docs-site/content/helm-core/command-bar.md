@@ -4,10 +4,10 @@ kind: feature
 synonyms: search only actions, search only tabs, command bar prefix, command palette, cmd e, ⌘E, quick actions, search open tabs, find a tab, switch tab by name, spotlight for tabs, raycast, arc command bar, launcher, helm bar, run a command
 origin: helm
 status: shipped
-menu: Settings > Toolbar & address > Command bar and new tabs > Command bar
+menu: Settings > Keyboard & commands > Keyboard shortcuts > Command bar
 default: On, opens with ⌘E
-path: helm://settings/toolbarAndAddress
-related: new-tab-search-card, full-page-screenshot, hide-distractions, agent-panel, switch-tabs, keyboard-shortcuts
+path: helm://settings/keyboard
+related: ai-features, new-tab-search-card, full-page-screenshot, hide-distractions, agent-panel, switch-tabs, keyboard-shortcuts
 order: 1
 pref: helium.helm.features.command_bar | boolean | true | false turns ⌘E off. Settings and the Work like… cards set it.
 source: patches/helm/command/native-command-bar.patch
@@ -76,5 +76,6 @@ Type a site-search keyword, a space and your words, such as `bing.com cats`, and
 - In Chrome on the Mac, <kbd>⌘E</kbd> is **Edit** > **Find** > **Use Selection for Find**. Helm took the shortcut off that menu item so the bar can have it. Websites keep <kbd>⌘K</kbd> for their own search.
 - You can't change the bar's key yet: it isn't listed on Helm's keyboard shortcuts page. If you give <kbd>⌘E</kbd> to an extension at helm://extensions/shortcuts, the extension gets it instead.
 - The two hiding actions only show while uBlock Origin is on.
-- To turn ⌘E off, press <kbd>⌘,</kbd>, click **Toolbar & address**, and under **Command bar and new tabs** turn off **Command bar**.
-- <kbd>⌘T</kbd> opens the same bar as a search card for new tabs. See [[new-tab-search-card]].
+- **Agent panel** and the AI mode rows only show while **AI features** is on in **Settings** > **System**. See [[ai-features]].
+- To turn ⌘E off, press <kbd>⌘,</kbd>, click **Keyboard & commands**, and under **Keyboard shortcuts** turn off **Command bar**. Its line says which key opens it now. **Toolbar & address** > **New tabs** links there too.
+- With **⌘T opens** set to **Search card**, <kbd>⌘T</kbd> opens the same bar as a search card for new tabs. See [[new-tab-search-card]].

@@ -18,7 +18,7 @@ On a small screen, every row of browser counts. These settings give the page mor
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **Sidebar & tabs** in the sidebar.
 2. Pick one or more:
    - With tabs **In the sidebar**, keep **Toolbar in the sidebar** on under **Layout** (Helm's default): no toolbar row above the page. See [[compact-sidebar]].
-   - With tabs on top, pick the **Compact** layout: tabs and the address bar share one row. See [[browser-layouts]].
+   - With tabs on top, pick **Tabs and address in one row**: tabs and the address field share one row. See [[browser-layouts]].
    - Under **Showing and hiding**, turn on **Hide the sidebar and toolbar until you need them**. See [[frameless-mode]].
 3. Press <kbd>⌃⌘F</kbd> for full screen when you want the whole display.
 

@@ -8,7 +8,7 @@ menu: ⌘E > Turn on AI mode: free memory for local models
 default: Off. Every launch starts with it off.
 helm: Helm's own. While a model runs on your Mac, Helm keeps as little memory as it can without closing or reloading a tab.
 pref: helium.helm.ai_mode | boolean | false | true while AI mode is on. Helm sets it back to false at every launch
-related: memory-saver, how-helm-stays-fast, command-bar, helm-mcp, use-less-memory, change-keyboard-shortcuts
+related: ai-features, memory-saver, how-helm-stays-fast, command-bar, helm-mcp, use-less-memory, change-keyboard-shortcuts
 order: 2
 source: patches/helm/memory/ai-mode.patch
 source: patches/helm/memory/fewer-saved-frames.patch
@@ -49,5 +49,6 @@ Turning AI mode off puts every limit back. The caches fill up again as you brows
 - **Back** and **Forward** stay instant. AI mode leaves the cache of recent pages alone.
 - AI mode covers all of Helm, every window and profile. Turn it off from the profile you turned it on in.
 - To hide the button, drag it off the toolbar in the toolbar editor. See [[toolbar-buttons]].
+- With **AI features** off in **Settings** > **System**, the button goes, AI mode turns off and stays off, and <kbd>⌘E</kbd> no longer lists it. See [[ai-features]].
 - **Keyboard & commands** > **Shortcuts** lists it too, with no key until you give it one. See [[change-keyboard-shortcuts]].
 - An AI agent can turn it on and off with the `ai_mode` tool in Helm's MCP server: `on: true` just before loading the model, `on: false` when it's done. Leave `on` out to read it. See [[helm-mcp]].
