@@ -1,0 +1,75 @@
+--- a/chrome/browser/ui/views/omnibox/omnibox_view_views.h
++++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.h
+@@ -281,7 +281,7 @@
+   void OnOmniboxPaste();
+   void OnOmniboxPasteComplete(std::u16string text);
+   // Helm: an image on the clipboard (and no text) offers a search with Google
+-  // Lens. Nothing uploads until the user picks Search in the bubble.
++  // Lens. Nothing uploads until the user picks Upload in the bubble.
+   void OnOmniboxPasteImage(const std::vector<uint8_t>& png);
+ 
+   void HandleCutOrCopyAdjustments(ui::ClipboardBuffer clipboard_buffer,
+--- a/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
+@@ -1100,6 +1100,17 @@
+   if (!web_contents || !CoreTabHelper::FromWebContents(web_contents) ||
+       image.IsEmpty()) {
+     return;
++  }
++
++  // Helm: setup (and the new tab previews framed inside it) never offers an
++  // image search. Its window has no address bar to speak of, and a paste
++  // there is almost never meant for Google.
++  for (const GURL& page :
++       {web_contents->GetLastCommittedURL(), web_contents->GetVisibleURL()}) {
++    if (page.SchemeIs(content::kChromeUIScheme) &&
++        page.host() == chrome::kHeliumSetupHost) {
++      return;
++    }
+   }
+ 
+   // Helm: nothing uploads until the user says so. A screenshot pasted by
+@@ -1141,17 +1152,36 @@
+   auto dialog_model =
+       ui::DialogModel::Builder()
+           .SetInternalName("HelmPastedImageSearchBubble")
+-          .SetTitle(u"Search this image with " + service + u"?")
+-          .AddParagraph(ui::DialogModelLabel(u"Helm uploads the image to " +
+-                                             owner + u"."))
++          .SetTitle(u"Upload this image to " + service + u"?")
++          .AddParagraph(ui::DialogModelLabel(
++              owner + u" searches with it and shows what it finds. Nothing "
++                      u"is sent unless you choose Upload."))
+           .AddOkButton(std::move(search),
+-                       ui::DialogModel::Button::Params().SetLabel(u"Search"))
++                       ui::DialogModel::Button::Params().SetLabel(u"Upload"))
+           .AddCancelButton(base::DoNothing())
+           .Build();
++  // It points at the address bar when that's on screen. When it isn't (a
++  // hidden toolbar, an address bar scrolled out of the window), it sits at
++  // the top of the page area instead, so it never hangs off the window's
++  // edge with its text cut off (launch review round 2, finding 3).
++  views::View* anchor = location_bar_view_;
++  views::BubbleBorder::Arrow arrow = views::BubbleBorder::TOP_LEFT;
++  views::Widget* widget = GetWidget();
++  if (widget && (!location_bar_view_->IsDrawn() ||
++                 !widget->GetWindowBoundsInScreen().Contains(
++                     location_bar_view_->GetBoundsInScreen()))) {
++    anchor = nullptr;
++    arrow = views::BubbleBorder::TOP_CENTER;
++  }
+   auto bubble = std::make_unique<views::BubbleDialogModelHost>(
+-      std::move(dialog_model), location_bar_view_,
+-      views::BubbleBorder::TOP_LEFT);
+-  // It stays while you switch apps: only Search, Cancel or esc answer it.
++      std::move(dialog_model), anchor, arrow);
++  if (!anchor) {
++    const gfx::Rect client = widget->GetClientAreaBoundsInScreen();
++    bubble->SetAnchorRect(
++        gfx::Rect(client.CenterPoint().x(), client.y() + 56, 0, 0));
++    bubble->set_parent_window(widget->GetNativeView());
++  }
++  // It stays while you switch apps: only Upload, Cancel or esc answer it.
+   bubble->set_close_on_deactivate(false);
+   // Fire and forget: the widget owns the bubble and closes on either button.
+   views::BubbleDialogDelegate::CreateBubbleDeprecated(

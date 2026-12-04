@@ -26,11 +26,16 @@ const newTabLook = () => encodeLook(get(ntpSettings));
  */
 // chrome://newtab is rewritten to the new tab page's own host only for a
 // tab's top-level navigation; in a frame it's an error page.
-export const newTabPreviewUrl = (look?: unknown) => {
+// `engine` is the default search engine's name: the framed page can't ask
+// the browser, so without it the preview's box would always say Google
+// (launch review round 2, finding 2). A new engine is a new URL, so the
+// frame reloads with it.
+export const newTabPreviewUrl = (look?: unknown, engine = "") => {
     const s = look === undefined ? newTabLook() : encodeLook(look);
+    const e = engine ? `&engine=${encodeURIComponent(engine)}` : "";
     // Dev only (?ntp): chrome:// can't load outside the browser.
-    if (import.meta.env.DEV) return `/src/lib/dev/ntp-mock.html#preview&s=${s}`;
-    return `chrome://new-tab-page/#preview&s=${s}`;
+    if (import.meta.env.DEV) return `/src/lib/dev/ntp-mock.html#preview&s=${s}${e}`;
+    return `chrome://new-tab-page/#preview&s=${s}${e}`;
 };
 
 /**

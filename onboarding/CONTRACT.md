@@ -528,6 +528,11 @@ so "Preview new tab" and Cast off show it at once. `<look>` is
 rejected). The page reads `s` only when it loads, and a src that differs only
 after the `#` wouldn't reload the frame, so each new look gets a new frame. A framed WebUI page gets no
 `chrome.send` and its storage is partitioned, so it can't read them itself.
+The URL also carries `&engine=<url-encoded name>`, the default search
+engine's name from `getSearchEnginesList`, and a new engine is a new frame
+too (launch review round 2, finding 2). Without it the framed page can't ask
+the browser and its box says "Search Google" whatever setup chose. The new
+tab page's `boot.js` seeds `helm.engine` from it in preview mode.
 In preview mode the new tab page draws its real first frame (background,
 logo, search field) from that look, takes no input or focus, saves nothing
 and runs no entrance. Cast off shows it full-bleed behind its last card, so

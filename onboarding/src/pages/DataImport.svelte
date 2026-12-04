@@ -4,7 +4,8 @@
     import { platform } from "../lib/platform";
     import { currentPage, nextPage } from "../lib/onboarding-flow";
     import { importableProfiles, importDiscovery } from "../lib/browser";
-    import { importing, run } from "../lib/import-run";
+    import { importing, profileLabel, rankedProfiles, run } from "../lib/import-run";
+    import * as count from "../lib/counts";
     import { arc, cargoBusy, landed } from "../lib/cargo";
     import { transitioning } from "../lib/stage";
     import { focusStep } from "../lib/focus";
@@ -37,6 +38,14 @@
 
     let moreOpen = $state(false);
 
+    // Arc's card is showing (not yet imported), so the other browsers fold
+    // away under their own heading until asked for, or while they import.
+    const arcShown = $derived(
+        $arc.status === "ready" || $arc.status === "importing" || $arc.status === "failed");
+    let othersOpen = $state(false);
+    const othersShown = $derived(othersOpen || $run.phase === "running");
+    const foundNames = $derived(count.list($rankedProfiles.map(profileLabel)));
+
     // Continue waits while anything here is still running, like Next did.
     const busy = $derived(
         $transitioning || $importDiscovery.refreshing || $importing || $cargoBusy
@@ -61,10 +70,32 @@
                 <p>{s.dataImport.noBrowsers}</p>
             </ImportNotice>
         {:else if $importableProfiles.length}
-            {#if $arc.status === "ready" || $arc.status === "importing" || $arc.status === "failed"}
-                <h3 class="section-title browsers-title">{s.dataImport.browsersTitle}</h3>
+            {#if arcShown}
+                <!-- With Arc's card on top, the other browsers wait behind
+                     their own disclosure, so Arc's is the one main action
+                     (launch review round 2, finding 4). -->
+                <section class="others">
+                    <button
+                        class="others-toggle"
+                        aria-expanded={othersShown}
+                        aria-controls="other-browsers"
+                        onclick={() => (othersOpen = !othersOpen)}
+                    >
+                        <span class="others-text">
+                            <span class="others-title">{s.dataImport.browsersTitle}</span>
+                            <span class="others-found">{foundNames}</span>
+                        </span>
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
+                    </button>
+                    {#if othersShown}
+                        <div id="other-browsers" class="others-body">
+                            <ImportHub />
+                        </div>
+                    {/if}
+                </section>
+            {:else}
+                <ImportHub />
             {/if}
-            <ImportHub />
         {/if}
         {#if !$landed}
             <SignIns />
@@ -125,11 +156,69 @@
         gap: 12px;
     }
 
-    .browsers-title {
-        margin-top: 10px;
+    .others {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        width: 100%;
+        margin-top: 4px;
+    }
+
+    .others-toggle {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 12px 16px;
+        border-radius: 16px;
+        text-align: left;
+        background: var(--row-fill);
+        box-shadow: inset 0 0 0 1px var(--card-line);
+
+        & svg {
+            flex: none;
+            width: 16px;
+            height: 16px;
+            fill: none;
+            stroke: var(--secondary);
+            stroke-width: 1.8;
+            transition: rotate 0.3s var(--ease-out);
+        }
+
+        &[aria-expanded="true"] svg {
+            rotate: 180deg;
+        }
+
+        &:hover {
+            box-shadow: inset 0 0 0 1px var(--card-line-hover);
+        }
+    }
+
+    .others-text {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        flex: 1;
+        min-width: 0;
+    }
+
+    .others-title {
         font-size: 15px;
         font-weight: 600;
         color: var(--paper);
+    }
+
+    .others-found {
+        font-size: 13.5px;
+        color: var(--secondary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .others-body {
+        width: 100%;
     }
 
     .continue {
@@ -206,7 +295,7 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-        .continue, .more svg {
+        .continue, .more svg, .others-toggle svg {
             transition: none;
         }
     }

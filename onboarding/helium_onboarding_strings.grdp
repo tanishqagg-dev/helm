@@ -238,14 +238,14 @@
 <message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_SEARCH_ENGINES" desc="Label for search engine settings as an importable data type.">
   Search engines
 </message>
-<message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_BRING_ONE" desc="Main button that imports every kind of data from one browser profile at once. BROWSER is the browser's name, such as Chrome.">
-  Bring everything from <ph name="BROWSER">$1<ex>Chrome</ex></ph>
+<message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_BRING_ONE" desc="Main button that imports the chosen kinds of data from one browser profile. ITEMS is the list of what's chosen, in lower case, such as 'bookmarks and history' or 'bookmarks, history and 2 more'.">
+  Import <ph name="ITEMS">$1<ex>bookmarks and history</ex></ph>
 </message>
 <message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_BRING_NONE" desc="The import button while no browser profile is selected.">
   Choose a browser to bring
 </message>
-<message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_BRING_MANY" desc="Main button that imports every kind of data from several browser profiles at once. COUNT is 2 or more.">
-  Bring everything from <ph name="COUNT">$1<ex>3</ex></ph> profiles
+<message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_BRING_MANY" desc="Main button that imports the chosen kinds of data from several browser profiles at once. ITEMS is the list of what's chosen, in lower case, such as 'bookmarks and history'. COUNT is 2 or more.">
+  Import <ph name="ITEMS">$1<ex>bookmarks and history</ex></ph> from <ph name="COUNT">$2<ex>3</ex></ph> profiles
 </message>
 <message name="IDS_HELIUM_ONBOARDING_DATA_IMPORT_CHOOSE" desc="Disclosure button that reveals checkboxes for each kind of data to import.">
   Choose what to bring

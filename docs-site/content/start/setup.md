@@ -36,7 +36,7 @@ The first time you open Helm, setup asks two or three things and gets out of the
 | **Bring your cargo** | Optional. Brings bookmarks, history and extensions from another browser, your Arc spaces, and your sign-ins if you want them. **Skip** moves on. |
 | **Pick your look** | Tabs in a sidebar or along the top, the compact layout or not, and the new tab's background. |
 | **Search engine** | Picks the search engine for the address bar and the new tab, and whether it suggests searches as you type. |
-| **Ready to cast off?** | What you chose, and your search engine with **Change**. **Cast off** opens your first new tab. |
+| **Ready to cast off?** | What you chose, and your search engine with **Change**. The new tab behind it names the same engine. **Cast off** opens your first new tab. |
 
 Setup doesn't ask about the default browser. After setup, the first time you open a website, Helm asks with a bar at the top of the page: **Set as default** or **Don't ask me again**. See [[default-browser]].
 
@@ -56,7 +56,7 @@ The search engine doesn't hear from Helm before you continue either: address bar
 ## Bring your cargo
 
 1. Click **Find my browsers**. Helm only looks once you say so.
-2. Click **Bring everything from** the browser, or **Choose what to bring** to pick profiles and kinds of data.
+2. Click the import button. It names what it brings, such as **Import bookmarks and history**. **Choose what to bring** picks the kinds of data. If Arc's card is showing, the other browsers are folded under **Your other browsers**. Click it to open them.
 3. **What came across** counts what arrived, such as "Chrome (Work): 132 bookmarks and 2,410 pages from history". It also says what had nothing to bring and what Helm couldn't confirm.
 4. Click **Continue**, right under the list. **Import from another browser** opens the other browsers again.
 
@@ -66,7 +66,7 @@ If macOS will ask for permission, setup says so above the import button. Safari'
 
 ### From Arc
 
-The Arc card lists your spaces, grouped by Arc profile when you have more than one, and says:
+The Arc card starts with what it found and the Helm profile it goes into, then **Import from Arc**, which stays in view while you scroll. Below that it lists your spaces, grouped by Arc profile when you have more than one, and says:
 
 - **Comes across**: spaces, their pinned tabs and folders, and favourites. Folders keep their nesting and order. See [[spaces]].
 - **Stays in Arc**: history, saved passwords and sign-ins. Arc's history can come from its row in the browser list, and its sign-ins from **Stay signed in** after the import.
@@ -93,11 +93,12 @@ After an import, **Bring sign-ins** next to a browser keeps you logged in to the
 
 ## Search engine
 
-Engines are listed by privacy, most private first. The one you pick says **Selected**. See [[default-search-engine]].
+Engines are listed by privacy, most private first. The one you pick says **Selected**, and the list scrolls to keep it in view. See [[default-search-engine]].
 
-Under the list, **Suggestions as you type** is on. Its line says what it does: it sends what you type in the address bar to your engine before you press <kbd>⏎</kbd>. Turn it off and the engine gets only what you search for. It's the same setting as **Suggestions from the search engine** in Settings. See [[search-suggestions]].
+Above the list, one box names the engine you're using, such as **Search with DuckDuckGo**, with **Suggestions as you type** under it. The switch is on. Its line says what it does: it sends what you type in the address bar to your engine before you press <kbd>⏎</kbd>. Turn it off and the engine gets only what you search for. It's the same setting as **Suggestions from the search engine** in Settings. See [[search-suggestions]].
 
 ## Good to know
 
+- Pasting a picture during setup does nothing. Image search starts once you're browsing. See [[image-search-google-lens]].
 - AI apps such as Claude Code connect from **Settings** > **System** > **Let AI agents control Helm**, not from setup. When AI features are on, the last step says so in one line. See [[let-ai-agents-control-helm]].
 - Setup has no password manager step. The import doesn't bring saved passwords.

@@ -12,6 +12,7 @@
     import ImportHeadsUp from "./ImportHeadsUp.svelte";
     import { platform } from "../../lib/platform";
     import { revealTop } from "../../lib/scroll";
+    import * as count from "../../lib/counts";
     import {
         chosenItems,
         chosenProfiles,
@@ -63,12 +64,20 @@
     const running = $derived($run.phase === "running");
     const runProfiles = $derived(profiles.filter(p => p.id in $run.profiles));
 
-    // Never a count of zero: with nothing chosen, the button says what to do.
+    // The button names what it will actually bring (launch review round 2,
+    // finding 4): "Import bookmarks and history", not "everything". Never a
+    // count of zero: with nothing chosen, it says what to do.
+    const kinds = $derived(ITEM_KEYS.filter(k =>
+        $chosenItems[k] && chosen.some(p => canBring(p, k))));
+    // Every kind, by name, even when that takes two lines.
+    const kindsText = $derived(count.list(kinds.map(k => LABEL[k].toLowerCase())));
     const bringLabel = $derived(!chosen.length
         ? s.dataImport.bringNone
+        : !kinds.length
+        ? s.dataImport.choose
         : chosen.length === 1
-        ? substituteLocalizedString(s.dataImport.bringOne, { browser: shortName(chosen[0].name) })
-        : substituteLocalizedString(s.dataImport.bringMany, { count: chosen.length }));
+        ? substituteLocalizedString(s.dataImport.bringOne, { items: kindsText })
+        : substituteLocalizedString(s.dataImport.bringMany, { items: kindsText, count: chosen.length }));
 
     // Extensions download through Helm services (and its extension proxy).
     const extensionsOn = $derived(
@@ -169,7 +178,7 @@
         {/if}
         <button
             class="bring"
-            disabled={!chosen.length}
+            disabled={!chosen.length || !kinds.length}
             onclick={bring}
             data-autofocus={$arc.status !== "ready" || undefined}
         >
@@ -419,7 +428,12 @@
         }
     }
 
+    /* A long list of profiles never hides the action: it sticks to the
+     * bottom of the step's scrolling area until its own place scrolls up. */
     .bring {
+        position: sticky;
+        bottom: 4px;
+        z-index: 2;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -427,8 +441,10 @@
         width: 100%;
         min-height: 54px;
         margin-top: 4px;
+        padding: 8px 18px;
         border-radius: 16px;
         font-size: 17px;
+        text-wrap: balance;
         font-weight: 600;
         color: var(--ink);
         background: var(--paper);
@@ -443,6 +459,7 @@
             stroke-width: 2.2;
             stroke-linecap: round;
             stroke-linejoin: round;
+            flex: none;
         }
 
         &:disabled {

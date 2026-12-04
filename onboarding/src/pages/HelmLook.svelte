@@ -16,7 +16,7 @@
         type NewTabBg,
         type Tabs,
     } from "../lib/look";
-    import { hasNewTabPreview, newTabPreviewUrl, ntpSettings, prefsLoaded } from "../lib/browser";
+    import { hasNewTabPreview, newTabPreviewUrl, ntpSettings, prefsLoaded, searchEngines } from "../lib/browser";
     import { pointOf, react, reducedMotion } from "../lib/stage";
     import PageHeader from "../components/PageHeader.svelte";
     import LayoutSketch from "../components/helm/LayoutSketch.svelte";
@@ -63,7 +63,8 @@
     // The chosen look (helm.ntp.settings with this bg), only while the step
     // is on screen.
     const canPreview = hasNewTabPreview();
-    const previewSrc = $derived(canPreview && visible ? newTabPreviewUrl($ntpSettings) : "");
+    const engineName = $derived($searchEngines.find(e => e.default)?.name ?? "");
+    const previewSrc = $derived(canPreview && visible ? newTabPreviewUrl($ntpSettings, engineName) : "");
 
     // The switch shows nothing until the browser has said what the prefs are.
     let shown = $state(false);

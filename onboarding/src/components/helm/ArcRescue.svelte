@@ -7,8 +7,9 @@
     import { arc, importArc } from "../../lib/cargo";
     import type { ArcSpace } from "../../lib/browser";
 
-    // The Arc rescue (track 9, O5; launch review, item 4): the user's real
-    // spaces, pins and folders, in Arc's order, before one Import button. It
+    // The Arc rescue (track 9, O5; launch review, item 4): what comes across
+    // and where it goes, one Import button that stays in view, then the
+    // user's real spaces, pins and folders, in Arc's order. It
     // says which Arc profiles were found and the Helm profile everything goes
     // into, what comes across and what stays in Arc. Arc keeps sign-ins per
     // profile; Helm's spaces share one profile's, and the card says so.
@@ -16,8 +17,8 @@
     // Once Arc has come across, the receipt above carries it instead.
 
     const icon = browserIcon("Arc");
-    const state = $derived($arc);
-    const preview = $derived("preview" in state ? state.preview : null);
+    const arcState = $derived($arc);
+    const preview = $derived("preview" in arcState ? arcState.preview : null);
     const reason = $derived(preview
         ? substituteLocalizedString(s.arc.reason, { date: count.longDate(preview.stopsOn) })
         : "");
@@ -59,11 +60,25 @@
         return substituteLocalizedString(s.arc.intoOne, { profile: into });
     });
 
+    // Once Import has scrolled up to the top of the step, it docks there on
+    // a dark strip, so the spaces scrolling under it don't show through.
+    let mark = $state<HTMLSpanElement>();
+    let stuck = $state(false);
+    $effect(() => {
+        const root = mark?.closest(".scrollable-page");
+        if (!mark || !root) return;
+        const seen = new IntersectionObserver(
+            ([e]) => (stuck = !e.isIntersecting && e.boundingClientRect.top < (e.rootBounds?.top ?? 0) + 1),
+            { root, rootMargin: "-24px 0px 0px 0px" });
+        seen.observe(mark);
+        return () => seen.disconnect();
+    });
+
     const here = $derived(preview?.alreadyHere ?? { spaces: 0, favourites: 0 });
     const partly = $derived(!!preview && here.spaces > 0 && here.spaces < preview.totals.spaces);
 </script>
 
-{#if preview && state.status !== "done"}
+{#if preview && arcState.status !== "done"}
     <section class="arc" aria-labelledby="arc-title">
         <header>
             {#if icon}<img class="arc-icon" src={icon} alt="" />{/if}
@@ -72,6 +87,44 @@
                 <p>{s.arc.body}</p>
             </div>
         </header>
+
+        <!-- Where it comes from and where it goes, then the action, which
+             stays in view while the details below scroll (launch review
+             round 2, finding 4). -->
+        <p class="totals">{totals}</p>
+        {#if destination}
+            <dl class="facts">
+                <div>
+                    <dt>{s.arc.intoTitle}</dt>
+                    <dd>{destination}</dd>
+                </div>
+            </dl>
+        {/if}
+
+        {#if partly}
+            <p class="note" role="status">
+                {substituteLocalizedString(s.arc.partly, { here: here.spaces, total: preview.totals.spaces })}
+            </p>
+        {/if}
+        {#if arcState.status === "failed"}
+            <p class="failed" role="alert">{s.arc.failed}</p>
+        {/if}
+        <span class="dock-mark" bind:this={mark} aria-hidden="true"></span>
+        <div class="dock" class:stuck>
+            <button
+                class="import"
+                disabled={arcState.status === "importing"}
+                onclick={importArc}
+                data-autofocus
+            >
+                {#if arcState.status === "importing"}
+                    <Spinner size={18} />
+                    {s.arc.importing}
+                {:else}
+                    {arcState.status === "failed" ? s.dataImport.retry : partly ? s.arc.importRest : s.arc.import}
+                {/if}
+            </button>
+        </div>
 
         {#each groups as group (group.dir)}
             {#if group.dir}
@@ -102,8 +155,6 @@
             </ol>
         {/each}
 
-        <p class="totals">{totals}</p>
-
         <dl class="facts">
             <div>
                 <dt>{s.arc.copiesTitle}</dt>
@@ -113,35 +164,7 @@
                 <dt>{s.arc.leavesTitle}</dt>
                 <dd>{s.arc.leaves}</dd>
             </div>
-            {#if destination}
-                <div>
-                    <dt>{s.arc.intoTitle}</dt>
-                    <dd>{destination}</dd>
-                </div>
-            {/if}
         </dl>
-
-        {#if partly}
-            <p class="note" role="status">
-                {substituteLocalizedString(s.arc.partly, { here: here.spaces, total: preview.totals.spaces })}
-            </p>
-        {/if}
-        {#if state.status === "failed"}
-            <p class="failed" role="alert">{s.arc.failed}</p>
-        {/if}
-        <button
-            class="import"
-            disabled={state.status === "importing"}
-            onclick={importArc}
-            data-autofocus
-        >
-            {#if state.status === "importing"}
-                <Spinner size={18} />
-                {s.arc.importing}
-            {:else}
-                {state.status === "failed" ? s.dataImport.retry : partly ? s.arc.importRest : s.arc.import}
-            {/if}
-        </button>
     </section>
 {/if}
 
@@ -305,7 +328,33 @@
         color: var(--paper);
     }
 
+    /* Sticks to the top of the step's scrolling area once the summary has
+     * scrolled away, so Import is never more than a glance away. */
+    .dock-mark {
+        display: block;
+        height: 0;
+        margin-bottom: -14px;
+    }
+
+    .dock {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        margin: 0 -18px;
+        padding: 6px 18px;
+        border-radius: 16px;
+        transition: background-color 0.2s, box-shadow 0.2s;
+
+        &.stuck {
+            background: rgb(14 12 20 / 0.86);
+            -webkit-backdrop-filter: blur(16px);
+            backdrop-filter: blur(16px);
+            box-shadow: 0 12px 24px -12px rgb(4 4 8 / 0.9);
+        }
+    }
+
     .import {
+        width: 100%;
         display: flex;
         align-items: center;
         justify-content: center;

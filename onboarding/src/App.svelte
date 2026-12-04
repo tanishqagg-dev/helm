@@ -39,7 +39,11 @@
     $effect(() => {
         if (flow.indexOf($currentPage) >= WARM_FROM) warm = true;
     });
-    const previewSrc = $derived(preview && warm ? Browser.newTabPreviewUrl($ntpSettings) : "");
+    // The engine's name rides along, so the box in the preview names the
+    // same engine as Cast off's summary.
+    const searchEngines = Browser.searchEngines;
+    const engineName = $derived($searchEngines.find(e => e.default)?.name ?? "");
+    const previewSrc = $derived(preview && warm ? Browser.newTabPreviewUrl($ntpSettings, engineName) : "");
     let loadedSrc = $state("");
     const previewLoaded = $derived(!!previewSrc && loadedSrc === previewSrc);
 
