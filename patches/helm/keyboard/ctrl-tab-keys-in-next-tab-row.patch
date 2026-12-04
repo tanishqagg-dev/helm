@@ -1,0 +1,213 @@
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_platform_mac.mm
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_platform_mac.mm
+@@ -91,6 +91,14 @@
+       break;
+     case NSEndFunctionKey:
+       key_code = ui::VKEY_END;
++      break;
++    // Helm: Tabs > Select Next Tab and Select Previous Tab are ⌃Tab and
++    // ⇧⌃Tab. Unread, those two had no row in Settings and no way to change
++    // them.
++    case NSTabCharacter:
++    case NSBackTabCharacter:
++      key_code = ui::VKEY_TAB;
++      implies_function = false;
+       break;
+     default:
+       implies_function = false;
+@@ -105,7 +113,7 @@
+       (item.keyEquivalentModifierMask & NSEventModifierFlagFunction)) {
+     modifiers |= ui::EF_FUNCTION_DOWN;
+   }
+-  if (KeyEquivalentRequiresShift(key)) {
++  if (KeyEquivalentRequiresShift(key) || key == NSBackTabCharacter) {
+     modifiers |= ui::EF_SHIFT_DOWN;
+   }
+   return ui::Accelerator(key_code, modifiers);
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.cc
+@@ -124,6 +124,50 @@
+   return pref && !pref->GetValue()->GetIfBool().value_or(true);
+ }
+ 
++// Helm: ⌃Tab and ⇧⌃Tab run Tabs > Select Next Tab and Select Previous Tab
++// (IDC_CYCLE_*: they follow ⌃Tab goes to the tab you used last, and open
++// the tab switcher). Settings lists their keys in the Next tab and Previous
++// tab rows, with that command's other keys, rather than as rows of their own
++// with the same names. These map one to the other.
++int CycleCommandOf(int row_command_id) {
++  switch (row_command_id) {
++    case IDC_SELECT_NEXT_TAB:
++      return IDC_CYCLE_TO_NEXT_TAB;
++    case IDC_SELECT_PREVIOUS_TAB:
++      return IDC_CYCLE_TO_PREV_TAB;
++    default:
++      return 0;
++  }
++}
++
++int RowCommandOf(int command_id) {
++  switch (command_id) {
++    case IDC_CYCLE_TO_NEXT_TAB:
++      return IDC_SELECT_NEXT_TAB;
++    case IDC_CYCLE_TO_PREV_TAB:
++      return IDC_SELECT_PREVIOUS_TAB;
++    default:
++      return command_id;
++  }
++}
++
++// The command that keys given to `command_id`'s row go to: ⌃Tab or ⇧⌃Tab,
++// put back on Next tab or Previous tab after you removed it, goes back to
++// its own command; any other key stays with the row's.
++int CommandForRowKeys(const BrowserShortcutService& service,
++                      int command_id,
++                      const std::string& serialized) {
++  const int cycle = CycleCommandOf(command_id);
++  if (!cycle) {
++    return command_id;
++  }
++  std::optional<ParsedBinding> binding = ParseBinding(serialized);
++  return binding && binding->kind == BindingKind::kChord &&
++                 service.HasDefaultAccelerator(cycle, binding->steps[0])
++             ? cycle
++             : command_id;
++}
++
+ std::u16string GetCommandDisplayName(const BrowserShortcutCommandLabel& label) {
+   // Helm: a label with no message id is a name already (Helm's commands).
+   std::u16string display_name = gfx::RemoveAccelerator(
+@@ -434,6 +478,11 @@
+ bool BrowserShortcutService::UnassignAcceleratorFromCommand(
+     int command_id,
+     const ui::Accelerator& accelerator) {
++  // Helm: ⌃Tab, removed from the Next tab row, comes off its own command.
++  if (const int cycle = CycleCommandOf(command_id);
++      cycle && FindCommandForAccelerator(accelerator) == cycle) {
++    command_id = cycle;
++  }
+   std::vector<AcceleratorEntry>* entries = FindMutableEntries(command_id);
+   if (!entries) {
+     return false;
+@@ -456,11 +505,20 @@
+   if (defaults_it == defaults_.end()) {
+     return false;
+   }
+-  current_[command_id] = defaults_it->second;
+-  for (const AcceleratorEntry& entry : defaults_it->second) {
+-    RemoveConflictingAccelerators(entry.accelerator, command_id);
++  // Helm: resetting Next tab or Previous tab brings back ⌃Tab or ⇧⌃Tab too.
++  bool bindings_changed = false;
++  for (const int id : {command_id, CycleCommandOf(command_id)}) {
++    const auto it = defaults_.find(id);
++    if (!id || it == defaults_.end()) {
++      continue;
++    }
++    current_[id] = it->second;
++    for (const AcceleratorEntry& entry : it->second) {
++      RemoveConflictingAccelerators(entry.accelerator, id);
++    }
++    bindings_changed |= bindings_.erase(id) > 0;
+   }
+-  if (bindings_.erase(command_id)) {
++  if (bindings_changed) {
+     PersistBindings();
+   }
+   PersistToPrefs();
+@@ -651,35 +709,47 @@
+     if (!label.has_value()) {
+       continue;
+     }
++    // Helm: ⌃Tab's command shows in the Next tab row (CycleCommandOf).
++    if (RowCommandOf(command_id) != command_id &&
++        current_.contains(RowCommandOf(command_id))) {
++      continue;
++    }
+     CommandInfo command;
+     command.command_id = command_id;
+     command.name = GetCommandDisplayName(*label);
+-    const auto bindings_it = bindings_.find(command_id);
+-    command.modified = !HasDefaultEquivalent(command_id) ||
+-                       (bindings_it != bindings_.end() &&
+-                        !bindings_it->second.empty());
+-    for (const AcceleratorEntry& entry : entries) {
+-      std::string serialized = EntryToString(entry);
+-      if (serialized.empty() ||
+-          IsInactiveDefault(prefs_, command_id,
+-                            HasDefaultAccelerator(command_id,
+-                                                  entry.accelerator))) {
+-        continue;
++    auto append = [&](int id, const std::vector<AcceleratorEntry>& keys) {
++      const auto bindings_it = bindings_.find(id);
++      command.modified |=
++          !HasDefaultEquivalent(id) ||
++          (bindings_it != bindings_.end() && !bindings_it->second.empty());
++      for (const AcceleratorEntry& entry : keys) {
++        std::string serialized = EntryToString(entry);
++        if (serialized.empty() ||
++            IsInactiveDefault(prefs_, id,
++                              HasDefaultAccelerator(id, entry.accelerator))) {
++          continue;
++        }
++        command.accelerators.push_back(
++            {serialized, AcceleratorToDisplayString(entry.accelerator),
++             entry.user_modifiable,
++             IsSingleKey(entry.accelerator) ? BindingKind::kSingle
++                                            : BindingKind::kChord});
+       }
+-      command.accelerators.push_back(
+-          {serialized, AcceleratorToDisplayString(entry.accelerator),
+-           entry.user_modifiable,
+-           IsSingleKey(entry.accelerator) ? BindingKind::kSingle
+-                                          : BindingKind::kChord});
+-    }
+-    if (bindings_it != bindings_.end()) {
+-      for (const ParsedBinding& binding : bindings_it->second) {
+-        command.accelerators.push_back({binding.normalized,
+-                                        BindingToDisplayString(binding),
+-                                        /*user_modifiable=*/true,
+-                                        binding.kind});
++      if (bindings_it != bindings_.end()) {
++        for (const ParsedBinding& binding : bindings_it->second) {
++          command.accelerators.push_back({binding.normalized,
++                                          BindingToDisplayString(binding),
++                                          /*user_modifiable=*/true,
++                                          binding.kind});
++        }
+       }
++    };
++    if (const int cycle_id = CycleCommandOf(command_id)) {
++      if (const auto cycle = current_.find(cycle_id); cycle != current_.end()) {
++        append(cycle_id, cycle->second);
++      }
+     }
++    append(command_id, entries);
+     command_cache_.push_back(std::move(command));
+   }
+ }
+@@ -865,6 +935,7 @@
+   if (!HasCommand(command_id)) {
+     return AssignmentResult::kUnknownCommand;
+   }
++  command_id = CommandForRowKeys(*this, command_id, serialized);
+   std::optional<ParsedBinding> binding = ParseBinding(serialized);
+   if (!binding) {
+     return AssignmentResult::kInvalidAccelerator;
+@@ -920,11 +991,15 @@
+   if (!binding) {
+     return std::nullopt;
+   }
++  if (command_id > 0) {
++    command_id = CommandForRowKeys(*this, command_id, serialized);
++  }
+   auto conflict = [&](int other, const std::u16string& keys, bool locked,
+                       bool can_keep_both) {
+     ShortcutConflict result;
+-    result.command_id = other;
+-    result.name = CommandName(other);
++    // ⌃Tab's owner is the row Settings shows it in.
++    result.command_id = RowCommandOf(other);
++    result.name = CommandName(result.command_id);
+     result.keys = keys;
+     result.locked = locked;
+     result.can_keep_both = can_keep_both && !locked;

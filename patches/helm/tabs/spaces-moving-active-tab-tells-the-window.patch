@@ -1,0 +1,16 @@
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -6887,8 +6887,12 @@
+       selection.AddTabToSelection(tab);
+       selection.SetActiveTab(tab);
+       selection.SetAnchorTab(tab);
++      // Observers hear of it now, as for any other tab switch: the group
++      // change that follows reports no change of active tab, so a silent
++      // switch left the window showing the old page and the vertical tab
++      // strip watching a tab that may close (a crash on a later switch).
+       SetSelection(selection, TabStripModelObserver::CHANGE_REASON_NONE,
+-                   /*triggered_by_other_operation=*/true);
++                   /*triggered_by_other_operation=*/false);
+       return;
+     }
+   }

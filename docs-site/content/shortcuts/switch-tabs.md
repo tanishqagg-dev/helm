@@ -75,4 +75,4 @@ Pictures are the same ones [[show-all-tabs]] uses. A tab that's asleep or hasn't
 ## Good to know
 
 - To make the next and previous keys go to the tab you used last, the way <kbd>⌘Tab</kbd> switches apps, turn on **⌃Tab goes to the tab you used last**. See [[ctrl-tab-order]]. It also sets the switcher's order.
-- Every key on this page can be changed or removed in [[change-keyboard-shortcuts|Settings > Keyboard & commands > Shortcuts]], and you can add your own, such as a single key or a two-step key. <kbd>⌃Tab</kbd> and <kbd>⇧⌃Tab</kbd> are the **Select next tab** and **Select previous tab** rows that hold them; the other next and previous keys are the second pair of rows.
+- Every key on this page can be changed or removed in [[change-keyboard-shortcuts|Settings > Keyboard & commands > Shortcuts]], and you can add your own, such as a single key or a two-step key. <kbd>⌃Tab</kbd> is in the **Next tab** row and <kbd>⇧⌃Tab</kbd> in **Previous tab**, beside the arrow, bracket and page keys. Remove <kbd>⌃Tab</kbd> there and it goes to the page instead. Add it to the row again, or click **Reset**, to bring it back.
