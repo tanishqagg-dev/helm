@@ -8,8 +8,8 @@ path: helm://settings/keyboard
 menu: Settings > Keyboard & commands > Menus
 default: Every item shown
 pref: helium.helm.menus.tab_hidden | list | [] | Tab menu items to hide, by name (new_tab, reload, duplicate, pin, mute, folders, split, move_window, copy_url, read_later, send, close_others, discard, pinned_url)
-pref: helium.helm.menus.page_hidden | list | [] | Page menu items to hide, by name (navigation, save_page, print, cast, translate, qr_code, send_to_devices, reading_mode, view_source, inspect, open_link_tab, open_link_window, open_link_private, open_link_profile, split_link, preview_link, save_link, copy_link_text, read_later_link, image, search_image, search_selection, emoji)
-related: mac-menu-wording, shift-right-click, preview-link, tab-groups
+pref: helium.helm.menus.page_hidden | list | [] | Page menu items to hide, by name (navigation, save_page, print, cast, translate, qr_code, send_to_devices, reading_mode, view_source, inspect, open_link_tab, open_link_window, open_link_private, open_link_profile, split_link, preview_link, web_panel, save_link, copy_link_text, read_later_link, image, search_image, search_selection, emoji)
+related: mac-menu-wording, shift-right-click, preview-link, tab-groups, web-panels
 order: 27
 source: patches/helm/settings/hide-menu-items.patch
 ---
@@ -27,7 +27,7 @@ Take items you never use out of the menu you get when you right-click a tab or a
 | Menu | Items |
 |---|---|
 | **Tab menu** | New tab below, Reload, Duplicate, Pin or unpin, Mute site, Folders, Spaces, Split view, Move to another window, Copy link, Add to reading list, Send to your devices, Close other tabs and tabs below, Free up memory, Pinned tab address |
-| **Page menu** | Back, forward and reload; Save page as; Print; Cast; Translate; QR code for this page; Send to your devices; Open in reading mode; View page source; Inspect; Open link in new tab, new window, private window, as another profile or in split view; Preview link; Save link as; Copy link text; Add link to reading list; Image: open, save, copy address; Search for an image; Search for the selection; Emoji and symbols |
+| **Page menu** | Back, forward and reload; Save page as; Print; Cast; Translate; QR code for this page; Send to your devices; Open in reading mode; View page source; Inspect; Open link in new tab, new window, private window, as another profile or in split view; Preview link; Open in side panel (the page or a link, see [[web-panels]]); Save link as; Copy link text; Add link to reading list; Image: open, save, copy address; Search for an image; Search for the selection; Emoji and symbols |
 
 ## Good to know
 

@@ -1,0 +1,1766 @@
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -361,6 +361,18 @@
+ #define IDC_HELM_CHAIN_18 40767
+ #define IDC_HELM_CHAIN_19 40768
+ #define IDC_HELM_CHAIN_20 40769
++// Web Panels (Vivaldi audit, gap 10): show or hide the first nine panels in
++// helium.helm.web_panels.list, and add the current page as a panel.
++#define IDC_HELM_WEB_PANEL_1 40770
++#define IDC_HELM_WEB_PANEL_2 40771
++#define IDC_HELM_WEB_PANEL_3 40772
++#define IDC_HELM_WEB_PANEL_4 40773
++#define IDC_HELM_WEB_PANEL_5 40774
++#define IDC_HELM_WEB_PANEL_6 40775
++#define IDC_HELM_WEB_PANEL_7 40776
++#define IDC_HELM_WEB_PANEL_8 40777
++#define IDC_HELM_WEB_PANEL_9 40778
++#define IDC_HELM_WEB_PANEL_ADD 40779
+ 
+ // Spell-check
+ #define IDC_SPELLCHECK_SUGGESTION_0     41000
+@@ -399,6 +411,9 @@
+ #define IDC_CONTENT_CONTEXT_ADD_LINK_TO_READING_LIST 50112
+ #define IDC_CONTENT_CONTEXT_OPENLINK_ISOLATED 50113
+ // Helm (UI council track 3, SO5): preview a link over the page.
++// Web Panels: the page, or a link, opens as a panel in the side panel.
++#define IDC_CONTENT_CONTEXT_HELM_OPEN_IN_PANEL 50117
++#define IDC_CONTENT_CONTEXT_HELM_OPENLINK_IN_PANEL 50118
+ #define IDC_CONTENT_CONTEXT_HELM_PREVIEWLINK 50119
+ // Image items.
+ #define IDC_CONTENT_CONTEXT_SAVEIMAGEAS 50120
+--- /dev/null
++++ b/chrome/browser/ui/views/side_panel/helm/helm_web_panels.h
+@@ -0,0 +1,68 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_SIDE_PANEL_HELM_HELM_WEB_PANELS_H_
++#define CHROME_BROWSER_UI_VIEWS_SIDE_PANEL_HELM_HELM_WEB_PANELS_H_
++
++#include <memory>
++#include <string>
++
++class BrowserWindowInterface;
++class GURL;
++class SidePanelEntryKey;
++
++namespace views {
++class View;
++}  // namespace views
++
++namespace helm {
++
++// Web Panels (Vivaldi audit, gap 10): any site kept in the side panel.
++//
++// helium.helm.web_panels.list holds the panels in order, each a dictionary
++// {url, title, mobile}. Every normal window registers one side panel entry
++// per panel. An entry is keyed like an extension's (kExtension, with a
++// "helm-web-panel:" id), so it needs no new SidePanelEntryId and the header
++// can show its icon and title from its action item. A panel's page is made
++// the first time it shows, stays alive while you switch tabs and panels, and
++// is dropped after it has been hidden for 10 minutes; showing it again
++// reloads it. helium.helm.web_panels.enabled off removes them all.
++inline constexpr char kWebPanelsListPref[] = "helium.helm.web_panels.list";
++inline constexpr char kWebPanelsEnabledPref[] =
++    "helium.helm.web_panels.enabled";
++
++// Panels 1 to 9 have commands (IDC_HELM_WEB_PANEL_1 to _9).
++inline constexpr int kWebPanelCommandCount = 9;
++
++// The window's panels, made for normal windows when they're built and torn
++// down before the side panel is.
++void CreateWebPanels(BrowserWindowInterface* browser);
++void DestroyWebPanels(BrowserWindowInterface* browser);
++
++// Adds `url` (http or https) as a panel, or finds the panel that has it, and
++// shows it. False when Web Panels are off or the page can't be a panel.
++bool AddWebPanel(BrowserWindowInterface* browser,
++                 const GURL& url,
++                 const std::u16string& title);
++
++// Adds the active tab's page as a panel and shows it.
++bool AddActivePageAsWebPanel(BrowserWindowInterface* browser);
++
++// Shows panel `index` (0-based), or closes the side panel if that panel is
++// showing. False when there's no such panel.
++bool ToggleWebPanel(BrowserWindowInterface* browser, int index);
++
++// Whether the side panel's header shows the row of panels.
++bool ShowsPanelSwitcher(BrowserWindowInterface* browser);
++
++// The side panel header's row of panels: Helm's own (bookmarks, reading
++// list, history, the agent panel) and then the web panels, with + to add
++// the current page. The one showing (`showing`) is a labelled pill.
++std::unique_ptr<views::View> CreatePanelSwitcher(
++    BrowserWindowInterface* browser,
++    const SidePanelEntryKey& showing);
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_UI_VIEWS_SIDE_PANEL_HELM_HELM_WEB_PANELS_H_
+--- /dev/null
++++ b/chrome/browser/ui/views/side_panel/helm/helm_web_panels.cc
+@@ -0,0 +1,1217 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/views/side_panel/helm/helm_web_panels.h"
++
++#include <algorithm>
++#include <map>
++#include <memory>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include "base/functional/bind.h"
++#include "base/functional/callback_helpers.h"
++#include "base/memory/raw_ptr.h"
++#include "base/memory/weak_ptr.h"
++#include "base/callback_list.h"
++#include "base/no_destructor.h"
++#include "base/observer_list.h"
++#include "base/scoped_observation.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/cancelable_task_tracker.h"
++#include "base/task/single_thread_task_runner.h"
++#include "base/timer/timer.h"
++#include "base/values.h"
++#include "chrome/app/vector_icons/vector_icons.h"
++#include "chrome/browser/favicon/favicon_service_factory.h"
++#include "chrome/browser/favicon/favicon_utils.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_actions.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/color/chrome_color_id.h"
++#include "chrome/browser/ui/side_panel/side_panel_action_callback.h"
++#include "chrome/browser/ui/side_panel/side_panel_entry.h"
++#include "chrome/browser/ui/side_panel/side_panel_entry_key.h"
++#include "chrome/browser/ui/side_panel/side_panel_entry_observer.h"
++#include "chrome/browser/ui/side_panel/side_panel_entry_scope.h"
++#include "chrome/browser/ui/side_panel/side_panel_registry.h"
++#include "chrome/browser/ui/side_panel/side_panel_ui.h"
++#include "components/tabs/public/tab_interface.h"
++#include "chrome/browser/ui/views/chrome_layout_provider.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "components/embedder_support/user_agent_utils.h"
++#include "components/favicon/content/content_favicon_driver.h"
++#include "components/favicon/core/favicon_driver_observer.h"
++#include "components/favicon/core/favicon_service.h"
++#include "components/favicon_base/favicon_types.h"
++#include "components/keyed_service/core/service_access_type.h"
++#include "components/prefs/pref_change_registrar.h"
++#include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
++#include "components/vector_icons/vector_icons.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_entry.h"
++#include "content/public/browser/navigation_handle.h"
++#include "content/public/browser/page_navigator.h"
++#include "content/public/browser/reload_type.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/render_process_host.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_contents_delegate.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
++#include "third_party/skia/include/core/SkBitmap.h"
++#include "ui/actions/actions.h"
++#include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/base/models/image_model.h"
++#include "ui/base/mojom/menu_source_type.mojom.h"
++#include "ui/base/page_transition_types.h"
++#include "ui/base/window_open_disposition.h"
++#include "ui/color/color_id.h"
++#include "ui/gfx/favicon_size.h"
++#include "ui/gfx/image/image.h"
++#include "ui/gfx/image/image_skia.h"
++#include "ui/gfx/text_constants.h"
++#include "ui/menus/simple_menu_model.h"
++#include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/animation/ink_drop.h"
++#include "ui/views/background.h"
++#include "ui/views/border.h"
++#include "ui/views/context_menu_controller.h"
++#include "ui/views/controls/button/label_button.h"
++#include "ui/views/controls/highlight_path_generator.h"
++#include "ui/views/controls/menu/menu_runner.h"
++#include "ui/views/controls/webview/webview.h"
++#include "ui/views/layout/flex_layout.h"
++#include "ui/views/view.h"
++#include "ui/views/view_tracker.h"
++#include "ui/views/view_class_properties.h"
++
++namespace helm {
++
++namespace {
++
++// Helm Core, whose side panel is the agent panel
++// (components/helm_core/extension_ids.h).
++constexpr char kHelmCoreId[] = "ienkocggofondbjhechjajhknlmkibgg";
++
++// A web panel's entry is keyed like an extension's, with this id prefix.
++constexpr char kKeyPrefix[] = "helm-web-panel:";
++
++// A hidden panel's page is dropped after this long (bench/RESULTS.md: a
++// page left open costs tens of MB).
++constexpr base::TimeDelta kDiscardAfter = base::Minutes(10);
++
++// In Mobile, the page never gets wider than a large phone.
++constexpr int kMobileMaxWidth = 430;
++
++// The phone a mobile panel says it is: Chrome on Android's reduced UA.
++constexpr char kMobileOsInfo[] = "Linux; Android 10; K";
++
++bool CanBePanel(const GURL& url) {
++  return url.is_valid() && url.SchemeIsHTTPOrHTTPS();
++}
++
++SidePanelEntryKey KeyFor(const std::string& url) {
++  return SidePanelEntryKey(SidePanelEntryId::kExtension, kKeyPrefix + url);
++}
++
++bool IsWebPanelKey(const SidePanelEntryKey& key) {
++  return key.id() == SidePanelEntryId::kExtension &&
++         key.extension_id().has_value() &&
++         base::StartsWith(*key.extension_id(), kKeyPrefix);
++}
++
++blink::UserAgentOverride MobileUserAgent() {
++  blink::UserAgentOverride ua;
++  ua.ua_string_override = embedder_support::BuildUserAgentFromOSAndProduct(
++      kMobileOsInfo, embedder_support::GetProductAndVersion() + " Mobile");
++  ua.ua_metadata_override = embedder_support::GetUserAgentMetadata();
++  ua.ua_metadata_override->mobile = true;
++  ua.ua_metadata_override->platform = "Android";
++  ua.ua_metadata_override->platform_version = "10.0.0";
++  ua.ua_metadata_override->model = "K";
++  ua.ua_metadata_override->form_factors = {blink::kMobileFormFactor};
++  return ua;
++}
++
++// Favicons by panel address, shared by every window so a panel that hasn't
++// loaded yet still shows its site's icon.
++std::map<std::string, gfx::Image>& FaviconCache() {
++  static base::NoDestructor<std::map<std::string, gfx::Image>> cache;
++  return *cache;
++}
++
++int HeaderIconSize() {
++  return ChromeLayoutProvider::Get()->GetDistanceMetric(
++      ChromeDistanceMetric::DISTANCE_SIDE_PANEL_HEADER_VECTOR_ICON_SIZE);
++}
++
++class WebPanels;
++
++// ---------------------------------------------------------------------------
++// A panel's page, sized for the side panel. In Mobile it's at most a large
++// phone wide, centred.
++class WebPanelView : public views::View {
++  METADATA_HEADER(WebPanelView, views::View)
++
++ public:
++  WebPanelView(content::BrowserContext* context,
++               content::WebContents* contents,
++               bool mobile)
++      : mobile_(mobile) {
++    SetBackground(views::CreateSolidBackground(kColorToolbar));
++    web_view_ = AddChildView(std::make_unique<views::WebView>(context));
++    web_view_->SetWebContents(contents);
++    SetFocusBehavior(FocusBehavior::NEVER);
++  }
++  WebPanelView(const WebPanelView&) = delete;
++  WebPanelView& operator=(const WebPanelView&) = delete;
++  ~WebPanelView() override = default;
++
++  void SetMobile(bool mobile) {
++    mobile_ = mobile;
++    InvalidateLayout();
++  }
++
++  // views::View:
++  void Layout(PassKey) override {
++    gfx::Rect bounds = GetContentsBounds();
++    if (mobile_ && bounds.width() > kMobileMaxWidth) {
++      bounds.ClampToCenteredSize(gfx::Size(kMobileMaxWidth, bounds.height()));
++    }
++    web_view_->SetBoundsRect(bounds);
++  }
++
++  void RequestFocus() override { web_view_->RequestFocus(); }
++
++ private:
++  bool mobile_;
++  raw_ptr<views::WebView> web_view_ = nullptr;
++};
++
++BEGIN_METADATA(WebPanelView)
++END_METADATA
++
++// ---------------------------------------------------------------------------
++// One panel in one window.
++class WebPanel : public content::WebContentsDelegate,
++                 public content::WebContentsObserver,
++                 public favicon::FaviconDriverObserver,
++                 public SidePanelEntryObserver {
++ public:
++  WebPanel(WebPanels* owner,
++           BrowserWindowInterface* browser,
++           std::string url,
++           std::u16string title,
++           bool mobile)
++      : owner_(owner),
++        browser_(browser),
++        url_(std::move(url)),
++        title_(std::move(title)),
++        mobile_(mobile) {}
++  WebPanel(const WebPanel&) = delete;
++  WebPanel& operator=(const WebPanel&) = delete;
++  ~WebPanel() override { DropContents(); }
++
++  const std::string& url() const { return url_; }
++  SidePanelEntryKey key() const { return KeyFor(url_); }
++  bool mobile() const { return mobile_; }
++  WebPanels* owner() { return owner_; }
++
++  // The name it was added with, or its site.
++  std::u16string title() const {
++    if (!title_.empty()) {
++      return title_;
++    }
++    return base::UTF8ToUTF16(GURL(url_).host());
++  }
++
++  ui::ImageModel icon() const {
++    auto it = FaviconCache().find(url_);
++    if (it != FaviconCache().end() && !it->second.IsEmpty()) {
++      return ui::ImageModel::FromImage(it->second);
++    }
++    return ui::ImageModel::FromImageSkia(
++        gfx::ImageSkia::CreateFrom1xBitmap(favicon::GenerateMonogramFavicon(
++            GURL(url_), gfx::kFaviconSize, gfx::kFaviconSize)));
++  }
++
++  // Settings changed the name or Mobile.
++  void Update(std::u16string title, bool mobile) {
++    title_ = std::move(title);
++    if (mobile == mobile_) {
++      return;
++    }
++    mobile_ = mobile;
++    if (auto* view = static_cast<WebPanelView*>(view_.view())) {
++      view->SetMobile(mobile_);
++    }
++    if (!contents_) {
++      return;
++    }
++    ApplyUserAgent();
++    if (content::NavigationEntry* entry =
++            contents_->GetController().GetLastCommittedEntry()) {
++      entry->SetIsOverridingUserAgent(mobile_);
++      contents_->GetController().LoadOriginalRequestURL();
++    }
++  }
++
++  std::unique_ptr<views::View> CreateView(SidePanelEntryScope& scope) {
++    EnsureContents();
++    auto view = std::make_unique<WebPanelView>(browser_->GetProfile(),
++                                               contents_.get(), mobile_);
++    view_.SetView(view.get());
++    return view;
++  }
++
++  void Show() {
++    if (SidePanelUI* ui = SidePanelUI::From(browser_)) {
++      ui->Show(key(), SidePanelOpenTrigger::kToolbarButton);
++    }
++  }
++
++  bool CanGoBack() const {
++    return contents_ && contents_->GetController().CanGoBack();
++  }
++  void GoBack() {
++    if (CanGoBack()) {
++      contents_->GetController().GoBack();
++    }
++  }
++  void Reload() {
++    if (contents_) {
++      contents_->GetController().Reload(content::ReloadType::NORMAL, true);
++    }
++  }
++  GURL CurrentUrl() const {
++    if (contents_ && contents_->GetLastCommittedURL().is_valid()) {
++      return contents_->GetLastCommittedURL();
++    }
++    return last_url_.is_valid() ? last_url_ : GURL(url_);
++  }
++  void OpenInTab() {
++    browser_->OpenURL(content::OpenURLParams::CreateBrowserInitiated(
++                          CurrentUrl(), WindowOpenDisposition::kNewForegroundTab,
++                          ui::PAGE_TRANSITION_AUTO_BOOKMARK),
++                      /*navigation_handle_callback=*/{});
++  }
++
++  void LoadFaviconFromHistory() {
++    if (FaviconCache().contains(url_)) {
++      return;
++    }
++    favicon::FaviconService* service = FaviconServiceFactory::GetForProfile(
++        browser_->GetProfile(), ServiceAccessType::EXPLICIT_ACCESS);
++    if (!service) {
++      return;
++    }
++    service->GetFaviconImageForPageURL(
++        GURL(url_),
++        base::BindOnce(&WebPanel::OnHistoryFavicon,
++                       weak_factory_.GetWeakPtr()),
++        &favicon_tracker_);
++  }
++
++  base::WeakPtr<WebPanel> GetWeakPtr() { return weak_factory_.GetWeakPtr(); }
++
++  // SidePanelEntryObserver:
++  void OnEntryShown(SidePanelEntry* entry) override { discard_timer_.Stop(); }
++  void OnEntryHidden(SidePanelEntry* entry) override {
++    if (contents_) {
++      discard_timer_.Start(FROM_HERE, kDiscardAfter,
++                           base::BindOnce(&WebPanel::Discard,
++                                          base::Unretained(this)));
++    }
++  }
++
++  // content::WebContentsObserver:
++  void DidStartNavigation(content::NavigationHandle* handle) override {
++    // A link the page follows keeps the panel's Mobile or Desktop choice.
++    if (handle->IsRendererInitiated()) {
++      handle->SetIsOverridingUserAgent(mobile_);
++    }
++  }
++
++  // Links that ask for a new tab or window open in the browser, not the
++  // panel.
++  void DidOpenRequestedURL(content::WebContents* new_contents,
++                           content::RenderFrameHost* source_render_frame_host,
++                           const GURL& url,
++                           const content::Referrer& referrer,
++                           WindowOpenDisposition disposition,
++                           ui::PageTransition transition,
++                           bool started_from_context_menu,
++                           bool renderer_initiated) override {
++    content::OpenURLParams params =
++        renderer_initiated && source_render_frame_host
++            ? content::OpenURLParams::CreateRendererInitiated(
++                  url, WindowOpenDisposition::kNewForegroundTab, transition,
++                  referrer,
++                  source_render_frame_host->GetCurrentInitiatorNavigationState())
++            : content::OpenURLParams::CreateBrowserInitiated(
++                  url, WindowOpenDisposition::kNewForegroundTab, transition,
++                  referrer);
++    if (renderer_initiated && source_render_frame_host) {
++      params.initiator_origin =
++          source_render_frame_host->GetLastCommittedOrigin();
++      params.initiator_frame_token = source_render_frame_host->GetFrameToken();
++      params.initiator_process_id =
++          source_render_frame_host->GetProcess()->GetID().GetUnsafeValue();
++    }
++    // Opening a tab here could destroy this page mid-callback; post it.
++    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE, base::BindOnce(
++                       [](base::WeakPtr<WebPanel> panel,
++                          content::OpenURLParams params) {
++                         if (panel) {
++                           panel->browser_->OpenURL(params, {});
++                         }
++                       },
++                       weak_factory_.GetWeakPtr(), std::move(params)));
++  }
++
++  // content::WebContentsDelegate:
++  content::WebContents* OpenURLFromTab(
++      content::WebContents* source,
++      const content::OpenURLParams& params,
++      base::OnceCallback<void(content::NavigationHandle&)>
++          navigation_handle_callback) override {
++    if (params.disposition == WindowOpenDisposition::kCurrentTab && contents_) {
++      content::NavigationController::LoadURLParams load(params);
++      load.override_user_agent =
++          mobile_ ? content::NavigationController::UA_OVERRIDE_TRUE
++                  : content::NavigationController::UA_OVERRIDE_FALSE;
++      contents_->GetController().LoadURLWithParams(load);
++      return contents_.get();
++    }
++    content::OpenURLParams in_browser(params);
++    if (in_browser.disposition == WindowOpenDisposition::kCurrentTab) {
++      in_browser.disposition = WindowOpenDisposition::kNewForegroundTab;
++    }
++    browser_->OpenURL(in_browser, std::move(navigation_handle_callback));
++    return nullptr;
++  }
++
++  bool HandleKeyboardEvent(
++      content::WebContents* source,
++      const input::NativeWebKeyboardEvent& event) override {
++    // Keys the page doesn't use go to the window (⌘T, ⌘L and the rest).
++    if (BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_)) {
++      return view->HandleKeyboardEvent(event);
++    }
++    return false;
++  }
++
++  // favicon::FaviconDriverObserver:
++  void OnFaviconUpdated(favicon::FaviconDriver* favicon_driver,
++                        NotificationIconType notification_icon_type,
++                        const GURL& icon_url,
++                        bool icon_url_changed,
++                        const gfx::Image& image) override;
++
++ private:
++  void EnsureContents() {
++    discard_timer_.Stop();
++    if (contents_) {
++      return;
++    }
++    content::WebContents::CreateParams params(browser_->GetProfile());
++    contents_ = content::WebContents::Create(params);
++    contents_->SetDelegate(this);
++    Observe(contents_.get());
++    favicon::CreateContentFaviconDriverForWebContents(contents_.get());
++    if (auto* driver =
++            favicon::ContentFaviconDriver::FromWebContents(contents_.get())) {
++      driver->AddObserver(this);
++    }
++    ApplyUserAgent();
++    content::NavigationController::LoadURLParams load(
++        last_url_.is_valid() ? last_url_ : GURL(url_));
++    load.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
++    load.override_user_agent =
++        mobile_ ? content::NavigationController::UA_OVERRIDE_TRUE
++                : content::NavigationController::UA_OVERRIDE_FALSE;
++    contents_->GetController().LoadURLWithParams(load);
++  }
++
++  void ApplyUserAgent() {
++    if (mobile_) {
++      contents_->SetUserAgentOverride(MobileUserAgent(), false);
++    }
++  }
++
++  // Hidden for kDiscardAfter: drop the page. Showing the panel again loads
++  // where it was.
++  void Discard();
++
++  void DropContents() {
++    discard_timer_.Stop();
++    if (!contents_) {
++      return;
++    }
++    if (auto* driver =
++            favicon::ContentFaviconDriver::FromWebContents(contents_.get())) {
++      driver->RemoveObserver(this);
++    }
++    Observe(nullptr);
++    contents_->SetDelegate(nullptr);
++    contents_.reset();
++  }
++
++  void OnHistoryFavicon(const favicon_base::FaviconImageResult& result);
++
++  raw_ptr<WebPanels> owner_;
++  raw_ptr<BrowserWindowInterface> browser_;
++  const std::string url_;
++  std::u16string title_;
++  bool mobile_;
++  GURL last_url_;
++  std::unique_ptr<content::WebContents> contents_;
++  // The side panel owns the view; this forgets it when it goes.
++  views::ViewTracker view_;
++  base::OneShotTimer discard_timer_;
++  base::CancelableTaskTracker favicon_tracker_;
++  base::WeakPtrFactory<WebPanel> weak_factory_{this};
++};
++
++// ---------------------------------------------------------------------------
++// The window's panels, kept in step with the prefs.
++class WebPanels {
++ public:
++  class Observer : public base::CheckedObserver {
++   public:
++    virtual void OnWebPanelsChanged() = 0;
++  };
++
++  static WebPanels* From(BrowserWindowInterface* browser);
++
++  explicit WebPanels(BrowserWindowInterface* browser) : browser_(browser) {
++    prefs_.Init(browser->GetProfile()->GetPrefs());
++    prefs_.Add(kWebPanelsListPref, base::BindRepeating(&WebPanels::Sync,
++                                                       base::Unretained(this)));
++    prefs_.Add(
++        kWebPanelsEnabledPref,
++        base::BindRepeating(&WebPanels::Sync, base::Unretained(this)));
++    Sync();
++  }
++  WebPanels(const WebPanels&) = delete;
++  WebPanels& operator=(const WebPanels&) = delete;
++  ~WebPanels() {
++    prefs_.RemoveAll();
++    for (auto& panel : panels_) {
++      Deregister(panel.get());
++    }
++    panels_.clear();
++    weak_factory_.InvalidateWeakPtrs();
++    observers_.Notify(&Observer::OnWebPanelsChanged);
++  }
++
++  bool enabled() const {
++    return browser_->GetProfile()->GetPrefs()->GetBoolean(
++        kWebPanelsEnabledPref);
++  }
++  BrowserWindowInterface* browser() { return browser_; }
++  const std::vector<std::unique_ptr<WebPanel>>& panels() const {
++    return panels_;
++  }
++
++  WebPanel* Find(const std::string& url) {
++    for (auto& panel : panels_) {
++      if (panel->url() == url) {
++        return panel.get();
++      }
++    }
++    return nullptr;
++  }
++  WebPanel* Find(const SidePanelEntryKey& key) {
++    if (!IsWebPanelKey(key)) {
++      return nullptr;
++    }
++    return Find(key.extension_id()->substr(sizeof(kKeyPrefix) - 1));
++  }
++
++  // Adds `url` to the list (new panels start in Mobile), or finds it.
++  WebPanel* Add(const GURL& url,
++                const std::u16string& title,
++                const gfx::Image& favicon) {
++    if (!enabled() || !CanBePanel(url)) {
++      return nullptr;
++    }
++    const std::string spec = url.spec();
++    if (!favicon.IsEmpty()) {
++      FaviconCache()[spec] = favicon;
++    }
++    if (WebPanel* existing = Find(spec)) {
++      return existing;
++    }
++    {
++      ScopedListPrefUpdate update(browser_->GetProfile()->GetPrefs(),
++                                  kWebPanelsListPref);
++      update->Append(base::DictValue()
++                         .Set("url", spec)
++                         .Set("title", base::UTF16ToUTF8(title))
++                         .Set("mobile", true));
++    }
++    // The pref observer has made it.
++    return Find(spec);
++  }
++
++  void Remove(const std::string& url) {
++    ScopedListPrefUpdate update(browser_->GetProfile()->GetPrefs(),
++                                kWebPanelsListPref);
++    update->EraseIf([&](const base::Value& item) {
++      const base::DictValue* dict = item.GetIfDict();
++      const std::string* item_url = dict ? dict->FindString("url") : nullptr;
++      return item_url && *item_url == url;
++    });
++  }
++
++  void SetMobile(const std::string& url, bool mobile) {
++    ScopedListPrefUpdate update(browser_->GetProfile()->GetPrefs(),
++                                kWebPanelsListPref);
++    for (base::Value& item : *update) {
++      base::DictValue* dict = item.GetIfDict();
++      const std::string* item_url = dict ? dict->FindString("url") : nullptr;
++      if (item_url && *item_url == url) {
++        dict->Set("mobile", mobile);
++      }
++    }
++  }
++
++  void AddObserver(Observer* observer) { observers_.AddObserver(observer); }
++  void RemoveObserver(Observer* observer) {
++    observers_.RemoveObserver(observer);
++  }
++  void NotifyChanged() { observers_.Notify(&Observer::OnWebPanelsChanged); }
++
++  base::WeakPtr<WebPanels> GetWeakPtr() { return weak_factory_.GetWeakPtr(); }
++
++ private:
++  // Reads the list: keeps the panels it still has (and their pages), makes
++  // new ones and drops the rest.
++  void Sync() {
++    std::vector<std::unique_ptr<WebPanel>> old = std::move(panels_);
++    panels_.clear();
++    if (enabled()) {
++      for (const base::Value& item :
++           browser_->GetProfile()->GetPrefs()->GetList(kWebPanelsListPref)) {
++        const base::DictValue* dict = item.GetIfDict();
++        const std::string* url = dict ? dict->FindString("url") : nullptr;
++        if (!url || !CanBePanel(GURL(*url)) || Find(*url)) {
++          continue;
++        }
++        const std::string* title = dict->FindString("title");
++        std::u16string title16 =
++            title ? base::UTF8ToUTF16(*title) : std::u16string();
++        const bool mobile = dict->FindBool("mobile").value_or(true);
++        auto kept = std::ranges::find_if(old, [&](const auto& panel) {
++          return panel && panel->url() == *url;
++        });
++        if (kept != old.end()) {
++          (*kept)->Update(std::move(title16), mobile);
++          panels_.push_back(std::move(*kept));
++          SetActionText(panels_.back().get());
++          continue;
++        }
++        panels_.push_back(std::make_unique<WebPanel>(
++            this, browser_, *url, std::move(title16), mobile));
++        Register(panels_.back().get());
++      }
++    }
++    for (auto& panel : old) {
++      if (panel) {
++        Deregister(panel.get());
++      }
++    }
++    old.clear();
++    NotifyChanged();
++  }
++
++  actions::ActionItem* FindAction(WebPanel* panel) {
++    BrowserActions* actions = BrowserActions::From(browser_);
++    actions::ActionItem* root = actions ? actions->root_action_item() : nullptr;
++    std::optional<actions::ActionId> id =
++        actions::ActionIdMap::StringToActionId(panel->key().ToString());
++    if (!root || !id) {
++      return nullptr;
++    }
++    return actions::ActionManager::Get().FindAction(*id, root);
++  }
++
++  void SetActionText(WebPanel* panel) {
++    if (actions::ActionItem* action = FindAction(panel)) {
++      action->SetText(panel->title());
++    }
++  }
++
++  void Register(WebPanel* panel) {
++    SidePanelRegistry* registry = SidePanelRegistry::From(browser_);
++    BrowserActions* actions = BrowserActions::From(browser_);
++    if (!registry || !actions || !actions->root_action_item()) {
++      return;
++    }
++    const SidePanelEntryKey key = panel->key();
++    // The header reads the entry's title (and the toggle) from its action.
++    if (!FindAction(panel)) {
++      actions->root_action_item()->AddChild(
++          actions::ActionItem::Builder(
++              CreateToggleSidePanelActionCallback(key, browser_))
++              .SetText(panel->title())
++              .SetActionId(
++                  actions::ActionIdMap::CreateActionId(key.ToString()).first)
++              .SetProperty(
++                  actions::kActionItemPinnableKey,
++                  std::underlying_type_t<actions::ActionPinnableState>(
++                      actions::ActionPinnableState::kNotPinnable))
++              .Build());
++    }
++    base::WeakPtr<WebPanel> weak = panel->GetWeakPtr();
++    auto entry = std::make_unique<SidePanelEntry>(
++        key,
++        base::BindRepeating(
++            [](base::WeakPtr<WebPanel> panel,
++               SidePanelEntryScope& scope) -> std::unique_ptr<views::View> {
++              if (!panel) {
++                return std::make_unique<views::View>();
++              }
++              return panel->CreateView(scope);
++            },
++            weak),
++        /*open_in_new_tab_url_callback=*/base::NullCallback(),
++        base::BindRepeating(&WebPanels::MenuFor, weak),
++        /*default_content_width_callback=*/base::NullCallback());
++    entry->SetProperty(kShouldShowTitleInSidePanelHeaderKey, true);
++    entry->set_should_show_ephemerally_in_toolbar(false);
++    entry->AddObserver(panel);
++    registry->Register(std::move(entry));
++    panel->LoadFaviconFromHistory();
++  }
++
++  void Deregister(WebPanel* panel) {
++    const SidePanelEntryKey key = panel->key();
++    if (SidePanelRegistry* registry = SidePanelRegistry::From(browser_)) {
++      if (SidePanelEntry* entry = registry->GetEntryForKey(key)) {
++        entry->RemoveObserver(panel);
++      }
++      // Closes the side panel first if this panel is showing.
++      registry->Deregister(key);
++    }
++    if (actions::ActionItem* action = FindAction(panel)) {
++      BrowserActions::From(browser_)->root_action_item()->RemoveChild(action).reset();
++    }
++  }
++
++  static std::unique_ptr<ui::MenuModel> MenuFor(base::WeakPtr<WebPanel> panel);
++
++  raw_ptr<BrowserWindowInterface> browser_;
++  PrefChangeRegistrar prefs_;
++  std::vector<std::unique_ptr<WebPanel>> panels_;
++  base::ObserverList<Observer> observers_;
++  base::WeakPtrFactory<WebPanels> weak_factory_{this};
++};
++
++// Each window's panels, owned here: BrowserWindowFeatures' header is costly
++// to change, so it only calls CreateWebPanels and DestroyWebPanels.
++std::map<BrowserWindowInterface*, std::unique_ptr<WebPanels>>& AllPanels() {
++  static base::NoDestructor<
++      std::map<BrowserWindowInterface*, std::unique_ptr<WebPanels>>>
++      all;
++  return *all;
++}
++
++// static
++WebPanels* WebPanels::From(BrowserWindowInterface* browser) {
++  auto it = AllPanels().find(browser);
++  return it == AllPanels().end() ? nullptr : it->second.get();
++}
++
++void WebPanel::Discard() {
++  if (!contents_) {
++    return;
++  }
++  if (SidePanelUI* ui = SidePanelUI::From(browser_);
++      ui && ui->IsSidePanelEntryShowing(key())) {
++    return;
++  }
++  last_url_ = contents_->GetLastCommittedURL();
++  // The side panel keeps the last view it showed; let it go with the page.
++  if (SidePanelRegistry* registry = SidePanelRegistry::From(browser_)) {
++    if (SidePanelEntry* entry = registry->GetEntryForKey(key())) {
++      entry->ClearCachedView();
++    }
++  }
++  DropContents();
++}
++
++void WebPanel::OnFaviconUpdated(favicon::FaviconDriver* favicon_driver,
++                                NotificationIconType notification_icon_type,
++                                const GURL& icon_url,
++                                bool icon_url_changed,
++                                const gfx::Image& image) {
++  if (notification_icon_type != NON_TOUCH_16_DIP || image.IsEmpty()) {
++    return;
++  }
++  FaviconCache()[url_] = image;
++  owner_->NotifyChanged();
++}
++
++void WebPanel::OnHistoryFavicon(
++    const favicon_base::FaviconImageResult& result) {
++  if (result.image.IsEmpty() || FaviconCache().contains(url_)) {
++    return;
++  }
++  FaviconCache()[url_] = result.image;
++  owner_->NotifyChanged();
++}
++
++// ---------------------------------------------------------------------------
++// A panel's menu: the header's ⋯ and a right-click on its icon.
++class WebPanelMenu : public ui::SimpleMenuModel,
++                     public ui::SimpleMenuModel::Delegate {
++ public:
++  enum Command { kBack = 1, kReload, kMobile, kOpenInTab, kRemove };
++
++  explicit WebPanelMenu(base::WeakPtr<WebPanel> panel)
++      : ui::SimpleMenuModel(this), panel_(std::move(panel)) {
++    AddItem(kBack, u"Back");
++    AddItem(kReload, u"Reload");
++    AddSeparator(ui::NORMAL_SEPARATOR);
++    AddCheckItem(kMobile, u"Mobile site");
++    AddSeparator(ui::NORMAL_SEPARATOR);
++    AddItem(kOpenInTab, u"Open in new tab");
++    AddItem(kRemove, u"Remove panel");
++  }
++
++  // ui::SimpleMenuModel::Delegate:
++  bool IsCommandIdChecked(int command_id) const override {
++    return command_id == kMobile && panel_ && panel_->mobile();
++  }
++  bool IsCommandIdEnabled(int command_id) const override {
++    if (!panel_) {
++      return false;
++    }
++    return command_id != kBack || panel_->CanGoBack();
++  }
++  void ExecuteCommand(int command_id, int event_flags) override {
++    if (!panel_) {
++      return;
++    }
++    switch (command_id) {
++      case kBack:
++        panel_->GoBack();
++        break;
++      case kReload:
++        panel_->Reload();
++        break;
++      case kOpenInTab:
++        panel_->OpenInTab();
++        break;
++      case kMobile:
++      case kRemove: {
++        // Both rewrite the list, which can close the side panel and with it
++        // the menu that's calling; do it once the menu is done.
++        base::WeakPtr<WebPanels> owner = panel_->owner()->GetWeakPtr();
++        const std::string url = panel_->url();
++        const bool mobile = !panel_->mobile();
++        base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++            FROM_HERE,
++            base::BindOnce(
++                [](base::WeakPtr<WebPanels> owner, std::string url,
++                   bool remove, bool mobile) {
++                  if (!owner) {
++                    return;
++                  }
++                  if (remove) {
++                    owner->Remove(url);
++                  } else {
++                    owner->SetMobile(url, mobile);
++                  }
++                },
++                owner, url, command_id == kRemove, mobile));
++        break;
++      }
++    }
++  }
++
++ private:
++  base::WeakPtr<WebPanel> panel_;
++};
++
++// static
++std::unique_ptr<ui::MenuModel> WebPanels::MenuFor(
++    base::WeakPtr<WebPanel> panel) {
++  return std::make_unique<WebPanelMenu>(std::move(panel));
++}
++
++// ---------------------------------------------------------------------------
++// The header's row: a button per panel, the one showing as a labelled pill,
++// then +.
++class PanelSwitcher : public views::View,
++                      public WebPanels::Observer,
++                      public views::ContextMenuController {
++  METADATA_HEADER(PanelSwitcher, views::View)
++
++ public:
++  PanelSwitcher(BrowserWindowInterface* browser, SidePanelEntryKey showing)
++      : browser_(browser), showing_(std::move(showing)) {
++    auto* layout = SetLayoutManager(std::make_unique<views::FlexLayout>());
++    layout->SetOrientation(views::LayoutOrientation::kHorizontal)
++        .SetMainAxisAlignment(views::LayoutAlignment::kStart)
++        .SetCrossAxisAlignment(views::LayoutAlignment::kCenter)
++        .SetDefault(views::kMarginsKey, gfx::Insets::VH(0, 1));
++    if (WebPanels* panels = WebPanels::From(browser_)) {
++      panels_ = panels->GetWeakPtr();
++      panels->AddObserver(this);
++    }
++    // + follows the page you're on: on a tab switch, and on hover (the page
++    // may have moved on in the same tab).
++    SetNotifyEnterExitOnChild(true);
++    active_tab_subscription_ = browser_->RegisterActiveTabDidChange(
++        base::BindRepeating(
++            [](PanelSwitcher* switcher, BrowserWindowInterface*) {
++              switcher->UpdateAddButton();
++            },
++            base::Unretained(this)));
++    Rebuild();
++  }
++  PanelSwitcher(const PanelSwitcher&) = delete;
++  PanelSwitcher& operator=(const PanelSwitcher&) = delete;
++  ~PanelSwitcher() override {
++    if (panels_) {
++      panels_->RemoveObserver(this);
++    }
++  }
++
++  // WebPanels::Observer:
++  void OnWebPanelsChanged() override { Rebuild(); }
++
++  // views::View:
++  void OnMouseEntered(const ui::MouseEvent& event) override {
++    UpdateAddButton();
++  }
++
++  // views::ContextMenuController:
++  void ShowContextMenuForViewImpl(
++      views::View* source,
++      const gfx::Point& point,
++      ui::mojom::MenuSourceType source_type) override {
++    WebPanel* panel = nullptr;
++    if (panels_) {
++      for (const auto& [button, url] : web_buttons_) {
++        if (button == source) {
++          panel = panels_->Find(url);
++        }
++      }
++    }
++    if (!panel) {
++      return;
++    }
++    menu_model_ = std::make_unique<WebPanelMenu>(panel->GetWeakPtr());
++    menu_runner_ = std::make_unique<views::MenuRunner>(
++        menu_model_.get(), views::MenuRunner::CONTEXT_MENU);
++    menu_runner_->RunMenuAt(GetWidget(), nullptr,
++                            gfx::Rect(point, gfx::Size()),
++                            views::MenuAnchorPosition::kTopLeft, source_type);
++  }
++
++ private:
++  struct Item {
++    SidePanelEntryKey key;
++    std::u16string name;
++    ui::ImageModel icon;
++    std::string web_url;  // Empty for Helm's own panels.
++  };
++
++  // Helm's own panels that this window has, in a fixed order.
++  std::vector<Item> OwnPanels() {
++    std::vector<Item> items;
++    SidePanelRegistry* registry = SidePanelRegistry::From(browser_);
++    BrowserActions* actions = BrowserActions::From(browser_);
++    if (!registry || !actions) {
++      return items;
++    }
++    const SidePanelEntryKey keys[] = {
++        SidePanelEntryKey(SidePanelEntryId::kBookmarks),
++        SidePanelEntryKey(SidePanelEntryId::kReadingList),
++        SidePanelEntryKey(SidePanelEntryId::kHistory),
++        SidePanelEntryKey(SidePanelEntryId::kExtension, kHelmCoreId),
++    };
++    for (const SidePanelEntryKey& key : keys) {
++      if (!registry->GetEntryForKey(key)) {
++        continue;
++      }
++      std::optional<actions::ActionId> id =
++          key.id() == SidePanelEntryId::kExtension
++              ? actions::ActionIdMap::StringToActionId(key.ToString())
++              : SidePanelEntryIdToActionId(key.id());
++      actions::ActionItem* action =
++          id ? actions::ActionManager::Get().FindAction(
++                   *id, actions->root_action_item())
++             : nullptr;
++      if (!action) {
++        continue;
++      }
++      ui::ImageModel icon = action->GetImage();
++      if (icon.IsVectorIcon()) {
++        icon = ui::ImageModel::FromVectorIcon(
++            *icon.GetVectorIcon().vector_icon(), kColorSidePanelEntryIcon,
++            HeaderIconSize());
++      } else if (icon.IsEmpty()) {
++        icon = ui::ImageModel::FromVectorIcon(
++            vector_icons::kChromeExtensionIcon, kColorSidePanelEntryIcon,
++            HeaderIconSize());
++      }
++      std::u16string name(action->GetText());
++      if (key.id() == SidePanelEntryId::kExtension) {
++        name = u"Agent panel";
++      }
++      items.push_back({key, std::move(name), std::move(icon), std::string()});
++    }
++    return items;
++  }
++
++  void Rebuild() {
++    RemoveAllChildViews();
++    web_buttons_.clear();
++    add_button_ = nullptr;
++    std::vector<Item> items = OwnPanels();
++    if (panels_ && panels_->enabled()) {
++      for (const auto& panel : panels_->panels()) {
++        items.push_back(
++            {panel->key(), panel->title(), panel->icon(), panel->url()});
++      }
++    }
++    for (Item& item : items) {
++      const bool active = item.key == showing_;
++      auto button = std::make_unique<views::LabelButton>(
++          base::BindRepeating(&PanelSwitcher::OnItemPressed,
++                              base::Unretained(this), item.key),
++          active ? item.name : std::u16string());
++      button->SetImageModel(views::Button::STATE_NORMAL, item.icon);
++      button->SetTooltipText(item.name);
++      button->GetViewAccessibility().SetName(item.name);
++      button->SetImageLabelSpacing(6);
++      button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(4, 6)));
++      button->SetEnabledTextColors(kColorSidePanelEntryTitle);
++      button->SetElideBehavior(gfx::ELIDE_TAIL);
++      // The header paints to a translucent layer.
++      button->SetTextSubpixelRenderingEnabled(false);
++      button->SetMaxSize(gfx::Size(active ? 150 : 0, 0));
++      button->SetFocusBehavior(views::View::FocusBehavior::ALWAYS);
++      views::InstallRoundRectHighlightPathGenerator(button.get(), gfx::Insets(),
++                                                    8);
++      views::InkDrop::Get(button.get())
++          ->SetMode(views::InkDropHost::InkDropMode::ON);
++      button->SetHasInkDropActionOnClick(true);
++      views::InkDrop::Get(button.get())
++          ->SetBaseColor(kColorSidePanelHeaderButtonIcon);
++      if (active) {
++        button->SetBackground(views::CreateRoundedRectBackground(
++            ui::kColorSysStateHoverOnSubtle, 8));
++        button->GetViewAccessibility().SetIsSelected(true);
++        // Its name gives way first, so every icon fits before it grows.
++        button->SetProperty(views::kFlexBehaviorKey,
++                            views::FlexSpecification(
++                                views::MinimumFlexSizeRule::kScaleToMinimum,
++                                views::MaximumFlexSizeRule::kPreferred)
++                                .WithOrder(3));
++      } else {
++        // When even the icons don't fit, the last ones drop out; the
++        // showing one and + stay.
++        button->SetProperty(
++            views::kFlexBehaviorKey,
++            views::FlexSpecification(
++                views::MinimumFlexSizeRule::kPreferredSnapToZero,
++                views::MaximumFlexSizeRule::kPreferred)
++                .WithOrder(2));
++      }
++      if (!item.web_url.empty()) {
++        button->set_context_menu_controller(this);
++      }
++      views::LabelButton* added = AddChildView(std::move(button));
++      if (!item.web_url.empty()) {
++        web_buttons_.emplace_back(added, item.web_url);
++      }
++    }
++    if (panels_ && panels_->enabled()) {
++      auto add = std::make_unique<views::LabelButton>(
++          base::BindRepeating(&PanelSwitcher::OnAddPressed,
++                              base::Unretained(this)),
++          std::u16string());
++      add->SetImageModel(
++          views::Button::STATE_NORMAL,
++          ui::ImageModel::FromVectorIcon(kAddIcon, kColorSidePanelEntryIcon,
++                                         HeaderIconSize()));
++      add->SetImageModel(
++          views::Button::STATE_DISABLED,
++          ui::ImageModel::FromVectorIcon(
++              kAddIcon, kColorSidePanelHeaderButtonIconDisabled,
++              HeaderIconSize()));
++      add->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(4, 6)));
++      add->SetFocusBehavior(views::View::FocusBehavior::ALWAYS);
++      views::InstallRoundRectHighlightPathGenerator(add.get(), gfx::Insets(),
++                                                    8);
++      views::InkDrop::Get(add.get())->SetMode(
++          views::InkDropHost::InkDropMode::ON);
++      add->SetHasInkDropActionOnClick(true);
++      views::InkDrop::Get(add.get())->SetBaseColor(
++          kColorSidePanelHeaderButtonIcon);
++      add_button_ = AddChildView(std::move(add));
++      UpdateAddButton();
++    }
++    InvalidateLayout();
++  }
++
++  GURL ActivePageUrl() {
++    tabs::TabInterface* tab = browser_->GetActiveTabInterface();
++    content::WebContents* contents = tab ? tab->GetContents() : nullptr;
++    return contents ? contents->GetLastCommittedURL() : GURL();
++  }
++
++  void UpdateAddButton() {
++    if (!add_button_) {
++      return;
++    }
++    const bool can_add = CanBePanel(ActivePageUrl());
++    add_button_->SetEnabled(can_add);
++    const std::u16string tip =
++        can_add ? u"Add this page as a panel"
++                : u"Open a website in a tab to add it as a panel";
++    add_button_->SetTooltipText(tip);
++    add_button_->GetViewAccessibility().SetName(u"Add this page as a panel");
++  }
++
++  void OnItemPressed(SidePanelEntryKey key) {
++    if (key == showing_) {
++      return;
++    }
++    // Showing another panel replaces this header, button and all; do it
++    // once the click is done.
++    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE, base::BindOnce(
++                       [](base::WeakPtr<WebPanels> panels,
++                          SidePanelEntryKey key) {
++                         SidePanelUI* ui =
++                             panels ? SidePanelUI::From(panels->browser())
++                                    : nullptr;
++                         if (ui) {
++                           ui->Show(key,
++                                    SidePanelOpenTrigger::kComboboxSelected);
++                         }
++                       },
++                       panels_, key));
++  }
++
++  void OnAddPressed() {
++    // Showing the new panel replaces this header; leave first.
++    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE,
++        base::BindOnce(
++            [](base::WeakPtr<WebPanels> panels) {
++              if (panels) {
++                AddActivePageAsWebPanel(panels->browser());
++              }
++            },
++            panels_));
++  }
++
++  raw_ptr<BrowserWindowInterface> browser_;
++  const SidePanelEntryKey showing_;
++  base::WeakPtr<WebPanels> panels_;
++  std::vector<std::pair<raw_ptr<views::View>, std::string>> web_buttons_;
++  raw_ptr<views::LabelButton> add_button_ = nullptr;
++  std::unique_ptr<ui::MenuModel> menu_model_;
++  std::unique_ptr<views::MenuRunner> menu_runner_;
++  base::CallbackListSubscription active_tab_subscription_;
++};
++
++BEGIN_METADATA(PanelSwitcher)
++END_METADATA
++
++}  // namespace
++
++void CreateWebPanels(BrowserWindowInterface* browser) {
++  if (!browser || browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
++      AllPanels().contains(browser)) {
++    return;
++  }
++  AllPanels()[browser] = std::make_unique<WebPanels>(browser);
++}
++
++void DestroyWebPanels(BrowserWindowInterface* browser) {
++  auto it = AllPanels().find(browser);
++  if (it == AllPanels().end()) {
++    return;
++  }
++  // Take it out of the map first: deregistering can call back into here.
++  std::unique_ptr<WebPanels> panels = std::move(it->second);
++  AllPanels().erase(it);
++  panels.reset();
++}
++
++bool AddWebPanel(BrowserWindowInterface* browser,
++                 const GURL& url,
++                 const std::u16string& title) {
++  WebPanels* panels = WebPanels::From(browser);
++  WebPanel* panel = panels ? panels->Add(url, title, gfx::Image()) : nullptr;
++  if (!panel) {
++    return false;
++  }
++  panel->Show();
++  return true;
++}
++
++bool AddActivePageAsWebPanel(BrowserWindowInterface* browser) {
++  WebPanels* panels = WebPanels::From(browser);
++  tabs::TabInterface* tab = browser ? browser->GetActiveTabInterface() : nullptr;
++  content::WebContents* contents = tab ? tab->GetContents() : nullptr;
++  if (!panels || !contents) {
++    return false;
++  }
++  gfx::Image favicon;
++  if (auto* driver = favicon::ContentFaviconDriver::FromWebContents(contents)) {
++    favicon = driver->GetFavicon();
++  }
++  WebPanel* panel = panels->Add(contents->GetLastCommittedURL(),
++                                contents->GetTitle(), favicon);
++  if (!panel) {
++    return false;
++  }
++  panel->Show();
++  return true;
++}
++
++bool ToggleWebPanel(BrowserWindowInterface* browser, int index) {
++  WebPanels* panels = WebPanels::From(browser);
++  if (!panels || index < 0 ||
++      static_cast<size_t>(index) >= panels->panels().size()) {
++    return false;
++  }
++  if (SidePanelUI* ui = SidePanelUI::From(browser)) {
++    ui->Toggle(panels->panels()[index]->key(),
++               SidePanelOpenTrigger::kToolbarButton);
++  }
++  return true;
++}
++
++bool ShowsPanelSwitcher(BrowserWindowInterface* browser) {
++  WebPanels* panels = WebPanels::From(browser);
++  return panels && panels->enabled();
++}
++
++std::unique_ptr<views::View> CreatePanelSwitcher(
++    BrowserWindowInterface* browser,
++    const SidePanelEntryKey& showing) {
++  if (!ShowsPanelSwitcher(browser)) {
++    return nullptr;
++  }
++  return std::make_unique<PanelSwitcher>(browser, showing);
++}
++
++}  // namespace helm
+--- a/chrome/browser/ui/views/side_panel/BUILD.gn
++++ b/chrome/browser/ui/views/side_panel/BUILD.gn
+@@ -15,6 +15,8 @@
+     "comments/comments_side_panel_coordinator.h",
+     "extensions/extension_side_panel_action_item_util.cc",
+     "extensions/extension_side_panel_action_item_util.h",
++    "helm/helm_web_panels.cc",
++    "helm/helm_web_panels.h",
+     "history/history_side_panel_coordinator.cc",
+     "history/history_side_panel_coordinator.h",
+     "history_clusters/history_clusters_side_panel_controller.cc",
+@@ -93,6 +95,12 @@
+   ]
+   deps = [
+     "//base:i18n",
++
++    # Helm: Web Panels (helm/helm_web_panels.cc).
++    "//components/embedder_support:user_agent",
++    "//components/favicon/content",
++    "//components/favicon/core",
++    "//components/vector_icons",
+     "//chrome/app:generated_resources",
+     "//chrome/app:generated_resources_grit",
+     "//chrome/app/vector_icons",
+--- a/chrome/browser/ui/views/side_panel/side_panel_header.h
++++ b/chrome/browser/ui/views/side_panel/side_panel_header.h
+@@ -32,6 +32,10 @@
+     virtual std::unique_ptr<views::ImageButton> CreateOpenNewTabButton() = 0;
+     virtual std::unique_ptr<views::ImageButton> CreateMoreInfoButton() = 0;
+     virtual std::unique_ptr<views::ImageButton> CreateCloseButton() = 0;
++    // Helm: the row of panels (helm/helm_web_panels.h), or nullptr.
++    virtual std::unique_ptr<views::View> CreateHelmPanelSwitcher() {
++      return nullptr;
++    }
+   };
+ 
+   explicit SidePanelHeader(
+--- a/chrome/browser/ui/views/side_panel/side_panel_header.cc
++++ b/chrome/browser/ui/views/side_panel/side_panel_header.cc
+@@ -61,6 +61,17 @@
+           .WithAlignment(views::LayoutAlignment::kStart));
+   panel_title_ = AddChildView(std::move(panel_title));
+ 
++  // Helm (Web Panels): the row of panels takes the title's place and room.
++  if (auto switcher = side_panel_header_delegate_->CreateHelmPanelSwitcher()) {
++    switcher->SetProperty(
++        views::kFlexBehaviorKey,
++        views::FlexSpecification(views::LayoutOrientation::kHorizontal,
++                                 views::MinimumFlexSizeRule::kScaleToMinimum,
++                                 views::MaximumFlexSizeRule::kUnbounded)
++            .WithAlignment(views::LayoutAlignment::kStart));
++    AddChildView(std::move(switcher));
++  }
++
+   auto pin_button = side_panel_header_delegate_->CreatePinButton();
+   pin_button->SetProperty(
+       views::kFlexBehaviorKey,
+--- a/chrome/browser/ui/views/side_panel/side_panel_header_controller.h
++++ b/chrome/browser/ui/views/side_panel/side_panel_header_controller.h
+@@ -55,6 +55,7 @@
+   std::unique_ptr<views::ImageButton> CreateOpenNewTabButton() override;
+   std::unique_ptr<views::ImageButton> CreateMoreInfoButton() override;
+   std::unique_ptr<views::ImageButton> CreateCloseButton() override;
++  std::unique_ptr<views::View> CreateHelmPanelSwitcher() override;
+ 
+   // SidePanelToolbarPinningController::Observer:
+   void OnPinStateChanged() override;
+@@ -90,6 +91,9 @@
+   // valid and this controller is still alive. Always null-check before use.
+   base::WeakPtr<actions::ActionItem> action_item_;
+ 
++  // Helm (Web Panels): the header shows the row of panels instead of the
++  // panel's icon and title.
++  bool helm_switcher_ = false;
+   raw_ptr<views::ImageView> panel_icon_ = nullptr;
+   raw_ptr<views::Label> panel_title_ = nullptr;
+   raw_ptr<views::ImageButton> open_new_tab_button_ = nullptr;
+--- a/chrome/browser/ui/views/side_panel/side_panel_header_controller.cc
++++ b/chrome/browser/ui/views/side_panel/side_panel_header_controller.cc
+@@ -27,6 +27,7 @@
+ #include "chrome/browser/ui/side_panel/side_panel_util.h"
+ #include "chrome/browser/ui/user_education/browser_user_education_interface.h"
+ #include "chrome/browser/ui/views/chrome_layout_provider.h"
++#include "chrome/browser/ui/views/side_panel/helm/helm_web_panels.h"
+ #include "chrome/browser/ui/views/side_panel/side_panel_helper.h"
+ #include "chrome/browser/ui/views/side_panel/side_panel_toolbar_pinning_controller.h"
+ #include "chrome/grit/generated_resources.h"
+@@ -93,6 +94,7 @@
+                           base::Unretained(this)));
+   side_panel_toolbar_pinning_controller_observation_.Observe(
+       side_panel_toolbar_pinning_controller);
++  helm_switcher_ = helm::ShowsPanelSwitcher(browser);
+ }
+ 
+ SidePanelHeaderController::~SidePanelHeaderController() = default;
+@@ -104,7 +106,8 @@
+   std::unique_ptr<views::ImageView> icon_image_view =
+       std::make_unique<views::ImageView>();
+   const bool is_visible =
+-      side_panel_entry_->key().id() == SidePanelEntryId::kExtension;
++      side_panel_entry_->key().id() == SidePanelEntryId::kExtension &&
++      !helm_switcher_;
+   icon_image_view->SetVisible(is_visible);
+   if (is_visible) {
+     icon_image_view->SetImage(GetIconImage());
+@@ -124,6 +127,7 @@
+   title->SetEnabledColor(kColorSidePanelEntryTitle);
+   title->SetBackgroundColor(kColorToolbar);
+   title->SetSubpixelRenderingEnabled(false);
++  title->SetVisible(!helm_switcher_);
+   panel_title_ = title.get();
+   return title;
+ }
+@@ -203,12 +207,23 @@
+   CHECK(side_panel_entry_);
+ 
+   // Callback will not be used since a button controller is being set.
++  // Helm: a web panel's menu (Back, Reload, Mobile site...) is a ⋮ menu,
++  // not help.
++  const bool helm_web_panel =
++      side_panel_entry_->key().extension_id().has_value() &&
++      side_panel_entry_->key().extension_id()->starts_with("helm-web-panel:");
+   auto button = CreateImageButton(
+       base::RepeatingClosure(),
+-      features::IsRoundedIconsEnabled() ? kHelpCustomIcon : kHelpMenuOldIcon);
++      helm_web_panel ? kMoreVertIcon
++      : features::IsRoundedIconsEnabled() ? kHelpCustomIcon
++                                          : kHelpMenuOldIcon);
+   button->SetVisible(side_panel_entry_->SupportsMoreInfoButton());
+-  button->SetTooltipText(l10n_util::GetStringUTF16(
+-      IDS_SIDE_PANEL_HEADER_MORE_INFO_BUTTON_TOOLTIP));
++  if (helm_web_panel) {
++    button->SetTooltipText(u"Panel menu");
++  } else {
++    button->SetTooltipText(l10n_util::GetStringUTF16(
++        IDS_SIDE_PANEL_HEADER_MORE_INFO_BUTTON_TOOLTIP));
++  }
+   button->SetProperty(views::kElementIdentifierKey,
+                       kSidePanelMoreInfoButtonElementId);
+   button->SetFocusBehavior(views::View::FocusBehavior::ALWAYS);
+@@ -245,6 +260,15 @@
+   return button;
+ }
+ 
++std::unique_ptr<views::View>
++SidePanelHeaderController::CreateHelmPanelSwitcher() {
++  CHECK(side_panel_entry_);
++  if (!helm_switcher_) {
++    return nullptr;
++  }
++  return helm::CreatePanelSwitcher(&*browser_, side_panel_entry_->key());
++}
++
+ void SidePanelHeaderController::OnPinStateChanged() {
+   // `action_item_` may already be gone even though `side_panel_entry_` is
+   // still valid: uninstalling the extension that owns the open side panel
+@@ -266,7 +290,8 @@
+   CHECK(action_item_);
+   panel_title_->SetText(GetTitleText());
+   const bool show_icon =
+-      side_panel_entry_->key().id() == SidePanelEntryId::kExtension;
++      side_panel_entry_->key().id() == SidePanelEntryId::kExtension &&
++      !helm_switcher_;
+   panel_icon_->SetVisible(show_icon);
+   if (show_icon) {
+     panel_icon_->SetImage(GetIconImage());
+--- a/chrome/browser/ui/browser_window/internal/browser_window_features.cc
++++ b/chrome/browser/ui/browser_window/internal/browser_window_features.cc
+@@ -151,6 +151,7 @@
+ #include "chrome/browser/ui/views/profiles/profile_menu_coordinator.h"
+ #include "chrome/browser/ui/views/sharing/sharing_window_controller.h"
+ #include "chrome/browser/ui/views/side_panel/bookmarks/bookmarks_side_panel_coordinator.h"
++#include "chrome/browser/ui/views/side_panel/helm/helm_web_panels.h"
+ #include "chrome/browser/ui/views/side_panel/comments/comments_side_panel_coordinator.h"
+ #include "chrome/browser/ui/views/side_panel/history/history_side_panel_coordinator.h"
+ #include "chrome/browser/ui/views/side_panel/history_clusters/history_clusters_side_panel_coordinator.h"
+@@ -934,6 +935,11 @@
+   reading_list_side_panel_coordinator_ =
+       GetUserDataFactory().CreateInstance<ReadingListSidePanelCoordinator>(
+           *browser, browser, profile, browser->GetTabStripModel());
++
++  // Helm: Web Panels, any site kept in the side panel (normal windows).
++  if (browser_view) {
++    helm::CreateWebPanels(browser);
++  }
+ 
+   if (browser_view) {
+     skills_ui_window_controller_ =
+@@ -1211,6 +1217,8 @@
+   tab_search_toolbar_button_controller_.reset();
+   synced_window_delegate_.reset();
+   skills_ui_window_controller_.reset();
++  // Helm: before the side panel and its registry go.
++  helm::DestroyWebPanels(browser_);
+   tabs_from_other_devices_side_panel_coordinator_.reset();
+   reading_list_side_panel_coordinator_.reset();
+   history_side_panel_coordinator_.reset();
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -108,6 +108,7 @@
+ #include "chrome/browser/ui/user_education/browser_user_education_interface.h"
+ #include "chrome/browser/ui/views/download/bubble/download_toolbar_ui_controller.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/side_panel/helm/helm_web_panels.h"
+ #include "chrome/browser/ui/views/side_panel/tabs_from_other_devices/tabs_from_other_devices_side_panel_coordinator.h"
+ #include "chrome/browser/ui/web_applications/app_browser_controller.h"
+ #include "chrome/browser/ui/web_applications/web_app_dialog_utils.h"
+@@ -280,6 +281,22 @@
+   const PrefService::Preference* pref =
+       profile->GetPrefs()->FindPreference("helium.helm.ai.enabled");
+   return !pref || pref->GetValue()->GetIfBool().value_or(true);
++}
++
++// Web Panels (helm_web_panels.h): IDC_HELM_WEB_PANEL_n shows panel n while
++// there is one, and Add while Web Panels are on, in normal windows.
++void HelmUpdateWebPanelCommands(CommandUpdater* updater,
++                                BrowserWindowInterface* browser) {
++  PrefService* prefs = browser->GetProfile()->GetPrefs();
++  const bool on =
++      browser->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL &&
++      prefs->GetBoolean(helm::kWebPanelsEnabledPref);
++  const size_t count = prefs->GetList(helm::kWebPanelsListPref).size();
++  for (int i = 0; i < helm::kWebPanelCommandCount; ++i) {
++    updater->UpdateCommandEnabled(IDC_HELM_WEB_PANEL_1 + i,
++                                  on && static_cast<size_t>(i) < count);
++  }
++  updater->UpdateCommandEnabled(IDC_HELM_WEB_PANEL_ADD, on);
+ }
+ 
+ // Command chains (Settings > Keyboard & commands > Command chains).
+@@ -633,6 +650,14 @@
+           base::Unretained(this)));
+   // Helm: chains' commands follow the chains you have, and the agent
+   // panel's follows AI features.
++  profile_pref_registrar_.AddMultiple(
++      {helm::kWebPanelsListPref, helm::kWebPanelsEnabledPref},
++      base::BindRepeating(
++          [](BrowserCommandController* controller) {
++            HelmUpdateWebPanelCommands(controller->command_updater_.get(),
++                                       controller->browser_);
++          },
++          base::Unretained(this)));
+   profile_pref_registrar_.Add(
+       kHelmChainsPref,
+       base::BindRepeating(
+@@ -1091,6 +1116,20 @@
+     case IDC_HELM_NEW_SPACE:
+       HelmSpaceCommand(browser_, id);
+       break;
++    case IDC_HELM_WEB_PANEL_1:
++    case IDC_HELM_WEB_PANEL_2:
++    case IDC_HELM_WEB_PANEL_3:
++    case IDC_HELM_WEB_PANEL_4:
++    case IDC_HELM_WEB_PANEL_5:
++    case IDC_HELM_WEB_PANEL_6:
++    case IDC_HELM_WEB_PANEL_7:
++    case IDC_HELM_WEB_PANEL_8:
++    case IDC_HELM_WEB_PANEL_9:
++      helm::ToggleWebPanel(browser_, id - IDC_HELM_WEB_PANEL_1);
++      break;
++    case IDC_HELM_WEB_PANEL_ADD:
++      helm::AddActivePageAsWebPanel(browser_);
++      break;
+     case IDC_HELM_CUSTOMIZE_TOOLBAR:
+       // Edit the toolbar on the window itself (track 7, C2); Settings'
+       // toolbar editor until views register it.
+@@ -2590,6 +2629,7 @@
+   command_updater_->UpdateCommandEnabled(
+       IDC_HELM_AGENT_PANEL, enable_tab_search_commands && HelmAiOn(profile()));
+   HelmUpdateChainCommands(command_updater_.get(), browser_);
++  HelmUpdateWebPanelCommands(command_updater_.get(), browser_);
+   // Open in Main Window: popups a site or another app opened, not Helm's
+   // own trusted ones (Settings).
+   command_updater_->UpdateCommandEnabled(
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
+@@ -131,6 +131,22 @@
+   return nullptr;
+ }
+ 
++// Web Panels (helium.helm.web_panels.list, views/side_panel/helm/
++// helm_web_panels.h): IDC_HELM_WEB_PANEL_1 + n shows panel n. The name of
++// panel n, or nullptr when there's none.
++const std::string* HelmWebPanelTitle(const PrefService* prefs, size_t index) {
++  const PrefService::Preference* pref =
++      prefs ? prefs->FindPreference("helium.helm.web_panels.list") : nullptr;
++  const base::ListValue* panels =
++      pref ? pref->GetValue()->GetIfList() : nullptr;
++  if (!panels || index >= panels->size() || !(*panels)[index].is_dict()) {
++    return nullptr;
++  }
++  const base::DictValue& panel = (*panels)[index].GetDict();
++  const std::string* title = panel.FindString("title");
++  return title && !title->empty() ? title : panel.FindString("url");
++}
++
+ }  // namespace
+ 
+ std::optional<BrowserShortcutCommandLabel> GetBrowserShortcutCommandLabel(
+@@ -153,6 +169,16 @@
+       return std::nullopt;
+     }
+     return HelmLabel(u"Chain: " + base::UTF8ToUTF16(*name));
++  }
++
++  // Helm: "Web panel: Wikipedia"; a position with no panel keeps its keys
++  // for the next panel there.
++  if (command_id >= IDC_HELM_WEB_PANEL_1 && command_id <= IDC_HELM_WEB_PANEL_9) {
++    const size_t index = command_id - IDC_HELM_WEB_PANEL_1;
++    if (const std::string* title = HelmWebPanelTitle(prefs, index)) {
++      return HelmLabel(u"Web panel: " + base::UTF8ToUTF16(*title));
++    }
++    return HelmLabel(u"Web panel " + base::NumberToString16(index + 1));
+   }
+ 
+   switch (command_id) {
+@@ -419,6 +445,8 @@
+       return HelmLabel(u"Show all tabs");
+     case IDC_HELM_AGENT_PANEL:
+       return HelmLabel(u"Agent panel");
++    case IDC_HELM_WEB_PANEL_ADD:
++      return HelmLabel(u"Add this page as a web panel");
+     case IDC_HELM_AI_MODE:
+       return HelmLabel(prefs && prefs->FindPreference("helium.helm.ai_mode") &&
+                                prefs->GetBoolean("helium.helm.ai_mode")
+@@ -505,6 +533,14 @@
+         IDC_SHOW_BOOKMARK_SIDE_PANEL, IDC_HELM_AI_MODE}) {
+     commands.push_back(command_id);
+   }
++  // Helm: Add as a web panel, and the first nine panels you have.
++  commands.push_back(IDC_HELM_WEB_PANEL_ADD);
++  for (int command_id = IDC_HELM_WEB_PANEL_1;
++       command_id <= IDC_HELM_WEB_PANEL_9 &&
++       HelmWebPanelTitle(prefs, command_id - IDC_HELM_WEB_PANEL_1);
++       ++command_id) {
++    commands.push_back(command_id);
++  }
+   // Helm: the chains you have.
+   for (int command_id = IDC_HELM_CHAIN_1; command_id <= IDC_HELM_CHAIN_20;
+        ++command_id) {
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -399,6 +399,7 @@
+ #include "chrome/browser/ui/toasts/toast_controller.h"
+ #include "chrome/browser/ui/toasts/toast_features.h"
+ #include "chrome/browser/ui/views/context_hub/save_to_memory_bank_bubble_controller.h"
++#include "chrome/browser/ui/views/side_panel/helm/helm_web_panels.h"
+ #include "chrome/browser/ui/webui/webui_embedding_context.h"
+ #include "components/split_tabs/split_tab_id.h"
+ #include "components/tabs/public/split_tab_data.h"
+@@ -1312,6 +1313,13 @@
+ 
+ namespace {
+ 
++// Helm (Web Panels, helm_web_panels.h): a tab's page or link can become a
++// panel when it's a website and Web Panels are on.
++bool HelmCanOpenInPanel(Profile* profile, const GURL& url) {
++  return url.SchemeIsHTTPOrHTTPS() &&
++         profile->GetPrefs()->GetBoolean(helm::kWebPanelsEnabledPref);
++}
++
+ // Helm (UI council track 3, SO4): Settings > Keyboard & commands > Menus
+ // hides page menu items by name (helium.helm.menus.page_hidden), so a
+ // renumbered command doesn't hide the wrong one.
+@@ -1336,6 +1344,9 @@
+       {"open_link_profile", {IDC_CONTENT_CONTEXT_OPENLINKINPROFILE}},
+       {"split_link", {IDC_CONTENT_CONTEXT_OPENLINKSPLITVIEW}},
+       {"preview_link", {IDC_CONTENT_CONTEXT_HELM_PREVIEWLINK}},
++      {"web_panel",
++       {IDC_CONTENT_CONTEXT_HELM_OPEN_IN_PANEL,
++        IDC_CONTENT_CONTEXT_HELM_OPENLINK_IN_PANEL}},
+       {"save_link", {IDC_CONTENT_CONTEXT_SAVELINKAS}},
+       {"copy_link_text", {IDC_CONTENT_CONTEXT_COPYLINKTEXT}},
+       {"read_later_link", {IDC_CONTENT_CONTEXT_ADD_LINK_TO_READING_LIST}},
+@@ -2121,6 +2132,12 @@
+       menu_model_.AddItem(IDC_CONTENT_CONTEXT_HELM_PREVIEWLINK,
+                           u"Preview Link");
+     }
++    // Helm (Web Panels): the link as a panel in the side panel.
++    if (show_open_in_new_window && IsNormalBrowser() &&
++        HelmCanOpenInPanel(GetProfile(), params_.link_url)) {
++      menu_model_.AddItem(IDC_CONTENT_CONTEXT_HELM_OPENLINK_IN_PANEL,
++                          u"Open Link in Side Panel");
++    }
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+     if (show_open_in_new_tab) {
+@@ -2726,6 +2743,11 @@
+     menu_model_.AddItemWithStringId(IDC_SAVE_PAGE,
+                                     IDS_CONTENT_CONTEXT_SAVEPAGEAS);
+     menu_model_.AddItemWithStringId(IDC_PRINT, IDS_CONTENT_CONTEXT_PRINT);
++    // Helm (Web Panels): keep this site in the side panel.
++    if (IsNormalBrowser() && HelmCanOpenInPanel(GetProfile(), params_.page_url)) {
++      menu_model_.AddItem(IDC_CONTENT_CONTEXT_HELM_OPEN_IN_PANEL,
++                          u"Open in Side Panel");
++    }
+ 
+     // Translate to language
+     if (CanTranslate(/*menu_logging=*/true)) {
+@@ -2752,6 +2774,11 @@
+   menu_model_.AddItemWithStringId(IDC_SAVE_PAGE,
+                                   IDS_CONTENT_CONTEXT_SAVEPAGEAS);
+   menu_model_.AddItemWithStringId(IDC_PRINT, IDS_CONTENT_CONTEXT_PRINT);
++  // Helm (Web Panels): keep this site in the side panel.
++  if (IsNormalBrowser() && HelmCanOpenInPanel(GetProfile(), params_.page_url)) {
++    menu_model_.AddItem(IDC_CONTENT_CONTEXT_HELM_OPEN_IN_PANEL,
++                        u"Open in Side Panel");
++  }
+   AppendLiveCaptionItem();
+ 
+   if (features::IsReadAnythingMenuShuffleExperimentEnabled()) {
+@@ -3651,6 +3678,12 @@
+       return navigation_allowed && params_.link_url.is_valid() &&
+              IsOpenLinkAllowedByDlp(params_.link_url);
+ 
++    case IDC_CONTENT_CONTEXT_HELM_OPEN_IN_PANEL:
++      return IsNormalBrowser();
++    case IDC_CONTENT_CONTEXT_HELM_OPENLINK_IN_PANEL:
++      return IsNormalBrowser() && params_.link_url.is_valid() &&
++             IsOpenLinkAllowedByDlp(params_.link_url);
++
+     case IDC_CONTENT_CONTEXT_OPENLINKSPLITVIEW:
+       return navigation_allowed && params_.link_url.is_valid() &&
+              params_.link_url.IsStandard() &&
+@@ -4021,6 +4054,19 @@
+           /*started_from_context_menu=*/true,
+           page_load_metrics::NavigationInitiatorHolder::AttacherCallback(
+               chrome_navigation_initiator::kContextMenuOpenLink));
++      break;
++
++    case IDC_CONTENT_CONTEXT_HELM_OPEN_IN_PANEL:
++      if (BrowserWindowInterface* browser = GetBrowser()) {
++        helm::AddWebPanel(browser, params_.page_url,
++                          embedder_web_contents_->GetTitle());
++      }
++      break;
++
++    case IDC_CONTENT_CONTEXT_HELM_OPENLINK_IN_PANEL:
++      if (BrowserWindowInterface* browser = GetBrowser()) {
++        helm::AddWebPanel(browser, params_.link_url, params_.link_text);
++      }
+       break;
+ 
+     case IDC_CONTENT_CONTEXT_HELM_PREVIEWLINK: {

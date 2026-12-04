@@ -1,0 +1,28 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -310,6 +310,11 @@
+   // "steps": [{"command": id} | {"delay": ms} | {"url": "...", "here": bool}]}]
+   // (browser_command_controller.cc runs them).
+   registry->RegisterListPref("helium.helm.commands.chains");
++  // Web Panels (Vivaldi audit, gap 10; views/side_panel/helm/
++  // helm_web_panels.h): the panels in order, [{"url", "title", "mobile"}],
++  // and the switch that hides them all.
++  registry->RegisterListPref("helium.helm.web_panels.list");
++  registry->RegisterBooleanPref("helium.helm.web_panels.enabled", true);
+   // The new tab page's Customise options (background, shortcuts row, layout
+   // and so on), so presets and Settings can set them; the page keeps a copy
+   // in its own storage to paint the first frame.
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -332,6 +332,11 @@
+   }
+   (*s_allowlist)["helium.helm.look.preset_commands"] =
+       settings_api::PrefType::kList;
++  // Web Panels (Settings > Sidebar & tabs > Web Panels).
++  (*s_allowlist)["helium.helm.web_panels.list"] =
++      settings_api::PrefType::kList;
++  (*s_allowlist)["helium.helm.web_panels.enabled"] =
++      settings_api::PrefType::kBoolean;
+   for (const char* key :
+        {"helium.helm.look.preset_applied", "helium.helm.look.preset_light",
+         "helium.helm.look.preset_dark", "helium.helm.look.preset_trial"}) {

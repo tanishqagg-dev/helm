@@ -1,0 +1,373 @@
+--- a/chrome/browser/resources/settings/BUILD.gn
++++ b/chrome/browser/resources/settings/BUILD.gn
+@@ -212,6 +212,8 @@
+     "appearance_page/appearance_layout_page.ts",
+     "appearance_page/helm_commands_card.html.ts",
+     "appearance_page/helm_commands_card.ts",
++    "appearance_page/helm_web_panels_card.html.ts",
++    "appearance_page/helm_web_panels_card.ts",
+     "appearance_page/helm_look_page.html.ts",
+     "appearance_page/helm_look_page.ts",
+     "appearance_page/appearance_page.html.ts",
+@@ -610,6 +612,7 @@
+     "appearance_page/appearance_fonts_page.css",
+     "appearance_page/appearance_layout_page.css",
+     "appearance_page/helm_commands_card.css",
++    "appearance_page/helm_web_panels_card.css",
+     "appearance_page/helm_look_page.css",
+     "appearance_page/appearance_page.css",
+     "appearance_page/appearance_page_index.css",
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -14,6 +14,7 @@
+ import '../settings_page/settings_section.js';
+ import '../system_page/browser_shortcuts_page.js';
+ import './helm_commands_card.js';
++import './helm_web_panels_card.js';
+ 
+ import {LifetimeBrowserProxyImpl} from '/shared/settings/lifetime_browser_proxy.js';
+ import {PrefServiceObserverMixinLit} from '/shared/settings/prefs2/pref_service_observer_mixin_lit.js';
+@@ -841,6 +842,7 @@
+   {key: 'open_link_profile', label: 'Open link as another profile'},
+   {key: 'split_link', label: 'Open link in split view'},
+   {key: 'preview_link', label: 'Preview link'},
++  {key: 'web_panel', label: 'Open in side panel'},
+   {key: 'save_link', label: 'Save link as'},
+   {key: 'copy_link_text', label: 'Copy link text'},
+   {key: 'read_later_link', label: 'Add link to reading list'},
+@@ -1849,7 +1851,7 @@
+       pref: 'side_panel.is_right_aligned',
+       group: 'sidebar.showing',
+       label: 'Side panel',
+-      sub: 'Reading list, bookmarks and the agent panel',
++      sub: 'Reading list, bookmarks, the agent panel and web panels',
+       hint: 'side panel position left right',
+       fallback: 1,
+       bool: true,
+@@ -2306,6 +2308,7 @@
+           {title: 'Tab rows', group: 'sidebar.rows'},
+           {title: 'Tab behaviour', group: 'sidebar.behaviour'},
+           {title: 'Showing and hiding', group: 'sidebar.showing'},
++          {title: 'Web Panels', group: 'sidebar.webPanels', after: 'webPanels'},
+         ];
+       case 'toolbar':
+         return [
+@@ -2391,7 +2394,7 @@
+   protected rowSub_(row: LookRow): string {
+     if (row.pref === 'side_panel.is_right_aligned' &&
+         this.toolbarValues_[AI_ENABLED_PREF] === false) {
+-      return 'Reading list and bookmarks';
++      return 'Reading list, bookmarks and web panels';
+     }
+     return row.sub;
+   }
+@@ -2464,7 +2467,8 @@
+          'shows at a time. Switch from the Space\'s name at the top of the ' +
+          'sidebar, next to the sidebar button (with a dot for each Space ' +
+          'when there\'s room), a two-finger swipe or ⌃1 to ⌃9. Spaces ' +
+-         'share this profile\'s sign-ins.',
++         'share this profile\'s sign-ins. To send a site to a Space every ' +
++         'time, use Sites that open here… in the Space\'s menu.',
+      when: v => v['helium.browser.layout'] === 2},
+     {pref: 'helium.helm.look.compact', group: 'sidebar.layout',
+      label: 'Toolbar in the sidebar',
+@@ -2513,6 +2517,12 @@
+      group: 'sidebar.showing', label: 'Page previews on tab hover'},
+     {pref: 'browser.hovercard.memory_usage_enabled', group: 'sidebar.showing',
+      label: 'Memory use on tab hover'},
++    {pref: 'helium.helm.web_panels.enabled', group: 'sidebar.webPanels',
++     label: 'Show web panels',
++     sub: 'Keep any site in the side panel. Add one from a page\'s ' +
++         'right-click menu or + at the top of the side panel. A panel ' +
++         'hidden for 10 minutes lets its page go and reloads when you ' +
++         'show it. Give the first nine keys in Shortcuts.'},
+     {pref: 'helium.browser.show_progress_bar', group: 'toolbar.toolbar',
+      label: 'Loading bar'},
+     {pref: 'helium.helm.look.address_in_tab', group: 'toolbar.address',
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -264,6 +264,9 @@
+   ${g.after === 'commandSources' ? html`
+     <settings-helm-commands-card kind="sources"></settings-helm-commands-card>` : ''}
+ 
++  ${g.after === 'webPanels' ? html`
++    <settings-helm-web-panels-card></settings-helm-web-panels-card>` : ''}
++
+   ${g.after === 'commandChains' ? html`
+     <settings-helm-commands-card kind="chains"></settings-helm-commands-card>` : ''}
+ 
+--- /dev/null
++++ b/chrome/browser/resources/settings/appearance_page/helm_web_panels_card.ts
+@@ -0,0 +1,145 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++// Settings > Sidebar & tabs > Web Panels: the sites kept in the side panel
++// (helium.helm.web_panels.list, views/side_panel/helm/helm_web_panels.h),
++// in the order the side panel's header shows them. Each can be moved,
++// removed, or switched between its mobile and desktop site.
++
++import 'chrome://resources/cr_elements/cr_button/cr_button.js';
++import 'chrome://resources/cr_elements/cr_icon_button/cr_icon_button.js';
++import 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
++
++import {PrefService} from '/shared/settings/prefs2/pref_service.js';
++import {getFaviconForPageURL} from 'chrome://resources/js/icon.js';
++import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
++
++import {getCss} from './helm_web_panels_card.css.js';
++import {getHtml} from './helm_web_panels_card.html.js';
++
++export const WEB_PANELS_PREF = 'helium.helm.web_panels.list';
++export const WEB_PANELS_ENABLED_PREF = 'helium.helm.web_panels.enabled';
++
++export interface WebPanel {
++  url: string;
++  title: string;
++  mobile: boolean;
++}
++
++export class SettingsHelmWebPanelsCardElement extends CrLitElement {
++  static get is() {
++    return 'settings-helm-web-panels-card';
++  }
++
++  static override get styles() {
++    return getCss();
++  }
++
++  override render() {
++    return getHtml.bind(this)();
++  }
++
++  static override get properties() {
++    return {
++      panels_: {type: Array},
++      enabled_: {type: Boolean},
++    };
++  }
++
++  protected accessor panels_: WebPanel[] = [];
++  protected accessor enabled_: boolean = true;
++
++  private observers_: number[] = [];
++
++  override connectedCallback() {
++    super.connectedCallback();
++    const prefs = PrefService.getInstance();
++    prefs.whenInitialized().then(() => {
++      this.read_();
++      for (const key of [WEB_PANELS_PREF, WEB_PANELS_ENABLED_PREF]) {
++        this.observers_.push(prefs.addObserver(key, () => this.read_()));
++      }
++    });
++  }
++
++  override disconnectedCallback() {
++    super.disconnectedCallback();
++    for (const id of this.observers_) {
++      PrefService.getInstance().removeObserver(id);
++    }
++    this.observers_ = [];
++  }
++
++  private read_() {
++    const prefs = PrefService.getInstance();
++    this.enabled_ = prefs.getPref(WEB_PANELS_ENABLED_PREF).value !== false;
++    const list = prefs.getPref(WEB_PANELS_PREF).value;
++    this.panels_ =
++        (Array.isArray(list) ? list as WebPanel[] : [])
++            .filter(p => p && typeof p.url === 'string')
++            .map(p => ({
++                   url: p.url,
++                   title: typeof p.title === 'string' ? p.title : '',
++                   mobile: p.mobile !== false,
++                 }));
++  }
++
++  private save_(panels: WebPanel[]) {
++    void PrefService.getInstance().setPrefValue(WEB_PANELS_PREF, panels);
++  }
++
++  protected name_(panel: WebPanel): string {
++    return panel.title || this.host_(panel);
++  }
++
++  protected host_(panel: WebPanel): string {
++    try {
++      return new URL(panel.url).host;
++    } catch {
++      return panel.url;
++    }
++  }
++
++  protected iconStyle_(panel: WebPanel): string {
++    return `background-image: ${getFaviconForPageURL(panel.url, false)}`;
++  }
++
++  protected onMoveClick_(e: Event) {
++    const target = e.currentTarget as HTMLElement;
++    const from = Number(target.dataset['index']);
++    const to = from + Number(target.dataset['by']);
++    if (to < 0 || to >= this.panels_.length) {
++      return;
++    }
++    const panels = structuredClone(this.panels_);
++    const [moved] = panels.splice(from, 1);
++    panels.splice(to, 0, moved);
++    this.save_(panels);
++  }
++
++  protected onMobileChange_(e: Event) {
++    const index = Number((e.currentTarget as HTMLElement).dataset['index']);
++    const panels = structuredClone(this.panels_);
++    const panel = panels[index];
++    if (!panel) {
++      return;
++    }
++    panel.mobile = !panel.mobile;
++    this.save_(panels);
++  }
++
++  protected onRemoveClick_(e: Event) {
++    const index = Number((e.currentTarget as HTMLElement).dataset['index']);
++    this.save_(this.panels_.filter((_, i) => i !== index));
++  }
++}
++
++declare global {
++  interface HTMLElementTagNameMap {
++    'settings-helm-web-panels-card': SettingsHelmWebPanelsCardElement;
++  }
++}
++
++customElements.define(
++    SettingsHelmWebPanelsCardElement.is, SettingsHelmWebPanelsCardElement);
+--- /dev/null
++++ b/chrome/browser/resources/settings/appearance_page/helm_web_panels_card.html.ts
+@@ -0,0 +1,47 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++import {html} from '//resources/lit/v3_0/lit.rollup.js';
++
++import type {SettingsHelmWebPanelsCardElement} from './helm_web_panels_card.js';
++
++export function getHtml(this: SettingsHelmWebPanelsCardElement) {
++  // clang-format off
++  return html`<!--_html_template_start_-->
++${this.enabled_ ? html`
++  ${this.panels_.length === 0 ? html`
++    <div class="row empty">
++      Right-click a page and choose Open in Side Panel, or click + at the top of the side panel.
++    </div>` : ''}
++  ${this.panels_.map((panel, i, all) => html`
++    <div class="row">
++      <span class="icon" style="${this.iconStyle_(panel)}" aria-hidden="true"></span>
++      <div class="label">
++        <span>${this.name_(panel)}</span>
++        <small>${this.host_(panel)}</small>
++      </div>
++      <span class="controls">
++        <span class="mobile">Mobile site</span>
++        <cr-toggle data-index="${i}" ?checked="${panel.mobile}"
++            aria-label="Mobile site for ${this.name_(panel)}"
++            @change="${this.onMobileChange_}">
++        </cr-toggle>
++        <cr-icon-button class="icon-expand-less" data-index="${i}" data-by="-1"
++            ?disabled="${i === 0}" title="Move up"
++            aria-label="Move ${this.name_(panel)} up"
++            @click="${this.onMoveClick_}">
++        </cr-icon-button>
++        <cr-icon-button class="icon-expand-more" data-index="${i}" data-by="1"
++            ?disabled="${i === all.length - 1}" title="Move down"
++            aria-label="Move ${this.name_(panel)} down"
++            @click="${this.onMoveClick_}">
++        </cr-icon-button>
++        <cr-button data-index="${i}" @click="${this.onRemoveClick_}">
++          Remove
++        </cr-button>
++      </span>
++    </div>`)}` : ''}
++<!--_html_template_end_-->`;
++  // clang-format on
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/appearance_page/helm_web_panels_card.css
+@@ -0,0 +1,74 @@
++/* Copyright 2026 Overboard
++ * You can use, redistribute, and/or modify this source code under
++ * the terms of the GPL-3.0 license that can be found in the LICENSE file. */
++
++/* #css_wrapper_metadata_start
++ * #type=style-lit
++ * #import=chrome://resources/cr_elements/cr_shared_style_lit.css.js
++ * #import=chrome://resources/cr_elements/cr_icons_lit.css.js
++ * #import=../settings_shared_lit.css.js
++ * #include=cr-shared-style-lit cr-icons-lit settings-shared-lit
++ * #css_wrapper_metadata_end */
++
++/* Rows like Helm's other Settings lists (helm_commands_card.css). */
++:host {
++  display: block;
++}
++
++.row {
++  align-items: center;
++  border-top: var(--cr-separator-line);
++  display: flex;
++  gap: 12px;
++  min-height: var(--cr-section-min-height);
++  padding: 8px var(--cr-section-padding);
++}
++
++.row.empty {
++  color: var(--cr-secondary-text-color);
++}
++
++.icon {
++  background-position: center;
++  background-repeat: no-repeat;
++  background-size: 16px;
++  flex: none;
++  height: 16px;
++  width: 16px;
++}
++
++.label {
++  display: flex;
++  flex: 1;
++  flex-direction: column;
++  gap: 2px;
++  min-width: 0;
++}
++
++.label span,
++.label small {
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.label small,
++.mobile {
++  color: var(--cr-secondary-text-color);
++  font-size: inherit;
++}
++
++.controls {
++  align-items: center;
++  display: flex;
++  flex: none;
++  gap: 4px;
++}
++
++.controls cr-toggle {
++  margin-inline-end: 8px;
++}
++
++.controls cr-button {
++  margin-inline-start: 4px;
++}
