@@ -1,7 +1,7 @@
 ---
 title: Spaces
 kind: setting
-synonyms: pin to space, move tab to space, rename space, space colour, spaces, arc spaces, workspaces, separate sets of tabs, work and personal tabs, switch space, space dots, space name, reorder spaces, pinned folders, new folder, rename folder, move folder, spaces after restart, spaces and logins, profiles of tabs, tab workspaces, ctrl 1
+synonyms: space icon, space emoji, pin to space, move tab to space, rename space, space colour, spaces, arc spaces, workspaces, separate sets of tabs, work and personal tabs, switch space, space dots, space name, reorder spaces, pinned folders, new folder, rename folder, move folder, spaces after restart, spaces and logins, profiles of tabs, tab workspaces, ctrl 1
 origin: helm
 status: shipped
 path: helm://settings/sidebarAndTabs
@@ -9,7 +9,8 @@ menu: Settings > Sidebar & tabs > Layout > Spaces
 default: Off
 helm: Like Arc's Spaces: each folder becomes its own set of tabs, and you switch between them.
 pref: helium.helm.spaces.enabled | boolean | false | true turns your folders into spaces
-related: tab-groups, vertical-tabs, open-sites-in-a-profile, archive-unused-tabs, clear-todays-tabs
+pref: helium.helm.spaces.icons | dictionary | {} | Each Space's emoji by its Space ID; a Space without one shows its colour dot
+related: space-rules, tab-groups, vertical-tabs, open-sites-in-a-profile, archive-unused-tabs, clear-todays-tabs
 order: 6
 source: patches/helm/tabs/peek-from-pins-and-spaces-switch.patch
 source: patches/helm/tabs/spaces-model.patch
@@ -21,6 +22,7 @@ source: patches/helm/tabs/spaces-in-top-bar-and-folders.patch
 source: patches/helm/tabs/spaces-named-switcher.patch
 source: patches/helm/tabs/spaces-editable-folders.patch
 source: patches/helm/tabs/spaces-survive-relaunch.patch
+source: patches/helm/tabs/space-rules-icons-and-ids.patch
 ---
 
 With Spaces on, each folder in the sidebar becomes a space with its own tabs, and one space shows at a time. Use one for work and one for home, and switch between them.
@@ -47,6 +49,16 @@ The window takes the space's colour as you switch.
 
 Click the space's name, then choose **Rename or recolour Personal…** to type a name and pick a colour. Right-clicking the name or a dot does the same. **Move Personal up** and **Move Personal down** change the order of the spaces, their dots and their <kbd>⌃</kbd> numbers.
 
+## Give a space an icon
+
+In **Rename or recolour Personal…**, the row under the colours holds the icons. Click an emoji, or type any emoji in **Other** (<kbd>⌃⌘Space</kbd> opens the emoji picker). The icon takes the place of the space's dot, by its name at the top of the sidebar, in its dot and in the Space menu. Click the dot at the start of the row to go back to the colour dot.
+
+Spaces brought over from Arc keep their Arc emoji.
+
+## Sites that open in a space
+
+Click the space's name, then **Sites that open here…**, to choose sites whose links always open in that space. See [[space-rules]].
+
 ## Pin pages to a space
 
 Right-click a tab and choose **Pin to this space**. Pinned pages stay at the top of the space, above a thin line. Close one and it comes back the next time you switch to that space. **Unpin from this space** takes it off. You can also drag a tab above the line to pin it, or a pinned page below the line to unpin it.
@@ -68,6 +80,7 @@ Right-click the tab and choose **Move to space**, then a space, or **New space**
 - New tabs open in the space you're in.
 - Going to a tab in another space, with <kbd>⌃Tab</kbd>, the <kbd>⌘T</kbd> search card or the command bar, switches to that space.
 - A space opens at the tab you used last there, after a restart too.
+- Each space keeps an ID of its own, so after a crash, choosing **Restore** in **Restore pages?** doesn't bring a space back twice, even if you imported from Arc again in between. Importing from Arc again finds the spaces it brought before and adds only what's missing.
 - Your spaces come back after you quit and reopen Helm, with their pinned pages, folders (open or closed) and tabs. Turning Spaces on sets **Settings** > **On startup** to **Continue where you left off**, unless you've already chosen something else there. With another choice, Helm starts without your spaces' tabs.
 - Spaces share your profile's sign-ins, cookies and history: a site you're signed in to in one space is signed in in all of them. For separate sign-ins, use a separate profile.
 - **Clear** and **Archive unused tabs** only act on the space you're in, and leave its pinned pages alone.

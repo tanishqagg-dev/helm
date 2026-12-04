@@ -1854,7 +1854,7 @@
    "name": "helium.helm.menus.page_hidden",
    "type": "list",
    "default": "[]",
-   "values": "Page menu items to hide, by name (navigation, save_page, print, cast, translate, qr_code, send_to_devices, reading_mode, view_source, inspect, open_link_tab, open_link_window, open_link_private, open_link_profile, split_link, preview_link, save_link, copy_link_text, read_later_link, image, search_image, search_selection, emoji)",
+   "values": "Page menu items to hide, by name (navigation, save_page, print, cast, translate, qr_code, send_to_devices, reading_mode, view_source, inspect, open_link_tab, open_link_window, open_link_private, open_link_profile, split_link, preview_link, web_panel, save_link, copy_link_text, read_later_link, image, search_image, search_selection, emoji)",
    "scope": "profile",
    "page": "pages/right-click-menus.html",
    "title": "Trim the right-click menus",
@@ -2199,6 +2199,30 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.spaces.sites",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "Each Space's sites by its Space ID, such as {\"arc:\u2026\": [\"github.com\", \"google.com/maps\"]}",
+   "scope": "profile",
+   "page": "pages/space-rules.html",
+   "title": "Sites that open in a Space",
+   "settings_path": null,
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
+   "name": "helium.helm.spaces.ids",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "Each Space's ID by its tab group, kept across restarts and crashes",
+   "scope": "profile",
+   "page": "pages/space-rules.html",
+   "title": "Sites that open in a Space",
+   "settings_path": null,
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "helium.helm.spaces.enabled",
    "type": "boolean",
    "default": "false",
@@ -2209,6 +2233,18 @@
    "settings_path": "helm://settings/sidebarAndTabs",
    "status": "shipped",
    "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.spaces.icons",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "Each Space's emoji by its Space ID; a Space without one shows its colour dot",
+   "scope": "profile",
+   "page": "pages/spaces.html",
+   "title": "Spaces",
+   "settings_path": "helm://settings/sidebarAndTabs",
+   "status": "shipped",
+   "agents_can_set": false
   },
   {
    "name": "browser.enable_spellchecking",
@@ -2687,6 +2723,30 @@
    "page": "pages/warn-before-quitting.html",
    "title": "Warn before quitting",
    "settings_path": "helm://settings/system",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.web_panels.enabled",
+   "type": "boolean",
+   "default": "true",
+   "values": "false hides Web Panels: no panels, no + in the side panel and no Open in Side Panel in the right-click menu",
+   "scope": "profile",
+   "page": "pages/web-panels.html",
+   "title": "Web Panels",
+   "settings_path": "helm://settings/sidebarAndTabs",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.web_panels.list",
+   "type": "list",
+   "default": "[]",
+   "values": "Your panels in order, each {\"url\", \"title\", \"mobile\"}. mobile true asks for the site's mobile version",
+   "scope": "profile",
+   "page": "pages/web-panels.html",
+   "title": "Web Panels",
+   "settings_path": "helm://settings/sidebarAndTabs",
    "status": "shipped",
    "agents_can_set": true
   },

@@ -1,0 +1,1712 @@
+--- a/chrome/browser/ui/helm/helm_spaces.h
++++ b/chrome/browser/ui/helm/helm_spaces.h
+@@ -5,9 +5,21 @@
+ #ifndef CHROME_BROWSER_UI_HELM_HELM_SPACES_H_
+ #define CHROME_BROWSER_UI_HELM_HELM_SPACES_H_
+ 
++#include <optional>
++#include <string>
++#include <string_view>
++#include <vector>
++
++#include "components/tab_groups/tab_group_id.h"
++
++class PrefService;
+ class Profile;
+ class TabStripModel;
+ 
++namespace content {
++class NavigationHandle;
++}  // namespace content
++
+ namespace helm {
+ 
+ // Spaces (UI council track 6, G1): a space is a tab group in focus mode
+@@ -25,6 +37,74 @@
+ // window never stays outside a space. Watches `model` until it's destroyed.
+ void WatchSpaces(TabStripModel* model, Profile* profile);
+ 
++// A Space's identity, icon and sites. Tab groups get a new token on every
++// session restore, so these hang off a stable ID instead:
++//  - helium.helm.spaces.ids: {group token: Space ID}. Session restore moves
++//    each entry to the group's new token (space_pins::FollowNewTokens), so
++//    the ID survives relaunches and crashes. Arc's spaces are "arc:<Arc's
++//    space ID>", so a second import finds them; other Spaces get a random ID
++//    the first time they need one.
++//  - helium.helm.spaces.icons: {Space ID: emoji}. Shown instead of the
++//    Space's colour dot.
++//  - helium.helm.spaces.sites: {Space ID: [site, ...]}, where a site is a
++//    host ("github.com", which covers its subdomains) or a host and path
++//    prefix ("google.com/maps"). Links to them open in that Space.
++inline constexpr char kSpaceIdsPref[] = "helium.helm.spaces.ids";
++inline constexpr char kSpaceIconsPref[] = "helium.helm.spaces.icons";
++inline constexpr char kSpaceSitesPref[] = "helium.helm.spaces.sites";
++
++// The Space ID of `group`, or "" when it has none yet.
++std::string SpaceIdOf(const PrefService* prefs,
++                      const tab_groups::TabGroupId& group);
++// The Space ID of `group`, made now if it has none.
++std::string EnsureSpaceId(PrefService* prefs,
++                          const tab_groups::TabGroupId& group);
++// Gives `group` the Space ID `id` (Arc's import).
++void SetSpaceId(PrefService* prefs,
++                const tab_groups::TabGroupId& group,
++                const std::string& id);
++// The group in `model` whose Space ID is `id`.
++std::optional<tab_groups::TabGroupId> FindSpaceById(const TabStripModel* model,
++                                                    const PrefService* prefs,
++                                                    std::string_view id);
++
++// The Space's icon (one emoji, or whatever single character was chosen), or
++// "" for its colour dot.
++std::u16string SpaceIconOf(const PrefService* prefs,
++                           const tab_groups::TabGroupId& group);
++// Sets the icon; "" goes back to the dot. Only the first character counts.
++void SetSpaceIcon(PrefService* prefs,
++                  const tab_groups::TabGroupId& group,
++                  std::u16string_view icon);
++// Ditto, by Space ID (Arc's import, before a Space has a group).
++void SetSpaceIconById(PrefService* prefs,
++                      const std::string& id,
++                      std::u16string_view icon);
++
++// The sites that open in `group`, as saved.
++std::vector<std::string> SpaceSitesOf(const PrefService* prefs,
++                                      const tab_groups::TabGroupId& group);
++// Replaces them. Each is tidied with NormalizeSite (ones that aren't sites
++// drop), and a site moves here from any other Space that had it. Returns
++// what was saved.
++std::vector<std::string> SetSpaceSites(PrefService* prefs,
++                                       const tab_groups::TabGroupId& group,
++                                       const std::vector<std::string>& sites);
++// "https://www.GitHub.com/" -> "github.com"; "google.com/maps/" ->
++// "google.com/maps". Nothing for text that isn't a site.
++std::optional<std::string> NormalizeSite(std::string_view text);
++
++// Whether `host` is `site_host` or one of its subdomains ("docs.github.com"
++// is under "github.com"). Profile routes match sites the same way.
++bool HostIsOrUnder(std::string_view host, std::string_view site_host);
++
++// Space rules, for every top-level navigation (ProfileRoutesThrottle): when
++// a link or typed address matches a Space's sites and comes from another
++// Space or from outside Helm, the page opens in that Space and the window
++// switches to it. Returns true when the navigation should be cancelled
++// because the page is opening in a new tab there instead.
++bool RouteToSpace(content::NavigationHandle* handle);
++
+ }  // namespace helm
+ 
+ #endif  // CHROME_BROWSER_UI_HELM_HELM_SPACES_H_
+--- a/chrome/browser/ui/helm/helm_spaces.cc
++++ b/chrome/browser/ui/helm/helm_spaces.cc
+@@ -4,11 +4,29 @@
+ 
+ #include "chrome/browser/ui/helm/helm_spaces.h"
+ 
++#include <algorithm>
++#include <map>
+ #include <memory>
+ #include <optional>
++#include <set>
++#include <string>
++#include <string_view>
+ #include <vector>
+ 
++#include "base/auto_reset.h"
+ #include "base/feature_list.h"
++#include "base/i18n/break_iterator.h"
++#include "base/strings/string_util.h"
++#include "base/uuid.h"
++#include "chrome/browser/ui/navigator/browser_navigator.h"
++#include "chrome/browser/ui/navigator/browser_navigator_params.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_handle.h"
++#include "content/public/common/referrer.h"
++#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
++#include "third_party/abseil-cpp/absl/container/flat_hash_map.h"
++#include "ui/base/page_transition_types.h"
++#include "ui/base/window_open_disposition.h"
+ #include "url/gurl.h"
+ #include "ui/gfx/range/range.h"
+ #include "content/public/browser/web_contents.h"
+@@ -34,6 +52,7 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+ #include "chrome/browser/ui/helm/helm_space_pins.h"
++#include "chrome/browser/ui/tabs/tab_enums.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/ui_features.h"
+@@ -109,6 +128,79 @@
+   return found;
+ }
+ 
++// Space rules: a site that opens in a Space. The index holds them by the
++// last two labels of their host ("github.com", "co.uk"), which every host
++// they cover shares, so a navigation costs one hash lookup.
++struct SiteRule {
++  std::string host;
++  std::string path;  // "" or a path prefix without its last "/".
++  std::string space;
++};
++using SiteIndex = absl::flat_hash_map<std::string, std::vector<SiteRule>>;
++
++std::string_view BucketOf(std::string_view host) {
++  const size_t last = host.rfind('.');
++  if (last == std::string_view::npos || last == 0) {
++    return host;
++  }
++  const size_t before = host.rfind('.', last - 1);
++  return before == std::string_view::npos ? host : host.substr(before + 1);
++}
++
++SiteIndex BuildSiteIndex(const PrefService* prefs) {
++  SiteIndex index;
++  for (const auto [space, sites] : prefs->GetDict(kSpaceSitesPref)) {
++    if (!sites.is_list()) {
++      continue;
++    }
++    for (const base::Value& site : sites.GetList()) {
++      if (!site.is_string()) {
++        continue;
++      }
++      const std::string& text = site.GetString();
++      const size_t slash = text.find('/');
++      SiteRule rule{text.substr(0, slash),
++                    slash == std::string::npos ? std::string()
++                                               : text.substr(slash),
++                    space};
++      index[BucketOf(rule.host)].push_back(std::move(rule));
++    }
++  }
++  return index;
++}
++
++// The most specific rule for `url`: the longest host, then the longest path.
++const SiteRule* MatchSite(const SiteIndex& index, const GURL& url) {
++  const std::string_view host = url.host();
++  const auto bucket = index.find(BucketOf(host));
++  if (bucket == index.end()) {
++    return nullptr;
++  }
++  const std::string_view path = url.path();
++  const SiteRule* best = nullptr;
++  for (const SiteRule& rule : bucket->second) {
++    if (!HostIsOrUnder(host, rule.host)) {
++      continue;
++    }
++    if (!rule.path.empty() &&
++        (!base::StartsWith(path, rule.path,
++                           base::CompareCase::INSENSITIVE_ASCII) ||
++         (path.size() > rule.path.size() && path[rule.path.size()] != '/'))) {
++      continue;
++    }
++    if (!best || rule.host.size() > best->host.size() ||
++        (rule.host.size() == best->host.size() &&
++         rule.path.size() > best->path.size())) {
++      best = &rule;
++    }
++  }
++  return best;
++}
++
++// Set while Helm opens a page in its Space, so that navigation isn't
++// checked again.
++bool g_opening_in_space = false;
++
+ // A pinned page back in its space without loading it: it loads when it's
+ // opened, like Arc's pins, and shows its saved title and the favicon from
+ // history meanwhile.
+@@ -227,11 +319,136 @@
+     }
+   }
+ 
++  void OnTabGroupChanged(const TabGroupChange& change) override {
++    // Session restore adds a window's groups one by one, then their Space
++    // IDs (space_pins::FollowNewTokens): look once it's done.
++    if (change.type == TabGroupChange::kCreated && !merge_pending_) {
++      merge_pending_ = true;
++      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++          FROM_HERE, base::BindOnce(&SpaceWatcher::MergeDuplicates,
++                                    weak_factory_.GetWeakPtr()));
++    }
++  }
++
+   void OnTabStripModelDestroyed(TabStripModel* tab_strip_model) override {
+     delete this;
+   }
+ 
+  private:
++  // Two groups in this window with one Space ID are one Space twice: Arc's
++  // import ran again after a crash and then "Restore pages?" brought the
++  // old groups back, say. The group that was here first stays; the newcomer's
++  // tabs join it (a page it already has closes) and the newcomer goes.
++  void MergeDuplicates() {
++    merge_pending_ = false;
++    TabGroupModel* const groups = model_->group_model();
++    if (!groups) {
++      return;
++    }
++    PrefService* const prefs = profile_->GetPrefs();
++    std::vector<tab_groups::TabGroupId> order;
++    for (int i = 0; i < model_->count(); ++i) {
++      const std::optional<tab_groups::TabGroupId> group =
++          model_->GetTabGroupForTab(i);
++      if (group && !std::ranges::contains(order, *group)) {
++        order.push_back(*group);
++      }
++    }
++    std::map<std::string, tab_groups::TabGroupId> keepers;
++    std::vector<std::pair<tab_groups::TabGroupId, tab_groups::TabGroupId>>
++        merges;
++    for (const bool earlier : {true, false}) {
++      for (const tab_groups::TabGroupId& group : order) {
++        if (seen_.contains(group) != earlier) {
++          continue;
++        }
++        const std::string id = SpaceIdOf(prefs, group);
++        if (id.empty()) {
++          continue;
++        }
++        const auto [keeper, added] = keepers.emplace(id, group);
++        if (!added) {
++          merges.emplace_back(group, keeper->second);
++        }
++      }
++    }
++    for (const auto& [from, into] : merges) {
++      Merge(from, into);
++    }
++    seen_.clear();
++    for (const tab_groups::TabGroupId& group : groups->ListTabGroups()) {
++      seen_.insert(group);
++    }
++  }
++
++  void Merge(const tab_groups::TabGroupId& from,
++             const tab_groups::TabGroupId& into) {
++    TabGroupModel* const groups = model_->group_model();
++    if (!groups->ContainsTabGroup(from) || !groups->ContainsTabGroup(into)) {
++      return;
++    }
++    PrefService* const prefs = profile_->GetPrefs();
++    {
++      // The staying Space keeps its Pinned section, or takes the other's.
++      ScopedDictPrefUpdate pins(prefs, kPinsPref);
++      std::optional<base::Value> moved =
++          pins->Extract(from.token().ToString());
++      if (moved && !pins->Find(into.token().ToString())) {
++        pins->Set(into.token().ToString(), std::move(*moved));
++      }
++      ScopedDictPrefUpdate ids(prefs, kSpaceIdsPref);
++      ids->Remove(from.token().ToString());
++    }
++    // The page you're on, to come back to in the staying Space.
++    tabs::TabInterface* const active_tab = model_->GetActiveTab();
++    const GURL active_page = active_tab ? PageOf(active_tab) : GURL();
++    if (model_->GetFocusedGroup() == from) {
++      model_->EnterFocusMode(into);
++    }
++    std::set<GURL> pages;
++    const gfx::Range kept = groups->GetTabGroup(into)->ListTabs();
++    for (uint32_t i = kept.start(); i < kept.end(); ++i) {
++      pages.insert(PageOf(model_->GetTabAtIndex(static_cast<int>(i))));
++    }
++    std::vector<content::WebContents*> tabs;
++    const gfx::Range moving = groups->GetTabGroup(from)->ListTabs();
++    for (uint32_t i = moving.start(); i < moving.end(); ++i) {
++      tabs.push_back(model_->GetWebContentsAt(static_cast<int>(i)));
++    }
++    std::vector<content::WebContents*> extra;
++    for (content::WebContents* contents : tabs) {
++      const int index = model_->GetIndexOfWebContents(contents);
++      if (index == TabStripModel::kNoTab) {
++        continue;
++      }
++      if (!pages.insert(PageOf(model_->GetTabAtIndex(index))).second) {
++        extra.push_back(contents);
++        continue;
++      }
++      model_->AddToExistingGroup({index}, into, /*add_to_end=*/true);
++    }
++    for (content::WebContents* contents : extra) {
++      const int index = model_->GetIndexOfWebContents(contents);
++      if (index != TabStripModel::kNoTab && model_->count() > 1) {
++        model_->CloseWebContentsAt(index, TabCloseTypes::CLOSE_NONE);
++      }
++    }
++    // Back on the page you were on, in the Space that stays.
++    if (active_page.is_valid() && groups->ContainsTabGroup(into) &&
++        model_->GetActiveTab() &&
++        model_->GetActiveTab()->GetGroup() == into &&
++        PageOf(model_->GetActiveTab()) != active_page) {
++      const gfx::Range range = groups->GetTabGroup(into)->ListTabs();
++      for (uint32_t i = range.start(); i < range.end(); ++i) {
++        if (PageOf(model_->GetTabAtIndex(static_cast<int>(i))) ==
++            active_page) {
++          model_->ActivateTabAt(static_cast<int>(i));
++          break;
++        }
++      }
++    }
++  }
++
+   // Leaving a space for another, the tab you leave it on is saved as its
+   // last used, so after a relaunch the space opens on it (TabStripModel's
+   // EnterFocusMode picks the latest), not on a tab opened in the background
+@@ -306,6 +523,9 @@
+   const raw_ptr<Profile> profile_;
+   bool pending_ = false;
+   bool restore_ = false;
++  bool merge_pending_ = false;
++  // The groups MergeDuplicates saw last time: they were here first.
++  std::set<tab_groups::TabGroupId> seen_;
+   base::WeakPtrFactory<SpaceWatcher> weak_factory_{this};
+ };
+ 
+@@ -378,9 +598,26 @@
+                                                      base::Unretained(this)));
+     registrar_.Add(kPinsPref, base::BindRepeating(&Spaces::OnPinsChanged,
+                                                   base::Unretained(this)));
++    if (profile->GetPrefs()->FindPreference(kSpaceSitesPref)) {
++      registrar_.Add(kSpaceSitesPref,
++                     base::BindRepeating(&Spaces::OnSitesChanged,
++                                         base::Unretained(this)));
++      OnSitesChanged();
++    }
+   }
+ 
++  // The Space ID whose sites cover `url`, or null.
++  const std::string* SpaceForUrl(const GURL& url) const {
++    if (sites_.empty() || !url.SchemeIsHTTPOrHTTPS()) {
++      return nullptr;
++    }
++    const SiteRule* rule = MatchSite(sites_, url);
++    return rule ? &rule->space : nullptr;
++  }
++
+  private:
++  void OnSitesChanged() { sites_ = BuildSiteIndex(profile_->GetPrefs()); }
++
+   void OnChanged() {
+     const bool on = profile_->GetPrefs()->GetBoolean(kEnabledPref);
+     RestoreSessionsForSpaces(profile_->GetPrefs());
+@@ -420,6 +657,7 @@
+ 
+   raw_ptr<Profile> profile_;
+   PrefChangeRegistrar registrar_;
++  SiteIndex sites_;
+ };
+ 
+ }  // namespace
+@@ -428,9 +666,440 @@
+   if (model && profile && !profile->IsOffTheRecord() &&
+       base::FeatureList::IsEnabled(features::kTabGroupsFocusing)) {
+     new SpaceWatcher(model, profile);  // Deletes itself with the model.
++  }
++}
++
++bool HostIsOrUnder(std::string_view host, std::string_view site_host) {
++  return !site_host.empty() &&
++         (host == site_host ||
++          (host.size() > site_host.size() && host.ends_with(site_host) &&
++           host[host.size() - site_host.size() - 1] == '.'));
++}
++
++std::string SpaceIdOf(const PrefService* prefs,
++                      const tab_groups::TabGroupId& group) {
++  if (!prefs || !prefs->FindPreference(kSpaceIdsPref)) {
++    return std::string();
+   }
++  const std::string* id =
++      prefs->GetDict(kSpaceIdsPref).FindString(group.token().ToString());
++  return id ? *id : std::string();
+ }
+ 
++std::string EnsureSpaceId(PrefService* prefs,
++                          const tab_groups::TabGroupId& group) {
++  std::string id = SpaceIdOf(prefs, group);
++  if (id.empty() && prefs && prefs->FindPreference(kSpaceIdsPref)) {
++    id = base::Uuid::GenerateRandomV4().AsLowercaseString();
++    SetSpaceId(prefs, group, id);
++  }
++  return id;
++}
++
++void SetSpaceId(PrefService* prefs,
++                const tab_groups::TabGroupId& group,
++                const std::string& id) {
++  if (prefs && prefs->FindPreference(kSpaceIdsPref) && !id.empty() &&
++      SpaceIdOf(prefs, group) != id) {
++    ScopedDictPrefUpdate(prefs, kSpaceIdsPref)
++        ->Set(group.token().ToString(), id);
++  }
++}
++
++std::optional<tab_groups::TabGroupId> FindSpaceById(const TabStripModel* model,
++                                                    const PrefService* prefs,
++                                                    std::string_view id) {
++  const TabGroupModel* const groups = model ? model->group_model() : nullptr;
++  if (!groups || id.empty()) {
++    return std::nullopt;
++  }
++  for (const tab_groups::TabGroupId& group : groups->ListTabGroups()) {
++    if (SpaceIdOf(prefs, group) == id) {
++      return group;
++    }
++  }
++  return std::nullopt;
++}
++
++namespace {
++
++// The first character as people see it (one emoji, flags and skin tones
++// included), without spaces around it.
++std::u16string FirstCharacter(std::u16string_view text) {
++  const std::u16string trimmed(
++      base::TrimWhitespace(text, base::TRIM_ALL));
++  if (trimmed.empty()) {
++    return trimmed;
++  }
++  base::i18n::BreakIterator characters(
++      trimmed, base::i18n::BreakIterator::BREAK_CHARACTER);
++  if (!characters.Init() || !characters.Advance()) {
++    return trimmed.substr(0, 1);
++  }
++  return std::u16string(characters.GetString());
++}
++
++}  // namespace
++
++std::u16string SpaceIconOf(const PrefService* prefs,
++                           const tab_groups::TabGroupId& group) {
++  const std::string id = SpaceIdOf(prefs, group);
++  if (id.empty() || !prefs->FindPreference(kSpaceIconsPref)) {
++    return std::u16string();
++  }
++  const std::string* icon = prefs->GetDict(kSpaceIconsPref).FindString(id);
++  return icon ? base::UTF8ToUTF16(*icon) : std::u16string();
++}
++
++void SetSpaceIconById(PrefService* prefs,
++                      const std::string& id,
++                      std::u16string_view icon) {
++  if (!prefs || id.empty() || !prefs->FindPreference(kSpaceIconsPref)) {
++    return;
++  }
++  const std::string value = base::UTF16ToUTF8(FirstCharacter(icon));
++  const std::string* now = prefs->GetDict(kSpaceIconsPref).FindString(id);
++  if (value.empty() ? !now : (now && *now == value)) {
++    return;
++  }
++  ScopedDictPrefUpdate update(prefs, kSpaceIconsPref);
++  if (value.empty()) {
++    update->Remove(id);
++  } else {
++    update->Set(id, value);
++  }
++}
++
++void SetSpaceIcon(PrefService* prefs,
++                  const tab_groups::TabGroupId& group,
++                  std::u16string_view icon) {
++  const bool clearing = FirstCharacter(icon).empty();
++  const std::string id =
++      clearing ? SpaceIdOf(prefs, group) : EnsureSpaceId(prefs, group);
++  SetSpaceIconById(prefs, id, icon);
++}
++
++std::vector<std::string> SpaceSitesOf(const PrefService* prefs,
++                                      const tab_groups::TabGroupId& group) {
++  std::vector<std::string> sites;
++  const std::string id = SpaceIdOf(prefs, group);
++  if (id.empty() || !prefs->FindPreference(kSpaceSitesPref)) {
++    return sites;
++  }
++  if (const base::ListValue* list =
++          prefs->GetDict(kSpaceSitesPref).FindList(id)) {
++    for (const base::Value& site : *list) {
++      if (site.is_string()) {
++        sites.push_back(site.GetString());
++      }
++    }
++  }
++  return sites;
++}
++
++std::optional<std::string> NormalizeSite(std::string_view text) {
++  std::string site(base::TrimWhitespaceASCII(text, base::TRIM_ALL));
++  for (const std::string_view scheme : {"https://", "http://"}) {
++    if (base::StartsWith(site, scheme, base::CompareCase::INSENSITIVE_ASCII)) {
++      site.erase(0, scheme.size());
++      break;
++    }
++  }
++  if (site.starts_with("*.")) {
++    site.erase(0, 2);
++  }
++  if (site.empty() || site.find_first_of(" \t/") == 0 ||
++      site.find_first_of(" \t") != std::string::npos) {
++    return std::nullopt;
++  }
++  const GURL url("https://" + site);
++  if (!url.is_valid() || url.host().empty()) {
++    return std::nullopt;
++  }
++  std::string host(url.host());
++  if (host.starts_with("www.")) {
++    host.erase(0, 4);
++  }
++  // A whole top-level domain ("com", "co.uk") is too much for one Space.
++  const bool ip = url.HostIsIPAddress();
++  if (!ip && host != "localhost" &&
++      (host.find('.') == std::string::npos || host.ends_with(".") ||
++       net::registry_controlled_domains::HostIsRegistryIdentifier(
++           host,
++           net::registry_controlled_domains::EXCLUDE_PRIVATE_REGISTRIES))) {
++    return std::nullopt;
++  }
++  std::string path(url.path());
++  while (!path.empty() && path.back() == '/') {
++    path.pop_back();
++  }
++  return host + path;
++}
++
++std::vector<std::string> SetSpaceSites(PrefService* prefs,
++                                       const tab_groups::TabGroupId& group,
++                                       const std::vector<std::string>& sites) {
++  std::vector<std::string> clean;
++  for (const std::string& site : sites) {
++    if (std::optional<std::string> normal = NormalizeSite(site);
++        normal && !std::ranges::contains(clean, *normal)) {
++      clean.push_back(std::move(*normal));
++    }
++  }
++  if (!prefs || !prefs->FindPreference(kSpaceSitesPref)) {
++    return clean;
++  }
++  const std::string id =
++      clean.empty() ? SpaceIdOf(prefs, group) : EnsureSpaceId(prefs, group);
++  if (id.empty()) {
++    return clean;
++  }
++  ScopedDictPrefUpdate update(prefs, kSpaceSitesPref);
++  // A site opens in one Space: it leaves any other that had it.
++  std::vector<std::string> emptied;
++  for (auto [other, list] : *update) {
++    if (other != id && list.is_list() &&
++        list.GetList().EraseIf([&clean](const base::Value& site) {
++          return site.is_string() &&
++                 std::ranges::contains(clean, site.GetString());
++        }) &&
++        list.GetList().empty()) {
++      emptied.push_back(other);
++    }
++  }
++  for (const std::string& other : emptied) {
++    update->Remove(other);
++  }
++  if (clean.empty()) {
++    update->Remove(id);
++  } else {
++    base::ListValue list;
++    for (const std::string& site : clean) {
++      list.Append(site);
++    }
++    update->Set(id, std::move(list));
++  }
++  return clean;
++}
++
++namespace {
++
++struct TabPlace {
++  raw_ptr<BrowserWindowInterface> browser;
++  int index;
++};
++
++// The window and place of `contents`, if it's a tab in one yet.
++std::optional<TabPlace> FindTab(Profile* profile,
++                                content::WebContents* contents) {
++  std::optional<TabPlace> place;
++  ProfileBrowserCollection::GetForProfile(profile)->ForEach(
++      [contents, &place](BrowserWindowInterface* browser) {
++        const int index =
++            browser->GetTabStripModel()->GetIndexOfWebContents(contents);
++        if (index != TabStripModel::kNoTab) {
++          place = TabPlace{browser, index};
++          return false;
++        }
++        return true;
++      });
++  return place;
++}
++
++struct SpacePlace {
++  raw_ptr<BrowserWindowInterface> browser;
++  tab_groups::TabGroupId group;
++};
++
++// The open Space with `id`: in `window` if it's there, else in the window
++// used most recently that has it.
++std::optional<SpacePlace> FindSpace(Profile* profile,
++                                    const std::string& id,
++                                    BrowserWindowInterface* window) {
++  PrefService* const prefs = profile->GetPrefs();
++  if (window) {
++    if (const std::optional<tab_groups::TabGroupId> group =
++            FindSpaceById(window->GetTabStripModel(), prefs, id)) {
++      return SpacePlace{window, *group};
++    }
++  }
++  std::optional<SpacePlace> found;
++  ProfileBrowserCollection::GetForProfile(profile)->ForEach(
++      [&](BrowserWindowInterface* browser) {
++        if (browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
++            !browser->GetTabStripModel()->GetFocusedGroup()) {
++          return true;
++        }
++        if (const std::optional<tab_groups::TabGroupId> group =
++                FindSpaceById(browser->GetTabStripModel(), prefs, id)) {
++          found = SpacePlace{browser, *group};
++          return false;
++        }
++        return true;
++      },
++      BrowserCollection::Order::kActivation);
++  return found;
++}
++
++void OpenInSpace(const SpacePlace& space,
++                 const GURL& url,
++                 const content::Referrer& referrer,
++                 bool foreground) {
++  NavigateParams params(space.browser.get(), url, ui::PAGE_TRANSITION_LINK);
++  params.disposition = foreground ? WindowOpenDisposition::kNewForegroundTab
++                                  : WindowOpenDisposition::kNewBackgroundTab;
++  params.group = space.group;
++  params.referrer = referrer;
++  params.window_action = foreground ? NavigateParams::WindowAction::kShowWindow
++                                    : NavigateParams::WindowAction::kNoAction;
++  const base::AutoReset<bool> opening(&g_opening_in_space, true);
++  Navigate(&params);
++}
++
++// A tab opened just for this page (by another app, a link that opens a new
++// tab, or a new tab page you typed in): it goes to the page's Space itself,
++// in its window, and is shown there if it was in front.
++void SettleTab(base::WeakPtr<content::WebContents> contents,
++               const std::string& id,
++               const GURL& url,
++               const content::Referrer& referrer) {
++  if (!contents) {
++    return;
++  }
++  Profile* const profile =
++      Profile::FromBrowserContext(contents->GetBrowserContext());
++  const std::optional<TabPlace> place = FindTab(profile, contents.get());
++  if (!place || place->browser->GetType() != BrowserWindowInterface::TYPE_NORMAL) {
++    return;
++  }
++  TabStripModel* const model = place->browser->GetTabStripModel();
++  const std::optional<SpacePlace> space =
++      FindSpace(profile, id, place->browser);
++  if (!space || model->IsTabPinned(place->index) ||
++      model->GetTabGroupForTab(place->index) == space->group) {
++    return;
++  }
++  const bool in_front = model->active_index() == place->index;
++  if (space->browser != place->browser) {
++    OpenInSpace(*space, url, referrer, in_front);
++    contents->ClosePage();
++    return;
++  }
++  model->AddToExistingGroup({place->index}, space->group,
++                            /*add_to_end=*/true);
++  if (in_front) {
++    const int index = model->GetIndexOfWebContents(contents.get());
++    if (index != TabStripModel::kNoTab) {
++      model->ActivateTabAt(index);
++    }
++  }
++}
++
++// Whether `handle` is something Space rules move: a link you clicked, an
++// address or bookmark you opened, or a page from another app. Not reloads,
++// back and forward, form posts, restored tabs or a page's own redirects.
++bool MayRoute(content::NavigationHandle* handle) {
++  const ui::PageTransition transition = handle->GetPageTransition();
++  if (handle->IsSameDocument() || handle->IsPost() ||
++      handle->GetReloadType() != content::ReloadType::NONE ||
++      handle->GetRestoreType() == content::RestoreType::kRestored ||
++      (ui::PageTransitionGetQualifier(transition) &
++       (ui::PAGE_TRANSITION_FORWARD_BACK | ui::PAGE_TRANSITION_CLIENT_REDIRECT)) ||
++      ui::PageTransitionCoreTypeIs(transition, ui::PAGE_TRANSITION_RELOAD) ||
++      ui::PageTransitionCoreTypeIs(transition,
++                                   ui::PAGE_TRANSITION_FORM_SUBMIT)) {
++    return false;
++  }
++  return !handle->IsRendererInitiated() || handle->HasUserGesture();
++}
++
++// A tab with nothing of its own yet: opened for this navigation, or still
++// on the new tab page it opened with.
++bool IsFresh(content::WebContents* contents) {
++  content::NavigationController& controller = contents->GetController();
++  if (controller.IsInitialNavigation()) {
++    return true;
++  }
++  const GURL& page = contents->GetLastCommittedURL();
++  return controller.GetEntryCount() <= 1 && !page.SchemeIsHTTPOrHTTPS() &&
++         !page.SchemeIsFile();
++}
++
++}  // namespace
++
++bool RouteToSpace(content::NavigationHandle* handle) {
++  if (g_opening_in_space || !handle->IsInPrimaryMainFrame()) {
++    return false;
++  }
++  const GURL& url = handle->GetURL();
++  content::WebContents* const contents = handle->GetWebContents();
++  Profile* const profile =
++      Profile::FromBrowserContext(contents->GetBrowserContext());
++  if (!url.SchemeIsHTTPOrHTTPS() || !SpacesOn(profile)) {
++    return false;
++  }
++  const Spaces* const spaces =
++      static_cast<const Spaces*>(profile->GetUserData(&kSpacesKey));
++  const std::string* const space = spaces ? spaces->SpaceForUrl(url) : nullptr;
++  if (!space || !MayRoute(handle)) {
++    return false;
++  }
++  // Moving around inside the site stays where it is.
++  const std::string* const from =
++      spaces->SpaceForUrl(contents->GetLastCommittedURL());
++  if (from && *from == *space) {
++    return false;
++  }
++  const content::Referrer referrer(handle->GetReferrer());
++  const std::optional<TabPlace> place = FindTab(profile, contents);
++  if (!place) {
++    // A new tab starts loading before it joins its window (Navigate), so
++    // it's settled once it has.
++    if (contents->GetController().IsInitialNavigation()) {
++      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++          FROM_HERE, base::BindOnce(&SettleTab, contents->GetWeakPtr(),
++                                    *space, url, referrer));
++    }
++    return false;
++  }
++  if (place->browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
++      !place->browser->GetTabStripModel()->GetFocusedGroup()) {
++    return false;
++  }
++  const std::optional<SpacePlace> target =
++      FindSpace(profile, *space, place->browser);
++  if (!target || place->browser->GetTabStripModel()->GetTabGroupForTab(
++                     place->index) == target->group) {
++    return false;
++  }
++  if (IsFresh(contents)) {
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE, base::BindOnce(&SettleTab, contents->GetWeakPtr(), *space,
++                                  url, referrer));
++    return false;
++  }
++  // A page you were on stays; the link opens in its Space beside it.
++  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++      FROM_HERE,
++      base::BindOnce(
++          [](base::WeakPtr<content::WebContents> source, std::string id,
++             GURL url, content::Referrer referrer) {
++            if (!source) {
++              return;
++            }
++            Profile* const profile =
++                Profile::FromBrowserContext(source->GetBrowserContext());
++            const std::optional<TabPlace> place =
++                FindTab(profile, source.get());
++            if (const std::optional<SpacePlace> space = FindSpace(
++                    profile, id, place ? place->browser.get() : nullptr)) {
++              OpenInSpace(*space, url, referrer, /*foreground=*/true);
++            }
++          },
++          contents->GetWeakPtr(), *space, url, referrer));
++  return true;
++}
++
+ void EnsureSpaces(Profile* profile) {
+   if (!profile || profile->IsOffTheRecord() ||
+       !base::FeatureList::IsEnabled(features::kTabGroupsFocusing) ||
+--- a/chrome/browser/ui/helm/helm_space_pins.h
++++ b/chrome/browser/ui/helm/helm_space_pins.h
+@@ -7,6 +7,7 @@
+ 
+ #include <algorithm>
+ #include <cstddef>
++#include <initializer_list>
+ #include <optional>
+ #include <string>
+ #include <utility>
+@@ -290,31 +291,37 @@
+ }
+ 
+ // Session restore gives every restored tab group a new token (session
+-// restore's `new_group_ids`, old to new); the Pinned sections move to them,
+-// or they'd be lost on every relaunch.
++// restore's `new_group_ids`, old to new); the Pinned sections and the Space
++// IDs (helium.helm.spaces.ids, helm_spaces.h) move to them, or they'd be
++// lost on every relaunch.
+ template <typename GroupIdMap>
+ void FollowNewTokens(PrefService* prefs, const GroupIdMap& new_ids) {
+-  if (!prefs || new_ids.empty() || !prefs->FindPreference(kPref)) {
+-    return;
+-  }
+-  bool found = false;
+-  for (const auto& [old_id, new_id] : new_ids) {
+-    found = found ||
+-            (old_id != new_id &&
+-             prefs->GetDict(kPref).Find(old_id.token().ToString()));
+-  }
+-  if (!found) {
++  if (!prefs || new_ids.empty()) {
+     return;
+   }
+-  ScopedDictPrefUpdate update(prefs, kPref);
+-  for (const auto& [old_id, new_id] : new_ids) {
+-    if (old_id == new_id) {
++  for (const char* pref : {kPref, "helium.helm.spaces.ids"}) {
++    if (!prefs->FindPreference(pref)) {
+       continue;
+     }
+-    if (std::optional<base::Value> list =
+-            update->Extract(old_id.token().ToString())) {
+-      update->Set(new_id.token().ToString(), std::move(*list));
++    bool found = false;
++    for (const auto& [old_id, new_id] : new_ids) {
++      found = found ||
++              (old_id != new_id &&
++               prefs->GetDict(pref).Find(old_id.token().ToString()));
+     }
++    if (!found) {
++      continue;
++    }
++    ScopedDictPrefUpdate update(prefs, pref);
++    for (const auto& [old_id, new_id] : new_ids) {
++      if (old_id == new_id) {
++        continue;
++      }
++      if (std::optional<base::Value> value =
++              update->Extract(old_id.token().ToString())) {
++        update->Set(new_id.token().ToString(), std::move(*value));
++      }
++    }
+   }
+ }
+ 
+--- a/chrome/browser/ui/helm/helm_arc_import.cc
++++ b/chrome/browser/ui/helm/helm_arc_import.cc
+@@ -16,6 +16,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_tabrestore.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/helm/helm_spaces.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/common/importer/helm_arc_sidebar.h"
+@@ -172,12 +173,21 @@
+   return pins.empty() ? GURL(chrome::kChromeUINewTabURL) : pins[0].url;
+ }
+ 
++// The Space ID an imported Arc space keeps (helm_spaces.h), so a second
++// import knows it, even after a crash and "Restore pages?" gave its group a
++// new token.
++std::string SpaceIdFor(const ArcSpace& space) {
++  return space.id.empty() ? std::string() : "arc:" + space.id;
++}
++
+ // The group an earlier import made for `space` in `model`, if it's still
+-// there: the same name, and either the same Pinned section or a tab on the
+-// space's first page. A Helm space the user made with the same name has
+-// neither, so it isn't taken for Arc's.
++// there: the one with the space's Space ID; or, from before Space IDs, the
++// same name and either the same Pinned section or a tab on the space's
++// first page. A Helm space the user made with the same name has neither, so
++// it isn't taken for Arc's.
+ std::optional<tab_groups::TabGroupId> ImportedGroupFor(
+     TabStripModel* model,
++    const PrefService* prefs,
+     const base::DictValue& space_pins,
+     const ArcSpace& space,
+     const base::ListValue& tree,
+@@ -186,7 +196,16 @@
+   if (!model->SupportsTabGroups() || !groups) {
+     return std::nullopt;
+   }
++  if (std::optional<tab_groups::TabGroupId> group =
++          FindSpaceById(model, prefs, SpaceIdFor(space))) {
++    return group;
++  }
+   for (const tab_groups::TabGroupId& id : groups->ListTabGroups()) {
++    // Another Space (Arc's or not) that happens to share the name.
++    const std::string other = SpaceIdOf(prefs, id);
++    if (!other.empty() && other != SpaceIdFor(space)) {
++      continue;
++    }
+     const TabGroup* group = groups->GetTabGroup(id);
+     if (!group || group->visual_data()->title() != space.title) {
+       continue;
+@@ -263,9 +282,10 @@
+                              const std::u16string& destination,
+                              BrowserWindowInterface* browser) {
+   TabStripModel* model = browser ? browser->GetTabStripModel() : nullptr;
++  const PrefService* prefs =
++      browser ? browser->GetProfile()->GetPrefs() : nullptr;
+   const base::DictValue* space_pins =
+-      browser ? &browser->GetProfile()->GetPrefs()->GetDict(kPinsPref)
+-              : nullptr;
++      prefs ? &prefs->GetDict(kPinsPref) : nullptr;
+ 
+   base::ListValue spaces;
+   int total_pins = 0;
+@@ -286,8 +306,8 @@
+     total_folders += folders;
+     const bool here =
+         model && space_pins &&
+-        ImportedGroupFor(model, *space_pins, space, PinTree(space.pinned),
+-                         FirstPageOf(pins))
++        ImportedGroupFor(model, prefs, *space_pins, space,
++                         PinTree(space.pinned), FirstPageOf(pins))
+             .has_value();
+     spaces_here += here;
+     spaces.Append(base::DictValue()
+@@ -379,8 +399,8 @@
+       Flatten(space.pinned, std::u16string(), pins, folders);
+       base::ListValue tree = PinTree(space.pinned);
+       const GURL first_page = FirstPageOf(pins);
+-      std::optional<tab_groups::TabGroupId> group =
+-          ImportedGroupFor(model, pins_update.Get(), space, tree, first_page);
++      std::optional<tab_groups::TabGroupId> group = ImportedGroupFor(
++          model, prefs, pins_update.Get(), space, tree, first_page);
+       if (group) {
+         // Came across before (setup was interrupted, or ran twice). Put its
+         // Pinned section back if that's what went missing.
+@@ -408,6 +428,12 @@
+         pins_update->Set(group->token().ToString(), std::move(tree));
+         ++spaces_added;
+       }
++      SetSpaceId(prefs, *group, SpaceIdFor(space));
++      // Arc's emoji, unless you've chosen another icon since.
++      if (!space.icon.empty() && SpaceIconOf(prefs, *group).empty()) {
++        SetSpaceIconById(prefs, SpaceIdOf(prefs, *group),
++                         base::UTF8ToUTF16(space.icon));
++      }
+       if (!first_space) {
+         first_space = group;
+       }
+@@ -416,6 +442,11 @@
+     }
+   }
+ 
++  // Saved now, not in a few seconds: if Helm is killed before then, the
++  // restored session's groups still have their Space IDs, and importing
++  // again doesn't make the spaces twice.
++  prefs->CommitPendingWrite();
++
+   if (first_space && setup) {
+     const int index = model->GetIndexOfWebContents(setup);
+     if (index != TabStripModel::kNoTab && !model->IsTabPinned(index) &&
+--- a/chrome/browser/ui/helm/helm_profile_routes_throttle.h
++++ b/chrome/browser/ui/helm/helm_profile_routes_throttle.h
+@@ -19,7 +19,8 @@
+ // (or a subdomain) from somewhere else, in another profile, cancels the
+ // navigation and opens the page in the rule's profile instead; a blank tab
+ // opened just for it closes. Private windows, reloads, back and forward, form
+-// posts and moves within the site are left alone.
++// posts and moves within the site are left alone. A page that stays in its
++// profile then goes through Space rules (helm::RouteToSpace).
+ class ProfileRoutesThrottle : public content::NavigationThrottle {
+  public:
+   static void MaybeCreateAndAdd(content::NavigationThrottleRegistry& registry);
+--- a/chrome/browser/ui/helm/helm_profile_routes_throttle.cc
++++ b/chrome/browser/ui/helm/helm_profile_routes_throttle.cc
+@@ -17,6 +17,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/profiles/profile_attributes_storage.h"
+ #include "chrome/browser/profiles/profile_manager.h"
++#include "chrome/browser/ui/helm/helm_spaces.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+ #include "components/prefs/pref_service.h"
+@@ -34,10 +35,6 @@
+ 
+ constexpr char kRoutesPref[] = "helm.profile_routes";
+ 
+-bool HostMatches(const std::string& host, const std::string& rule) {
+-  return host == rule || base::EndsWith(host, "." + rule);
+-}
+-
+ // The profile folder `url` belongs in, if a rule names one.
+ std::optional<std::string> RouteFor(const GURL& url) {
+   PrefService* local_state = g_browser_process->local_state();
+@@ -50,7 +47,7 @@
+     const std::string* rule_host = dict ? dict->FindString("host") : nullptr;
+     const std::string* profile = dict ? dict->FindString("profile") : nullptr;
+     if (rule_host && profile && !rule_host->empty() &&
+-        HostMatches(host, base::ToLowerASCII(*rule_host))) {
++        HostIsOrUnder(host, base::ToLowerASCII(*rule_host))) {
+       return *profile;
+     }
+   }
+@@ -102,7 +99,8 @@
+   }
+   const std::optional<std::string> target = RouteFor(url);
+   if (!target || *target == profile->GetBaseName().AsUTF8Unsafe()) {
+-    return PROCEED;
++    // In the right profile: maybe in the wrong Space (helm_spaces.h).
++    return RouteToSpace(handle) ? CANCEL_AND_IGNORE : PROCEED;
+   }
+   // Moving around inside the site stays where it is.
+   const GURL& from = contents->GetLastCommittedURL();
+--- a/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h
++++ b/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h
+@@ -20,6 +20,7 @@
+ #include "ui/views/view.h"
+ 
+ namespace views {
++class BubbleDialogDelegate;
+ class Button;
+ class MenuRunner;
+ class Widget;
+@@ -61,6 +62,11 @@
+   static bool Rotate(TabStripModel* model, bool forward);
+   // A new space with one new tab, focused.
+   static void NewSpace(BrowserWindowInterface* browser);
++  // The icon row for the Space editor (Chromium's group editor, "Rename or
++  // recolour"): the colour dot or an emoji. Null when Spaces is off.
++  static std::unique_ptr<views::View> CreateIconPicker(
++      BrowserWindowInterface* browser,
++      const tab_groups::TabGroupId& group);
+ 
+   // The widths it can take, widest first: the name, the dots and "+"; the
+   // name alone; the colour and the chevron. The toolbar gives it one of
+@@ -99,6 +105,8 @@
+   void EditSpace(const tab_groups::TabGroupId& group);
+   // Moves the Space you're in one place earlier or later.
+   void MoveSpace(bool later);
++  // "Sites that open here…": edit the Space's rules (helm::RouteToSpace).
++  void EditSites(const tab_groups::TabGroupId& group);
+   std::u16string ActiveName() const;
+ 
+   // TabStripModelObserver:
+@@ -129,6 +137,9 @@
+                                   ui::Accelerator* accelerator) const override;
+ 
+   std::unique_ptr<views::Widget> editor_;
++  // "Sites that open here…": the dialog, then its widget, which goes first.
++  std::unique_ptr<views::BubbleDialogDelegate> sites_dialog_;
++  std::unique_ptr<views::Widget> sites_editor_;
+   std::unique_ptr<ui::SimpleMenuModel> menu_model_;
+   std::unique_ptr<views::MenuRunner> menu_runner_;
+ 
+--- a/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.cc
++++ b/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.cc
+@@ -12,12 +12,17 @@
+ #include "base/feature_list.h"
+ #include "base/functional/bind.h"
+ #include "base/i18n/rtl.h"
++#include "base/no_destructor.h"
+ #include "base/strings/string_number_conversions.h"
++#include "base/strings/string_split.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
+ #include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/browser_tabstrip.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/helm/helm_spaces.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_group_theme.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+@@ -44,6 +49,12 @@
+ #include "ui/gfx/range/range.h"
+ #include "ui/gfx/image/canvas_image_source.h"
+ #include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/bubble/bubble_dialog_delegate_view.h"
++#include "ui/views/controls/textarea/textarea.h"
++#include "ui/views/controls/textfield/textfield.h"
++#include "ui/views/controls/textfield/textfield_controller.h"
++#include "ui/views/layout/box_layout.h"
++#include "ui/views/layout/layout_provider.h"
+ #include "ui/views/animation/animation_builder.h"
+ #include "ui/views/controls/button/button.h"
+ #include "ui/views/controls/button/image_button.h"
+@@ -52,6 +63,7 @@
+ #include "ui/views/controls/label.h"
+ #include "ui/views/controls/menu/menu_runner.h"
+ #include "ui/views/controls/scroll_view.h"
++#include "ui/views/view_class_properties.h"
+ #include "ui/views/view_utils.h"
+ #include "ui/views/widget/widget.h"
+ 
+@@ -87,6 +99,13 @@
+ constexpr int kMoveUpCommand = 1002;
+ constexpr int kMoveDownCommand = 1003;
+ constexpr int kFootnoteCommand = 1004;
++constexpr int kSitesCommand = 1005;
++// A Space's emoji, where its colour dot would be: in a 16-point slot.
++constexpr int kIconSlot = 16;
++// The emoji shown in the Space editor, before any you type.
++constexpr const char16_t* kSuggestedIcons[] = {
++    u"\U0001F3E0", u"\U0001F4BC", u"\U0001F4DA", u"\U0001F3A8",
++    u"\U0001F3B5", u"\u2708\uFE0F", u"\U0001F9EA"};
+ 
+ bool FocusingOn() {
+   return base::FeatureList::IsEnabled(features::kTabGroupsFocusing);
+@@ -106,6 +125,23 @@
+   return colors->GetColor(GetTabGroupTabStripColorId(color, true));
+ }
+ 
++std::u16string IconOf(const BrowserWindowInterface* browser,
++                      const tab_groups::TabGroupId& group) {
++  return helm::SpaceIconOf(browser->GetProfile()->GetPrefs(), group);
++}
++
++// An emoji centred in `rect`. Plain text, so it's the system's own emoji;
++// no subpixel text, as the top bar is translucent.
++void DrawIcon(gfx::Canvas* canvas,
++              const std::u16string& icon,
++              const gfx::Rect& rect,
++              SkColor color) {
++  static const base::NoDestructor<gfx::FontList> font;
++  canvas->DrawStringRectWithFlags(
++      icon, *font, color, rect,
++      gfx::Canvas::TEXT_ALIGN_CENTER | gfx::Canvas::NO_SUBPIXEL_RENDERING);
++}
++
+ // One space: a dot in its colour, ringed when it's the space you're in.
+ class SpaceDot : public views::Button {
+   METADATA_HEADER(SpaceDot, views::Button)
+@@ -119,9 +155,11 @@
+ 
+   void Update(tab_groups::TabGroupColorId color,
+               bool active,
+-              const std::u16string& name) {
++              const std::u16string& name,
++              const std::u16string& icon) {
+     color_ = color;
+     active_ = active;
++    icon_ = icon;
+     SetTooltipText(name);
+     GetViewAccessibility().SetName(active ? name + u", the Space you're in"
+                                           : u"Switch to " + name);
+@@ -144,13 +182,27 @@
+     flags.setAntiAlias(true);
+     flags.setColor(color);
+     const bool hovered = GetState() == STATE_HOVERED;
+-    canvas->DrawCircle(centre, active_ ? 5.f : (hovered ? 4.5f : 3.5f),
+-                       flags);
++    if (!icon_.empty()) {
++      // The Space's emoji instead of its dot; the others' a little faded.
++      const bool faded = !active_ && !hovered;
++      if (faded) {
++        canvas->SaveLayerAlpha(0xB0);
++      }
++      gfx::Rect rect = GetLocalBounds();
++      rect.ClampToCenteredSize(gfx::Size(kIconSlot, kIconSlot));
++      DrawIcon(canvas, icon_, rect, color);
++      if (faded) {
++        canvas->Restore();
++      }
++    } else {
++      canvas->DrawCircle(centre, active_ ? 5.f : (hovered ? 4.5f : 3.5f),
++                         flags);
++    }
+     if (active_) {
+       flags.setStyle(cc::PaintFlags::kStroke_Style);
+       flags.setStrokeWidth(1.5f);
+       flags.setColor(SkColorSetA(color, 0x80));
+-      canvas->DrawCircle(centre, 8.f, flags);
++      canvas->DrawCircle(centre, icon_.empty() ? 8.f : 11.f, flags);
+     }
+   }
+ 
+@@ -158,6 +210,7 @@
+   const tab_groups::TabGroupId group_;
+   tab_groups::TabGroupColorId color_ = tab_groups::TabGroupColorId::kGrey;
+   bool active_ = false;
++  std::u16string icon_;
+ };
+ 
+ BEGIN_METADATA(SpaceDot)
+@@ -187,8 +240,14 @@
+     GetViewAccessibility().SetHasPopup(ax::mojom::HasPopup::kMenu);
+   }
+ 
+-  void Update(const std::u16string& name, tab_groups::TabGroupColorId color) {
++  void Update(const std::u16string& name,
++              tab_groups::TabGroupColorId color,
++              const std::u16string& icon) {
+     color_ = color;
++    if (icon_ != icon) {
++      icon_ = icon;
++      PreferredSizeChanged();
++    }
+     if (label_->GetText() != name) {
+       label_->SetText(name);
+       PreferredSizeChanged();
+@@ -199,16 +258,19 @@
+ 
+   // The width with the whole name (up to kMaxNameWidth).
+   int GetNamedWidth() const {
+-    return kNameLeading + kNameDot + kNameDotGap +
++    return kNameLeading + MarkWidth() + kNameDotGap +
+            std::min(kMaxNameWidth, label_->GetPreferredSize({}).width()) +
+            kChevronGap + kChevronSize + kNameTrailing;
+   }
+   // The narrowest it shows a name in.
+   int GetMinNamedWidth() const {
+-    return std::min(GetNamedWidth(), kNameLeading + kNameDot + kNameDotGap +
+-                                         kMinNameWidth + kChevronGap +
+-                                         kChevronSize + kNameTrailing);
++    return std::min(GetNamedWidth(), kNameLeading + MarkWidth() +
++                                         kNameDotGap + kMinNameWidth +
++                                         kChevronGap + kChevronSize +
++                                         kNameTrailing);
+   }
++  // The dot, or the emoji that replaces it.
++  int MarkWidth() const { return icon_.empty() ? kNameDot : kIconSlot; }
+ 
+   // views::View:
+   gfx::Size CalculatePreferredSize(
+@@ -219,14 +281,18 @@
+   void Layout(PassKey) override {
+     const bool named = width() >= GetMinNamedWidth();
+     label_->SetVisible(named);
++    // Small, an emoji takes the room of the dot, its inset and the gap.
+     const int chevron_x =
+-        width() - (named ? kNameTrailing : kSmallWidth - kSmallInset -
+-                                               kNameDot - 2 - kChevronSize) -
+-        kChevronSize;
++        named ? width() - kNameTrailing - kChevronSize
++        : icon_.empty()
++            ? width() - (kSmallWidth - kSmallInset - kNameDot - 2 -
++                         kChevronSize) -
++                  kChevronSize
++            : 1 + kIconSlot;
+     chevron_->SetBounds(chevron_x, (height() - kChevronSize) / 2,
+                         kChevronSize, kChevronSize);
+     if (named) {
+-      const int label_x = kNameLeading + kNameDot + kNameDotGap;
++      const int label_x = kNameLeading + MarkWidth() + kNameDotGap;
+       label_->SetBounds(label_x, 0,
+                         std::max(0, chevron_x - kChevronGap - label_x),
+                         height());
+@@ -257,6 +323,14 @@
+       canvas->DrawRoundRect(GetLocalBounds(), height() / 2.f, flags);
+     }
+     flags.setColor(SpaceColor(colors, color_));
++    if (!icon_.empty()) {
++      const int icon_x = label_->GetVisible() ? kNameLeading : 1;
++      DrawIcon(canvas, icon_,
++               gfx::Rect(icon_x, (height() - kIconSlot) / 2, kIconSlot,
++                         kIconSlot),
++               colors->GetColor(kColorToolbarText));
++      return;
++    }
+     const int dot_x = label_->GetVisible() ? kNameLeading : kSmallInset;
+     canvas->DrawCircle(gfx::PointF(dot_x + kNameDot / 2.f, height() / 2.f),
+                        kNameDot / 2.f, flags);
+@@ -266,6 +340,7 @@
+   raw_ptr<views::Label> label_ = nullptr;
+   raw_ptr<views::ImageView> chevron_ = nullptr;
+   tab_groups::TabGroupColorId color_ = tab_groups::TabGroupColorId::kGrey;
++  std::u16string icon_;
+ };
+ 
+ BEGIN_METADATA(SpaceNameButton)
+@@ -290,6 +365,232 @@
+   const SkColor color_;
+ };
+ 
++// A space's emoji for its menu item.
++class IconImageSource : public gfx::CanvasImageSource {
++ public:
++  explicit IconImageSource(std::u16string icon)
++      : gfx::CanvasImageSource(gfx::Size(kMenuIconSize, kMenuIconSize)),
++        icon_(std::move(icon)) {}
++
++  void Draw(gfx::Canvas* canvas) override {
++    DrawIcon(canvas, icon_, gfx::Rect(size()), SK_ColorBLACK);
++  }
++
++ private:
++  const std::u16string icon_;
++};
++
++// "Sites that open here…": the sites whose links open in a Space, one per
++// line (helm::RouteToSpace).
++class SpaceSitesDialog : public views::BubbleDialogDelegate {
++ public:
++  SpaceSitesDialog(views::View* anchor,
++                   BrowserWindowInterface* browser,
++                   const tab_groups::TabGroupId& group,
++                   const std::u16string& name)
++      : views::BubbleDialogDelegate(anchor, views::BubbleBorder::TOP_LEFT),
++        browser_(browser),
++        group_(group) {
++    SetTitle(u"Sites that open in " + name);
++    SetButtonLabel(ui::mojom::DialogButton::kOk, u"Save");
++    SetAcceptCallback(base::BindOnce(&SpaceSitesDialog::Save,
++                                     base::Unretained(this)));
++    auto contents = std::make_unique<views::View>();
++    contents->SetLayoutManager(std::make_unique<views::BoxLayout>(
++        views::BoxLayout::Orientation::kVertical, gfx::Insets(),
++        views::LayoutProvider::Get()->GetDistanceMetric(
++            views::DISTANCE_RELATED_CONTROL_VERTICAL)));
++    auto hint = std::make_unique<views::Label>(
++        u"One per line, like github.com or google.com/maps. Links to them "
++        u"from other Spaces or other apps open here.");
++    hint->SetMultiLine(true);
++    hint->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++    hint->SizeToFit(kWidth);
++    contents->AddChildView(std::move(hint));
++    auto sites = std::make_unique<views::Textarea>();
++    std::u16string text;
++    for (const std::string& site : helm::SpaceSitesOf(
++             browser->GetProfile()->GetPrefs(), group)) {
++      text += base::UTF8ToUTF16(site) + u"\n";
++    }
++    sites->SetText(text);
++    sites->SetPreferredSize(gfx::Size(kWidth, 112));
++    sites->GetViewAccessibility().SetName(u"Sites that open in " + name);
++    sites_ = contents->AddChildView(std::move(sites));
++    SetContentsView(std::move(contents));
++  }
++
++  views::View* GetInitiallyFocusedView() override { return sites_; }
++
++ private:
++  static constexpr int kWidth = 300;
++
++  void Save() {
++    if (!browser_->GetTabStripModel()->group_model()->ContainsTabGroup(
++            group_)) {
++      return;
++    }
++    const std::string text = base::UTF16ToUTF8(sites_->GetText());
++    std::vector<std::string> sites;
++    for (const std::string_view line :
++         base::SplitStringPiece(text, "\n,", base::TRIM_WHITESPACE,
++                                base::SPLIT_WANT_NONEMPTY)) {
++      sites.emplace_back(line);
++    }
++    helm::SetSpaceSites(browser_->GetProfile()->GetPrefs(), group_, sites);
++  }
++
++  const raw_ptr<BrowserWindowInterface> browser_;
++  const tab_groups::TabGroupId group_;
++  raw_ptr<views::Textarea> sites_ = nullptr;
++};
++
++// One choice in the Space editor's icon row: the colour dot (no icon) or an
++// emoji, with a wash behind the one the Space has.
++class IconChoice : public views::Button {
++  METADATA_HEADER(IconChoice, views::Button)
++
++ public:
++  IconChoice(PressedCallback callback,
++             std::u16string icon,
++             tab_groups::TabGroupColorId color)
++      : views::Button(std::move(callback)),
++        icon_(std::move(icon)),
++        color_(color) {
++    const std::u16string name =
++        icon_.empty() ? u"No icon, just the colour" : u"Icon " + icon_;
++    SetTooltipText(name);
++    GetViewAccessibility().SetName(name);
++    GetViewAccessibility().SetRole(ax::mojom::Role::kRadioButton);
++  }
++
++  const std::u16string& icon() const { return icon_; }
++
++  void SetChosen(bool chosen) {
++    if (chosen_ != chosen) {
++      chosen_ = chosen;
++      GetViewAccessibility().SetCheckedState(
++          chosen ? ax::mojom::CheckedState::kTrue
++                 : ax::mojom::CheckedState::kFalse);
++      SchedulePaint();
++    }
++  }
++
++  gfx::Size CalculatePreferredSize(
++      const views::SizeBounds& available_size) const override {
++    return gfx::Size(28, 28);
++  }
++
++  void PaintButtonContents(gfx::Canvas* canvas) override {
++    const ui::ColorProvider* const colors = GetColorProvider();
++    if (!colors) {
++      return;
++    }
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    const SkColor text = colors->GetColor(ui::kColorLabelForeground);
++    if (chosen_ || GetState() == STATE_HOVERED) {
++      flags.setColor(SkColorSetA(text, chosen_ ? 0x26 : 0x12));
++      canvas->DrawRoundRect(GetLocalBounds(), 6, flags);
++    }
++    if (icon_.empty()) {
++      flags.setColor(SpaceColor(colors, color_));
++      canvas->DrawCircle(gfx::PointF(width() / 2.f, height() / 2.f), 4.5f,
++                         flags);
++      return;
++    }
++    gfx::Rect rect = GetLocalBounds();
++    rect.ClampToCenteredSize(gfx::Size(kIconSlot + 2, kIconSlot + 2));
++    DrawIcon(canvas, icon_, rect, text);
++  }
++
++ private:
++  const std::u16string icon_;
++  const tab_groups::TabGroupColorId color_;
++  bool chosen_ = false;
++};
++
++BEGIN_METADATA(IconChoice)
++END_METADATA
++
++// The Space editor's icon row: the dot, a few emoji, and a field for any
++// other (⌃⌘Space opens the emoji picker there).
++class SpaceIconPicker : public views::View, public views::TextfieldController {
++  METADATA_HEADER(SpaceIconPicker, views::View)
++
++ public:
++  SpaceIconPicker(BrowserWindowInterface* browser,
++                  const tab_groups::TabGroupId& group,
++                  int inset)
++      : prefs_(browser->GetProfile()->GetPrefs()), group_(group) {
++    SetLayoutManager(std::make_unique<views::BoxLayout>(
++                         views::BoxLayout::Orientation::kHorizontal,
++                         gfx::Insets::TLBR(0, inset - 2, 0, inset), 0))
++        ->set_cross_axis_alignment(
++            views::BoxLayout::CrossAxisAlignment::kCenter);
++    GetViewAccessibility().SetRole(ax::mojom::Role::kRadioGroup);
++    GetViewAccessibility().SetName(u"Icon");
++    const TabGroup* const tab_group =
++        browser->GetTabStripModel()->group_model()->GetTabGroup(group);
++    const tab_groups::TabGroupColorId color = tab_group->visual_data()->color();
++    AddChoice(std::u16string(), color);
++    for (const char16_t* icon : kSuggestedIcons) {
++      AddChoice(icon, color);
++    }
++    auto other = std::make_unique<views::Textfield>();
++    other->SetPlaceholderText(u"Other");
++    other->SetDefaultWidthInChars(5);
++    other->SetHorizontalAlignment(gfx::ALIGN_CENTER);
++    other->GetViewAccessibility().SetName(u"Other icon");
++    other->set_controller(this);
++    other->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, 6, 0, 0));
++    other_ = AddChildView(std::move(other));
++    Refresh();
++  }
++
++  // views::TextfieldController:
++  void ContentsChanged(views::Textfield* sender,
++                       const std::u16string& new_contents) override {
++    if (!base::TrimWhitespace(new_contents, base::TRIM_ALL).empty()) {
++      helm::SetSpaceIcon(prefs_, group_, new_contents);
++      Refresh(/*keep_field=*/true);
++    }
++  }
++
++ private:
++  void AddChoice(std::u16string icon, tab_groups::TabGroupColorId color) {
++    choices_.push_back(AddChildView(std::make_unique<IconChoice>(
++        base::BindRepeating(&SpaceIconPicker::Choose, base::Unretained(this),
++                            icon),
++        icon, color)));
++  }
++
++  void Choose(const std::u16string& icon) {
++    helm::SetSpaceIcon(prefs_, group_, icon);
++    Refresh();
++  }
++
++  void Refresh(bool keep_field = false) {
++    const std::u16string icon = helm::SpaceIconOf(prefs_, group_);
++    bool listed = false;
++    for (IconChoice* choice : choices_) {
++      choice->SetChosen(choice->icon() == icon);
++      listed = listed || choice->icon() == icon;
++    }
++    if (!keep_field) {
++      other_->SetText(listed ? std::u16string() : icon);
++    }
++  }
++
++  const raw_ptr<PrefService> prefs_;
++  const tab_groups::TabGroupId group_;
++  std::vector<raw_ptr<IconChoice>> choices_;
++  raw_ptr<views::Textfield> other_ = nullptr;
++};
++
++BEGIN_METADATA(SpaceIconPicker)
++END_METADATA
++
+ // The list of the window's tabs in the sidebar, which slides when the space
+ // changes.
+ views::ScrollView* SidebarTabList(BrowserWindowInterface* browser) {
+@@ -344,6 +645,12 @@
+     prefs_.Init(prefs);
+     prefs_.Add(kSpacesPref, base::BindRepeating(&HelmSpacesBar::Rebuild,
+                                                 base::Unretained(this)));
++    for (const char* pref : {helm::kSpaceIconsPref, helm::kSpaceIdsPref}) {
++      if (prefs->FindPreference(pref)) {
++        prefs_.Add(pref, base::BindRepeating(&HelmSpacesBar::Rebuild,
++                                             base::Unretained(this)));
++      }
++    }
+   }
+   Rebuild();
+ }
+@@ -421,6 +728,24 @@
+   model->EnterFocusMode(group);
+ }
+ 
++// static
++std::unique_ptr<views::View> HelmSpacesBar::CreateIconPicker(
++    BrowserWindowInterface* browser,
++    const tab_groups::TabGroupId& group) {
++  TabStripModel* const model = browser->GetTabStripModel();
++  if (!IsOn(browser->GetProfile()->GetPrefs(), model) ||
++      !model->group_model() ||
++      !model->group_model()->ContainsTabGroup(group) ||
++      !browser->GetProfile()->GetPrefs()->FindPreference(
++          helm::kSpaceIconsPref)) {
++    return nullptr;
++  }
++  return std::make_unique<SpaceIconPicker>(
++      browser, group,
++      views::LayoutProvider::Get()->GetDistanceMetric(
++          views::DISTANCE_RELATED_CONTROL_HORIZONTAL));
++}
++
+ int HelmSpacesBar::GetFullWidth() const {
+   // The name, then (with more than one Space) a dot each, then "+".
+   int width = GetNamedWidth() + kGap + kHit;
+@@ -533,18 +858,20 @@
+   for (size_t i = 0; i < dots_.size(); ++i) {
+     const TabGroup* const group =
+         model->group_model()->GetTabGroup(shown_[i]);
++    const std::u16string icon = IconOf(browser_, shown_[i]);
+     static_cast<SpaceDot*>(dots_[i].get())
+         ->Update(group->visual_data()->color(), shown_[i] == focused,
+-                 NameOf(model, shown_[i], i));
++                 NameOf(model, shown_[i], i), icon);
+     if (shown_[i] == focused) {
+       static_cast<SpaceNameButton*>(name_.get())
+           ->Update(NameOf(model, shown_[i], i),
+-                   group->visual_data()->color());
++                   group->visual_data()->color(), icon);
+     }
+   }
+   if (!focused || !std::ranges::contains(shown_, *focused)) {
+     static_cast<SpaceNameButton*>(name_.get())
+-        ->Update(u"Spaces", tab_groups::TabGroupColorId::kGrey);
++        ->Update(u"Spaces", tab_groups::TabGroupColorId::kGrey,
++                 std::u16string());
+   }
+   // "+" says which key makes a Space, when one does.
+   ui::Accelerator accelerator;
+@@ -678,6 +1005,25 @@
+   model->MoveGroupTo(*it, later ? static_cast<int>(other.end()) -
+                                       static_cast<int>(moving.length())
+                                 : static_cast<int>(other.start()));
++}
++
++void HelmSpacesBar::EditSites(const tab_groups::TabGroupId& group) {
++  TabStripModel* const model = browser_->GetTabStripModel();
++  if (!model->group_model()->ContainsTabGroup(group) || !GetWidget()) {
++    return;
++  }
++  const auto place = std::ranges::find(shown_, group);
++  const std::u16string name = NameOf(
++      model, group, static_cast<size_t>(place - shown_.begin()));
++  views::View* const anchor =
++      name_->GetVisible() ? static_cast<views::View*>(name_.get()) : this;
++  // The widget goes before its delegate.
++  sites_editor_.reset();
++  sites_dialog_ =
++      std::make_unique<SpaceSitesDialog>(anchor, browser_, group, name);
++  sites_editor_ =
++      views::BubbleDialogDelegate::CreateBubble(sites_dialog_.get());
++  sites_editor_->Show();
+ }
+ 
+ void HelmSpacesBar::ShowContextMenuForViewImpl(
+@@ -706,10 +1052,16 @@
+     // A check by the Space you're in (IsCommandIdChecked), then its colour.
+     menu_model_->AddCheckItem(kSpaceCommand + static_cast<int>(i),
+                               NameOf(model, shown_[i], i));
+-    if (colors) {
++    const std::u16string icon = IconOf(browser_, shown_[i]);
++    if (!icon.empty()) {
+       menu_model_->SetIcon(
+           menu_model_->GetItemCount() - 1,
+           ui::ImageModel::FromImageSkia(
++              gfx::CanvasImageSource::MakeImageSkia<IconImageSource>(icon)));
++    } else if (colors) {
++      menu_model_->SetIcon(
++          menu_model_->GetItemCount() - 1,
++          ui::ImageModel::FromImageSkia(
+               gfx::CanvasImageSource::MakeImageSkia<DotImageSource>(SpaceColor(
+                   colors, model->group_model()
+                               ->GetTabGroup(shown_[i])
+@@ -722,6 +1074,7 @@
+     const std::u16string name = NameOf(model, shown_[active], active);
+     menu_model_->AddItem(kEditCommand,
+                          u"Rename or recolour " + name + u"\u2026");
++    menu_model_->AddItem(kSitesCommand, u"Sites that open here\u2026");
+     if (shown_.size() > 1) {
+       menu_model_->AddItem(kMoveUpCommand, u"Move " + name + u" up");
+       menu_model_->AddItem(kMoveDownCommand, u"Move " + name + u" down");
+@@ -759,6 +1112,10 @@
+     if (shown_focus_) {
+       EditSpace(*shown_focus_);
+     }
++  } else if (command_id == kSitesCommand) {
++    if (shown_focus_) {
++      EditSites(*shown_focus_);
++    }
+   } else if (command_id == kMoveUpCommand || command_id == kMoveDownCommand) {
+     MoveSpace(/*later=*/command_id == kMoveDownCommand);
+   } else if (command_id >= kSpaceCommand &&
+--- a/chrome/browser/ui/views/tabs/groups/tab_group_editor_bubble_view.cc
++++ b/chrome/browser/ui/views/tabs/groups/tab_group_editor_bubble_view.cc
+@@ -64,6 +64,7 @@
+ #include "chrome/browser/ui/views/tabs/groups/manage_sharing_row.h"
+ #include "chrome/browser/ui/views/tabs/groups/recent_activity_bubble_dialog_view.h"
+ #include "chrome/browser/ui/views/tabs/tab_strip.h"
++#include "chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_ink_drop_util.h"
+ #include "chrome/common/url_constants.h"
+ #include "chrome/grit/generated_resources.h"
+@@ -630,6 +631,13 @@
+   title_field_ = AddChildView(title_field ? std::move(title_field)
+                                           : BuildTitleField(title_at_opening_));
+   color_selector_ = AddChildView(BuildColorPicker());
++  // Helm: a Space's icon, its colour dot or an emoji (helm_spaces_bar.h).
++  if (!IsEphemeralTabGroup()) {
++    if (std::unique_ptr<views::View> icons =
++            HelmSpacesBar::CreateIconPicker(browser_, group_)) {
++      AddChildView(std::move(icons));
++    }
++  }
+   if (IsEphemeralTabGroup()) {
+     AddChildView(BuildEphemeralGroupButtons());
+     return;

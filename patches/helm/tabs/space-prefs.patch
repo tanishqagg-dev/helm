@@ -1,0 +1,14 @@
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -2175,6 +2175,11 @@
+   regional_capabilities::prefs::RegisterProfilePrefs(registry);
+   browser_shortcuts::prefs::RegisterProfilePrefs(registry);
+   RegisterBrowserUserPrefs(registry);
++  // Helm Spaces: each Space's stable ID by its tab group's token, its icon
++  // and the sites that open in it (chrome/browser/ui/helm/helm_spaces.h).
++  registry->RegisterDictionaryPref("helium.helm.spaces.ids");
++  registry->RegisterDictionaryPref("helium.helm.spaces.icons");
++  registry->RegisterDictionaryPref("helium.helm.spaces.sites");
+   registry->RegisterBooleanPref(prefs::kRestrictYouTubeCookiesDeletion, false);
+   RegisterGeminiSettingsPrefs(registry);
+   registry->RegisterIntegerPref(prefs::kVoiceTypingSettings, 0);
