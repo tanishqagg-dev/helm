@@ -5,7 +5,7 @@ synonyms: hotkeys, keybindings, key bindings, keyboard commands, mac shortcuts, 
 origin: chromium
 status: shipped
 helm: Helm adds ⌘E and ⌘J. Helium changes ⌘S, ⌘⇧C, ⌘⇧I, ⌘⇧E, ⌘⇧L and ⌘⌥E. Everything else matches Chrome on the Mac.
-related: change-keyboard-shortcuts, extension-shortcuts, menu-bar, switch-tabs, reopen-closed-tab, save-page, command-bar, agent-panel, command-chains
+related: change-keyboard-shortcuts, extension-shortcuts, menu-bar, switch-tabs, reopen-closed-tab, save-page, command-bar, agent-panel, command-chains, show-keyboard-shortcuts, site-keys, single-key-shortcuts, two-step-keys, double-tap-keys
 order: 1
 source: chrome/browser/ui/cocoa/accelerators_cocoa.mm:32
 source: chrome/browser/global_keyboard_shortcuts_mac.mm:112
@@ -22,18 +22,21 @@ source: patches/helm/omnibox/paste-image-to-lens.patch
 source: extension/helm-core/manifest.json
 source: extension/helm-core/panel.js:321
 source: patches/helm/keyboard/unlock-tab-numbers-and-agent-key.patch
+source: patches/helm/keyboard/outside-menu-keys-can-change.patch
+source: patches/helm/keyboard/single-keys-two-step-keys-and-site-keys.patch
 ---
 
 Every keyboard shortcut Helm has on the Mac, grouped by what it does, with the menu bar item that shows it.
 
-To switch to Chrome's, Safari's or Arc's keys in one step, see [[shortcut-sets]]. In the notes, **Helm only** means only Helm has the shortcut. **Helium only** means Helm got it from Helium, and Chrome doesn't have it. To change a shortcut, see [[change-keyboard-shortcuts]]. For every menu bar item, see [[menu-bar]].
+To see the keys you have right now, press <kbd>⌘/</kbd>: see [[show-keyboard-shortcuts]]. To switch to Chrome's, Safari's or Arc's keys in one step, see [[shortcut-sets]]. In the notes, **Helm only** means only Helm has the shortcut. **Helium only** means Helm got it from Helium, and Chrome doesn't have it. To change a shortcut, see [[change-keyboard-shortcuts]]. For every menu bar item, see [[menu-bar]].
 
 ### Helm
 
 ```shortcuts
-⌘E | Open the command bar | View > Command Bar | Helm only. A page that uses ⌘E itself, such as a text editor, gets it first. With **Command bar** off in Settings, ⌘E goes to the page and View > Command Bar still opens the bar. See [[command-bar]].
+⌘E | Open the command bar | View > Command Bar | Helm only. Works before the page, even in a page that uses ⌘E itself, such as Google Docs. To give a site ⌘E, choose View > Let This Site Use ⌘E; see [[site-keys]]. With **Command bar** off in Settings, ⌘E goes to the page and View > Command Bar still opens the bar. See [[command-bar]].
 ⌘E, then a sum | Work out a sum, such as 12*7; ⏎ copies the answer | - | Helm only. See [[command-bar]].
 ⌘J | Show or hide the agent panel | Window > Agent Panel | Helm only. Only while AI features are on in Settings > System; off, ⌘J goes to the page. Change or remove the key in Settings > Keyboard & commands > Shortcuts. See [[agent-panel]].
+⌘/ | See all your keyboard shortcuts | Help > Keyboard Shortcuts | Helm only. Goes to the page first, since many web apps use ⌘/. See [[show-keyboard-shortcuts]].
 ⏎ | Send your message in the agent panel | - | Helm only.
 ⇧⏎ | Start a new line in the agent panel | - | Helm only.
 ```
@@ -48,7 +51,7 @@ To switch to Chrome's, Safari's or Arc's keys in one step, see [[shortcut-sets]]
 ⌘⇧W | Close the window | File > Close Window
 ⌘⌥⇧W | Close all windows | File > Close All | Hold ⌥ with the File menu open to see it.
 ⌘⇧T | Reopen a closed tab | File > Reopen Closed Tab | Brings back the last tab, window or tab group you closed. See [[reopen-closed-tab]].
-⌃Tab or ⌘⌥→ or ⌘⇧] or ⌃PgDn | Go to the next tab | Tabs > Select Next Tab | The menu shows ⌃Tab. With vertical tabs, the next tab is the one below. See [[switch-tabs]].
+⌃Tab or ⌘⌥→ or ⌘⇧] or ⌃PgDn | Go to the next tab | Tabs > Select Next Tab | The menu shows ⌃Tab. With vertical tabs, the next tab is the one below. Each of these keys can be changed or removed. See [[switch-tabs]].
 ⇧⌃Tab or ⌘⌥← or ⌘⇧[ or ⌃PgUp | Go to the previous tab | Tabs > Select Previous Tab | The menu shows ⇧⌃Tab.
 ⌘1 to ⌘8 | Go to tab 1 to 8 | Tabs > Go to Tab | Tabs in collapsed groups don't count. The keypad's number keys work too. Change or remove them in Settings > Keyboard & commands > Shortcuts (Tab 1 to Tab 8).
 ⌘9 | Go to the last tab | Tabs > Go to Tab > Last Tab
@@ -192,9 +195,11 @@ Undo, Redo, Cut, Copy, Paste and Select All use the usual Mac keys: <kbd>⌘Z</k
 
 ## Good to know
 
-- Every Helm command has a menu bar item, with its shortcut if it has one. **View** has **Command Bar**, **Show All Tabs**, **Toolbar in Sidebar** and **Presets**. **Tabs** has **Go to Tab**, **Close Other Unpinned Tabs**, **Reopen Closed Unpinned Tabs** and **Spaces**. **Window** has **Agent Panel** and **Turn On AI Mode**.
+- Every Helm command has a menu bar item, with its shortcut if it has one. **View** has **Command Bar**, **Let This Site Use ⌘E**, **Show All Tabs**, **Toolbar in Sidebar** and **Presets**. **Help** has **Keyboard Shortcuts**. **Tabs** has **Go to Tab**, **Close Other Unpinned Tabs**, **Reopen Closed Unpinned Tabs** and **Spaces**. **Window** has **Agent Panel** and **Turn On AI Mode**.
 - [[command-chains]] run several commands from one key. Give a chain keys in Settings > Keyboard & commands > Shortcuts, where it's **Chain:** and its name.
 - Helm takes ⌘E and ⌘J off **Edit** > **Find** > **Use Selection for Find** and **Jump to Selection**. Both still work from the menu, with no shortcut. Chrome gives them ⌘E and ⌘J.
 - Downloads didn't move. They're on ⌘⇧J and ⌘⌥L, as in Chrome on the Mac.
-- Shortcuts you change in [[change-keyboard-shortcuts|Settings > System > Keyboard shortcuts]], or in macOS's App Shortcuts, replace the ones listed here. Extensions can add their own: see [[extension-shortcuts]].
+- Shortcuts you change in [[change-keyboard-shortcuts|Settings > Keyboard & commands > Shortcuts]], or in macOS's App Shortcuts, replace the ones listed here. Extensions can add their own: see [[extension-shortcuts]].
+- Helm's own keys, such as ⌘E, ⌘J and ⌃1, work before the page. Chrome's keys go to the page first, as in Chrome, except the few Chrome keeps, such as ⌘T and ⌘W. See [[site-keys]].
+- Beyond these, you can give commands [[single-key-shortcuts]], [[two-step-keys]] such as ⌘K then ⌘S, and [[double-tap-keys]] such as double ⇧.
 - In a pop-up window, Close Tab disappears from the File menu and ⌘W closes the window.

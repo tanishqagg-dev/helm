@@ -1,0 +1,248 @@
+--- a/chrome/browser/global_keyboard_shortcuts_mac.h
++++ b/chrome/browser/global_keyboard_shortcuts_mac.h
+@@ -7,6 +7,7 @@
+ 
+ #include <stddef.h>
+ 
++#include <utility>
+ #include <vector>
+ 
+ #include "ui/base/accelerators/accelerator.h"
+@@ -72,6 +73,15 @@
+ // by CommandDispatcher.
+ bool EventUsesPerformKeyEquivalent(NSEvent* event);
+ 
++// Helm: a key that the page should see before Helm runs any command for it:
++// a site in Settings > Keyboard that gets these keys first, or the first
++// step of a two-step key. -[ChromeCommandDispatcherDelegate
++// prePerformKeyEquivalent:] then leaves even a reserved key to the page,
++// and the browser window decides once the page has seen it.
++using PageKeyFirstCallback = bool (*)(NSEvent* event);
++void SetPageKeyFirstCallback(PageKeyFirstCallback callback);
++bool PageGetsKeyFirst(NSEvent* event);
++
+ #endif  // __OBJC__
+ 
+ // On macOS, most accelerators are defined in MainMenu.xib and are user
+@@ -90,4 +100,15 @@
+ const std::vector<KeyboardShortcutAcceleratorData>&
+ GetShortcutSettingsAcceleratorsNotPresentInMainMenu();
+ 
++// Helm: Settings > Keyboard can change or remove every key in
++// GetShortcutsNotPresentInMainMenu() except the UI debug keys.
++bool IsShortcutNotPresentInMainMenuChangeable(int chrome_command);
++
++// Helm: the keys you have now that the main menu doesn't show, from Settings
++// > Keyboard: changeable non-menu keys such as ⌘⌥→, and second keys you
++// gave a menu command. CommandForKeyEvent() uses them in place of the
++// changeable defaults once this has been called.
++void SetLiveShortcutsNotPresentInMainMenu(
++    const std::vector<std::pair<ui::Accelerator, int>>& shortcuts);
++
+ #endif  // CHROME_BROWSER_GLOBAL_KEYBOARD_SHORTCUTS_MAC_H_
+--- a/chrome/browser/global_keyboard_shortcuts_mac.mm
++++ b/chrome/browser/global_keyboard_shortcuts_mac.mm
+@@ -103,8 +103,62 @@
+   return {cmd, /*from_main_menu=*/false};
+ }
+ 
++// Helm: a menu item that only carries a key and a command, for matching.
++NSMenuItem* KeyItem(const ui::Accelerator& accelerator, int command) {
++  KeyEquivalentAndModifierMask* equivalent =
++      ui::GetKeyEquivalentAndModifierMaskFromAccelerator(accelerator);
++  NSMenuItem* item =
++      [[NSMenuItem alloc] initWithTitle:@""
++                                 action:nullptr
++                          keyEquivalent:equivalent.keyEquivalent];
++  item.keyEquivalentModifierMask = equivalent.modifierMask;
++  item.tag = command;
++  return item;
++}
++
++struct LiveShortcuts {
++  bool set = false;
++  std::vector<NSMenuItem*> items;
++};
++
++LiveShortcuts& Live() {
++  static base::NoDestructor<LiveShortcuts> live;
++  return *live;
++}
++
++PageKeyFirstCallback g_page_key_first = nullptr;
++
+ }  // namespace
+ 
++void SetPageKeyFirstCallback(PageKeyFirstCallback callback) {
++  g_page_key_first = callback;
++}
++
++bool PageGetsKeyFirst(NSEvent* event) {
++  return g_page_key_first && event && g_page_key_first(event);
++}
++
++bool IsShortcutNotPresentInMainMenuChangeable(int chrome_command) {
++  switch (chrome_command) {
++    case IDC_DEBUG_TOGGLE_TABLET_MODE:
++    case IDC_DEBUG_PRINT_VIEW_TREE:
++    case IDC_DEBUG_PRINT_VIEW_TREE_DETAILS:
++      return false;
++    default:
++      return true;
++  }
++}
++
++void SetLiveShortcutsNotPresentInMainMenu(
++    const std::vector<std::pair<ui::Accelerator, int>>& shortcuts) {
++  LiveShortcuts& live = Live();
++  live.set = true;
++  live.items.clear();
++  for (const auto& [accelerator, command] : shortcuts) {
++    live.items.push_back(KeyItem(accelerator, command));
++  }
++}
++
+ // Returns a vector of hidden keyboard shortcuts (i.e. ones that arent present
+ // in the menus). Note that the hidden "Cmd =" shortcut is somehow enabled by
+ // the ui::VKEY_OEM_PLUS entry in accelerators_cocoa.mm.
+@@ -116,9 +170,10 @@
+     // ---    -----  -----  ------ --------               -------
+       // Helm: ⌘E (command bar), ⇧⌘\ (Show All Tabs), Spaces' ⌃1 to ⌃9
+       // and ⌃⌥← / ⌃⌥→, and ⌘1 to ⌘9 (Tabs > Go to Tab) are menu items
+-      // (accelerators_cocoa.mm), not fixed keys here: keys in this list
+-      // can't be changed or removed in Settings, and they fire even while
+-      // their command is off. (⌘ with the keypad's digits went with them.)
++      // (accelerators_cocoa.mm). The keys below are only defaults: Settings
++      // > Keyboard can change or remove them, and CommandForKeyEvent() then
++      // uses your keys (SetLiveShortcutsNotPresentInMainMenu). (⌘ with the
++      // keypad's digits went with ⌘1 to ⌘9.)
+       {true,  true,  false, false, kVK_ANSI_RightBracket, IDC_SELECT_NEXT_TAB},
+       {true,  true,  false, false, kVK_ANSI_LeftBracket,  IDC_SELECT_PREVIOUS_TAB},
+       {false, false, true,  false, kVK_PageDown,          IDC_SELECT_NEXT_TAB},
+@@ -217,9 +272,23 @@
+   if (cmdNum != NO_COMMAND)
+     return MainMenuCommand(cmdNum);
+ 
++  // Helm: once Settings > Keyboard has said which keys you have, the
++  // changeable non-menu keys and extra keys come from there.
++  if (Live().set) {
++    for (NSMenuItem* menu_item : Live().items) {
++      if ([menu_item cr_firesForKeyEquivalentEvent:event]) {
++        return ShortcutCommand(menu_item.tag);
++      }
++    }
++  }
++
+   // Scan through keycodes and see if it corresponds to one of the non-menu
+   // shortcuts.
+   for (NSMenuItem* menu_item : GetMenuItemsNotPresentInMainMenu()) {
++    if (Live().set &&
++        IsShortcutNotPresentInMainMenuChangeable(menu_item.tag)) {
++      continue;
++    }
+     if ([menu_item cr_firesForKeyEquivalentEvent:event])
+       return ShortcutCommand(menu_item.tag);
+   }
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_platform_mac.mm
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_platform_mac.mm
+@@ -6,6 +6,7 @@
+ 
+ #import <AppKit/AppKit.h>
+ 
++#include <algorithm>
+ #include <map>
+ #include <optional>
+ 
+@@ -250,12 +251,33 @@
+   }
+ }
+ 
++// Helm: the keys that work outside the menu bar (⌘⌥→, ⌘⇧], ⌃PgDn and the
++// rest of global_keyboard_shortcuts_mac.mm's list) can be changed and
++// removed like menu keys; CommandForKeyEvent() follows your keys.
++bool IsChangeableNonMenuShortcut(int command_id,
++                                 const ui::Accelerator& accelerator) {
++  if (!IsShortcutNotPresentInMainMenuChangeable(command_id) ||
++      !IsBrowserShortcutDefaultUserModifiable(command_id)) {
++    return false;
++  }
++  for (const KeyboardShortcutAcceleratorData& shortcut :
++       GetShortcutSettingsAcceleratorsNotPresentInMainMenu()) {
++    if (shortcut.chrome_command == command_id &&
++        shortcut.accelerator == accelerator) {
++      return true;
++    }
++  }
++  return false;
++}
++
+ void AppendShortcutData(
+     const std::vector<KeyboardShortcutAcceleratorData>& shortcuts,
+     std::vector<BrowserShortcutPlatformDefaultAccelerator>* defaults) {
+   for (const KeyboardShortcutAcceleratorData& shortcut : shortcuts) {
+-    defaults->push_back({shortcut.chrome_command, shortcut.accelerator,
+-                         /*user_modifiable=*/false});
++    defaults->push_back(
++        {shortcut.chrome_command, shortcut.accelerator,
++         IsChangeableNonMenuShortcut(shortcut.chrome_command,
++                                     shortcut.accelerator)});
+   }
+ }
+ 
+@@ -328,7 +350,9 @@
+     if (live_menu_command_ids.contains(it->first)) {
+       continue;
+     }
+-    defaults.push_back({it->first, it->second, /*user_modifiable=*/false});
++    // Helm: ⌘S, ⇧⌘C and ⇧⌘L are here and in the non-menu list.
++    defaults.push_back({it->first, it->second,
++                        IsChangeableNonMenuShortcut(it->first, it->second)});
+   }
+ 
+   AppendShortcutData(GetShortcutSettingsAcceleratorsNotPresentInMainMenu(),
+@@ -346,9 +370,45 @@
+   std::map<int, ui::Accelerator> accelerators_by_command_id;
+   for (const auto& [accelerator, command_id] : accelerators) {
+     accelerators_by_command_id.try_emplace(command_id, accelerator);
++  }
++  // Helm: a menu item shows its usual key while the command still has it,
++  // and another of its keys otherwise.
++  for (const auto& [accelerator, command_id] : accelerators) {
++    const ui::Accelerator* usual =
++        AcceleratorsCocoa::GetInstance()->GetAcceleratorForCommand(command_id);
++    if (usual && *usual == accelerator) {
++      accelerators_by_command_id[command_id] = accelerator;
++    }
+   }
+ 
+   UpdateMenuItems(NSApp.mainMenu, accelerators_by_command_id);
++
++  // Helm: every other key you can change goes to CommandForKeyEvent(), so
++  // keys off the menu (⌘⌥→, second keys) work like menu keys, reserved
++  // ones included, and keys you removed stop working. Protected keys keep
++  // their usual paths.
++  std::vector<std::pair<ui::Accelerator, int>> locked;
++  for (const BrowserShortcutPlatformDefaultAccelerator& platform :
++       GetPlatformDefaultAccelerators()) {
++    if (!platform.user_modifiable) {
++      locked.emplace_back(platform.accelerator, platform.command_id);
++    }
++  }
++  std::vector<std::pair<ui::Accelerator, int>> live;
++  for (const auto& [accelerator, command_id] : accelerators) {
++    if (std::ranges::find(locked, std::make_pair(accelerator, command_id)) !=
++        locked.end()) {
++      continue;
++    }
++    auto shown = accelerators_by_command_id.find(command_id);
++    if (HeliumManagedMenuCommandIds().contains(command_id) &&
++        shown != accelerators_by_command_id.end() &&
++        shown->second == accelerator) {
++      continue;
++    }
++    live.emplace_back(accelerator, command_id);
++  }
++  SetLiveShortcutsNotPresentInMainMenu(live);
+ }
+ 
+ }  // namespace browser_shortcuts

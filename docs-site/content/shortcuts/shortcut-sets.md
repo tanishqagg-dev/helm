@@ -12,6 +12,7 @@ related: change-keyboard-shortcuts, keyboard-shortcuts, presets
 order: 3
 source: patches/helm/keyboard/every-command-sets-import.patch
 source: patches/helm/tabs/quick-window-space-pins-and-overview.patch
+source: patches/helm/keyboard/shortcuts-page-conflicts-and-extensions.patch
 ---
 
 Switch Helm's shortcuts to match the browser your fingers know: **Helm**, **Chrome**, **Safari** or **Arc**. Then export your shortcuts to a file, or import someone else's.
@@ -35,9 +36,10 @@ Once you change any shortcut yourself, the set reads **Custom**.
 
 ## Export and import
 
-- **Export…** saves your shortcuts as `Helm shortcuts.json`. The file uses the `helm-shortcuts` format, version 1, with the set's name and your changes.
-- **Import…** reads a file back. It replaces your current shortcuts, and offers **Undo**.
+- **Export…** saves your shortcuts as `Helm shortcuts.json`. The file uses the `helm-shortcuts` format, version 2, with the set's name, your changes, and under `keys` your [[single-key-shortcuts|single keys]], [[two-step-keys]], [[double-tap-keys|double taps]], the **Single-key shortcuts** switch and your [[site-keys|sites that get keys first]].
+- **Import…** reads a file back. It replaces your current shortcuts, and offers **Undo**. Version 1 files work too; they leave your other keys as they are.
 
 ## Good to know
 
 - Presets can change your shortcuts too, if you tick **Keyboard shortcuts** when applying one. See [[presets]].
+- A set only changes the usual kind of keys. Your single keys, two-step keys, double taps and sites stay as they are.

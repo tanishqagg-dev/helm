@@ -1,0 +1,2480 @@
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -338,6 +338,11 @@
+ // The agent panel (Helm Core's side panel), shown or hidden. A browser
+ // command, so its key (⌘J) can be changed or removed like any other.
+ #define IDC_HELM_AGENT_PANEL 40745
++// Help > Keyboard Shortcuts (⌘/): an overlay that lists your keys by area.
++#define IDC_HELM_KEYBOARD_SHORTCUTS 40746
++// View > Let This Site Use ⌘E: the current site gets the command bar's key
++// before Helm does (helium.helm.keys.page_first).
++#define IDC_HELM_LET_SITE_USE_KEY 40747
+ // Command chains (Settings > Keyboard & commands > Command chains): each
+ // chain in helium.helm.commands.chains keeps its slot, 0 to 19, and runs as
+ // IDC_HELM_CHAIN_1 + slot, so it can have keys and a row in the command bar.
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -687,6 +687,8 @@
+     public_deps = [ ":browser_command_controller" ]
+     deps = [
+       "//chrome/browser/ui/helm:helm_commands",
++      # Helm: Keyboard Shortcuts and Let This Site Use ⌘E.
++      "//chrome/browser/ui/browser_shortcuts",
+       ":accelerator_table",
+       ":browser_actions",
+       ":browser_commands",
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -69,6 +69,9 @@
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_select_file_dialog_controller.h"
+ #include "chrome/browser/ui/browser_window.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_service.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_service_factory.h"
++#include "chrome/browser/ui/browser_shortcuts/helm_key_actions.h"
+ #include "chrome/browser/ui/helm/helm_commands.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+@@ -1080,6 +1083,23 @@
+         side_panel->Toggle(
+             SidePanelEntryKey(SidePanelEntryId::kExtension, kHelmCoreId),
+             SidePanelOpenTrigger::kToolbarButton);
++      }
++      break;
++    case IDC_HELM_KEYBOARD_SHORTCUTS:
++      // Help > Keyboard Shortcuts: your keys, by area (views/helm/helm_keys).
++      browser_shortcuts::ShowKeyboardShortcuts(browser_);
++      break;
++    case IDC_HELM_LET_SITE_USE_KEY:
++      // View > Let This Site Use ⌘E: the site gets the command bar's key
++      // before Helm (helium.helm.keys.page_first), or stops getting it.
++      if (auto* shortcuts =
++              browser_shortcuts::BrowserShortcutServiceFactory::GetForProfile(
++                  profile())) {
++        if (content::WebContents* contents =
++                browser_->GetTabStripModel()->GetActiveWebContents()) {
++          shortcuts->TogglePageGetsCommandBarKey(
++              contents->GetLastCommittedURL());
++        }
+       }
+       break;
+     case IDC_HELM_TAB_OVERVIEW:
+@@ -2615,6 +2635,10 @@
+                                          enable_tab_search_commands);
+   command_updater_->UpdateCommandEnabled(IDC_HELM_TAB_OVERVIEW,
+                                          enable_tab_search_commands);
++  command_updater_->UpdateCommandEnabled(IDC_HELM_KEYBOARD_SHORTCUTS,
++                                         enable_tab_search_commands);
++  command_updater_->UpdateCommandEnabled(IDC_HELM_LET_SITE_USE_KEY,
++                                         enable_tab_search_commands);
+   for (int command :
+        {IDC_HELM_RESET_SIDEBAR_WIDTH, IDC_HELM_SHARE,
+         IDC_HELM_CUSTOMIZE_TOOLBAR, IDC_HELM_TOGGLE_COMPACT,
+--- a/chrome/browser/ui/browser_shortcuts/BUILD.gn
++++ b/chrome/browser/ui/browser_shortcuts/BUILD.gn
+@@ -16,6 +16,8 @@
+     "browser_shortcut_service.h",
+     "browser_shortcut_service_factory.cc",
+     "browser_shortcut_service_factory.h",
++    "helm_key_actions.cc",
++    "helm_key_actions.h",
+   ]
+ 
+   public_deps = [
+@@ -36,6 +38,7 @@
+     "//ui/events:events_base",
+     "//ui/gfx",
+     "//ui/strings",
++    "//url",
+   ]
+ 
+   if (is_mac) {
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
+@@ -445,6 +445,10 @@
+       return HelmLabel(u"Show all tabs");
+     case IDC_HELM_AGENT_PANEL:
+       return HelmLabel(u"Agent panel");
++    case IDC_HELM_KEYBOARD_SHORTCUTS:
++      return HelmLabel(u"Show keyboard shortcuts");
++    case IDC_HELM_LET_SITE_USE_KEY:
++      return HelmLabel(u"Let this site use the command bar key");
+     case IDC_HELM_WEB_PANEL_ADD:
+       return HelmLabel(u"Add this page as a web panel");
+     case IDC_HELM_AI_MODE:
+@@ -530,7 +534,8 @@
+         IDC_HELM_SPACE_9, IDC_HELM_SPACE_NEXT, IDC_HELM_SPACE_PREVIOUS,
+         IDC_HELM_NEW_SPACE, IDC_HELM_OPEN_IN_MAIN_WINDOW,
+         IDC_HELM_TAB_OVERVIEW, IDC_READING_LIST_MENU_SHOW_UI,
+-        IDC_SHOW_BOOKMARK_SIDE_PANEL, IDC_HELM_AI_MODE}) {
++        IDC_SHOW_BOOKMARK_SIDE_PANEL, IDC_HELM_AI_MODE,
++        IDC_HELM_KEYBOARD_SHORTCUTS, IDC_HELM_LET_SITE_USE_KEY}) {
+     commands.push_back(command_id);
+   }
+   // Helm: Add as a web panel, and the first nine panels you have.
+@@ -549,6 +554,143 @@
+     }
+   }
+   return commands;
++}
++
++std::u16string GetBrowserShortcutArea(int command_id) {
++  if ((command_id >= IDC_HELM_CHAIN_1 && command_id <= IDC_HELM_CHAIN_20) ||
++      (command_id >= IDC_HELM_APPLY_PRESET_1 &&
++       command_id <= IDC_HELM_APPLY_PRESET_8)) {
++    return u"Chains and presets";
++  }
++  if ((command_id >= IDC_HELM_SPACE_1 && command_id <= IDC_HELM_NEW_SPACE)) {
++    return u"Spaces and folders";
++  }
++  if (command_id >= IDC_HELM_WEB_PANEL_1 &&
++      command_id <= IDC_HELM_WEB_PANEL_ADD) {
++    return u"Panels and sidebar";
++  }
++  switch (command_id) {
++    case IDC_NEW_TAB:
++    case IDC_NEW_TAB_TO_RIGHT:
++    case IDC_NEW_SPLIT_TAB:
++    case IDC_CLOSE_TAB:
++    case IDC_RESTORE_TAB:
++    case IDC_DUPLICATE_TAB:
++    case IDC_SELECT_NEXT_TAB:
++    case IDC_SELECT_PREVIOUS_TAB:
++    case IDC_CYCLE_TO_NEXT_TAB:
++    case IDC_CYCLE_TO_PREV_TAB:
++    case IDC_SELECT_LAST_TAB:
++    case IDC_SELECT_TAB_0:
++    case IDC_SELECT_TAB_1:
++    case IDC_SELECT_TAB_2:
++    case IDC_SELECT_TAB_3:
++    case IDC_SELECT_TAB_4:
++    case IDC_SELECT_TAB_5:
++    case IDC_SELECT_TAB_6:
++    case IDC_SELECT_TAB_7:
++    case IDC_MOVE_TAB_NEXT:
++    case IDC_MOVE_TAB_PREVIOUS:
++    case IDC_WINDOW_CLOSE_TABS_TO_RIGHT:
++    case IDC_WINDOW_CLOSE_OTHER_TABS:
++    case IDC_WINDOW_PIN_TAB:
++    case IDC_WINDOW_MUTE_SITE:
++    case IDC_TAB_SEARCH:
++    case IDC_HELM_TAB_OVERVIEW:
++    case IDC_HELM_CLEAR_TODAY:
++    case IDC_HELM_UNDO_CLEAR:
++      return u"Tabs";
++    case IDC_ADD_NEW_TAB_TO_GROUP:
++    case IDC_CREATE_NEW_TAB_GROUP:
++    case IDC_FOCUS_NEXT_TAB_GROUP:
++    case IDC_FOCUS_PREV_TAB_GROUP:
++    case IDC_CLOSE_TAB_GROUP:
++      return u"Spaces and folders";
++    case IDC_NEW_WINDOW:
++    case IDC_NEW_INCOGNITO_WINDOW:
++    case IDC_CLOSE_WINDOW:
++    case IDC_MOVE_TAB_TO_NEW_WINDOW:
++    case IDC_FULLSCREEN:
++    case IDC_HELM_OPEN_IN_MAIN_WINDOW:
++    case IDC_SHOW_AS_TAB:
++    case IDC_OPEN_IN_PWA_WINDOW:
++      return u"Windows";
++    case IDC_BACK:
++    case IDC_FORWARD:
++    case IDC_HOME:
++    case IDC_RELOAD:
++    case IDC_RELOAD_BYPASSING_CACHE:
++    case IDC_RELOAD_CLEARING_CACHE:
++    case IDC_STOP:
++    case IDC_FOCUS_LOCATION:
++    case IDC_FOCUS_SEARCH:
++    case IDC_OPEN_FILE:
++      return u"Pages and the address bar";
++    case IDC_FIND:
++    case IDC_FIND_NEXT:
++    case IDC_FIND_PREVIOUS:
++    case IDC_CLOSE_FIND_OR_STOP:
++    case IDC_ZOOM_PLUS:
++    case IDC_ZOOM_MINUS:
++    case IDC_ZOOM_NORMAL:
++    case IDC_PRINT:
++    case IDC_BASIC_PRINT:
++    case IDC_SAVE_PAGE:
++    case IDC_CTRL_S_SHORTCUT:
++    case IDC_COPY_URL:
++    case IDC_COPY_OR_INSPECT_SHORTCUT:
++    case IDC_SHOW_READING_MODE_KEYBOARD:
++    case IDC_FORCE_PASTE:
++    case IDC_QRCODE_GENERATOR:
++    case IDC_SHARING_HUB_SCREENSHOT:
++    case IDC_HELM_SHARE:
++    case IDC_CARET_BROWSING_TOGGLE:
++    case IDC_ROUTE_MEDIA:
++      return u"Find, zoom and save";
++    case IDC_BOOKMARK_THIS_TAB:
++    case IDC_BOOKMARK_ALL_TABS:
++    case IDC_SHOW_BOOKMARK_BAR:
++    case IDC_SHOW_BOOKMARK_MANAGER:
++    case IDC_FOCUS_BOOKMARKS:
++    case IDC_SHOW_HISTORY:
++    case IDC_SHOW_DOWNLOADS:
++    case IDC_CLEAR_BROWSING_DATA:
++    case IDC_IMPORT_SETTINGS:
++      return u"Bookmarks and history";
++    case IDC_READING_LIST_MENU_SHOW_UI:
++    case IDC_SHOW_BOOKMARK_SIDE_PANEL:
++    case IDC_HELM_AGENT_PANEL:
++    case IDC_TOGGLE_VERTICAL_TABS_COLLAPSE:
++    case IDC_HELM_RESET_SIDEBAR_WIDTH:
++    case IDC_HELM_TOGGLE_COMPACT:
++    case IDC_BROWSER_LAYOUT_CLASSIC:
++    case IDC_BROWSER_LAYOUT_COMPACT:
++    case IDC_BROWSER_LAYOUT_VERTICAL:
++    case IDC_BROWSER_LAYOUT_DYNAMIC:
++    case IDC_HELM_CUSTOMIZE_TOOLBAR:
++    case IDC_SHOW_FULL_URLS:
++    case IDC_TOGGLE_ZEN_MODE_TOP_CHROME_PIN:
++      return u"Panels and sidebar";
++    case IDC_DEV_TOOLS:
++    case IDC_DEV_TOOLS_TOGGLE:
++    case IDC_DEV_TOOLS_CONSOLE:
++    case IDC_DEV_TOOLS_INSPECT:
++    case IDC_DEV_TOOLS_DEVICES:
++    case IDC_VIEW_SOURCE:
++    case IDC_TASK_MANAGER_SHORTCUT:
++      return u"Developer";
++    case IDC_FOCUS_NEXT_PANE:
++    case IDC_FOCUS_PREVIOUS_PANE:
++    case IDC_FOCUS_WEB_CONTENTS_PANE:
++    case IDC_FOCUS_MENU_BAR:
++    case IDC_FOCUS_TOOLBAR:
++    case IDC_FOCUS_INACTIVE_POPUP_FOR_ACCESSIBILITY:
++    case IDC_SHOW_AVATAR_MENU:
++    case IDC_SHOW_APP_MENU:
++      return u"Focus";
++    default:
++      return u"Helm and settings";
++  }
+ }
+ 
+ bool IsBrowserShortcutDefaultUserModifiable(int command_id) {
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.h
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.h
+@@ -33,6 +33,9 @@
+ 
+ bool IsBrowserShortcutDefaultUserModifiable(int command_id);
+ 
++// Helm: where the keyboard shortcuts overlay lists a command ("Tabs").
++std::u16string GetBrowserShortcutArea(int command_id);
++
+ }  // namespace browser_shortcuts
+ 
+ #endif  // CHROME_BROWSER_UI_BROWSER_SHORTCUTS_BROWSER_SHORTCUT_METADATA_H_
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_prefs.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_prefs.cc
+@@ -10,6 +10,11 @@
+ 
+ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
+   registry->RegisterDictionaryPref(kCustomAccelerators);
++  // Helm: kHelmKeyBindings, kHelmSingleKeys and kHelmPageFirst, by name so
++  // the docs' pref check finds them.
++  registry->RegisterDictionaryPref("helium.helm.keys.bindings");
++  registry->RegisterBooleanPref("helium.helm.keys.single_key", false);
++  registry->RegisterListPref("helium.helm.keys.page_first");
+ }
+ 
+ }  // namespace browser_shortcuts::prefs
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_prefs.h
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_prefs.h
+@@ -12,6 +12,16 @@
+ inline constexpr char kCustomAccelerators[] =
+     "helium.browser.custom_accelerators";
+ 
++// Helm: keys that aren't menu keys, by command id: single keys ("KeyJ"),
++// two-step keys ("KeyG KeyT", "Meta+KeyK Meta+KeyS") and double-tapped
++// modifiers ("Double+Shift").
++inline constexpr char kHelmKeyBindings[] = "helium.helm.keys.bindings";
++// Helm: Single-key shortcuts, on or off. Off, single keys and two-step keys
++// that start with one do nothing.
++inline constexpr char kHelmSingleKeys[] = "helium.helm.keys.single_key";
++// Helm: sites that get keys before Helm, as [{"site", "keys": [...]}].
++inline constexpr char kHelmPageFirst[] = "helium.helm.keys.page_first";
++
+ void RegisterProfilePrefs(PrefRegistrySimple* registry);
+ 
+ }  // namespace browser_shortcuts::prefs
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.cc
+@@ -14,6 +14,7 @@
+ #include "base/containers/flat_set.h"
+ #include "base/functional/bind.h"
+ #include "base/strings/string_number_conversions.h"
++#include "base/strings/string_split.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/values.h"
+@@ -25,8 +26,10 @@
+ #include "chrome/browser/ui/browser_shortcuts/browser_shortcut_serialization.h"
+ #include "chrome/common/pref_names.h"
+ #include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/gfx/text_utils.h"
++#include "url/gurl.h"
+ 
+ #if BUILDFLAG(IS_MAC)
+ #include "chrome/browser/ui/browser_shortcuts/browser_shortcut_platform_mac.h"
+@@ -138,10 +141,145 @@
+   return display_name;
+ }
+ 
++// Helm: keys that type a character. Bound with no modifier (or only ⇧),
++// they're single-key shortcuts.
++bool IsCharacterKey(ui::KeyboardCode key) {
++  if ((key >= ui::VKEY_A && key <= ui::VKEY_Z) ||
++      (key >= ui::VKEY_0 && key <= ui::VKEY_9)) {
++    return true;
++  }
++  switch (key) {
++    case ui::VKEY_OEM_1:       // ;
++    case ui::VKEY_OEM_PLUS:    // =
++    case ui::VKEY_OEM_COMMA:   // ,
++    case ui::VKEY_OEM_MINUS:   // -
++    case ui::VKEY_OEM_PERIOD:  // .
++    case ui::VKEY_OEM_2:       // /
++    case ui::VKEY_OEM_3:       // `
++    case ui::VKEY_OEM_4:       // [
++    case ui::VKEY_OEM_5:       // backslash
++    case ui::VKEY_OEM_6:       // ]
++    case ui::VKEY_OEM_7:       // '
++      return true;
++    default:
++      return false;
++  }
++}
++
++constexpr int kChordModifiers =
++    ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN | ui::EF_COMMAND_DOWN;
++
++// The same key, whatever event flags came with it.
++ui::Accelerator Plain(const ui::Accelerator& accelerator) {
++  return ui::Accelerator(accelerator.key_code(),
++                         accelerator.modifiers() &
++                             (kChordModifiers | ui::EF_SHIFT_DOWN));
++}
++
++constexpr char kDoublePrefix[] = "Double+";
++constexpr char kPageFirstSingle[] = "single";
++
++// "docs.google.com" from "https://docs.google.com/x", "*.google.com" or
++// "google.com"; a site pattern matches the host and its subdomains.
++std::string SitePatternHost(std::string_view pattern) {
++  std::string text(base::TrimWhitespaceASCII(pattern, base::TRIM_ALL));
++  if (text.find("://") == std::string::npos) {
++    text = "https://" + text;
++  }
++  GURL url(text);
++  std::string host = url.is_valid() ? std::string(url.host()) : std::string();
++  if (host.starts_with("*.")) {
++    host = host.substr(2);
++  }
++  if (host.starts_with("www.")) {
++    host = host.substr(4);
++  }
++  return base::ToLowerASCII(host);
++}
++
++bool SiteMatches(std::string_view pattern, const GURL& url) {
++  const std::string site = SitePatternHost(pattern);
++  if (site.empty() || !url.is_valid()) {
++    return false;
++  }
++  const std::string host = base::ToLowerASCII(url.host());
++  return host == site || host.ends_with("." + site);
++}
++
+ }  // namespace
+ 
+-BrowserShortcutService::BrowserShortcutService(PrefService* prefs)
+-    : prefs_(prefs) {
++bool IsSingleKey(const ui::Accelerator& accelerator) {
++  return !(accelerator.modifiers() & kChordModifiers) &&
++         IsCharacterKey(accelerator.key_code());
++}
++
++std::optional<ParsedBinding> ParseBinding(const std::string& serialized) {
++  const std::string text(
++      base::TrimWhitespaceASCII(serialized, base::TRIM_ALL));
++  ParsedBinding binding;
++  if (text.starts_with(kDoublePrefix)) {
++    const std::string_view name =
++        std::string_view(text).substr(sizeof(kDoublePrefix) - 1);
++    ui::KeyboardCode key = name == "Shift"     ? ui::VKEY_SHIFT
++                           : name == "Meta"    ? ui::VKEY_COMMAND
++                           : name == "Alt"     ? ui::VKEY_MENU
++                           : name == "Control" ? ui::VKEY_CONTROL
++                                               : ui::VKEY_UNKNOWN;
++    if (key == ui::VKEY_UNKNOWN) {
++      return std::nullopt;
++    }
++    binding.kind = BindingKind::kDoubleTap;
++    binding.steps.emplace_back(key, ui::EF_NONE);
++    binding.normalized = text;
++    return binding;
++  }
++  const std::vector<std::string> parts = base::SplitString(
++      text, " ", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
++  if (parts.empty() || parts.size() > 2) {
++    return std::nullopt;
++  }
++  std::vector<std::string> normalized;
++  for (const std::string& part : parts) {
++    std::optional<ui::Accelerator> accelerator = AcceleratorFromString(part);
++    if (!accelerator) {
++      return std::nullopt;
++    }
++    std::string step = AcceleratorToString(*accelerator);
++    if (step.empty()) {
++      return std::nullopt;
++    }
++    binding.steps.push_back(Plain(*accelerator));
++    normalized.push_back(std::move(step));
++  }
++  binding.normalized = base::JoinString(normalized, " ");
++  binding.kind = parts.size() == 2              ? BindingKind::kSequence
++                 : IsSingleKey(binding.steps[0]) ? BindingKind::kSingle
++                                                 : BindingKind::kChord;
++  return binding;
++}
++
++std::u16string BindingToDisplayString(const ParsedBinding& binding) {
++  switch (binding.kind) {
++    case BindingKind::kDoubleTap: {
++      const ui::KeyboardCode key = binding.steps[0].key_code();
++      return key == ui::VKEY_SHIFT     ? u"Double ⇧"
++             : key == ui::VKEY_COMMAND ? u"Double ⌘"
++             : key == ui::VKEY_MENU    ? u"Double ⌥"
++                                       : u"Double ⌃";
++    }
++    case BindingKind::kSequence:
++      return AcceleratorToDisplayString(binding.steps[0]) + u" then " +
++             AcceleratorToDisplayString(binding.steps[1]);
++    case BindingKind::kChord:
++    case BindingKind::kSingle:
++      return AcceleratorToDisplayString(binding.steps[0]);
++  }
++}
++
++BrowserShortcutService::BrowserShortcutService(
++    PrefService* prefs,
++    content::BrowserContext* context)
++    : prefs_(prefs), context_(context) {
+   pref_change_registrar_.Init(prefs_);
+   const auto on_label_pref_changed = base::BindRepeating(
+       &BrowserShortcutService::OnCommandLabelsChanged, base::Unretained(this));
+@@ -175,6 +313,16 @@
+       prefs::kCustomAccelerators,
+       base::BindRepeating(&BrowserShortcutService::OnAcceleratorsPrefChanged,
+                           base::Unretained(this)));
++  // Helm: single keys, two-step keys and double taps; and the switch, which
++  // Settings shows on each single key.
++  for (const char* pref : {prefs::kHelmKeyBindings, prefs::kHelmSingleKeys}) {
++    if (prefs_->FindPreference(pref)) {
++      pref_change_registrar_.Add(
++          pref, base::BindRepeating(
++                    &BrowserShortcutService::OnAcceleratorsPrefChanged,
++                    base::Unretained(this)));
++    }
++  }
+ 
+   LoadFromPrefs();
+   RebuildCommandCache();
+@@ -194,6 +342,11 @@
+       if (IsInactiveDefault(prefs_, command_id,
+                             HasDefaultAccelerator(command_id,
+                                                   entry.accelerator))) {
++        continue;
++      }
++      // Helm: a single key isn't a menu or accelerator key: it would fire
++      // while you type. Helm's key router runs it (FindSingleKeyCommand).
++      if (IsSingleKey(entry.accelerator)) {
+         continue;
+       }
+       map.emplace_back(entry.accelerator, command_id);
+@@ -219,11 +372,8 @@
+   if (!HasCommand(command_id)) {
+     return AssignmentResult::kUnknownCommand;
+   }
+-  std::optional<AcceleratorEntry> entry = EntryFromString(serialized, true);
+-  if (!entry) {
+-    return AssignmentResult::kInvalidAccelerator;
+-  }
+-  return AssignAcceleratorToCommand(command_id, std::move(*entry));
++  // Callers of this one asked to take the keys over.
++  return AssignBinding(command_id, serialized, ConflictResolution::kMove);
+ }
+ 
+ AssignmentResult BrowserShortcutService::AssignAcceleratorToCommand(
+@@ -253,6 +403,26 @@
+ bool BrowserShortcutService::UnassignAcceleratorFromCommand(
+     int command_id,
+     const std::string& serialized) {
++  // Helm: single keys, two-step keys and double taps.
++  std::optional<ParsedBinding> binding = ParseBinding(serialized);
++  if (binding && binding->kind != BindingKind::kChord) {
++    auto it = bindings_.find(command_id);
++    if (it == bindings_.end() ||
++        !std::erase_if(it->second, [&](const ParsedBinding& existing) {
++          return existing.normalized == binding->normalized;
++        })) {
++      // A single key kept in the old place (helium.browser.
++      // custom_accelerators) is removed below.
++      if (binding->kind != BindingKind::kSingle) {
++        return false;
++      }
++    } else {
++      PersistBindings();
++      RebuildCommandCache();
++      NotifyChanged();
++      return true;
++    }
++  }
+   std::optional<AcceleratorEntry> removed_entry =
+       EntryFromString(serialized, true);
+   if (!removed_entry) {
+@@ -290,6 +460,9 @@
+   for (const AcceleratorEntry& entry : defaults_it->second) {
+     RemoveConflictingAccelerators(entry.accelerator, command_id);
+   }
++  if (bindings_.erase(command_id)) {
++    PersistBindings();
++  }
+   PersistToPrefs();
+   RebuildCommandCache();
+   NotifyChanged();
+@@ -298,6 +471,8 @@
+ 
+ void BrowserShortcutService::ResetAccelerators() {
+   current_ = defaults_;
++  bindings_.clear();
++  PersistBindings();
+   PersistToPrefs(/*preserve_inactive_deltas=*/false);
+   RebuildCommandCache();
+   NotifyChanged();
+@@ -405,6 +580,7 @@
+   if (pref_needs_cleanup) {
+     PersistToPrefs();
+   }
++  LoadBindings();
+ }
+ 
+ void BrowserShortcutService::PersistToPrefs(bool preserve_inactive_deltas) {
+@@ -478,7 +654,10 @@
+     CommandInfo command;
+     command.command_id = command_id;
+     command.name = GetCommandDisplayName(*label);
+-    command.modified = !HasDefaultEquivalent(command_id);
++    const auto bindings_it = bindings_.find(command_id);
++    command.modified = !HasDefaultEquivalent(command_id) ||
++                       (bindings_it != bindings_.end() &&
++                        !bindings_it->second.empty());
+     for (const AcceleratorEntry& entry : entries) {
+       std::string serialized = EntryToString(entry);
+       if (serialized.empty() ||
+@@ -489,8 +668,18 @@
+       }
+       command.accelerators.push_back(
+           {serialized, AcceleratorToDisplayString(entry.accelerator),
+-           entry.user_modifiable});
++           entry.user_modifiable,
++           IsSingleKey(entry.accelerator) ? BindingKind::kSingle
++                                          : BindingKind::kChord});
+     }
++    if (bindings_it != bindings_.end()) {
++      for (const ParsedBinding& binding : bindings_it->second) {
++        command.accelerators.push_back({binding.normalized,
++                                        BindingToDisplayString(binding),
++                                        /*user_modifiable=*/true,
++                                        binding.kind});
++      }
++    }
+     command_cache_.push_back(std::move(command));
+   }
+ }
+@@ -665,6 +854,412 @@
+     return false;
+   }
+   return defaults_it->second == current_it->second;
++}
++
++// Helm: keys of every kind, with conflicts said out loud.
++
++AssignmentResult BrowserShortcutService::AssignBinding(
++    int command_id,
++    const std::string& serialized,
++    ConflictResolution resolution) {
++  if (!HasCommand(command_id)) {
++    return AssignmentResult::kUnknownCommand;
++  }
++  std::optional<ParsedBinding> binding = ParseBinding(serialized);
++  if (!binding) {
++    return AssignmentResult::kInvalidAccelerator;
++  }
++  const bool single_first =
++      binding->kind == BindingKind::kSingle ||
++      (binding->kind == BindingKind::kSequence &&
++       IsSingleKey(binding->steps[0]));
++  if (single_first && !SingleKeysEnabled()) {
++    return AssignmentResult::kNeedsSingleKeys;
++  }
++  if ((binding->kind == BindingKind::kChord ||
++       binding->kind == BindingKind::kSequence) &&
++      IsAcceleratorLocked(binding->steps[0], command_id)) {
++    return AssignmentResult::kShortcutLocked;
++  }
++  if (std::optional<ShortcutConflict> conflict =
++          FindConflict(command_id, binding->normalized)) {
++    if (conflict->locked) {
++      return AssignmentResult::kShortcutLocked;
++    }
++    if (resolution == ConflictResolution::kNone ||
++        (resolution == ConflictResolution::kKeepBoth &&
++         !conflict->can_keep_both)) {
++      return AssignmentResult::kConflict;
++    }
++    if (resolution == ConflictResolution::kMove) {
++      RemoveBindingFromOthers(*binding, command_id);
++    }
++  }
++
++  if (binding->kind == BindingKind::kChord) {
++    InsertEntrySorted(current_[command_id], {binding->steps[0], true});
++    PersistToPrefs();
++  } else {
++    std::vector<ParsedBinding>& list = bindings_[command_id];
++    if (std::ranges::none_of(list, [&](const ParsedBinding& existing) {
++          return existing.normalized == binding->normalized;
++        })) {
++      list.push_back(std::move(*binding));
++    }
++    PersistBindings();
++  }
++  RebuildCommandCache();
++  NotifyChanged();
++  return AssignmentResult::kSuccess;
+ }
+ 
++std::optional<ShortcutConflict> BrowserShortcutService::FindConflict(
++    int command_id,
++    const std::string& serialized) const {
++  std::optional<ParsedBinding> binding = ParseBinding(serialized);
++  if (!binding) {
++    return std::nullopt;
++  }
++  auto conflict = [&](int other, const std::u16string& keys, bool locked,
++                      bool can_keep_both) {
++    ShortcutConflict result;
++    result.command_id = other;
++    result.name = CommandName(other);
++    result.keys = keys;
++    result.locked = locked;
++    result.can_keep_both = can_keep_both && !locked;
++    return result;
++  };
++  const ui::Accelerator first = binding->steps[0];
++  const bool one_key = binding->kind == BindingKind::kChord ||
++                       binding->kind == BindingKind::kSingle;
++
++  // The same keys exactly.
++  if (one_key && IsAcceleratorLocked(first, command_id)) {
++    std::optional<int> owner = FindCommandForAccelerator(first);
++    return conflict(owner.value_or(0), AcceleratorToDisplayString(first),
++                    /*locked=*/true, false);
++  }
++  if (one_key) {
++    std::optional<int> owner = FindCommandForAccelerator(first);
++    if (owner && *owner != command_id) {
++      return conflict(*owner, AcceleratorToDisplayString(first), false,
++                      false);
++    }
++  }
++  for (const auto& [other, list] : bindings_) {
++    if (other == command_id) {
++      continue;
++    }
++    for (const ParsedBinding& existing : list) {
++      if (existing.normalized == binding->normalized) {
++        return conflict(other, BindingToDisplayString(existing), false,
++                        false);
++      }
++    }
++  }
++
++  // One is the first step of the other: both can work, the shorter one a
++  // second later.
++  if (one_key) {
++    for (const auto& [other, list] : bindings_) {
++      if (other == command_id) {
++        continue;
++      }
++      for (const ParsedBinding& existing : list) {
++        if (existing.kind == BindingKind::kSequence &&
++            existing.steps[0] == first) {
++          return conflict(other, BindingToDisplayString(existing), false,
++                          true);
++        }
++      }
++    }
++  }
++  if (binding->kind == BindingKind::kSequence) {
++    if (IsAcceleratorLocked(first, command_id)) {
++      std::optional<int> owner = FindCommandForAccelerator(first);
++      return conflict(owner.value_or(0), AcceleratorToDisplayString(first),
++                      /*locked=*/true, false);
++    }
++    std::optional<int> owner = FindCommandForAccelerator(first);
++    if (owner && *owner != command_id) {
++      return conflict(*owner, AcceleratorToDisplayString(first), false,
++                      true);
++    }
++    if (std::optional<int> single = FindSingleKeyCommand(first);
++        single && *single != command_id) {
++      return conflict(*single, AcceleratorToDisplayString(first), false,
++                      true);
++    }
++  }
++  return std::nullopt;
++}
++
++bool BrowserShortcutService::SingleKeysEnabled() const {
++  const PrefService::Preference* pref =
++      prefs_->FindPreference(prefs::kHelmSingleKeys);
++  return pref && pref->GetValue()->GetIfBool().value_or(false);
++}
++
++std::optional<int> BrowserShortcutService::FindSingleKeyCommand(
++    const ui::Accelerator& accelerator) const {
++  const ui::Accelerator key = Plain(accelerator);
++  if (!IsSingleKey(key)) {
++    return std::nullopt;
++  }
++  for (const auto& [command_id, list] : bindings_) {
++    for (const ParsedBinding& binding : list) {
++      if (binding.kind == BindingKind::kSingle && binding.steps[0] == key) {
++        return command_id;
++      }
++    }
++  }
++  return FindCommandForAccelerator(key);
++}
++
++bool BrowserShortcutService::IsSequenceStart(
++    const ui::Accelerator& first) const {
++  const ui::Accelerator key = Plain(first);
++  for (const auto& [command_id, list] : bindings_) {
++    for (const ParsedBinding& binding : list) {
++      if (binding.kind == BindingKind::kSequence && binding.steps[0] == key) {
++        return true;
++      }
++    }
++  }
++  return false;
++}
++
++std::optional<int> BrowserShortcutService::FindSequenceCommand(
++    const ui::Accelerator& first,
++    const ui::Accelerator& second) const {
++  const ui::Accelerator a = Plain(first);
++  const ui::Accelerator b = Plain(second);
++  for (const auto& [command_id, list] : bindings_) {
++    for (const ParsedBinding& binding : list) {
++      if (binding.kind == BindingKind::kSequence && binding.steps[0] == a &&
++          binding.steps[1] == b) {
++        return command_id;
++      }
++    }
++  }
++  return std::nullopt;
++}
++
++std::optional<int> BrowserShortcutService::FindDoubleTapCommand(
++    ui::KeyboardCode modifier) const {
++  for (const auto& [command_id, list] : bindings_) {
++    for (const ParsedBinding& binding : list) {
++      if (binding.kind == BindingKind::kDoubleTap &&
++          binding.steps[0].key_code() == modifier) {
++        return command_id;
++      }
++    }
++  }
++  return std::nullopt;
++}
++
++bool BrowserShortcutService::PageGetsKeyFirst(
++    const GURL& url,
++    const ui::Accelerator& accelerator) const {
++  const PrefService::Preference* pref =
++      prefs_->FindPreference(prefs::kHelmPageFirst);
++  const base::ListValue* sites =
++      pref ? pref->GetValue()->GetIfList() : nullptr;
++  if (!sites || !url.SchemeIsHTTPOrHTTPS()) {
++    return false;
++  }
++  const ui::Accelerator key = Plain(accelerator);
++  const std::string serialized = AcceleratorToString(key);
++  for (const base::Value& entry : *sites) {
++    const base::DictValue* dict = entry.GetIfDict();
++    const std::string* site = dict ? dict->FindString("site") : nullptr;
++    const base::ListValue* keys = dict ? dict->FindList("keys") : nullptr;
++    if (!site || !keys || !SiteMatches(*site, url)) {
++      continue;
++    }
++    for (const base::Value& item : *keys) {
++      const std::string* text = item.GetIfString();
++      if (!text) {
++        continue;
++      }
++      if ((*text == kPageFirstSingle && IsSingleKey(key)) ||
++          NormalizeAcceleratorString(*text) == serialized) {
++        return true;
++      }
++    }
++  }
++  return false;
++}
++
++std::string BrowserShortcutService::CommandBarKey() const {
++  for (const auto& [accelerator, command_id] : GetAcceleratorMap()) {
++    if (command_id == IDC_HELM_COMMAND_BAR) {
++      return AcceleratorToString(accelerator);
++    }
++  }
++  return std::string();
++}
++
++bool BrowserShortcutService::PageGetsCommandBarKey(const GURL& url) const {
++  const std::string key = CommandBarKey();
++  std::optional<ui::Accelerator> accelerator = AcceleratorFromString(key);
++  return accelerator && PageGetsKeyFirst(url, *accelerator);
++}
++
++void BrowserShortcutService::TogglePageGetsCommandBarKey(const GURL& url) {
++  const std::string key = CommandBarKey();
++  const std::string host = SitePatternHost(url.spec());
++  if (key.empty() || host.empty() || !url.SchemeIsHTTPOrHTTPS() ||
++      !prefs_->FindPreference(prefs::kHelmPageFirst)) {
++    return;
++  }
++  const bool on = PageGetsCommandBarKey(url);
++  ScopedListPrefUpdate update(prefs_, prefs::kHelmPageFirst);
++  base::ListValue& sites = update.Get();
++  if (on) {
++    // Take the key from every entry that gives it to this page.
++    for (base::Value& entry : sites) {
++      base::DictValue* dict = entry.GetIfDict();
++      const std::string* site = dict ? dict->FindString("site") : nullptr;
++      base::ListValue* keys = dict ? dict->FindList("keys") : nullptr;
++      if (site && keys && SiteMatches(*site, url)) {
++        keys->EraseIf([&](const base::Value& item) {
++          return item.is_string() &&
++                 NormalizeAcceleratorString(item.GetString()) == key;
++        });
++      }
++    }
++    sites.EraseIf([](const base::Value& entry) {
++      const base::ListValue* keys =
++          entry.is_dict() ? entry.GetDict().FindList("keys") : nullptr;
++      return !keys || keys->empty();
++    });
++    return;
++  }
++  for (base::Value& entry : sites) {
++    base::DictValue* dict = entry.GetIfDict();
++    const std::string* site = dict ? dict->FindString("site") : nullptr;
++    base::ListValue* keys = dict ? dict->FindList("keys") : nullptr;
++    if (site && keys && SitePatternHost(*site) == host) {
++      keys->Append(key);
++      return;
++    }
++  }
++  base::ListValue keys;
++  keys.Append(key);
++  sites.Append(base::DictValue().Set("site", host).Set("keys",
++                                                        std::move(keys)));
++}
++
++void BrowserShortcutService::LoadBindings() {
++  bindings_.clear();
++  if (!prefs_->FindPreference(prefs::kHelmKeyBindings)) {
++    return;
++  }
++  for (auto [command_key, value] : prefs_->GetDict(prefs::kHelmKeyBindings)) {
++    std::optional<int> command_id = PrefKeyToCommandId(command_key);
++    const base::ListValue* list = value.GetIfList();
++    if (!command_id || !list || !defaults_.contains(*command_id)) {
++      continue;
++    }
++    std::vector<ParsedBinding>& bindings = bindings_[*command_id];
++    for (const base::Value& item : *list) {
++      const std::string* text = item.GetIfString();
++      std::optional<ParsedBinding> binding =
++          text ? ParseBinding(*text) : std::nullopt;
++      if (!binding || binding->kind == BindingKind::kChord ||
++          std::ranges::any_of(bindings, [&](const ParsedBinding& existing) {
++            return existing.normalized == binding->normalized;
++          })) {
++        continue;
++      }
++      bindings.push_back(std::move(*binding));
++    }
++    if (bindings.empty()) {
++      bindings_.erase(*command_id);
++    }
++  }
++}
++
++void BrowserShortcutService::PersistBindings() {
++  if (!prefs_->FindPreference(prefs::kHelmKeyBindings)) {
++    return;
++  }
++  base::DictValue pref;
++  // Keep the keys of commands that are away for now (AI features off).
++  for (auto [command_key, value] : prefs_->GetDict(prefs::kHelmKeyBindings)) {
++    std::optional<int> command_id = PrefKeyToCommandId(command_key);
++    if (command_id && !defaults_.contains(*command_id) && value.is_list()) {
++      pref.Set(command_key, value.Clone());
++    }
++  }
++  for (const auto& [command_id, list] : bindings_) {
++    if (list.empty()) {
++      continue;
++    }
++    base::ListValue items;
++    for (const ParsedBinding& binding : list) {
++      items.Append(binding.normalized);
++    }
++    pref.Set(CommandIdToPrefKey(command_id), std::move(items));
++  }
++  base::AutoReset<bool> persisting(&persisting_, true);
++  if (pref.empty()) {
++    prefs_->ClearPref(prefs::kHelmKeyBindings);
++  } else {
++    prefs_->SetDict(prefs::kHelmKeyBindings, std::move(pref));
++  }
++}
++
++bool BrowserShortcutService::RemoveBindingFromOthers(
++    const ParsedBinding& binding,
++    int command_id_to_keep) {
++  const ui::Accelerator first = binding.steps[0];
++  const bool one_key = binding.kind == BindingKind::kChord ||
++                       binding.kind == BindingKind::kSingle;
++  bool removed_chord = false;
++  if (one_key || binding.kind == BindingKind::kSequence) {
++    removed_chord = RemoveConflictingAccelerators(first, command_id_to_keep);
++  }
++  bool removed_binding = false;
++  for (auto& [command_id, list] : bindings_) {
++    if (command_id == command_id_to_keep) {
++      continue;
++    }
++    removed_binding |= std::erase_if(list, [&](const ParsedBinding& other) {
++                         if (other.normalized == binding.normalized) {
++                           return true;
++                         }
++                         if (one_key && other.kind == BindingKind::kSequence) {
++                           return other.steps[0] == first;
++                         }
++                         if (binding.kind == BindingKind::kSequence &&
++                             (other.kind == BindingKind::kSingle ||
++                              other.kind == BindingKind::kChord)) {
++                           return other.steps[0] == first;
++                         }
++                         return false;
++                       }) > 0;
++  }
++  if (removed_chord) {
++    PersistToPrefs();
++  }
++  if (removed_binding) {
++    PersistBindings();
++  }
++  return removed_chord || removed_binding;
++}
++
++std::u16string BrowserShortcutService::CommandName(int command_id) const {
++  auto it = std::ranges::find(command_cache_, command_id,
++                              &CommandInfo::command_id);
++  if (it != command_cache_.end()) {
++    return it->name;
++  }
++  std::optional<BrowserShortcutCommandLabel> label =
++      GetBrowserShortcutCommandLabel(command_id, prefs_);
++  return label ? GetCommandDisplayName(*label) : std::u16string();
++}
++
+ }  // namespace browser_shortcuts
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.h
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.h
+@@ -21,14 +21,34 @@
+ class DictValue;
+ }
+ 
++namespace content {
++class BrowserContext;
++}
++
++class GURL;
+ class PrefService;
+ 
+ namespace browser_shortcuts {
+ 
++// Helm: what kind of keys a shortcut is. Chords (keys with ⌘, ⌥ or ⌃, and
++// function keys) are menu and accelerator keys. The others are Helm's own
++// (helium.helm.keys.bindings) and only work where Helm's key router sees
++// them (helm_keys.h).
++enum class BindingKind {
++  kChord = 0,
++  // A key with no modifier, or only ⇧, that types a character: J, /, ?.
++  kSingle = 1,
++  // Two keys, the second within a second: "G then T", "⌘K then ⌘S".
++  kSequence = 2,
++  // A modifier pressed twice quickly on its own: "Double ⇧".
++  kDoubleTap = 3,
++};
++
+ struct ShortcutInfo {
+   std::string serialized;
+   std::u16string display_text;
+   bool user_modifiable = true;
++  BindingKind kind = BindingKind::kChord;
+ };
+ 
+ struct CommandInfo {
+@@ -43,8 +63,49 @@
+   kInvalidAccelerator,
+   kUnknownCommand,
+   kShortcutLocked,
++  // Helm: another command has these keys, and no resolution was given.
++  kConflict,
++  // Helm: a key without ⌘, ⌥ or ⌃ while Single-key shortcuts is off.
++  kNeedsSingleKeys,
+ };
+ 
++// Helm: what to do when the keys you pressed belong to another command.
++enum class ConflictResolution {
++  // Don't change anything; report the conflict.
++  kNone,
++  // Take the keys from the other command.
++  kMove,
++  // Both keep their keys. Only offered when both can work, which is when
++  // one is the first step of the other ("G" and "G then T"): Helm waits a
++  // second for the second key, then runs the shorter one.
++  kKeepBoth,
++};
++
++struct ShortcutConflict {
++  int command_id = 0;
++  std::u16string name;
++  // The other command's keys, as shown.
++  std::u16string keys;
++  // Protected: the keys can't be moved.
++  bool locked = false;
++  // One is the first step of the other, so Keep both is possible.
++  bool can_keep_both = false;
++};
++
++// Helm: how a binding string parses (see ParseBinding).
++struct ParsedBinding {
++  BindingKind kind = BindingKind::kChord;
++  // Chord and single: one; sequence: two; double tap: one with key_code
++  // VKEY_SHIFT, VKEY_COMMAND, VKEY_MENU (⌥) or VKEY_CONTROL.
++  std::vector<ui::Accelerator> steps;
++  std::string normalized;
++};
++
++std::optional<ParsedBinding> ParseBinding(const std::string& serialized);
++std::u16string BindingToDisplayString(const ParsedBinding& binding);
++// A key that types a character with no modifier or only ⇧.
++bool IsSingleKey(const ui::Accelerator& accelerator);
++
+ class BrowserShortcutService : public KeyedService {
+  public:
+   class Observer : public base::CheckedObserver {
+@@ -52,7 +113,8 @@
+     virtual void OnBrowserShortcutsChanged() = 0;
+   };
+ 
+-  explicit BrowserShortcutService(PrefService* prefs);
++  BrowserShortcutService(PrefService* prefs,
++                         content::BrowserContext* context = nullptr);
+   BrowserShortcutService(const BrowserShortcutService&) = delete;
+   BrowserShortcutService& operator=(const BrowserShortcutService&) = delete;
+   ~BrowserShortcutService() override;
+@@ -75,6 +137,41 @@
+   bool IsAcceleratorLocked(const std::string& serialized,
+                            int command_id_to_ignore) const;
+ 
++  // Helm: any kind of keys (chord, single, two-step, double tap). Never
++  // takes keys from another command unless `resolution` says so.
++  AssignmentResult AssignBinding(int command_id,
++                                 const std::string& serialized,
++                                 ConflictResolution resolution);
++  // The command that has these keys, or whose keys start with them, or
++  // that they start with; nullopt when they're free.
++  std::optional<ShortcutConflict> FindConflict(
++      int command_id,
++      const std::string& serialized) const;
++
++  // Helm's key router (helm_keys.h).
++  bool SingleKeysEnabled() const;
++  std::optional<int> FindSingleKeyCommand(
++      const ui::Accelerator& accelerator) const;
++  // A two-step key starts with this key.
++  bool IsSequenceStart(const ui::Accelerator& first) const;
++  std::optional<int> FindSequenceCommand(const ui::Accelerator& first,
++                                         const ui::Accelerator& second) const;
++  // VKEY_SHIFT, VKEY_COMMAND, VKEY_MENU or VKEY_CONTROL.
++  std::optional<int> FindDoubleTapCommand(ui::KeyboardCode modifier) const;
++  // helium.helm.keys.page_first: the page at `url` gets these keys before
++  // Helm. Single keys and two-step keys that start with one are listed as
++  // "single" too.
++  bool PageGetsKeyFirst(const GURL& url,
++                        const ui::Accelerator& accelerator) const;
++  // The command bar's first key, as stored ("Meta+KeyE"), or "".
++  std::string CommandBarKey() const;
++  // Adds or removes the command bar's key for `url`'s site. True if the
++  // site has it now.
++  bool PageGetsCommandBarKey(const GURL& url) const;
++  void TogglePageGetsCommandBarKey(const GURL& url);
++
++  content::BrowserContext* browser_context() const { return context_; }
++
+   void AddObserver(Observer* observer);
+   void RemoveObserver(Observer* observer);
+ 
+@@ -92,6 +189,8 @@
+     std::vector<AcceleratorEntry> removed;
+   };
+   using CommandAcceleratorDeltas = std::map<int, AcceleratorDelta>;
++  // Helm: helium.helm.keys.bindings, by command.
++  using CommandBindings = std::map<int, std::vector<ParsedBinding>>;
+ 
+   void LoadFromPrefs();
+   void PersistToPrefs(bool preserve_inactive_deltas = true);
+@@ -121,12 +220,23 @@
+   std::vector<AcceleratorEntry>* FindMutableEntries(int command_id);
+   bool HasDefaultEquivalent(int command_id) const;
+ 
++  // Helm's bindings.
++  void LoadBindings();
++  void PersistBindings();
++  // Removes `normalized` (or the chord) from every command but
++  // `command_id_to_keep`.
++  bool RemoveBindingFromOthers(const ParsedBinding& binding,
++                               int command_id_to_keep);
++  std::u16string CommandName(int command_id) const;
++
+   raw_ptr<PrefService> prefs_;
++  raw_ptr<content::BrowserContext> context_;
+   PrefChangeRegistrar pref_change_registrar_;
+   // True while this service writes its own pref.
+   bool persisting_ = false;
+   CommandAccelerators defaults_;
+   CommandAccelerators current_;
++  CommandBindings bindings_;
+   std::vector<CommandInfo> command_cache_;
+   base::ObserverList<Observer> observers_;
+ };
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_service_factory.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_service_factory.cc
+@@ -40,7 +40,8 @@
+ BrowserShortcutServiceFactory::BuildServiceInstanceForBrowserContext(
+     content::BrowserContext* context) const {
+   Profile* profile = Profile::FromBrowserContext(context);
+-  return std::make_unique<BrowserShortcutService>(profile->GetPrefs());
++  return std::make_unique<BrowserShortcutService>(profile->GetPrefs(),
++                                                  profile);
+ }
+ 
+ }  // namespace browser_shortcuts
+--- /dev/null
++++ b/chrome/browser/ui/browser_shortcuts/helm_key_actions.cc
+@@ -0,0 +1,35 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/browser_shortcuts/helm_key_actions.h"
++
++namespace browser_shortcuts {
++
++namespace {
++
++ShowShortcutsHandler g_show_shortcuts = nullptr;
++int g_capture_count = 0;
++
++}  // namespace
++
++void SetShowShortcutsHandler(ShowShortcutsHandler handler) {
++  g_show_shortcuts = handler;
++}
++
++void ShowKeyboardShortcuts(BrowserWindowInterface* browser) {
++  if (g_show_shortcuts && browser) {
++    g_show_shortcuts(browser);
++  }
++}
++
++void SetKeyCaptureActive(bool active) {
++  g_capture_count = active ? g_capture_count + 1
++                           : (g_capture_count > 0 ? g_capture_count - 1 : 0);
++}
++
++bool IsKeyCaptureActive() {
++  return g_capture_count > 0;
++}
++
++}  // namespace browser_shortcuts
+--- /dev/null
++++ b/chrome/browser/ui/browser_shortcuts/helm_key_actions.h
+@@ -0,0 +1,25 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_BROWSER_SHORTCUTS_HELM_KEY_ACTIONS_H_
++#define CHROME_BROWSER_UI_BROWSER_SHORTCUTS_HELM_KEY_ACTIONS_H_
++
++class BrowserWindowInterface;
++
++namespace browser_shortcuts {
++
++// Help > Keyboard Shortcuts (IDC_HELM_KEYBOARD_SHORTCUTS) opens an overlay
++// that lives in views code (views/helm/helm_keys.h), which registers it.
++using ShowShortcutsHandler = void (*)(BrowserWindowInterface* browser);
++void SetShowShortcutsHandler(ShowShortcutsHandler handler);
++void ShowKeyboardShortcuts(BrowserWindowInterface* browser);
++
++// Settings > Keyboard is recording keys: Helm's key router, double taps and
++// Helm's keys that run before the page stand aside so the page sees them.
++void SetKeyCaptureActive(bool active);
++bool IsKeyCaptureActive();
++
++}  // namespace browser_shortcuts
++
++#endif  // CHROME_BROWSER_UI_BROWSER_SHORTCUTS_HELM_KEY_ACTIONS_H_
+--- a/chrome/browser/ui/cocoa/accelerators_cocoa.mm
++++ b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
+@@ -147,6 +147,9 @@
+     {IDC_SELECT_TAB_7, ui::EF_COMMAND_DOWN, ui::VKEY_8},
+     {IDC_SELECT_LAST_TAB, ui::EF_COMMAND_DOWN, ui::VKEY_9},
+     {IDC_HELM_AGENT_PANEL, ui::EF_COMMAND_DOWN, ui::VKEY_J},
++    // Helm: Help > Keyboard Shortcuts. Many web apps use ⌘/ for their own
++    // list, so the page gets it first (helm_keys.cc).
++    {IDC_HELM_KEYBOARD_SHORTCUTS, ui::EF_COMMAND_DOWN, ui::VKEY_OEM_2},
+ };
+ 
+ ui::Accelerator AcceleratorForCloseWindow() {
+--- a/chrome/browser/ui/cocoa/chrome_command_dispatcher_delegate.mm
++++ b/chrome/browser/ui/cocoa/chrome_command_dispatcher_delegate.mm
+@@ -95,6 +95,13 @@
+   //
+   // By not passing the event to AppKit, we do lose out on the brief
+   // highlighting of the NSMenu.
++  //
++  // Helm: unless the page gets this key first (a site you let use it in
++  // Settings > Keyboard, or the first step of a two-step key). The browser
++  // window runs the command after the page has seen it.
++  if (PageGetsKeyFirst(event)) {
++    return ui::PerformKeyEquivalentResult::kUnhandled;
++  }
+   CommandForKeyEventResult result = CommandForKeyEvent(event);
+   // Ignore new tab/window events if |event| is a key repeat to prevent
+   // users from accidentally opening too many empty tabs or windows.
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -324,6 +324,9 @@
+                   .remove_if(is_pwa),
+               Item(IDS_VIEW_MENU_MAC)
+                   .command_id(IDC_HELM_COMMAND_BAR)
++                  .remove_if(is_pwa),
++              Item(IDS_VIEW_MENU_MAC)
++                  .command_id(IDC_HELM_LET_SITE_USE_KEY)
+                   .remove_if(is_pwa),
+               Item(IDS_VIEW_MENU_MAC)
+                   .command_id(IDC_HELM_TAB_OVERVIEW)
+@@ -412,6 +415,10 @@
+   [view_menu itemWithTag:IDC_HELM_TOGGLE_COMPACT].title =
+       @"Toolbar in Sidebar";
+   [view_menu itemWithTag:IDC_HELM_COMMAND_BAR].title = @"Command Bar";
++  // "Let This Site Use ⌘E", with the command bar's key and a checkmark for
++  // the current site (BrowserNativeWidgetMac::ValidateUserInterfaceItem).
++  [view_menu itemWithTag:IDC_HELM_LET_SITE_USE_KEY].title =
++      @"Let This Site Use the Command Bar Key";
+   [view_menu itemWithTag:IDC_HELM_TAB_OVERVIEW].title = @"Show All Tabs";
+   for (NSMenuItem* sub in view_menu.itemArray) {
+     if ([sub.submenu itemWithTag:IDC_HELM_APPLY_PRESET_1]) {
+@@ -744,11 +751,17 @@
+     return nil;
+   }
+ 
++  // Helm: Keyboard Shortcuts (⌘/) lists your keys.
+   NSMenuItem* item =
+       Item(IDS_HELP_MENU_MAC)
+-          .submenu({})
++          .submenu({
++              Item(IDS_HELP_MENU_MAC)
++                  .command_id(IDC_HELM_KEYBOARD_SHORTCUTS),
++          })
+           .Build();
+   // clang-format on
++  [item.submenu itemWithTag:IDC_HELM_KEYBOARD_SHORTCUTS].title =
++      @"Keyboard Shortcuts";
+ 
+   nsapp.helpMenu = item.submenu;
+   return item;
+--- a/chrome/browser/ui/views/BUILD.gn
++++ b/chrome/browser/ui/views/BUILD.gn
+@@ -1294,6 +1294,7 @@
+     ":chrome_views_delegate",
+     ":layout_provider",
+     "//chrome/browser/ui/views/helm:helm_command_bar",
++    "//chrome/browser/ui/views/helm:helm_keys",
+     "//build:branding_buildflags",
+     "//chrome/app:generated_resources",
+     "//chrome/browser:browser_process",
+--- a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+@@ -27,6 +27,9 @@
+ #include "chrome/browser/ui/browser_actions.h"
+ #include "chrome/browser/ui/browser_command_controller.h"
+ #include "chrome/browser/ui/browser_commands.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_serialization.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_service.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_service_factory.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #import "chrome/browser/ui/cocoa/browser_window_command_handler.h"
+@@ -74,6 +77,8 @@
+ #include "components/remote_cocoa/common/native_widget_ns_window.mojom.h"
+ #include "components/remote_cocoa/common/native_widget_ns_window_host.mojom.h"
+ #include "components/viz/common/frame_timing_details.h"
++#include "content/public/browser/web_contents.h"
++#include "url/gurl.h"
+ #include "components/web_modal/web_contents_modal_dialog_host.h"
+ #include "ui/accessibility/platform/ax_platform_node.h"
+ #include "ui/actions/actions.h"
+@@ -396,7 +401,34 @@
+       result->new_hidden_state = !name.has_value();
+       if (name) {
+         result->new_title.emplace(*name);
++      }
++      break;
++    }
++    // Helm: "Let This Site Use ⌘E" names the command bar's key, is ticked
++    // while the current site gets it first, and goes when the bar has no
++    // key.
++    case IDC_HELM_LET_SITE_USE_KEY: {
++      auto* shortcuts =
++          browser_shortcuts::BrowserShortcutServiceFactory::GetForProfile(
++              browser->GetProfile());
++      content::WebContents* contents =
++          browser->GetTabStripModel()->GetActiveWebContents();
++      const GURL url = contents ? contents->GetLastCommittedURL() : GURL();
++      std::optional<ui::Accelerator> key =
++          shortcuts ? browser_shortcuts::AcceleratorFromString(
++                          shortcuts->CommandBarKey())
++                    : std::nullopt;
++      result->set_hidden_state = true;
++      result->new_hidden_state = !key.has_value();
++      if (key) {
++        result->new_title.emplace(
++            u"Let This Site Use " +
++            browser_shortcuts::AcceleratorToDisplayString(*key));
+       }
++      result->enable = result->enable && url.SchemeIsHTTPOrHTTPS();
++      result->set_toggle_state = true;
++      result->new_toggle_state =
++          key.has_value() && shortcuts->PageGetsCommandBarKey(url);
+       break;
+     }
+     // Helm: the agent panel goes when AI features are off.
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -347,6 +347,7 @@
+ #include "ui/compositor/layer.h"
+ #include "ui/compositor/paint_recorder.h"
+ #include "ui/content_accelerators/accelerator_util.h"
++#include "chrome/browser/ui/views/helm/helm_keys.h"
+ #include "ui/display/screen.h"
+ #include "ui/display/types/display_constants.h"
+ #include "ui/events/event.h"
+@@ -1242,6 +1243,8 @@
+       browser_shortcut_service_->AddObserver(this);
+     }
+   }
++  // Helm: the key router, the shortcuts overlay and double taps (once).
++  helm_keys::Init();
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+   // With the unified controller, LockedStateController handles the window
+@@ -4054,6 +4057,25 @@
+   }
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ 
++  // Helm: two-step keys, sites that get keys before Helm, and Helm's own
++  // keys (⌘E, ⌘J, ⌃1…) before the page; Chrome's keys go to the page first,
++  // as in Chrome. See views/helm/helm_keys.h.
++  if (std::optional<content::KeyboardEventProcessingResult> helm =
++          helm_keys::PreHandleKey(this, event)) {
++    return *helm;
++  }
++  const bool page_first = helm_keys::PageGetsKeyFirst(this, accelerator);
++  if (!page_first &&
++      event.GetType() == blink::WebInputEvent::Type::kRawKeyDown) {
++    int helm_id;
++    if (FindCommandIdForAccelerator(accelerator, &helm_id) &&
++        helm_keys::RunsBeforePage(helm_id)) {
++      return focus_manager->ProcessAccelerator(accelerator)
++                 ? content::KeyboardEventProcessingResult::HANDLED
++                 : content::KeyboardEventProcessingResult::NOT_HANDLED;
++    }
++  }
++
+   content::KeyboardEventProcessingResult result =
+       browser_widget_->PreHandleKeyboardEvent(event);
+   if (result != content::KeyboardEventProcessingResult::NOT_HANDLED) {
+@@ -4071,6 +4093,14 @@
+     return content::KeyboardEventProcessingResult::NOT_HANDLED;
+   }
+ 
++  // Helm: a site you let use this key gets it first, reserved or not; the
++  // command runs afterwards if the page leaves it.
++  if (page_first) {
++    return event.GetType() == blink::WebInputEvent::Type::kRawKeyDown
++               ? content::KeyboardEventProcessingResult::NOT_HANDLED_IS_SHORTCUT
++               : content::KeyboardEventProcessingResult::NOT_HANDLED;
++  }
++
+   // If it's a known browser command, we decide whether to consume it now, i.e.
+   // reserved by browser.
+   chrome::BrowserCommandController* controller =
+@@ -4123,6 +4153,11 @@
+ }
+ 
+ bool BrowserView::HandleKeyboardEvent(const NativeWebKeyboardEvent& event) {
++  // Helm: single keys, and two-step keys that start with one, once the page
++  // has let the key pass.
++  if (helm_keys::HandleUnhandledKey(this, event)) {
++    return true;
++  }
+   if (browser_widget_->HandleKeyboardEvent(event)) {
+     return true;
+   }
+--- a/chrome/browser/ui/views/helm/BUILD.gn
++++ b/chrome/browser/ui/views/helm/BUILD.gn
+@@ -22,3 +22,31 @@
+     "//url",
+   ]
+ }
++
++# Helm's key router (single keys, two-step keys, sites that get keys first,
++# double taps) and the keyboard shortcuts overlay.
++source_set("helm_keys") {
++  sources = [
++    "helm_keys.cc",
++    "helm_keys.h",
++  ]
++  if (is_mac) {
++    sources += [ "helm_keys_mac.mm" ]
++  }
++  deps = [
++    "//base",
++    "//chrome/app:command_ids",
++    "//chrome/browser/profiles:profile",
++    "//chrome/browser/ui/browser_shortcuts",
++    "//chrome/browser/ui/browser_window",
++    "//components/input",
++    "//content/public/browser",
++    "//extensions/browser",
++    "//extensions/common",
++    "//ui/base",
++    "//ui/content_accelerators",
++    "//ui/events",
++    "//ui/views",
++    "//url",
++  ]
++}
+--- /dev/null
++++ b/chrome/browser/ui/views/helm/helm_keys.cc
+@@ -0,0 +1,693 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/views/helm/helm_keys.h"
++
++#include <algorithm>
++#include <map>
++#include <memory>
++#include <utility>
++
++#include "base/functional/bind.h"
++#include "base/i18n/case_conversion.h"
++#include "base/memory/ptr_util.h"
++#include "base/no_destructor.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/timer/timer.h"
++#include "build/build_config.h"
++#include "chrome/app/chrome_command_ids.h"
++#include "chrome/browser/extensions/commands/command_service.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser.h"
++#include "chrome/browser/ui/browser_commands.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_serialization.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_service.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_service_factory.h"
++#include "chrome/browser/ui/browser_shortcuts/helm_key_actions.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/chrome_pages.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "components/helm_core/extension_ids.h"
++#include "components/input/native_web_keyboard_event.h"
++#include "content/public/browser/render_widget_host_view.h"
++#include "content/public/browser/web_contents.h"
++#include "extensions/browser/extension_registry.h"
++#include "extensions/common/extension.h"
++#include "ui/base/accelerators/command.h"
++#include "ui/base/mojom/dialog_button.mojom.h"
++#include "ui/base/mojom/ui_base_types.mojom-shared.h"
++#include "ui/color/color_id.h"
++#include "ui/content_accelerators/accelerator_util.h"
++#include "ui/events/event_constants.h"
++#include "ui/events/keycodes/keyboard_codes.h"
++#include "ui/gfx/geometry/insets.h"
++#include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/background.h"
++#include "ui/views/border.h"
++#include "ui/views/controls/button/md_text_button.h"
++#include "ui/views/controls/label.h"
++#include "ui/views/controls/scroll_view.h"
++#include "ui/views/controls/textfield/textfield.h"
++#include "ui/views/controls/textfield/textfield_controller.h"
++#include "ui/views/layout/box_layout.h"
++#include "ui/views/layout/box_layout_view.h"
++#include "ui/views/layout/layout_provider.h"
++#include "ui/views/style/typography.h"
++#include "ui/views/view_tracker.h"
++#include "ui/views/widget/widget.h"
++#include "ui/views/window/dialog_delegate.h"
++#include "url/gurl.h"
++
++namespace helm_keys {
++
++#if BUILDFLAG(IS_MAC)
++// helm_keys_mac.mm: the prePerformKeyEquivalent: hook and double taps.
++void InstallMacHooks();
++#endif
++
++namespace {
++
++using browser_shortcuts::BrowserShortcutService;
++
++constexpr int kChordModifiers =
++    ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN | ui::EF_COMMAND_DOWN;
++
++BrowserShortcutService* ServiceFor(BrowserView* browser_view) {
++  return browser_view
++             ? browser_shortcuts::BrowserShortcutServiceFactory::GetForProfile(
++                   browser_view->browser()->GetProfile())
++             : nullptr;
++}
++
++bool IsModifierKey(ui::KeyboardCode key) {
++  switch (key) {
++    case ui::VKEY_SHIFT:
++    case ui::VKEY_LSHIFT:
++    case ui::VKEY_RSHIFT:
++    case ui::VKEY_CONTROL:
++    case ui::VKEY_LCONTROL:
++    case ui::VKEY_RCONTROL:
++    case ui::VKEY_MENU:
++    case ui::VKEY_LMENU:
++    case ui::VKEY_RMENU:
++    case ui::VKEY_LWIN:
++    case ui::VKEY_RWIN:
++    case ui::VKEY_CAPITAL:
++    case ui::VKEY_ALTGR:
++      return true;
++    default:
++      return false;
++  }
++}
++
++content::WebContents* FrontContents(BrowserView* browser_view) {
++  return browser_view->browser()->GetTabStripModel()->GetActiveWebContents();
++}
++
++bool PageHasFocus(content::WebContents* contents) {
++  content::RenderWidgetHostView* view =
++      contents ? contents->GetRenderWidgetHostView() : nullptr;
++  return view && view->HasFocus();
++}
++
++// Single keys and two-step keys may run: a page has focus and its focused
++// element doesn't take text, it's a normal window, Settings isn't recording
++// keys, and the site doesn't get this key first.
++bool KeysMayRunHere(BrowserView* browser_view,
++                    const ui::Accelerator& accelerator) {
++  if (browser_shortcuts::IsKeyCaptureActive() ||
++      browser_view->browser()->GetType() !=
++          BrowserWindowInterface::Type::TYPE_NORMAL) {
++    return false;
++  }
++  content::WebContents* contents = FrontContents(browser_view);
++  if (!PageHasFocus(contents) || contents->IsFocusedElementEditable()) {
++    return false;
++  }
++  BrowserShortcutService* service = ServiceFor(browser_view);
++  return service &&
++         !service->PageGetsKeyFirst(contents->GetLastCommittedURL(),
++                                    accelerator);
++}
++
++void Run(BrowserView* browser_view, int command_id) {
++  BrowserWindowInterface* browser = browser_view->browser();
++  if (chrome::IsCommandEnabled(browser, command_id)) {
++    chrome::ExecuteCommand(browser, command_id);
++  }
++}
++
++// ---- Two-step keys ----
++
++struct PendingKey {
++  views::ViewTracker browser_view;
++  ui::Accelerator first;
++  std::optional<int> fallback;
++  base::OneShotTimer timer;
++  std::unique_ptr<views::Widget> hint;
++};
++
++PendingKey& Pending() {
++  static base::NoDestructor<PendingKey> pending;
++  return *pending;
++}
++
++bool IsPendingFor(BrowserView* browser_view) {
++  PendingKey& pending = Pending();
++  return pending.timer.IsRunning() &&
++         pending.browser_view.view() == browser_view;
++}
++
++// Stops waiting. With `run_fallback`, the first key's own command runs
++// ("G" when you have both "G" and "G then T").
++void EndPending(bool run_fallback) {
++  PendingKey& pending = Pending();
++  pending.timer.Stop();
++  if (pending.hint) {
++    pending.hint->CloseNow();
++    pending.hint.reset();
++  }
++  auto* browser_view = static_cast<BrowserView*>(pending.browser_view.view());
++  pending.browser_view.SetView(nullptr);
++  std::optional<int> fallback = std::exchange(pending.fallback, std::nullopt);
++  if (run_fallback && fallback && browser_view) {
++    Run(browser_view, *fallback);
++  }
++}
++
++// A small label near the top of the window: "G then…".
++std::unique_ptr<views::Widget> ShowHint(BrowserView* browser_view,
++                                        const std::u16string& text) {
++  views::Widget* parent = browser_view->GetWidget();
++  if (!parent) {
++    return nullptr;
++  }
++  auto label = std::make_unique<views::Label>(text);
++  label->SetSubpixelRenderingEnabled(false);
++  label->SetEnabledColor(ui::kColorTooltipForeground);
++  label->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(7, 14)));
++  label->SetBackground(
++      views::CreateRoundedRectBackground(ui::kColorTooltipBackground, 9));
++  const gfx::Size size = label->GetPreferredSize();
++  const gfx::Rect window = browser_view->GetBoundsInScreen();
++
++  auto widget = std::make_unique<views::Widget>();
++  views::Widget::InitParams params(
++      views::Widget::InitParams::CLIENT_OWNS_WIDGET,
++      views::Widget::InitParams::TYPE_POPUP);
++  params.parent = parent->GetNativeView();
++  params.activatable = views::Widget::InitParams::Activatable::kNo;
++  params.accept_events = false;
++  params.opacity = views::Widget::InitParams::WindowOpacity::kTranslucent;
++  params.shadow_type = views::Widget::InitParams::ShadowType::kNone;
++  params.name = "HelmKeyHint";
++  params.bounds = gfx::Rect(window.CenterPoint().x() - size.width() / 2,
++                            window.y() + 64, size.width(), size.height());
++  widget->Init(std::move(params));
++  widget->SetContentsView(std::move(label));
++  widget->ShowInactive();
++  return widget;
++}
++
++void StartPending(BrowserView* browser_view,
++                  const ui::Accelerator& first,
++                  std::optional<int> fallback) {
++  EndPending(false);
++  PendingKey& pending = Pending();
++  pending.browser_view.SetView(browser_view);
++  pending.first = first;
++  pending.fallback = fallback;
++  pending.timer.Start(FROM_HERE, base::Seconds(1),
++                      base::BindOnce(&EndPending, /*run_fallback=*/true));
++  pending.hint = ShowHint(
++      browser_view,
++      browser_shortcuts::AcceleratorToDisplayString(first) + u" then…");
++}
++
++// The page gets this key first: a site that has it, a two-step key waiting
++// for its second key, or one starting. For -[ChromeCommandDispatcherDelegate
++// prePerformKeyEquivalent:] (helm_keys_mac.mm).
++bool KeyGoesToPageFirst(BrowserView* browser_view,
++                        const ui::Accelerator& accelerator) {
++  if (IsPendingFor(browser_view)) {
++    return true;
++  }
++  // Settings > Keyboard is recording keys: even ⌘T and ⌘⌥→ go to it.
++  if (browser_shortcuts::IsKeyCaptureActive()) {
++    return PageHasFocus(FrontContents(browser_view));
++  }
++  if (PageGetsKeyFirst(browser_view, accelerator)) {
++    return true;
++  }
++  BrowserShortcutService* service = ServiceFor(browser_view);
++  return service && (accelerator.modifiers() & kChordModifiers) &&
++         service->IsSequenceStart(accelerator) &&
++         KeysMayRunHere(browser_view, accelerator);
++}
++
++// ---- The keyboard shortcuts overlay ----
++
++// A single key, or a two-step key that starts with one: these need Single-
++// key shortcuts on.
++bool NeedsSingleKeys(const browser_shortcuts::ShortcutInfo& key) {
++  if (key.kind == browser_shortcuts::BindingKind::kSingle) {
++    return true;
++  }
++  if (key.kind != browser_shortcuts::BindingKind::kSequence) {
++    return false;
++  }
++  std::optional<browser_shortcuts::ParsedBinding> parsed =
++      browser_shortcuts::ParseBinding(key.serialized);
++  return parsed && !parsed->steps.empty() &&
++         browser_shortcuts::IsSingleKey(parsed->steps[0]);
++}
++
++std::u16string KeysText(const browser_shortcuts::CommandInfo& command,
++                        bool single_keys_on) {
++  std::vector<std::u16string> keys;
++  for (const browser_shortcuts::ShortcutInfo& key : command.accelerators) {
++    keys.push_back(NeedsSingleKeys(key) && !single_keys_on
++                       ? key.display_text + u" (off)"
++                       : key.display_text);
++  }
++  return base::JoinString(keys, u",  ");
++}
++
++const std::vector<std::u16string>& AreaOrder() {
++  static const base::NoDestructor<std::vector<std::u16string>> order(
++      {u"Tabs", u"Windows", u"Pages and the address bar",
++       u"Find, zoom and save", u"Bookmarks and history",
++       u"Spaces and folders", u"Panels and sidebar", u"Chains and presets",
++       u"Helm and settings", u"Focus", u"Developer", u"Extensions"});
++  return *order;
++}
++
++struct OverlayRow {
++  std::u16string area;
++  std::u16string name;
++  std::u16string keys;
++  bool changed = false;
++};
++
++class ShortcutsOverlayView : public views::View,
++                             public views::TextfieldController {
++ public:
++  explicit ShortcutsOverlayView(std::vector<OverlayRow> rows)
++      : rows_(std::move(rows)) {
++    views::LayoutProvider* provider = views::LayoutProvider::Get();
++    auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
++        views::BoxLayout::Orientation::kVertical, gfx::Insets(),
++        provider->GetDistanceMetric(views::DISTANCE_RELATED_CONTROL_VERTICAL)));
++    layout->set_cross_axis_alignment(
++        views::BoxLayout::CrossAxisAlignment::kStretch);
++
++    search_ = AddChildView(std::make_unique<views::Textfield>());
++    search_->SetPlaceholderText(u"Search shortcuts");
++    search_->GetViewAccessibility().SetName(u"Search shortcuts");
++    search_->set_controller(this);
++
++    auto* note = AddChildView(std::make_unique<views::Label>(
++        u"Changed marks keys you set yourself. Change any of them in "
++        u"Settings.",
++        views::style::CONTEXT_DIALOG_BODY_TEXT, views::style::STYLE_SECONDARY));
++    note->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++
++    scroll_ = AddChildView(std::make_unique<views::ScrollView>());
++    scroll_->ClipHeightTo(260, 460);
++    scroll_->SetHorizontalScrollBarMode(
++        views::ScrollView::ScrollBarMode::kDisabled);
++    list_ = scroll_->SetContents(std::make_unique<views::BoxLayoutView>());
++    list_->SetOrientation(views::BoxLayout::Orientation::kVertical);
++    list_->SetCrossAxisAlignment(views::BoxLayout::CrossAxisAlignment::kStretch);
++    list_->SetInsideBorderInsets(gfx::Insets::TLBR(0, 0, 0, 12));
++    Fill(std::u16string());
++  }
++
++  views::Textfield* search() { return search_; }
++
++  // views::TextfieldController:
++  void ContentsChanged(views::Textfield* sender,
++                       const std::u16string& new_contents) override {
++    Fill(new_contents);
++  }
++
++ private:
++  void Fill(const std::u16string& query) {
++    list_->RemoveAllChildViews();
++    const std::u16string needle = base::i18n::ToLower(
++        std::u16string(base::TrimWhitespace(query, base::TRIM_ALL)));
++    size_t shown = 0;
++    for (const std::u16string& area : AreaOrder()) {
++      bool header = false;
++      for (const OverlayRow& row : rows_) {
++        if (row.area != area) {
++          continue;
++        }
++        if (!needle.empty() &&
++            base::i18n::ToLower(row.name + u" " + row.area + u" " + row.keys)
++                    .find(needle) == std::u16string::npos) {
++          continue;
++        }
++        if (!header) {
++          auto* title = list_->AddChildView(std::make_unique<views::Label>(
++              area, views::style::CONTEXT_DIALOG_BODY_TEXT,
++              views::style::STYLE_EMPHASIZED));
++          title->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++          title->SetBorder(views::CreateEmptyBorder(
++              gfx::Insets::TLBR(shown ? 14 : 4, 0, 4, 0)));
++          header = true;
++        }
++        AddRow(row);
++        ++shown;
++      }
++    }
++    if (!shown) {
++      auto* none = list_->AddChildView(std::make_unique<views::Label>(
++          needle.empty() ? u"No keyboard shortcuts." : u"No shortcuts match.",
++          views::style::CONTEXT_DIALOG_BODY_TEXT,
++          views::style::STYLE_SECONDARY));
++      none->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++    }
++    InvalidateLayout();
++    if (GetWidget()) {
++      list_->SizeToPreferredSize();
++    }
++  }
++
++  void AddRow(const OverlayRow& row) {
++    auto* line = list_->AddChildView(std::make_unique<views::BoxLayoutView>());
++    line->SetOrientation(views::BoxLayout::Orientation::kHorizontal);
++    line->SetBetweenChildSpacing(12);
++    line->SetInsideBorderInsets(gfx::Insets::VH(3, 0));
++    auto* name = line->AddChildView(std::make_unique<views::Label>(
++        row.name, views::style::CONTEXT_DIALOG_BODY_TEXT));
++    name->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++    name->SetElideBehavior(gfx::ELIDE_TAIL);
++    line->SetFlexForView(name, 1);
++    if (row.changed) {
++      line->AddChildView(std::make_unique<views::Label>(
++          u"Changed", views::style::CONTEXT_DIALOG_BODY_TEXT,
++          views::style::STYLE_SECONDARY));
++    }
++    auto* keys = line->AddChildView(std::make_unique<views::Label>(
++        row.keys, views::style::CONTEXT_DIALOG_BODY_TEXT,
++        views::style::STYLE_EMPHASIZED));
++    keys->SetHorizontalAlignment(gfx::ALIGN_RIGHT);
++  }
++
++  std::vector<OverlayRow> rows_;
++  raw_ptr<views::Textfield> search_ = nullptr;
++  raw_ptr<views::ScrollView> scroll_ = nullptr;
++  raw_ptr<views::BoxLayoutView> list_ = nullptr;
++};
++
++std::vector<OverlayRow> OverlayRows(Profile* profile) {
++  std::vector<OverlayRow> rows;
++  BrowserShortcutService* service =
++      browser_shortcuts::BrowserShortcutServiceFactory::GetForProfile(profile);
++  if (service) {
++    const bool single_keys_on = service->SingleKeysEnabled();
++    for (const browser_shortcuts::CommandInfo& command :
++         service->GetCommands()) {
++      if (command.accelerators.empty()) {
++        continue;
++      }
++      rows.push_back({browser_shortcuts::GetBrowserShortcutArea(
++                          command.command_id),
++                      command.name, KeysText(command, single_keys_on),
++                      command.modified});
++    }
++  }
++  for (const ExtensionKey& key : GetExtensionKeys(profile)) {
++    if (key.serialized.empty()) {
++      continue;
++    }
++    rows.push_back({u"Extensions",
++                    base::UTF8ToUTF16(key.extension_name) + u": " +
++                        key.description,
++                    key.display_text, false});
++  }
++  std::ranges::sort(rows, [](const OverlayRow& a, const OverlayRow& b) {
++    return a.name < b.name;
++  });
++  return rows;
++}
++
++// The open overlay. Helm owns both (CLIENT_OWNS_WIDGET); they go once the
++// window has closed.
++struct Overlay {
++  std::unique_ptr<views::DialogDelegate> delegate;
++  std::unique_ptr<views::Widget> widget;
++  // Which overlay this is, so a late reset can't take a newer one.
++  int generation = 0;
++};
++
++Overlay& TheOverlay() {
++  static base::NoDestructor<Overlay> overlay;
++  return *overlay;
++}
++
++void ResetOverlay() {
++  Overlay& overlay = TheOverlay();
++  overlay.widget.reset();
++  overlay.delegate.reset();
++}
++
++void ShowOverlay(BrowserWindowInterface* browser) {
++  BrowserView* browser_view = BrowserView::GetBrowserViewForBrowser(browser);
++  if (!browser_view || !browser_view->GetWidget()) {
++    return;
++  }
++  // The same command closes it.
++  Overlay& overlay = TheOverlay();
++  if (overlay.widget && !overlay.widget->IsClosed()) {
++    overlay.widget->Close();
++    return;
++  }
++  ResetOverlay();
++
++  auto contents =
++      std::make_unique<ShortcutsOverlayView>(OverlayRows(browser->GetProfile()));
++  ShortcutsOverlayView* view = contents.get();
++
++  auto delegate = std::make_unique<views::DialogDelegate>();
++  delegate->set_internal_name("HelmKeyboardShortcuts");
++  delegate->SetTitle(u"Keyboard shortcuts");
++  delegate->SetButtons(static_cast<int>(ui::mojom::DialogButton::kOk));
++  delegate->SetButtonLabel(ui::mojom::DialogButton::kOk, u"Done");
++  delegate->SetModalType(ui::mojom::ModalType::kNone);
++  delegate->SetOwnershipOfNewWidget(
++      views::Widget::InitParams::CLIENT_OWNS_WIDGET);
++  const int generation = ++overlay.generation;
++  delegate->RegisterWindowClosingCallback(base::BindOnce(
++      [](int closing) {
++        base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++            FROM_HERE, base::BindOnce(
++                           [](int closed) {
++                             if (TheOverlay().generation == closed) {
++                               ResetOverlay();
++                             }
++                           },
++                           closing));
++      },
++      generation));
++  delegate->SetShowCloseButton(true);
++  delegate->set_fixed_width(600);
++  delegate->set_margins(
++      views::LayoutProvider::Get()->GetDialogInsetsForContentType(
++          views::DialogContentType::kControl,
++          views::DialogContentType::kControl));
++  delegate->SetInitiallyFocusedView(view->search());
++  base::WeakPtr<BrowserWindowInterface> weak_browser =
++      browser_view->browser()->GetWeakPtr();
++  auto settings = std::make_unique<views::MdTextButton>(
++      base::BindRepeating(
++          [](base::WeakPtr<BrowserWindowInterface> target,
++             ShortcutsOverlayView* overlay) {
++            if (overlay->GetWidget()) {
++              overlay->GetWidget()->Close();
++            }
++            if (target) {
++              chrome::ShowSettingsSubPage(target.get(), "keyboard/shortcuts");
++            }
++          },
++          weak_browser, view),
++      u"Change shortcuts");
++  delegate->SetExtraView(std::move(settings));
++  delegate->SetContentsView(std::move(contents));
++
++  overlay.delegate = std::move(delegate);
++  overlay.widget = base::WrapUnique(views::DialogDelegate::CreateDialogWidget(
++      overlay.delegate.get(), /*context=*/gfx::NativeWindow(),
++      browser_view->GetWidget()->GetNativeView()));
++  overlay.widget->Show();
++}
++
++}  // namespace
++
++void Init() {
++  static bool done = false;
++  if (done) {
++    return;
++  }
++  done = true;
++  browser_shortcuts::SetShowShortcutsHandler(&ShowOverlay);
++#if BUILDFLAG(IS_MAC)
++  InstallMacHooks();
++#endif
++}
++
++bool KeyGoesToPageFirstForMac(BrowserView* browser_view,
++                              const ui::Accelerator& accelerator) {
++  return browser_view && KeyGoesToPageFirst(browser_view, accelerator);
++}
++
++std::optional<content::KeyboardEventProcessingResult> PreHandleKey(
++    BrowserView* browser_view,
++    const input::NativeWebKeyboardEvent& event) {
++  if (event.GetType() != blink::WebInputEvent::Type::kRawKeyDown) {
++    return std::nullopt;
++  }
++  if (browser_shortcuts::IsKeyCaptureActive()) {
++    EndPending(false);
++    return std::nullopt;
++  }
++  const ui::Accelerator accelerator =
++      ui::GetAcceleratorFromNativeWebKeyboardEvent(event);
++  if (IsModifierKey(accelerator.key_code())) {
++    return std::nullopt;
++  }
++  BrowserShortcutService* service = ServiceFor(browser_view);
++  if (!service) {
++    return std::nullopt;
++  }
++
++  // The second key of a two-step key.
++  if (IsPendingFor(browser_view)) {
++    const ui::Accelerator first = Pending().first;
++    std::optional<int> command =
++        service->FindSequenceCommand(first, accelerator);
++    if (command) {
++      EndPending(false);
++      Run(browser_view, *command);
++      return content::KeyboardEventProcessingResult::HANDLED;
++    }
++    // Another key: the first key's own command, if it has one, and this
++    // key carries on.
++    EndPending(true);
++    return std::nullopt;
++  }
++
++  // The first key of a two-step key, when it has ⌘, ⌥ or ⌃ (single keys
++  // start one after the page has seen them, in HandleUnhandledKey).
++  if ((accelerator.modifiers() & kChordModifiers) &&
++      !accelerator.IsRepeat() && service->IsSequenceStart(accelerator) &&
++      KeysMayRunHere(browser_view, accelerator)) {
++    StartPending(browser_view, accelerator,
++                 service->FindCommandForAccelerator(
++                     browser_shortcuts::AcceleratorToString(accelerator)));
++    return content::KeyboardEventProcessingResult::HANDLED;
++  }
++  return std::nullopt;
++}
++
++bool PageGetsKeyFirst(BrowserView* browser_view,
++                      const ui::Accelerator& accelerator) {
++  if (!browser_view || browser_shortcuts::IsKeyCaptureActive()) {
++    return false;
++  }
++  content::WebContents* contents = FrontContents(browser_view);
++  BrowserShortcutService* service = ServiceFor(browser_view);
++  return service && PageHasFocus(contents) &&
++         service->PageGetsKeyFirst(contents->GetLastCommittedURL(),
++                                   accelerator);
++}
++
++bool RunsBeforePage(int command_id) {
++  // ⌘/ (Keyboard Shortcuts) goes to the page first: many web apps use it
++  // for their own list.
++  if (browser_shortcuts::IsKeyCaptureActive() ||
++      command_id == IDC_HELM_KEYBOARD_SHORTCUTS) {
++    return false;
++  }
++  return command_id >= IDC_HELM_COMMAND_BAR &&
++         command_id <= IDC_HELM_WEB_PANEL_ADD;
++}
++
++bool HandleUnhandledKey(BrowserView* browser_view,
++                        const input::NativeWebKeyboardEvent& event) {
++  if (event.GetType() != blink::WebInputEvent::Type::kRawKeyDown ||
++      event.skip_if_unhandled) {
++    return false;
++  }
++  const ui::Accelerator accelerator =
++      ui::GetAcceleratorFromNativeWebKeyboardEvent(event);
++  if (accelerator.IsRepeat() || IsModifierKey(accelerator.key_code()) ||
++      !browser_shortcuts::IsSingleKey(accelerator)) {
++    return false;
++  }
++  BrowserShortcutService* service = ServiceFor(browser_view);
++  if (!service || !service->SingleKeysEnabled() ||
++      !KeysMayRunHere(browser_view, accelerator)) {
++    return false;
++  }
++  std::optional<int> single = service->FindSingleKeyCommand(accelerator);
++  if (service->IsSequenceStart(accelerator)) {
++    StartPending(browser_view, accelerator, single);
++    return true;
++  }
++  if (single) {
++    Run(browser_view, *single);
++    return true;
++  }
++  return false;
++}
++
++std::vector<ExtensionKey> GetExtensionKeys(content::BrowserContext* context) {
++  std::vector<ExtensionKey> keys;
++  auto* commands = extensions::CommandService::Get(context);
++  auto* registry = extensions::ExtensionRegistry::Get(context);
++  if (!commands || !registry) {
++    return keys;
++  }
++  for (const auto& extension : registry->enabled_extensions()) {
++    // Helm Core's panel key is the browser command Agent panel
++    // (IDC_HELM_AGENT_PANEL); its extension command never gets a key.
++    if (extension->id() == helm::kHelmCoreExtensionId) {
++      continue;
++    }
++    ui::CommandMap named;
++    if (!commands->GetNamedCommands(extension->id(),
++                                    extensions::CommandService::ALL,
++                                    extensions::CommandService::ANY_SCOPE,
++                                    &named)) {
++      continue;
++    }
++    for (const auto& [name, command] : named) {
++      const ui::Command active =
++          commands->FindCommandByName(extension->id(), name);
++      ExtensionKey key;
++      key.extension_id = extension->id();
++      key.extension_name = extension->name();
++      key.command_name = name;
++      key.description = command.description().empty()
++                            ? base::UTF8ToUTF16(name)
++                            : command.description();
++      const ui::Accelerator accelerator = active.accelerator();
++      if (accelerator.key_code() != ui::VKEY_UNKNOWN) {
++        key.serialized = browser_shortcuts::AcceleratorToString(accelerator);
++        key.display_text =
++            browser_shortcuts::AcceleratorToDisplayString(accelerator);
++      }
++      keys.push_back(std::move(key));
++    }
++  }
++  return keys;
++}
++
++}  // namespace helm_keys
+--- /dev/null
++++ b/chrome/browser/ui/views/helm/helm_keys.h
+@@ -0,0 +1,80 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_HELM_HELM_KEYS_H_
++#define CHROME_BROWSER_UI_VIEWS_HELM_HELM_KEYS_H_
++
++#include <optional>
++#include <string>
++#include <vector>
++
++#include "content/public/browser/keyboard_event_processing_result.h"
++
++class BrowserView;
++
++namespace input {
++struct NativeWebKeyboardEvent;
++}
++
++namespace ui {
++class Accelerator;
++}
++
++namespace content {
++class BrowserContext;
++}
++
++// Helm's key router: the keys Settings > Keyboard can give a command beyond
++// menu keys (BrowserShortcutService), and when Helm's keys reach the page.
++//
++// - Single keys (J, /, ?) run once the page has let the key pass, only
++//   while Single-key shortcuts is on, never in a text field, the address
++//   bar or the command bar (those don't send keys here), and never on a
++//   site that gets them first.
++// - Two-step keys ("G then T", "⌘K then ⌘S"): the first key waits up to a
++//   second for the second, with a small hint. Same rules as single keys.
++// - Sites in helium.helm.keys.page_first get their keys before Helm.
++// - Helm's own commands (⌘E, ⌘J, ⌃1 and the rest) run before the page;
++//   Chrome's keys go to the page first, as in Chrome.
++// - Double-tapped modifiers (helm_keys_mac.mm).
++namespace helm_keys {
++
++// Once, from the first BrowserView: the overlay, the Mac hooks and the
++// double-tap watcher.
++void Init();
++
++// BrowserView::PreHandleKeyboardEvent, before anything else: the second
++// key of a two-step key, the first one when it has ⌘, ⌥ or ⌃, and Helm's
++// own keys. nullopt carries on as usual.
++std::optional<content::KeyboardEventProcessingResult> PreHandleKey(
++    BrowserView* browser_view,
++    const input::NativeWebKeyboardEvent& event);
++
++// The page in front gets this key before Helm (helium.helm.keys.page_first).
++bool PageGetsKeyFirst(BrowserView* browser_view,
++                      const ui::Accelerator& accelerator);
++
++// Helm's own commands run before the page.
++bool RunsBeforePage(int command_id);
++
++// BrowserView::HandleKeyboardEvent, once the page let the key pass: single
++// keys and two-step keys that start with one. True if Helm used it.
++bool HandleUnhandledKey(BrowserView* browser_view,
++                        const input::NativeWebKeyboardEvent& event);
++
++// An extension command's key, for Settings and the overlay.
++struct ExtensionKey {
++  std::string extension_id;
++  std::string extension_name;
++  std::string command_name;
++  std::u16string description;
++  // Stored like Settings > Keyboard's keys ("Meta+Shift+KeyY"), or "".
++  std::string serialized;
++  std::u16string display_text;
++};
++std::vector<ExtensionKey> GetExtensionKeys(content::BrowserContext* context);
++
++}  // namespace helm_keys
++
++#endif  // CHROME_BROWSER_UI_VIEWS_HELM_HELM_KEYS_H_
+--- /dev/null
++++ b/chrome/browser/ui/views/helm/helm_keys_mac.mm
+@@ -0,0 +1,192 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/views/helm/helm_keys.h"
++
++#import <AppKit/AppKit.h>
++
++#include "base/apple/owned_objc.h"
++#include "base/functional/bind.h"
++#include "base/task/sequenced_task_runner.h"
++#include "chrome/browser/global_keyboard_shortcuts_mac.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser.h"
++#include "chrome/browser/ui/browser_commands.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_service.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_service_factory.h"
++#include "chrome/browser/ui/browser_shortcuts/helm_key_actions.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "components/input/native_web_keyboard_event.h"
++#include "ui/content_accelerators/accelerator_util.h"
++#include "ui/events/keycodes/keyboard_codes.h"
++#include "ui/gfx/native_ui_types.h"
++
++namespace helm_keys {
++
++bool KeyGoesToPageFirstForMac(BrowserView* browser_view,
++                              const ui::Accelerator& accelerator);
++
++namespace {
++
++BrowserView* BrowserViewForWindow(NSWindow* window) {
++  if (!window) {
++    return nullptr;
++  }
++  if (BrowserView* view =
++          BrowserView::GetBrowserViewForNativeWindow(gfx::NativeWindow(window))) {
++    return view;
++  }
++  // A bubble over the window (the command bar) counts as the window.
++  return window.parentWindow
++             ? BrowserView::GetBrowserViewForNativeWindow(
++                   gfx::NativeWindow(window.parentWindow))
++             : nullptr;
++}
++
++// For -[ChromeCommandDispatcherDelegate prePerformKeyEquivalent:].
++bool PageKeyFirst(NSEvent* event) {
++  if (event.type != NSEventTypeKeyDown) {
++    return false;
++  }
++  BrowserView* browser_view =
++      BrowserView::GetBrowserViewForNativeWindow(gfx::NativeWindow(event.window));
++  if (!browser_view) {
++    return false;
++  }
++  input::NativeWebKeyboardEvent key_event((base::apple::OwnedNSEvent(event)));
++  return KeyGoesToPageFirstForMac(
++      browser_view, ui::GetAcceleratorFromNativeWebKeyboardEvent(key_event));
++}
++
++// ---- Double-tapped modifiers ----
++//
++// A tap is a modifier pressed and let go within 0.3 s with nothing else
++// pressed or clicked meanwhile. Two taps of the same modifier within 0.4 s
++// run its command, as long as no key was typed in the 0.35 s before the
++// first tap. So typing (bursts) and holding a modifier never count.
++
++constexpr NSEventModifierFlags kModifierMask =
++    NSEventModifierFlagShift | NSEventModifierFlagControl |
++    NSEventModifierFlagOption | NSEventModifierFlagCommand;
++constexpr NSTimeInterval kLongestTap = 0.3;
++constexpr NSTimeInterval kLongestGap = 0.4;
++constexpr NSTimeInterval kQuietBefore = 0.35;
++
++struct TapState {
++  NSEventModifierFlags down = 0;
++  NSTimeInterval down_at = 0;
++  bool spoiled = false;
++  NSEventModifierFlags last_tap = 0;
++  NSTimeInterval last_tap_at = 0;
++  NSTimeInterval last_other_at = 0;
++};
++
++TapState& State() {
++  static TapState state;
++  return state;
++}
++
++NSEventModifierFlags OnlyOne(NSEventModifierFlags flags) {
++  flags &= kModifierMask;
++  switch (flags) {
++    case NSEventModifierFlagShift:
++    case NSEventModifierFlagControl:
++    case NSEventModifierFlagOption:
++    case NSEventModifierFlagCommand:
++      return flags;
++    default:
++      return 0;
++  }
++}
++
++ui::KeyboardCode KeyForFlag(NSEventModifierFlags flag) {
++  switch (flag) {
++    case NSEventModifierFlagShift:
++      return ui::VKEY_SHIFT;
++    case NSEventModifierFlagControl:
++      return ui::VKEY_CONTROL;
++    case NSEventModifierFlagOption:
++      return ui::VKEY_MENU;
++    default:
++      return ui::VKEY_COMMAND;
++  }
++}
++
++void RunDoubleTap(ui::KeyboardCode modifier) {
++  if (browser_shortcuts::IsKeyCaptureActive()) {
++    return;
++  }
++  BrowserView* browser_view = BrowserViewForWindow(NSApp.keyWindow);
++  if (!browser_view) {
++    return;
++  }
++  auto* service = browser_shortcuts::BrowserShortcutServiceFactory::GetForProfile(
++      browser_view->browser()->GetProfile());
++  std::optional<int> command =
++      service ? service->FindDoubleTapCommand(modifier) : std::nullopt;
++  BrowserWindowInterface* browser = browser_view->browser();
++  if (command && chrome::IsCommandEnabled(browser, *command)) {
++    chrome::ExecuteCommand(browser, *command);
++  }
++}
++
++void OnEvent(NSEvent* event) {
++  TapState& state = State();
++  const NSTimeInterval now = event.timestamp;
++  if (event.type != NSEventTypeFlagsChanged) {
++    // A key or a click: whatever modifier is down isn't a tap.
++    state.last_other_at = now;
++    state.spoiled = true;
++    state.last_tap = 0;
++    return;
++  }
++  const NSEventModifierFlags all = event.modifierFlags & kModifierMask;
++  const NSEventModifierFlags one = OnlyOne(event.modifierFlags);
++  if (one && !state.down) {
++    state.down = one;
++    state.down_at = now;
++    state.spoiled = false;
++    return;
++  }
++  if (!all && state.down) {
++    const NSEventModifierFlags flag = state.down;
++    state.down = 0;
++    if (state.spoiled || now - state.down_at > kLongestTap) {
++      state.last_tap = 0;
++      return;
++    }
++    if (state.last_tap == flag && now - state.last_tap_at <= kLongestGap) {
++      state.last_tap = 0;
++      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++          FROM_HERE, base::BindOnce(&RunDoubleTap, KeyForFlag(flag)));
++      return;
++    }
++    const bool quiet = now - state.last_other_at >= kQuietBefore;
++    state.last_tap = quiet ? flag : 0;
++    state.last_tap_at = now;
++    return;
++  }
++  // Two modifiers at once, or a change while one is held.
++  state.down = 0;
++  state.spoiled = true;
++  state.last_tap = 0;
++}
++
++}  // namespace
++
++void InstallMacHooks() {
++  SetPageKeyFirstCallback(&PageKeyFirst);
++  [NSEvent
++      addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged |
++                                           NSEventMaskKeyDown |
++                                           NSEventMaskLeftMouseDown |
++                                           NSEventMaskRightMouseDown |
++                                           NSEventMaskOtherMouseDown
++                                   handler:^NSEvent*(NSEvent* event) {
++                                     OnEvent(event);
++                                     return event;
++                                   }];
++}
++
++}  // namespace helm_keys

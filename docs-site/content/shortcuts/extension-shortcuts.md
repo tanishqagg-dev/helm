@@ -8,7 +8,7 @@ menu: Window > Extensions > Keyboard shortcuts
 default: Each extension's suggested keys, if Helm and other extensions don't already use them
 helm: Helm's own ⌘E and ⌘J aren't listed here. Change them in Settings > Keyboard & commands > Shortcuts.
 pref: extensions.commands | dictionary | {} | Maps each shortcut you or an extension set to the extension and command it runs
-related: keyboard-shortcuts, change-keyboard-shortcuts, manage-extensions
+related: keyboard-shortcuts, change-keyboard-shortcuts, manage-extensions, show-keyboard-shortcuts
 order: 3
 source: chrome/browser/resources/extensions/keyboard_shortcuts.html.ts
 source: chrome/browser/resources/extensions/keyboard_shortcuts.ts:80
@@ -19,6 +19,7 @@ source: chrome/browser/extensions/commands/command_service.cc:540
 source: chrome/browser/extensions/commands/command_service.cc:312
 source: chrome/browser/ui/cocoa/chrome_command_dispatcher_delegate.mm
 source: extensions/browser/ui_util.cc:32
+source: patches/helm/keyboard/shortcuts-page-conflicts-and-extensions.patch
 ---
 
 Set the keys that run an extension's commands, such as opening its toolbar pop-up. Each extension that offers commands gets a card on helm://extensions/shortcuts.
@@ -34,6 +35,12 @@ Set the keys that run an extension's commands, such as opening its toolbar pop-u
 
 To take a shortcut away, click **Clear** (the ×) in its field. To stop recording without a change, press <kbd>esc</kbd>.
 
+## Or next to Helm's own shortcuts
+
+**Settings** > **Keyboard & commands** > **Shortcuts** has an **Extensions** section with every extension command. Click **Add** or **Change** to record keys, or the × to remove them. Both pages show the same keys, so a change on one shows on the other.
+
+That page also checks Helm's keys. If you press keys a Helm command or another extension uses, it says which, and **Move it here** takes them from it. See [[change-keyboard-shortcuts]].
+
 ## Which keys work
 
 On the Mac, a shortcut needs:
@@ -47,9 +54,9 @@ The media keys (play or pause, next track, previous track and stop) are the exce
 ## Good to know
 
 - Helm's <kbd>⌘E</kbd> command bar and <kbd>⌘J</kbd> agent panel don't appear on this page. Both are browser commands: change their keys in **Settings** > **Keyboard & commands** > **Shortcuts**. See [[change-keyboard-shortcuts]].
-- Avoid <kbd>⌘E</kbd> and <kbd>⌘J</kbd> here. The page doesn't know Helm uses them and won't warn you, and an extension shortcut is checked before Helm's own, so it can stop the command bar or agent panel from opening.
+- Avoid <kbd>⌘E</kbd> and <kbd>⌘J</kbd> on this page. It doesn't know Helm uses them and won't warn you, and an extension shortcut is checked before Helm's own, so it can stop the command bar or agent panel from opening. Settings > Keyboard & commands > Shortcuts does warn you.
 - The same goes for any Helm shortcut: if an extension shortcut uses the same keys, the extension wins.
 - If another extension already has the keys you press, they move to the command you're editing.
 - When you install an extension, Helm gives it the keys it suggests only if they're free. A suggested global shortcut is only given automatically if it's <kbd>⌘⇧</kbd> plus a number.
 - **Scope** is greyed out for the command that opens an extension's toolbar pop-up, and for any command with no shortcut yet.
-- To change Helm's own shortcuts, see [[change-keyboard-shortcuts]].
+- To change Helm's own shortcuts, see [[change-keyboard-shortcuts]]. To see every key you have, press <kbd>⌘/</kbd>: see [[show-keyboard-shortcuts]].

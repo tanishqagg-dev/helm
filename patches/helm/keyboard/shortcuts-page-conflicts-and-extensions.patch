@@ -1,0 +1,1725 @@
+--- a/chrome/browser/ui/webui/settings/browser_shortcuts.mojom
++++ b/chrome/browser/ui/webui/settings/browser_shortcuts.mojom
+@@ -8,6 +8,9 @@
+   string serialized_accelerator;
+   string display_text;
+   bool user_modifiable;
++  // Helm: browser_shortcuts::BindingKind: 0 keys with ⌘, ⌥ or ⌃, 1 a single
++  // key, 2 a two-step key, 3 a double-tapped modifier.
++  int32 kind;
+ };
+ 
+ struct BrowserShortcutCommand {
+@@ -27,16 +30,49 @@
+   kInvalidAccelerator,
+   kUnknownCommand,
+   kShortcutLocked,
++  // Helm: another command or extension has the keys; nothing changed.
++  kConflict,
++  // Helm: a key without ⌘, ⌥ or ⌃ while Single-key shortcuts is off.
++  kNeedsSingleKeys,
++  // Helm: extensions need ⌘, ⌥ or ⌃ with a letter, number or arrow key.
++  kExtensionKeyInvalid,
+ };
+ 
++// Helm: what to do with keys another command has.
++enum BrowserShortcutConflictResolution {
++  kNone,
++  kMove,
++  kKeepBoth,
++};
++
+ struct BrowserShortcutAssignmentResponse {
+   BrowserShortcutAssignmentResult result;
+   int32 conflicting_command_id;
+   string conflicting_command_name;
++  // Helm: the other command's keys as shown, and whether both can keep
++  // them (one is the first step of the other).
++  string conflicting_keys;
++  bool can_keep_both;
+ };
+ 
++// Helm: an extension's command, as on the Extensions > Keyboard shortcuts
++// page.
++struct HelmExtensionCommand {
++  string extension_id;
++  string extension_name;
++  string command_name;
++  string description;
++  // "" when it has no key.
++  string serialized_accelerator;
++  string display_text;
++};
++
+ interface BrowserShortcutsPage {
+   Changed(BrowserShortcutsEvent event);
++  // Helm: an extension's keys changed, here or on the extensions page.
++  ExtensionCommandsChanged();
++  // Helm: Single-key shortcuts or the sites that get keys first changed.
++  KeySettingsChanged();
+ };
+ 
+ interface BrowserShortcutsHandler {
+@@ -49,6 +85,33 @@
+   ResetAccelerators() => ();
+   GetAcceleratorDisplayText(string serialized_accelerator) =>
+       (string display_text);
++
++  // Helm: any kind of keys ("KeyJ", "KeyG KeyT", "Double+Shift").
++  GetBindingDisplayText(string serialized) => (string display_text);
++  // Who has these keys, without changing anything (kSuccess: nobody).
++  CheckBinding(int32 command_id, string serialized) =>
++      (BrowserShortcutAssignmentResponse response);
++  AssignBinding(int32 command_id, string serialized,
++                BrowserShortcutConflictResolution resolution) =>
++      (BrowserShortcutAssignmentResponse response);
++  // While the page records keys, Helm's own keys and key router stand
++  // aside so the page sees them.
++  SetRecording(bool recording);
++  // {"single_key": bool, "bindings": {...}, "page_first": [...],
++  //  "display": {"Meta+KeyE": "⌘E", ...}} (helium.helm.keys.*).
++  GetKeySettingsJson() => (string json);
++  // Sets whichever of "single_key", "bindings" and "page_first" it has.
++  SetKeySettingsJson(string json) => (bool success);
++
++  GetExtensionCommands() => (array<HelmExtensionCommand> commands);
++  CheckExtensionKey(string extension_id, string command_name,
++                    string serialized) =>
++      (BrowserShortcutAssignmentResponse response);
++  AssignExtensionKey(string extension_id, string command_name,
++                     string serialized,
++                     BrowserShortcutConflictResolution resolution) =>
++      (BrowserShortcutAssignmentResponse response);
++  RemoveExtensionKey(string extension_id, string command_name);
+ };
+ 
+ interface BrowserShortcutsHandlerFactory {
+--- a/chrome/browser/ui/webui/settings/browser_shortcuts_handler.h
++++ b/chrome/browser/ui/webui/settings/browser_shortcuts_handler.h
+@@ -5,8 +5,13 @@
+ #ifndef CHROME_BROWSER_UI_WEBUI_SETTINGS_BROWSER_SHORTCUTS_HANDLER_H_
+ #define CHROME_BROWSER_UI_WEBUI_SETTINGS_BROWSER_SHORTCUTS_HANDLER_H_
+ 
++#include "base/scoped_observation.h"
++#include "chrome/browser/extensions/commands/command_service.h"
+ #include "chrome/browser/ui/browser_shortcuts/browser_shortcut_service.h"
+ #include "chrome/browser/ui/webui/settings/browser_shortcuts.mojom.h"
++#include "components/prefs/pref_change_registrar.h"
++#include "extensions/browser/extension_registry.h"
++#include "extensions/browser/extension_registry_observer.h"
+ #include "mojo/public/cpp/bindings/receiver.h"
+ #include "mojo/public/cpp/bindings/remote.h"
+ 
+@@ -14,7 +19,9 @@
+ 
+ class BrowserShortcutsHandler
+     : public mojom::BrowserShortcutsHandler,
+-      public browser_shortcuts::BrowserShortcutService::Observer {
++      public browser_shortcuts::BrowserShortcutService::Observer,
++      public extensions::CommandService::Observer,
++      public extensions::ExtensionRegistryObserver {
+  public:
+   BrowserShortcutsHandler(
+       mojo::PendingRemote<mojom::BrowserShortcutsPage> page,
+@@ -41,18 +48,71 @@
+   void GetAcceleratorDisplayText(
+       const std::string& serialized_accelerator,
+       GetAcceleratorDisplayTextCallback callback) override;
++  void GetBindingDisplayText(const std::string& serialized,
++                             GetBindingDisplayTextCallback callback) override;
++  void CheckBinding(int32_t command_id,
++                    const std::string& serialized,
++                    CheckBindingCallback callback) override;
++  void AssignBinding(int32_t command_id,
++                     const std::string& serialized,
++                     mojom::BrowserShortcutConflictResolution resolution,
++                     AssignBindingCallback callback) override;
++  void SetRecording(bool recording) override;
++  void GetKeySettingsJson(GetKeySettingsJsonCallback callback) override;
++  void SetKeySettingsJson(const std::string& json,
++                          SetKeySettingsJsonCallback callback) override;
++  void GetExtensionCommands(GetExtensionCommandsCallback callback) override;
++  void CheckExtensionKey(const std::string& extension_id,
++                         const std::string& command_name,
++                         const std::string& serialized,
++                         CheckExtensionKeyCallback callback) override;
++  void AssignExtensionKey(const std::string& extension_id,
++                          const std::string& command_name,
++                          const std::string& serialized,
++                          mojom::BrowserShortcutConflictResolution resolution,
++                          AssignExtensionKeyCallback callback) override;
++  void RemoveExtensionKey(const std::string& extension_id,
++                          const std::string& command_name) override;
+ 
+   // browser_shortcuts::BrowserShortcutService::Observer:
+   void OnBrowserShortcutsChanged() override;
+ 
++  // extensions::CommandService::Observer:
++  void OnExtensionCommandAdded(const std::string& extension_id,
++                               const std::string& command_name) override;
++  void OnExtensionCommandRemoved(const std::string& extension_id,
++                                 const std::string& command_name) override;
++
++  // extensions::ExtensionRegistryObserver:
++  void OnExtensionLoaded(content::BrowserContext* browser_context,
++                         const extensions::Extension* extension) override;
++  void OnExtensionUnloaded(content::BrowserContext* browser_context,
++                           const extensions::Extension* extension,
++                           extensions::UnloadedExtensionReason reason) override;
++
+  private:
+   mojom::BrowserShortcutCommandPtr MakeCommand(
+       const browser_shortcuts::CommandInfo& command) const;
+   mojom::BrowserShortcutsEventPtr MakeFullEvent() const;
++  // Helm: who has these keys, browser commands and extensions both.
++  mojom::BrowserShortcutAssignmentResponsePtr Check(
++      int32_t command_id,
++      const std::string& serialized,
++      const std::string& extension_id,
++      const std::string& extension_command) const;
++  void NotifyExtensionCommandsChanged();
+ 
+   mojo::Remote<mojom::BrowserShortcutsPage> page_;
+   mojo::Receiver<mojom::BrowserShortcutsHandler> receiver_;
+   raw_ptr<browser_shortcuts::BrowserShortcutService> service_;
++  PrefChangeRegistrar key_settings_registrar_;
++  bool recording_ = false;
++  base::ScopedObservation<extensions::CommandService,
++                          extensions::CommandService::Observer>
++      command_observation_{this};
++  base::ScopedObservation<extensions::ExtensionRegistry,
++                          extensions::ExtensionRegistryObserver>
++      registry_observation_{this};
+ };
+ 
+ }  // namespace settings
+--- a/chrome/browser/ui/webui/settings/browser_shortcuts_handler.cc
++++ b/chrome/browser/ui/webui/settings/browser_shortcuts_handler.cc
+@@ -9,9 +9,20 @@
+ #include <string>
+ #include <utility>
+ 
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
++#include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
++#include "base/values.h"
+ #include "build/build_config.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_prefs.h"
+ #include "chrome/browser/ui/browser_shortcuts/browser_shortcut_serialization.h"
++#include "chrome/browser/ui/browser_shortcuts/helm_key_actions.h"
++#include "chrome/browser/ui/views/helm/helm_keys.h"
++#include "components/prefs/pref_service.h"
++#include "ui/base/accelerators/command.h"
++#include "ui/events/event_constants.h"
+ 
+ namespace settings {
+ 
+@@ -28,9 +39,81 @@
+       return mojom::BrowserShortcutAssignmentResult::kUnknownCommand;
+     case browser_shortcuts::AssignmentResult::kShortcutLocked:
+       return mojom::BrowserShortcutAssignmentResult::kShortcutLocked;
++    case browser_shortcuts::AssignmentResult::kConflict:
++      return mojom::BrowserShortcutAssignmentResult::kConflict;
++    case browser_shortcuts::AssignmentResult::kNeedsSingleKeys:
++      return mojom::BrowserShortcutAssignmentResult::kNeedsSingleKeys;
+   }
+ }
+ 
++browser_shortcuts::ConflictResolution FromMojom(
++    mojom::BrowserShortcutConflictResolution resolution) {
++  switch (resolution) {
++    case mojom::BrowserShortcutConflictResolution::kMove:
++      return browser_shortcuts::ConflictResolution::kMove;
++    case mojom::BrowserShortcutConflictResolution::kKeepBoth:
++      return browser_shortcuts::ConflictResolution::kKeepBoth;
++    case mojom::BrowserShortcutConflictResolution::kNone:
++      return browser_shortcuts::ConflictResolution::kNone;
++  }
++}
++
++mojom::BrowserShortcutAssignmentResponsePtr Response(
++    mojom::BrowserShortcutAssignmentResult result) {
++  auto response = mojom::BrowserShortcutAssignmentResponse::New();
++  response->result = result;
++  response->conflicting_command_id = -1;
++  return response;
++}
++
++Profile* ProfileOf(browser_shortcuts::BrowserShortcutService* service) {
++  return service && service->browser_context()
++             ? Profile::FromBrowserContext(service->browser_context())
++             : nullptr;
++}
++
++// The keys an extension command takes, in the extensions page's words
++// ("Command+Shift+Y"); "" when extensions can't use them. Extensions need
++// ⌘, ⌥ or ⌃ with a letter, number or one of a few other keys.
++std::string ExtensionKeystroke(const ui::Accelerator& accelerator) {
++  const std::string with_alt = ui::Command::AcceleratorToString(
++      ui::Accelerator(accelerator.key_code(), ui::EF_ALT_DOWN));
++  if (!with_alt.starts_with("Alt+")) {
++    return std::string();
++  }
++  std::vector<std::string> parts;
++  if (accelerator.IsCmdDown()) {
++    parts.push_back("Command");
++  }
++  if (accelerator.IsCtrlDown()) {
++    parts.push_back("Ctrl");
++  }
++  if (accelerator.IsAltDown()) {
++    parts.push_back("Alt");
++  }
++  if (accelerator.IsShiftDown()) {
++    parts.push_back("Shift");
++  }
++  if (parts.empty() || (parts.size() == 1 && parts[0] == "Shift")) {
++    return std::string();
++  }
++  // As on the extensions page: no ⌥ with ⌘ or ⌃.
++  if (accelerator.IsAltDown() &&
++      (accelerator.IsCmdDown() || accelerator.IsCtrlDown())) {
++    return std::string();
++  }
++  parts.push_back(with_alt.substr(4));
++  std::string keystroke = base::JoinString(parts, "+");
++  const ui::Accelerator parsed = ui::Command::StringToAccelerator(keystroke);
++  constexpr int kMask = ui::EF_SHIFT_DOWN | ui::EF_CONTROL_DOWN |
++                        ui::EF_ALT_DOWN | ui::EF_COMMAND_DOWN;
++  if (parsed.key_code() != accelerator.key_code() ||
++      (parsed.modifiers() & kMask) != (accelerator.modifiers() & kMask)) {
++    return std::string();
++  }
++  return keystroke;
++}
++
+ std::string GetCommandName(
+     const std::vector<browser_shortcuts::CommandInfo>& commands,
+     int command_id) {
+@@ -49,10 +132,34 @@
+       receiver_(this, std::move(receiver)),
+       service_(service) {
+   service_->AddObserver(this);
++  // Helm: extensions' keys, and the key settings the page shows.
++  if (Profile* profile = ProfileOf(service_)) {
++    if (auto* commands = extensions::CommandService::Get(profile)) {
++      command_observation_.Observe(commands);
++    }
++    if (auto* registry = extensions::ExtensionRegistry::Get(profile)) {
++      registry_observation_.Observe(registry);
++    }
++    key_settings_registrar_.Init(profile->GetPrefs());
++    for (const char* pref : {browser_shortcuts::prefs::kHelmSingleKeys,
++                             browser_shortcuts::prefs::kHelmPageFirst}) {
++      key_settings_registrar_.Add(
++          pref, base::BindRepeating(
++                    [](BrowserShortcutsHandler* handler) {
++                      if (handler->page_.is_bound()) {
++                        handler->page_->KeySettingsChanged();
++                      }
++                    },
++                    base::Unretained(this)));
++    }
++  }
+ }
+ 
+ BrowserShortcutsHandler::~BrowserShortcutsHandler() {
+   service_->RemoveObserver(this);
++  if (recording_) {
++    browser_shortcuts::SetKeyCaptureActive(false);
++  }
+ }
+ 
+ void BrowserShortcutsHandler::GetCommands(GetCommandsCallback callback) {
+@@ -124,8 +231,370 @@
+           ? base::UTF16ToUTF8(
+                 browser_shortcuts::AcceleratorToDisplayString(*accelerator))
+           : std::string());
++}
++
++void BrowserShortcutsHandler::GetBindingDisplayText(
++    const std::string& serialized,
++    GetBindingDisplayTextCallback callback) {
++  std::optional<browser_shortcuts::ParsedBinding> binding =
++      browser_shortcuts::ParseBinding(serialized);
++  std::move(callback).Run(
++      binding ? base::UTF16ToUTF8(
++                    browser_shortcuts::BindingToDisplayString(*binding))
++              : std::string());
++}
++
++mojom::BrowserShortcutAssignmentResponsePtr BrowserShortcutsHandler::Check(
++    int32_t command_id,
++    const std::string& serialized,
++    const std::string& extension_id,
++    const std::string& extension_command) const {
++  std::optional<browser_shortcuts::ParsedBinding> binding =
++      browser_shortcuts::ParseBinding(serialized);
++  if (!binding) {
++    return Response(mojom::BrowserShortcutAssignmentResult::kInvalidAccelerator);
++  }
++  const bool for_extension = !extension_id.empty();
++  if (for_extension &&
++      (binding->kind != browser_shortcuts::BindingKind::kChord ||
++       ExtensionKeystroke(binding->steps[0]).empty())) {
++    return Response(
++        mojom::BrowserShortcutAssignmentResult::kExtensionKeyInvalid);
++  }
++  const bool single_first =
++      binding->kind == browser_shortcuts::BindingKind::kSingle ||
++      (binding->kind == browser_shortcuts::BindingKind::kSequence &&
++       browser_shortcuts::IsSingleKey(binding->steps[0]));
++  if (!for_extension && single_first && !service_->SingleKeysEnabled()) {
++    return Response(mojom::BrowserShortcutAssignmentResult::kNeedsSingleKeys);
++  }
++
++  // Browser commands. An extension's key is checked against them all.
++  std::optional<browser_shortcuts::ShortcutConflict> conflict =
++      service_->FindConflict(for_extension ? -1 : command_id,
++                             binding->normalized);
++  if (for_extension && conflict) {
++    // An extension's key runs before Helm's, so it never shares.
++    conflict->can_keep_both = false;
++  }
++  if (conflict) {
++    auto response = Response(
++        conflict->locked ? mojom::BrowserShortcutAssignmentResult::kShortcutLocked
++                         : mojom::BrowserShortcutAssignmentResult::kConflict);
++    response->conflicting_command_id = conflict->command_id;
++    response->conflicting_command_name =
++        conflict->name.empty() ? std::string("macOS")
++                               : base::UTF16ToUTF8(conflict->name);
++    response->conflicting_keys = base::UTF16ToUTF8(conflict->keys);
++    response->can_keep_both = conflict->can_keep_both;
++    return response;
++  }
++
++  // Extensions' keys come before Helm's, so they can't share either.
++  if (binding->kind == browser_shortcuts::BindingKind::kChord ||
++      binding->kind == browser_shortcuts::BindingKind::kSequence) {
++    const std::string first =
++        browser_shortcuts::AcceleratorToString(binding->steps[0]);
++    for (const helm_keys::ExtensionKey& key :
++         helm_keys::GetExtensionKeys(service_->browser_context())) {
++      if (key.serialized != first || (key.extension_id == extension_id &&
++                                       key.command_name == extension_command)) {
++        continue;
++      }
++      auto response = Response(mojom::BrowserShortcutAssignmentResult::kConflict);
++      response->conflicting_command_id = -2;
++      response->conflicting_command_name =
++          key.extension_name + ": " + base::UTF16ToUTF8(key.description);
++      response->conflicting_keys = base::UTF16ToUTF8(key.display_text);
++      return response;
++    }
++  }
++  return Response(mojom::BrowserShortcutAssignmentResult::kSuccess);
++}
++
++void BrowserShortcutsHandler::CheckBinding(int32_t command_id,
++                                           const std::string& serialized,
++                                           CheckBindingCallback callback) {
++  std::move(callback).Run(Check(command_id, serialized, "", ""));
++}
++
++void BrowserShortcutsHandler::AssignBinding(
++    int32_t command_id,
++    const std::string& serialized,
++    mojom::BrowserShortcutConflictResolution resolution,
++    AssignBindingCallback callback) {
++  mojom::BrowserShortcutAssignmentResponsePtr check =
++      Check(command_id, serialized, "", "");
++  if (check->result == mojom::BrowserShortcutAssignmentResult::kConflict) {
++    const bool allowed =
++        resolution == mojom::BrowserShortcutConflictResolution::kMove ||
++        (resolution == mojom::BrowserShortcutConflictResolution::kKeepBoth &&
++         check->can_keep_both);
++    if (!allowed) {
++      std::move(callback).Run(std::move(check));
++      return;
++    }
++    // Move it here, from an extension: its key goes.
++    if (check->conflicting_command_id == -2) {
++      std::optional<browser_shortcuts::ParsedBinding> binding =
++          browser_shortcuts::ParseBinding(serialized);
++      const std::string first =
++          browser_shortcuts::AcceleratorToString(binding->steps[0]);
++      for (const helm_keys::ExtensionKey& key :
++           helm_keys::GetExtensionKeys(service_->browser_context())) {
++        if (key.serialized == first) {
++          RemoveExtensionKey(key.extension_id, key.command_name);
++        }
++      }
++    }
++  } else if (check->result !=
++             mojom::BrowserShortcutAssignmentResult::kSuccess) {
++    std::move(callback).Run(std::move(check));
++    return;
++  }
++  browser_shortcuts::AssignmentResult result =
++      service_->AssignBinding(command_id, serialized, FromMojom(resolution));
++  if (result == browser_shortcuts::AssignmentResult::kSuccess) {
++    std::move(callback).Run(
++        Response(mojom::BrowserShortcutAssignmentResult::kSuccess));
++    return;
++  }
++  auto response = Check(command_id, serialized, "", "");
++  response->result = ToMojomResult(result);
++  std::move(callback).Run(std::move(response));
+ }
+ 
++void BrowserShortcutsHandler::SetRecording(bool recording) {
++  if (recording == recording_) {
++    return;
++  }
++  recording_ = recording;
++  browser_shortcuts::SetKeyCaptureActive(recording);
++}
++
++void BrowserShortcutsHandler::GetKeySettingsJson(
++    GetKeySettingsJsonCallback callback) {
++  Profile* profile = ProfileOf(service_);
++  if (!profile) {
++    std::move(callback).Run("{}");
++    return;
++  }
++  PrefService* prefs = profile->GetPrefs();
++  base::DictValue settings;
++  settings.Set("single_key",
++               prefs->GetBoolean(browser_shortcuts::prefs::kHelmSingleKeys));
++  settings.Set("bindings",
++               prefs->GetDict(browser_shortcuts::prefs::kHelmKeyBindings)
++                   .Clone());
++  const base::ListValue& sites =
++      prefs->GetList(browser_shortcuts::prefs::kHelmPageFirst);
++  settings.Set("page_first", sites.Clone());
++  base::DictValue display;
++  for (const base::Value& site : sites) {
++    const base::ListValue* keys =
++        site.is_dict() ? site.GetDict().FindList("keys") : nullptr;
++    if (!keys) {
++      continue;
++    }
++    for (const base::Value& key : *keys) {
++      if (!key.is_string()) {
++        continue;
++      }
++      std::optional<ui::Accelerator> accelerator =
++          browser_shortcuts::AcceleratorFromString(key.GetString());
++      display.Set(key.GetString(),
++                  key.GetString() == "single"
++                      ? std::u16string(u"Single keys")
++                  : accelerator
++                      ? browser_shortcuts::AcceleratorToDisplayString(
++                            *accelerator)
++                      : base::UTF8ToUTF16(key.GetString()));
++    }
++  }
++  settings.Set("display", std::move(display));
++  std::move(callback).Run(base::WriteJson(settings).value_or("{}"));
++}
++
++void BrowserShortcutsHandler::SetKeySettingsJson(
++    const std::string& json,
++    SetKeySettingsJsonCallback callback) {
++  Profile* profile = ProfileOf(service_);
++  std::optional<base::Value> value =
++      base::JSONReader::Read(json, base::JSON_PARSE_RFC);
++  if (!profile || !value || !value->is_dict()) {
++    std::move(callback).Run(false);
++    return;
++  }
++  PrefService* prefs = profile->GetPrefs();
++  const base::DictValue& dict = value->GetDict();
++  if (std::optional<bool> single = dict.FindBool("single_key")) {
++    prefs->SetBoolean(browser_shortcuts::prefs::kHelmSingleKeys, *single);
++  }
++  if (const base::DictValue* bindings = dict.FindDict("bindings")) {
++    // Only well-formed keys of the kinds this pref holds.
++    base::DictValue clean;
++    for (auto [command, list] : *bindings) {
++      if (!list.is_list()) {
++        continue;
++      }
++      base::ListValue items;
++      for (const base::Value& item : list.GetList()) {
++        std::optional<browser_shortcuts::ParsedBinding> binding =
++            item.is_string()
++                ? browser_shortcuts::ParseBinding(item.GetString())
++                : std::nullopt;
++        if (binding &&
++            binding->kind != browser_shortcuts::BindingKind::kChord) {
++          items.Append(binding->normalized);
++        }
++      }
++      if (!items.empty()) {
++        clean.Set(command, std::move(items));
++      }
++    }
++    prefs->SetDict(browser_shortcuts::prefs::kHelmKeyBindings,
++                   std::move(clean));
++  }
++  if (const base::ListValue* sites = dict.FindList("page_first")) {
++    base::ListValue clean;
++    for (const base::Value& site : *sites) {
++      const base::DictValue* entry = site.GetIfDict();
++      const std::string* name = entry ? entry->FindString("site") : nullptr;
++      const base::ListValue* keys = entry ? entry->FindList("keys") : nullptr;
++      if (!name || name->empty() || !keys) {
++        continue;
++      }
++      base::ListValue clean_keys;
++      for (const base::Value& key : *keys) {
++        if (!key.is_string()) {
++          continue;
++        }
++        if (key.GetString() == "single") {
++          clean_keys.Append("single");
++        } else if (std::optional<std::string> normalized =
++                       browser_shortcuts::NormalizeAcceleratorString(
++                           key.GetString())) {
++          clean_keys.Append(*normalized);
++        }
++      }
++      if (!clean_keys.empty()) {
++        clean.Append(base::DictValue()
++                         .Set("site", *name)
++                         .Set("keys", std::move(clean_keys)));
++      }
++    }
++    prefs->SetList(browser_shortcuts::prefs::kHelmPageFirst, std::move(clean));
++  }
++  std::move(callback).Run(true);
++}
++
++void BrowserShortcutsHandler::GetExtensionCommands(
++    GetExtensionCommandsCallback callback) {
++  std::vector<mojom::HelmExtensionCommandPtr> commands;
++  for (const helm_keys::ExtensionKey& key :
++       helm_keys::GetExtensionKeys(service_->browser_context())) {
++    auto command = mojom::HelmExtensionCommand::New();
++    command->extension_id = key.extension_id;
++    command->extension_name = key.extension_name;
++    command->command_name = key.command_name;
++    command->description = base::UTF16ToUTF8(key.description);
++    command->serialized_accelerator = key.serialized;
++    command->display_text = base::UTF16ToUTF8(key.display_text);
++    commands.push_back(std::move(command));
++  }
++  std::move(callback).Run(std::move(commands));
++}
++
++void BrowserShortcutsHandler::CheckExtensionKey(
++    const std::string& extension_id,
++    const std::string& command_name,
++    const std::string& serialized,
++    CheckExtensionKeyCallback callback) {
++  std::move(callback).Run(Check(-1, serialized, extension_id, command_name));
++}
++
++void BrowserShortcutsHandler::AssignExtensionKey(
++    const std::string& extension_id,
++    const std::string& command_name,
++    const std::string& serialized,
++    mojom::BrowserShortcutConflictResolution resolution,
++    AssignExtensionKeyCallback callback) {
++  auto check = Check(-1, serialized, extension_id, command_name);
++  if (check->result == mojom::BrowserShortcutAssignmentResult::kConflict &&
++      resolution == mojom::BrowserShortcutConflictResolution::kMove) {
++    std::optional<browser_shortcuts::ParsedBinding> binding =
++        browser_shortcuts::ParseBinding(serialized);
++    if (check->conflicting_command_id == -2) {
++      const std::string first =
++          browser_shortcuts::AcceleratorToString(binding->steps[0]);
++      for (const helm_keys::ExtensionKey& key :
++           helm_keys::GetExtensionKeys(service_->browser_context())) {
++        if (key.serialized == first) {
++          RemoveExtensionKey(key.extension_id, key.command_name);
++        }
++      }
++    } else if (check->conflicting_command_id > 0) {
++      service_->UnassignAcceleratorFromCommand(check->conflicting_command_id,
++                                               binding->normalized);
++    }
++    check = Check(-1, serialized, extension_id, command_name);
++  }
++  if (check->result != mojom::BrowserShortcutAssignmentResult::kSuccess) {
++    std::move(callback).Run(std::move(check));
++    return;
++  }
++  std::optional<browser_shortcuts::ParsedBinding> binding =
++      browser_shortcuts::ParseBinding(serialized);
++  if (auto* commands =
++          extensions::CommandService::Get(service_->browser_context())) {
++    commands->UpdateKeybindingPrefs(extension_id, command_name,
++                                    ExtensionKeystroke(binding->steps[0]));
++  }
++  std::move(callback).Run(
++      Response(mojom::BrowserShortcutAssignmentResult::kSuccess));
++}
++
++void BrowserShortcutsHandler::RemoveExtensionKey(
++    const std::string& extension_id,
++    const std::string& command_name) {
++  if (auto* commands =
++          extensions::CommandService::Get(service_->browser_context())) {
++    // As the extensions page does: an empty key clears it.
++    commands->UpdateKeybindingPrefs(extension_id, command_name, "");
++  }
++}
++
++void BrowserShortcutsHandler::NotifyExtensionCommandsChanged() {
++  if (page_.is_bound()) {
++    page_->ExtensionCommandsChanged();
++  }
++}
++
++void BrowserShortcutsHandler::OnExtensionCommandAdded(
++    const std::string& extension_id,
++    const std::string& command_name) {
++  NotifyExtensionCommandsChanged();
++}
++
++void BrowserShortcutsHandler::OnExtensionCommandRemoved(
++    const std::string& extension_id,
++    const std::string& command_name) {
++  NotifyExtensionCommandsChanged();
++}
++
++void BrowserShortcutsHandler::OnExtensionLoaded(
++    content::BrowserContext* browser_context,
++    const extensions::Extension* extension) {
++  NotifyExtensionCommandsChanged();
++}
++
++void BrowserShortcutsHandler::OnExtensionUnloaded(
++    content::BrowserContext* browser_context,
++    const extensions::Extension* extension,
++    extensions::UnloadedExtensionReason reason) {
++  NotifyExtensionCommandsChanged();
++}
++
+ void BrowserShortcutsHandler::OnBrowserShortcutsChanged() {
+   if (page_.is_bound()) {
+     page_->Changed(MakeFullEvent());
+@@ -144,6 +613,7 @@
+     item->serialized_accelerator = accelerator.serialized;
+     item->display_text = base::UTF16ToUTF8(accelerator.display_text);
+     item->user_modifiable = accelerator.user_modifiable;
++    item->kind = static_cast<int32_t>(accelerator.kind);
+     result->accelerators.push_back(std::move(item));
+   }
+   return result;
+--- a/chrome/browser/resources/settings/system_page/browser_shortcuts_page.ts
++++ b/chrome/browser/resources/settings/system_page/browser_shortcuts_page.ts
+@@ -3,8 +3,11 @@
+ // the terms of the GPL-3.0 license that can be found in the LICENSE file.
+ 
+ import 'chrome://resources/cr_elements/cr_button/cr_button.js';
++import 'chrome://resources/cr_elements/cr_checkbox/cr_checkbox.js';
+ import 'chrome://resources/cr_elements/cr_dialog/cr_dialog.js';
+ import 'chrome://resources/cr_elements/cr_icon_button/cr_icon_button.js';
++import 'chrome://resources/cr_elements/cr_input/cr_input.js';
++import 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
+ import 'chrome://resources/js/action_link.js';
+ import '../settings_page/settings_subpage.js';
+ import '/shared/settings/md_select.css.js';
+@@ -13,8 +16,8 @@
+ 
+ import {PolymerElement} from 'chrome://resources/polymer/v3_0/polymer/polymer_bundled.min.js';
+ 
+-import {BrowserShortcutAssignmentResult, BrowserShortcutsHandlerFactory, BrowserShortcutsHandlerRemote, BrowserShortcutsPageCallbackRouter} from '../browser_shortcuts.mojom-webui.js';
+-import type {BrowserShortcutCommand} from '../browser_shortcuts.mojom-webui.js';
++import {BrowserShortcutAssignmentResult, BrowserShortcutConflictResolution, BrowserShortcutsHandlerFactory, BrowserShortcutsHandlerRemote, BrowserShortcutsPageCallbackRouter} from '../browser_shortcuts.mojom-webui.js';
++import type {BrowserShortcutAssignmentResponse, BrowserShortcutCommand, HelmExtensionCommand} from '../browser_shortcuts.mojom-webui.js';
+ import {loadTimeData} from '../i18n_setup.js';
+ 
+ import {getTemplate} from './browser_shortcuts_page.html.js';
+@@ -22,10 +25,30 @@
+ 
+ type Command = BrowserShortcutCommand;
+ 
++// Helm: the Add dialog records keys for a browser command or for an
++// extension's command.
+ interface DialogState {
+-  command: Command;
++  command: Command|null;
++  extension: HelmExtensionCommand|null;
+ }
+ 
++// Helm: a site in helium.helm.keys.page_first, with each key as shown.
++interface SiteKeys {
++  site: string;
++  keys: Array<{key: string, display: string}>;
++}
++
++// Helm: BindingKind in browser_shortcut_service.h.
++const KIND_SINGLE = 1;
++const KIND_SEQUENCE = 2;
++
++// A modifier tapped twice within this long is a double tap; a tap is a
++// press shorter than TAP_MS. A second key within TWO_STEP_MS makes a
++// two-step key.
++const TAP_MS = 300;
++const DOUBLE_TAP_MS = 400;
++const TWO_STEP_MS = 1000;
++
+ // Helm (UI council track 3, S3 and S8): shortcut sets are whole
+ // helium.browser.custom_accelerators dicts, the changes from Helm's own
+ // shortcuts by command id. The shortcut service reloads when the pref changes.
+@@ -164,6 +187,58 @@
+         value: null,
+       },
+       setMessage_: {
++        type: String,
++        value: '',
++      },
++      canMove_: {
++        type: Boolean,
++        value: false,
++      },
++      canKeepBoth_: {
++        type: Boolean,
++        value: false,
++      },
++      captureHint_: {
++        type: String,
++        value: '',
++      },
++      singleKeys_: {
++        type: Boolean,
++        value: false,
++      },
++      siteKeys_: {
++        type: Array,
++        value: () => [],
++      },
++      extensionCommands_: {
++        type: Array,
++        value: () => [],
++      },
++      filteredExtensionCommands_: {
++        type: Array,
++        value: () => [],
++      },
++      showSiteDialog_: {
++        type: Boolean,
++        value: false,
++      },
++      siteDialogSite_: {
++        type: String,
++        value: '',
++      },
++      siteDialogLocked_: {
++        type: Boolean,
++        value: false,
++      },
++      siteDialogKeys_: {
++        type: Array,
++        value: () => [],
++      },
++      siteDialogSingle_: {
++        type: Boolean,
++        value: false,
++      },
++      siteDialogMessage_: {
+         type: String,
+         value: '',
+       },
+@@ -189,7 +264,30 @@
+   declare private pendingSet_: ShortcutSet|null;
+   declare private shortcutsUndo_: object|null;
+   declare private setMessage_: string;
++  declare private canMove_: boolean;
++  declare private canKeepBoth_: boolean;
++  declare private captureHint_: string;
++  declare private singleKeys_: boolean;
++  declare private siteKeys_: SiteKeys[];
++  declare private extensionCommands_: HelmExtensionCommand[];
++  declare private filteredExtensionCommands_: HelmExtensionCommand[];
++  declare private showSiteDialog_: boolean;
++  declare private siteDialogSite_: string;
++  declare private siteDialogLocked_: boolean;
++  declare private siteDialogKeys_: Array<{key: string, display: string}>;
++  declare private siteDialogSingle_: boolean;
++  declare private siteDialogMessage_: string;
+   private undoTimer_ = 0;
++  private keysUndo_: string|null = null;
++  // The first key of a two-step key being recorded, and when.
++  private firstStep_ = '';
++  private firstStepAt_ = 0;
++  // A modifier held on its own, and the last tap, for double taps.
++  private tapKey_ = '';
++  private tapDownAt_ = 0;
++  private tapSpoiled_ = false;
++  private lastTapKey_ = '';
++  private lastTapAt_ = 0;
+ 
+   private handler_: BrowserShortcutsHandlerRemote =
+       new BrowserShortcutsHandlerRemote();
+@@ -221,16 +319,23 @@
+       });
+       this.sortAndFilter_();
+     });
++    this.callbackRouter_.extensionCommandsChanged.addListener(
++        () => void this.readExtensionCommands_());
++    this.callbackRouter_.keySettingsChanged.addListener(
++        () => void this.readKeySettings_());
+     this.handler_.getCommands().then(({commands}) => {
+       this.commands_ = commands;
+       this.commandsLoaded_ = true;
+       this.sortAndFilter_();
+     });
++    void this.readKeySettings_();
++    void this.readExtensionCommands_();
+   }
+ 
+   override disconnectedCallback() {
+     super.disconnectedCallback();
+     chrome.settingsPrivate.onPrefsChanged.removeListener(this.onPrefsChanged_);
++    this.handler_.setRecording(false);
+   }
+ 
+   private upsertCommand_(command: Command) {
+@@ -250,6 +355,13 @@
+     const commands =
+         [...this.commands_].sort((a, b) => a.name.localeCompare(b.name));
+     const query = this.normalizeSearchText_(this.searchTerm_);
++    this.filteredExtensionCommands_ = this.extensionCommands_.filter(
++        command => !query ||
++            [
++              command.extensionName,
++              command.description,
++              command.displayText,
++            ].some(field => this.normalizeSearchText_(field).includes(query)));
+     if (!query) {
+       this.filteredCommands_ = commands;
+       return;
+@@ -306,14 +418,29 @@
+     if (!command) {
+       return;
+     }
+-    this.dialogState_ = {
+-      command,
+-    };
++    this.openCaptureDialog_({command, extension: null});
++  }
++
++  private openCaptureDialog_(state: DialogState) {
++    this.dialogState_ = state;
+     this.capturedAccelerator_ = '';
+     this.capturedDisplayText_ = '';
+     this.captureMessage_ = '';
+     this.canSaveCaptured_ = false;
++    this.canMove_ = false;
++    this.canKeepBoth_ = false;
++    this.saveLabel_ = '';
++    this.firstStep_ = '';
++    this.lastTapKey_ = '';
++    this.tapKey_ = '';
++    this.captureHint_ = state.extension ?
++        'Extensions need ⌘, ⌥ or ⌃ with a letter, number or arrow key, ' +
++            'and can\'t use ⌥ with ⌘ or ⌃.' :
++        'For a two-step key, press the second key within a second. For a ' +
++            'double tap, tap ⇧, ⌘, ⌥ or ⌃ twice.';
+     this.keyDisplayRequestId_++;
++    // Helm's own keys and key router stand aside while you record.
++    this.handler_.setRecording(true);
+     this.showCaptureDialog_ = true;
+     queueMicrotask(() => {
+       this.shadowRoot!.querySelector<HTMLElement>('#captureTarget')?.focus();
+@@ -330,19 +457,28 @@
+       return;
+     }
+ 
+-    if (e.code === 'Enter' && this.canSaveCaptured_) {
++    if (e.code === 'Enter' && !e.altKey && !e.ctrlKey && !e.metaKey &&
++        !e.shiftKey && this.canSaveCaptured_) {
+       this.onSaveShortcutClick_();
+       return;
+     }
+ 
+     if (!e.code || isModifierKey(e)) {
+-      this.capturedAccelerator_ = '';
+-      this.capturedDisplayText_ = '';
+-      this.canSaveCaptured_ = false;
+-      this.captureMessage_ = loadTimeData.getString('shortcutsNeedKey');
+-      this.keyDisplayRequestId_++;
++      // Maybe the start of a double tap.
++      if (!this.tapKey_ && !e.repeat) {
++        this.tapKey_ = e.key;
++        this.tapDownAt_ = e.timeStamp;
++        this.tapSpoiled_ = false;
++      } else {
++        this.tapSpoiled_ = true;
++      }
+       return;
+     }
++    this.tapSpoiled_ = true;
++    this.lastTapKey_ = '';
++    if (e.repeat) {
++      return;
++    }
+ 
+     const parts: string[] = [];
+     if (e.ctrlKey) {
+@@ -358,39 +494,346 @@
+       parts.push('Meta');
+     }
+     parts.push(e.code);
+-    this.capturedAccelerator_ = parts.join('+');
+-    const requestAccelerator = this.capturedAccelerator_;
+-    const requestId = ++this.keyDisplayRequestId_;
+-    this.handler_.getAcceleratorDisplayText(requestAccelerator)
+-        .then(({displayText}) => {
+-          if (requestId !== this.keyDisplayRequestId_ ||
+-              requestAccelerator !== this.capturedAccelerator_) {
+-            return;
+-          }
+-          this.capturedDisplayText_ = displayText || this.capturedAccelerator_;
+-          this.updateCaptureValidation_();
+-        });
++    const step = parts.join('+');
++    // A second key soon after the first makes a two-step key.
++    if (!this.dialogState_?.extension && this.firstStep_ &&
++        e.timeStamp - this.firstStepAt_ <= TWO_STEP_MS) {
++      const first = this.firstStep_;
++      this.firstStep_ = '';
++      void this.setCaptured_(`${first} ${step}`);
++      return;
++    }
++    this.firstStep_ = step;
++    this.firstStepAt_ = e.timeStamp;
++    void this.setCaptured_(step);
+   }
+ 
+-  private updateCaptureValidation_() {
+-    const conflict = this.findConflict_(this.capturedAccelerator_);
+-    this.canSaveCaptured_ = !!this.capturedAccelerator_ && !conflict?.locked;
+-    if (conflict?.locked) {
+-      this.captureMessage_ =
+-          loadTimeData.getStringF('shortcutsSystemConflict', conflict.name);
+-    } else if (conflict) {
+-      // Helm (UI council track 3, AS2): say whose shortcut it is and make
+-      // taking it an explicit choice.
+-      this.captureMessage_ = `${this.capturedDisplayText_} is the shortcut ` +
+-          `for ${conflict.name}.`;
+-      this.saveLabel_ = `Use for ${this.dialogState_!.command.name} instead`;
++  private onCaptureKeyUp_(e: KeyboardEvent) {
++    e.preventDefault();
++    e.stopPropagation();
++    if (!isModifierKey(e) || this.tapKey_ !== e.key) {
+       return;
+-    } else {
+-      this.captureMessage_ = '';
+     }
++    const tapped = !this.tapSpoiled_ && !e.altKey && !e.ctrlKey &&
++        !e.metaKey && !e.shiftKey && e.timeStamp - this.tapDownAt_ <= TAP_MS;
++    this.tapKey_ = '';
++    if (!tapped) {
++      this.lastTapKey_ = '';
++      return;
++    }
++    if (this.lastTapKey_ === e.key &&
++        e.timeStamp - this.lastTapAt_ <= DOUBLE_TAP_MS) {
++      this.lastTapKey_ = '';
++      this.firstStep_ = '';
++      if (!this.dialogState_?.extension) {
++        void this.setCaptured_(`Double+${e.key}`);
++      }
++      return;
++    }
++    this.lastTapKey_ = e.key;
++    this.lastTapAt_ = e.timeStamp;
++  }
++
++  // Shows the keys and says who has them.
++  private async setCaptured_(binding: string) {
++    this.capturedAccelerator_ = binding;
++    const requestId = ++this.keyDisplayRequestId_;
++    const {displayText} = await this.handler_.getBindingDisplayText(binding);
++    if (requestId !== this.keyDisplayRequestId_ || !this.dialogState_) {
++      return;
++    }
++    this.capturedDisplayText_ = displayText || binding;
++    const extension = this.dialogState_.extension;
++    const {response} = extension ?
++        await this.handler_.checkExtensionKey(
++            extension.extensionId, extension.commandName, binding) :
++        await this.handler_.checkBinding(
++            this.dialogState_.command!.commandId, binding);
++    if (requestId !== this.keyDisplayRequestId_) {
++      return;
++    }
++    this.applyCheck_(response);
++  }
++
++  // Helm: never take keys quietly. Say whose they are, and offer Move it
++  // here, or Keep both when both can work.
++  private applyCheck_(response: BrowserShortcutAssignmentResponse) {
++    this.canMove_ = false;
++    this.canKeepBoth_ = false;
++    this.canSaveCaptured_ = false;
+     this.saveLabel_ = '';
++    const keys = response.conflictingKeys || this.capturedDisplayText_;
++    switch (response.result) {
++      case BrowserShortcutAssignmentResult.kSuccess:
++        this.captureMessage_ = '';
++        this.canSaveCaptured_ = true;
++        return;
++      case BrowserShortcutAssignmentResult.kConflict:
++        this.canMove_ = true;
++        this.canKeepBoth_ = response.canKeepBoth;
++        this.captureMessage_ = response.canKeepBoth ?
++            `${keys} is the shortcut for ${
++                response.conflictingCommandName}. Keep both, and the ` +
++                'shorter one runs if no second key comes within a second.' :
++            `${keys} is the shortcut for ${
++                response.conflictingCommandName}.`;
++        return;
++      case BrowserShortcutAssignmentResult.kShortcutLocked:
++        this.captureMessage_ = `${keys} is protected: ${
++            response.conflictingCommandName} uses it. Pick other keys.`;
++        return;
++      case BrowserShortcutAssignmentResult.kNeedsSingleKeys:
++        this.captureMessage_ = 'Turn on Single-key shortcuts at the top of ' +
++            'this page to use keys without ⌘, ⌥ or ⌃.';
++        return;
++      case BrowserShortcutAssignmentResult.kExtensionKeyInvalid:
++        this.captureMessage_ = 'Extensions need ⌘, ⌥ or ⌃ with a letter, ' +
++            'number or arrow key, and can\'t use ⌥ with ⌘ or ⌃.';
++        return;
++      default:
++        this.captureMessage_ = loadTimeData.getString('shortcutsInvalid');
++    }
+   }
+ 
++  private onCaptureMoveClick_() {
++    void this.saveCaptured_(BrowserShortcutConflictResolution.kMove);
++  }
++
++  private onCaptureKeepBothClick_() {
++    void this.saveCaptured_(BrowserShortcutConflictResolution.kKeepBoth);
++  }
++
++  private async saveCaptured_(resolution: BrowserShortcutConflictResolution) {
++    const state = this.dialogState_;
++    if (!state || !this.capturedAccelerator_) {
++      return;
++    }
++    const {response} = state.extension ?
++        await this.handler_.assignExtensionKey(
++            state.extension.extensionId, state.extension.commandName,
++            this.capturedAccelerator_, resolution) :
++        await this.handler_.assignBinding(
++            state.command!.commandId, this.capturedAccelerator_, resolution);
++    if (response.result === BrowserShortcutAssignmentResult.kSuccess) {
++      this.closeDialogs_();
++      if (state.extension) {
++        void this.readExtensionCommands_();
++      }
++      return;
++    }
++    this.applyCheck_(response);
++  }
++
++  // ---- Single-key shortcuts and sites that get keys first ----
++
++  private async readKeySettings_() {
++    const {json} = await this.handler_.getKeySettingsJson();
++    let settings: {
++      single_key?: boolean,
++      page_first?: Array<{site?: string, keys?: string[]}>,
++      display?: Record<string, string>,
++    } = {};
++    try {
++      settings = JSON.parse(json);
++    } catch {
++      return;
++    }
++    this.singleKeys_ = !!settings.single_key;
++    const display = settings.display || {};
++    this.siteKeys_ = (settings.page_first || [])
++                         .filter(entry => entry.site && entry.keys)
++                         .map(entry => ({
++                                site: entry.site!,
++                                keys: entry.keys!.map(
++                                    key => ({key, display: display[key] || key})),
++                              }));
++  }
++
++  private onSingleKeysChange_(e: Event) {
++    const checked = (e.target as HTMLInputElement).checked;
++    void this.handler_.setKeySettingsJson(
++        JSON.stringify({single_key: checked}));
++  }
++
++  private writeSites_(sites: SiteKeys[]) {
++    void this.handler_.setKeySettingsJson(JSON.stringify({
++      page_first: sites.map(
++          site => ({site: site.site, keys: site.keys.map(item => item.key)})),
++    }));
++  }
++
++  private onAddSiteClick_() {
++    this.openSiteDialog_('', false);
++  }
++
++  private onAddSiteKeyClick_(e: Event) {
++    const index = Number((e.currentTarget as HTMLElement).dataset['index']);
++    const site = this.siteKeys_[index];
++    if (site) {
++      this.openSiteDialog_(site.site, true);
++    }
++  }
++
++  private openSiteDialog_(site: string, locked: boolean) {
++    this.siteDialogSite_ = site;
++    this.siteDialogLocked_ = locked;
++    this.siteDialogKeys_ = [];
++    this.siteDialogSingle_ = false;
++    this.siteDialogMessage_ = '';
++    this.handler_.setRecording(true);
++    this.showSiteDialog_ = true;
++  }
++
++  private onRemoveSiteClick_(e: Event) {
++    const index = Number((e.currentTarget as HTMLElement).dataset['index']);
++    this.writeSites_(this.siteKeys_.filter((_, i) => i !== index));
++  }
++
++  private onRemoveSiteKeyClick_(e: Event) {
++    const target = e.currentTarget as HTMLElement;
++    const index = Number(target.dataset['index']);
++    const key = target.dataset['key'];
++    const sites = this.siteKeys_
++                      .map((site, i) => i !== index ? site : {
++                        site: site.site,
++                        keys: site.keys.filter(item => item.key !== key),
++                      })
++                      .filter(site => site.keys.length);
++    this.writeSites_(sites);
++  }
++
++  private async onSiteCaptureKeyDown_(e: KeyboardEvent) {
++    if (e.code === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) {
++      return;
++    }
++    e.preventDefault();
++    e.stopPropagation();
++    if (!e.code || isModifierKey(e) || e.repeat) {
++      return;
++    }
++    const parts: string[] = [];
++    if (e.ctrlKey) {
++      parts.push('Control');
++    }
++    if (e.altKey) {
++      parts.push('Alt');
++    }
++    if (e.shiftKey) {
++      parts.push('Shift');
++    }
++    if (e.metaKey) {
++      parts.push('Meta');
++    }
++    parts.push(e.code);
++    const key = parts.join('+');
++    const {displayText} = await this.handler_.getAcceleratorDisplayText(key);
++    if (!displayText ||
++        this.siteDialogKeys_.some(item => item.key === key)) {
++      return;
++    }
++    this.siteDialogKeys_ =
++        [...this.siteDialogKeys_, {key, display: displayText}];
++  }
++
++  private onSiteDialogKeyRemoveClick_(e: Event) {
++    const key = (e.currentTarget as HTMLElement).dataset['key'];
++    this.siteDialogKeys_ =
++        this.siteDialogKeys_.filter(item => item.key !== key);
++  }
++
++  private onSiteDialogSingleChange_(e: Event) {
++    this.siteDialogSingle_ = (e.target as HTMLInputElement).checked;
++  }
++
++  private onSiteDialogSaveClick_() {
++    let site = this.siteDialogSite_.trim().toLowerCase();
++    site = site.replace(/^[a-z]+:\/\//, '').replace(/[/?#].*$/, '');
++    site = site.replace(/^\*\./, '').replace(/^www\./, '');
++    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(site) && site !== 'localhost') {
++      this.siteDialogMessage_ = 'Type a site, such as docs.google.com.';
++      return;
++    }
++    const keys = this.siteDialogKeys_.map(item => item.key);
++    if (this.siteDialogSingle_) {
++      keys.push('single');
++    }
++    if (!keys.length) {
++      this.siteDialogMessage_ =
++          'Press the keys the site gets first, or tick Single keys.';
++      return;
++    }
++    const sites = this.siteKeys_.map(
++        entry => ({site: entry.site, keys: [...entry.keys]}));
++    let entry = sites.find(existing => existing.site === site);
++    if (!entry) {
++      entry = {site, keys: []};
++      sites.push(entry);
++    }
++    for (const key of keys) {
++      if (!entry.keys.some(item => item.key === key)) {
++        entry.keys.push({key, display: key});
++      }
++    }
++    this.writeSites_(sites);
++    this.closeDialogs_();
++  }
++
++  private hasSiteDialogKeys_(keys: unknown[], single: boolean): boolean {
++    return keys.length > 0 || single;
++  }
++
++  // ---- Extensions' keys (the extensions page's own, kept in step) ----
++
++  private async readExtensionCommands_() {
++    const {commands} = await this.handler_.getExtensionCommands();
++    this.extensionCommands_ = commands.sort(
++        (a, b) => a.extensionName.localeCompare(b.extensionName) ||
++            a.description.localeCompare(b.description));
++    this.sortAndFilter_();
++  }
++
++  private getExtensionCommand_(e: Event): HelmExtensionCommand|null {
++    const target = e.currentTarget as HTMLElement;
++    return this.extensionCommands_.find(
++               command =>
++                   command.extensionId === target.dataset['extensionId'] &&
++                   command.commandName === target.dataset['commandName']) ||
++        null;
++  }
++
++  private onAddExtensionKeyClick_(e: Event) {
++    const extension = this.getExtensionCommand_(e);
++    if (extension) {
++      this.openCaptureDialog_({command: null, extension});
++    }
++  }
++
++  private onRemoveExtensionKeyClick_(e: Event) {
++    const extension = this.getExtensionCommand_(e);
++    if (extension) {
++      this.handler_.removeExtensionKey(
++          extension.extensionId, extension.commandName);
++    }
++  }
++
++  private hasExtensionKey_(command: HelmExtensionCommand): boolean {
++    return !!command.serializedAccelerator;
++  }
++
++  private getExtensionAddLabel_(command: HelmExtensionCommand): string {
++    return command.serializedAccelerator ? 'Change' : loadTimeData.getString('add');
++  }
++
++  private isSingleOff_(kind: number, singleKeys: boolean): boolean {
++    return !singleKeys && (kind === KIND_SINGLE || kind === KIND_SEQUENCE);
++  }
++
++  private getChipTitle_(kind: number, singleKeys: boolean): string {
++    return this.isSingleOff_(kind, singleKeys) ?
++        'Single-key shortcuts are off, so this does nothing for now.' :
++        '';
++  }
++
+   // ---- Shortcut sets, export and import (S3, S8) ----
+ 
+   private async readSet_() {
+@@ -452,6 +895,12 @@
+       await chrome.settingsPrivate.setPref(
+           ACCELERATORS_PREF, this.shortcutsUndo_, '');
+     }
++    if (this.keysUndo_) {
++      const keys = JSON.parse(this.keysUndo_);
++      delete keys.display;
++      await this.handler_.setKeySettingsJson(JSON.stringify(keys));
++      this.keysUndo_ = null;
++    }
+     this.shortcutsUndo_ = null;
+     this.setMessage_ = '';
+     await this.readSet_();
+@@ -459,13 +908,19 @@
+ 
+   private async onExportShortcutsClick_() {
+     const pref = await chrome.settingsPrivate.getPref(ACCELERATORS_PREF);
++    // Version 2 adds Helm's other keys: single keys, two-step keys, double
++    // taps, Single-key shortcuts and the sites that get keys first.
++    const {json} = await this.handler_.getKeySettingsJson();
++    const keys = JSON.parse(json || '{}');
++    delete keys.display;
+     const file = new Blob(
+         [JSON.stringify({
+           format: SHORTCUTS_FILE_FORMAT,
+-          version: 1,
++          version: 2,
+           set: SHORTCUT_SETS.find(s => s.id === this.currentSet_)?.name ||
+               'Custom',
+           accelerators: pref.value || {},
++          keys,
+         }, null, 2)],
+         {type: 'application/json'});
+     const link = document.createElement('a');
+@@ -490,7 +945,11 @@
+     if (!file) {
+       return;
+     }
+-    let data: {format?: string, accelerators?: Record<string, unknown>} = {};
++    let data: {
++      format?: string,
++      accelerators?: Record<string, unknown>,
++      keys?: Record<string, unknown>,
++    } = {};
+     try {
+       data = JSON.parse(await file.text());
+     } catch {
+@@ -520,54 +979,46 @@
+         };
+       }
+     }
++    // Version 2 files also carry Helm's other keys.
++    this.keysUndo_ = null;
++    if (data.keys && typeof data.keys === 'object') {
++      const {json} = await this.handler_.getKeySettingsJson();
++      this.keysUndo_ = json;
++      const keys = data.keys;
++      await this.handler_.setKeySettingsJson(JSON.stringify({
++        single_key: !!keys['single_key'],
++        bindings: keys['bindings'] || {},
++        page_first: keys['page_first'] || [],
++      }));
++    }
+     await this.applyAccelerators_(
+         accelerators,
+         `Imported shortcuts for ${Object.keys(accelerators).length} ` +
+             'commands.');
+   }
+ 
+-  private findConflict_(serializedAccelerator: string):
+-      {locked: boolean, name: string}|null {
+-    if (!this.dialogState_) {
+-      return null;
+-    }
+-    for (const command of this.commands_) {
+-      for (const accelerator of command.accelerators) {
+-        if (accelerator.serializedAccelerator === serializedAccelerator &&
+-            command.commandId !== this.dialogState_.command.commandId) {
+-          return {locked: !accelerator.userModifiable, name: command.name};
+-        }
+-      }
+-    }
+-    return null;
++  private onCancelDialogClick_() {
++    this.closeDialogs_();
+   }
+ 
+-  private onCancelDialogClick_() {
++  private onDialogClose_() {
+     this.closeDialogs_();
+   }
+ 
+-  private async onSaveShortcutClick_() {
++  private onSaveShortcutClick_() {
+     if (!this.dialogState_ || !this.canSaveCaptured_) {
+       return;
+     }
+-    const {response} = await this.handler_.assignAcceleratorToCommand(
+-        this.dialogState_.command.commandId, this.capturedAccelerator_);
+-    if (response.result === BrowserShortcutAssignmentResult.kSuccess) {
+-      this.closeDialogs_();
+-      return;
+-    }
+-    this.captureMessage_ =
+-        response.result === BrowserShortcutAssignmentResult.kShortcutLocked ?
+-        loadTimeData.getStringF(
+-            'shortcutsSystemConflict', response.conflictingCommandName) :
+-        loadTimeData.getString('shortcutsInvalid');
++    void this.saveCaptured_(BrowserShortcutConflictResolution.kNone);
+   }
+ 
+   private closeDialogs_() {
+     this.showCaptureDialog_ = false;
+     this.showResetDialog_ = false;
++    this.showSiteDialog_ = false;
+     this.dialogState_ = null;
+     this.keyDisplayRequestId_++;
++    this.handler_.setRecording(false);
+   }
+ 
+   private onRemoveShortcutClick_(e: Event) {
+--- a/chrome/browser/resources/settings/system_page/browser_shortcuts_page.html
++++ b/chrome/browser/resources/settings/system_page/browser_shortcuts_page.html
+@@ -46,6 +46,54 @@
+     padding-inline-end: 10px;
+   }
+ 
++  /* Helm: a single key while Single-key shortcuts is off. */
++  .shortcut-chip[off] {
++    opacity: 0.5;
++    text-decoration: line-through;
++  }
++
++  .section-head {
++    gap: 16px;
++    margin-top: 12px;
++  }
++
++  .section-title {
++    font-weight: 500;
++  }
++
++  .capture-hint {
++    margin-top: 10px;
++  }
++
++  #captureDialog .action-button {
++    margin-inline-start: 8px;
++  }
++
++  #siteDialog cr-input {
++    margin-bottom: 12px;
++  }
++
++  #siteCaptureTarget {
++    align-items: center;
++    background: var(--cr-hover-background-color);
++    border: 1px solid var(--cr-separator-color);
++    border-radius: 8px;
++    display: flex;
++    flex-wrap: wrap;
++    gap: 6px;
++    min-height: 44px;
++    padding: 8px 12px;
++  }
++
++  #siteCaptureTarget:focus {
++    box-shadow: inset 0 0 0 2px var(--cr-focus-outline-color);
++    outline: none;
++  }
++
++  #siteDialog cr-checkbox {
++    margin-top: 12px;
++  }
++
+   .shortcut-label {
+     align-items: center;
+     display: inline-flex;
+@@ -216,6 +264,107 @@
+     <input type="file" id="importShortcuts" accept="application/json,.json"
+         hidden on-change="onImportFileChange_">
+   </div>
++
++  <div id="singleKeyRow" class="cr-row">
++    <div class="flex cr-padded-text">
++      <div>Single-key shortcuts</div>
++      <div class="secondary">
++        Give commands keys without ⌘, ⌥ or ⌃, such as J or /, and two-step
++        keys that start with one. They work in a page when you aren't
++        typing, and never in the address bar or the command bar.
++      </div>
++    </div>
++    <cr-toggle checked="[[singleKeys_]]" aria-label="Single-key shortcuts"
++        on-change="onSingleKeysChange_">
++    </cr-toggle>
++  </div>
++
++  <div class="cr-row section-head">
++    <div class="flex cr-padded-text">
++      <div class="section-title">Sites that get keys first</div>
++      <div class="secondary">
++        Helm's own keys, such as ⌘E, work before the page does. List a site
++        to give it some keys first, such as ⌘E in Google Docs. If the page
++        doesn't use the key, Helm still does. Single keys never work on a
++        site that gets them.
++      </div>
++    </div>
++    <cr-button on-click="onAddSiteClick_">Add site</cr-button>
++  </div>
++  <template is="dom-repeat" items="[[siteKeys_]]" as="site">
++    <div class="cr-row command-row">
++      <div class="command-details cr-padded-text">
++        <div class="command-name">[[site.site]]</div>
++        <div class="shortcut-list secondary">
++          <template is="dom-repeat" items="[[site.keys]]" as="item">
++            <span class="shortcut-chip">
++              <span class="shortcut-label">[[item.display]]</span>
++              <cr-icon-button class="icon-clear" title="$i18n{remove}"
++                  aria-label$="Remove [[item.display]] from [[site.site]]"
++                  data-index$="[[index]]" data-key$="[[item.key]]"
++                  on-click="onRemoveSiteKeyClick_">
++              </cr-icon-button>
++            </span>
++          </template>
++        </div>
++      </div>
++      <div class="separator"></div>
++      <div class="actions">
++        <cr-button data-index$="[[index]]" on-click="onAddSiteKeyClick_">
++          $i18n{add}
++        </cr-button>
++        <cr-button data-index$="[[index]]" on-click="onRemoveSiteClick_">
++          $i18n{remove}
++        </cr-button>
++      </div>
++    </div>
++  </template>
++
++  <template is="dom-if" if="[[filteredExtensionCommands_.length]]">
++    <div class="cr-row section-head">
++      <div class="flex cr-padded-text">
++        <div class="section-title">Extensions</div>
++        <div class="secondary">
++          The same keys as the extensions page. An extension's key works
++          before Helm's.
++        </div>
++      </div>
++    </div>
++    <template is="dom-repeat" items="[[filteredExtensionCommands_]]"
++        as="extension">
++      <div class="cr-row command-row">
++        <div class="command-details cr-padded-text">
++          <div class="command-name">
++            [[extension.extensionName]]: [[extension.description]]
++          </div>
++          <div class="shortcut-list secondary">
++            <template is="dom-if" if="[[hasExtensionKey_(extension)]]">
++              <span class="shortcut-chip">
++                <span class="shortcut-label">[[extension.displayText]]</span>
++                <cr-icon-button class="icon-clear" title="$i18n{remove}"
++                    aria-label$="Remove [[extension.displayText]]"
++                    data-extension-id$="[[extension.extensionId]]"
++                    data-command-name$="[[extension.commandName]]"
++                    on-click="onRemoveExtensionKeyClick_">
++                </cr-icon-button>
++              </span>
++            </template>
++          </div>
++        </div>
++        <div class="separator"></div>
++        <div class="actions">
++          <cr-button data-extension-id$="[[extension.extensionId]]"
++              data-command-name$="[[extension.commandName]]"
++              on-click="onAddExtensionKeyClick_">
++            [[getExtensionAddLabel_(extension)]]
++          </cr-button>
++        </div>
++      </div>
++    </template>
++    <div class="cr-row section-head">
++      <div class="flex cr-padded-text section-title">Browser commands</div>
++    </div>
++  </template>
+ 
+   <template is="dom-if" if="[[!commandsLoaded_]]">
+     <template is="dom-repeat" items="[[loadingRows_]]">
+@@ -243,7 +392,9 @@
+           <template is="dom-repeat" items="[[command.accelerators]]"
+               as="accelerator">
+             <span class="shortcut-chip"
+-                locked$="[[!accelerator.userModifiable]]">
++                locked$="[[!accelerator.userModifiable]]"
++                off$="[[isSingleOff_(accelerator.kind, singleKeys_)]]"
++                title$="[[getChipTitle_(accelerator.kind, singleKeys_)]]">
+               <span class="shortcut-label">[[accelerator.displayText]]</span>
+               <template is="dom-if" if="[[accelerator.userModifiable]]">
+                 <cr-icon-button class="icon-clear"
+@@ -283,12 +434,14 @@
+   </template>
+ 
+   <template is="dom-if" if="[[showCaptureDialog_]]" restamp>
+-    <cr-dialog id="captureDialog" show-on-attach>
++    <cr-dialog id="captureDialog" show-on-attach on-close="onDialogClose_">
+       <div slot="title">$i18n{shortcutsAddDialogTitle}</div>
+       <div slot="body">
+-        <div id="captureTarget" tabindex="0" on-keydown="onCaptureKeyDown_">
++        <div id="captureTarget" tabindex="0" on-keydown="onCaptureKeyDown_"
++            on-keyup="onCaptureKeyUp_">
+           [[getCapturedDisplayText_(capturedDisplayText_)]]
+         </div>
++        <div class="secondary capture-hint">[[captureHint_]]</div>
+         <template is="dom-if" if="[[captureMessage_]]">
+           <div class="warning">[[captureMessage_]]</div>
+         </template>
+@@ -297,11 +450,66 @@
+         <cr-button class="cancel-button" on-click="onCancelDialogClick_">
+           $i18n{cancel}
+         </cr-button>
+-        <cr-button class="action-button" disabled="[[!canSaveCaptured_]]"
+-            on-click="onSaveShortcutClick_">
+-          <template is="dom-if" if="[[!saveLabel_]]">$i18n{save}</template>
+-          [[saveLabel_]]
++        <template is="dom-if" if="[[canKeepBoth_]]" restamp>
++          <cr-button on-click="onCaptureKeepBothClick_">Keep both</cr-button>
++        </template>
++        <template is="dom-if" if="[[canMove_]]" restamp>
++          <cr-button class="action-button" on-click="onCaptureMoveClick_">
++            Move it here
++          </cr-button>
++        </template>
++        <template is="dom-if" if="[[!canMove_]]" restamp>
++          <cr-button class="action-button" disabled="[[!canSaveCaptured_]]"
++              on-click="onSaveShortcutClick_">
++            $i18n{save}
++          </cr-button>
++        </template>
++      </div>
++    </cr-dialog>
++  </template>
++  <template is="dom-if" if="[[showSiteDialog_]]" restamp>
++    <cr-dialog id="siteDialog" show-on-attach on-close="onDialogClose_">
++      <div slot="title">Give a site keys first</div>
++      <div slot="body">
++        <cr-input label="Site" placeholder="docs.google.com"
++            value="{{siteDialogSite_}}" readonly="[[siteDialogLocked_]]"
++            autofocus="[[!siteDialogLocked_]]">
++        </cr-input>
++        <div id="siteCaptureTarget" tabindex="0"
++            aria-label="Press the keys this site gets first"
++            on-keydown="onSiteCaptureKeyDown_">
++          <template is="dom-if"
++              if="[[!hasSiteDialogKeys_(siteDialogKeys_, false)]]">
++            <span class="secondary">Click here, then press the keys</span>
++          </template>
++          <template is="dom-repeat" items="[[siteDialogKeys_]]" as="item">
++            <span class="shortcut-chip">
++              <span class="shortcut-label">[[item.display]]</span>
++              <cr-icon-button class="icon-clear" title="$i18n{remove}"
++                  aria-label$="Remove [[item.display]]"
++                  data-key$="[[item.key]]"
++                  on-click="onSiteDialogKeyRemoveClick_">
++              </cr-icon-button>
++            </span>
++          </template>
++        </div>
++        <cr-checkbox checked="[[siteDialogSingle_]]"
++            on-change="onSiteDialogSingleChange_">
++          Single keys too, so the site's own one-key shortcuts work
++        </cr-checkbox>
++        <template is="dom-if" if="[[siteDialogMessage_]]">
++          <div class="warning">[[siteDialogMessage_]]</div>
++        </template>
++      </div>
++      <div slot="button-container">
++        <cr-button class="cancel-button" on-click="onCancelDialogClick_">
++          $i18n{cancel}
+         </cr-button>
++        <cr-button class="action-button"
++            disabled="[[!hasSiteDialogKeys_(siteDialogKeys_, siteDialogSingle_)]]"
++            on-click="onSiteDialogSaveClick_">
++          $i18n{save}
++        </cr-button>
+       </div>
+     </cr-dialog>
+   </template>

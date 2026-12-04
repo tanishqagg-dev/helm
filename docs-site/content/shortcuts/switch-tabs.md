@@ -17,6 +17,7 @@ source: chrome/browser/ui/cocoa/tab_menu_bridge.h
 source: chrome/browser/ui/cocoa/main_menu_builder.mm:557
 source: patches/helm/omnibox/open-tabs-first.patch
 source: patches/helm/keyboard/unlock-tab-numbers-and-agent-key.patch
+source: patches/helm/keyboard/outside-menu-keys-can-change.patch
 ---
 
 Move to another tab without the mouse: by its place in the window, one step at a time, or by searching for it.
@@ -50,4 +51,4 @@ With vertical tabs, the next tab is the one below. <kbd>⌃PgDn</kbd> and <kbd>�
 ## Good to know
 
 - To make the next and previous keys go to the tab you used last, the way <kbd>⌘Tab</kbd> switches apps, turn on **Cycle through tabs in most recently used order with Ctrl+Tab**. See [[ctrl-tab-order]]. Despite its name, the setting changes all four next-tab keys and all four previous-tab keys, not only <kbd>⌃Tab</kbd>.
-- <kbd>⌃Tab</kbd> and <kbd>⇧⌃Tab</kbd> can be changed in [[change-keyboard-shortcuts|Settings > System > Keyboard shortcuts]]. The other keys on this page are protected there, but you can add your own keys to the same commands.
+- Every key on this page can be changed or removed in [[change-keyboard-shortcuts|Settings > Keyboard & commands > Shortcuts]], and you can add your own, such as a single key or a two-step key. <kbd>⌃Tab</kbd> and <kbd>⇧⌃Tab</kbd> are the **Select next tab** and **Select previous tab** rows that hold them; the other next and previous keys are the second pair of rows.

@@ -5,7 +5,7 @@ synonyms: mac menu bar, menus, menubar, top menu, app menu, helm menu, file menu
 origin: chromium
 status: shipped
 helm: Helium renames the Tab menu to Tabs and moves it after View, adds Copy URL to Edit and a split view item to Tabs, and empties Help. Helm takes the shortcuts off Edit > Find > Use Selection for Find and Jump to Selection.
-related: keyboard-shortcuts, change-keyboard-shortcuts, open-settings, reopen-closed-tab, switch-tabs
+related: keyboard-shortcuts, change-keyboard-shortcuts, open-settings, reopen-closed-tab, switch-tabs, show-keyboard-shortcuts, site-keys
 order: 4
 source: chrome/browser/ui/cocoa/main_menu_builder.mm:595
 source: chrome/browser/ui/cocoa/accelerators_cocoa.mm:32
@@ -24,6 +24,7 @@ source: patches/helm/core/free-cmd-e-cmd-j.patch
 source: patches/helm/look/apple-native-presets-toolbar.patch
 source: patches/helm/ui/track7-toolbar-editor.patch
 source: patches/helm/keyboard/unlock-tab-numbers-and-agent-key.patch
+source: patches/helm/keyboard/single-keys-two-step-keys-and-site-keys.patch
 ---
 
 Every menu in Helm's Mac menu bar, from left to right, with each item's shortcut. Use it to find the exact menu path for something.
@@ -106,6 +107,7 @@ macOS adds its own items at the end of the Edit menu, such as **Start Dictation�
 | **Customize Toolbar…** | | Helm only. Opens the toolbar editor on the window. See [[toolbar-buttons]]. |
 | **Toolbar in Sidebar** | | Helm only. Ticked while the toolbar sits in the sidebar. |
 | **Command Bar** | <kbd>⌘E</kbd> | Helm only. Opens the command bar, even with **Command bar** off in Settings; then the item shows no keys and <kbd>⌘E</kbd> goes to the page. See [[command-bar]]. |
+| **Let This Site Use ⌘E** | | Helm only. Ticked while the site in front gets your command bar key before Helm, such as ⌘E in Google Docs. Named for the key you have. Greyed out on Helm's own pages. See [[site-keys]]. |
 | **Show All Tabs** | <kbd>⇧⌘\</kbd> | Helm only. The window's tabs as a grid. See [[show-all-tabs]]. |
 | **Presets** | | Helm only. Your presets by name, to switch your whole look. Before you've opened Presets in Settings, it holds **Presets in Settings…**. See [[presets]]. |
 | **Stop** | <kbd>⌘.</kbd> | |
@@ -195,9 +197,13 @@ macOS adds its own window items and a list of your open windows.
 
 ### Help
 
-Helm's Help menu holds only the macOS search field, which finds any menu item by name. Chrome's help and feedback items aren't in Helm.
+| Item | Keys | Notes |
+|---|---|---|
+| **Keyboard Shortcuts** | <kbd>⌘/</kbd> | Helm only. Lists every key you have, by area, with search. See [[show-keyboard-shortcuts]]. |
+
+macOS adds a search field, which finds any menu item by name. Chrome's help and feedback items aren't in Helm.
 
 ## Good to know
 
-- Some shortcuts aren't in any menu, such as <kbd>⌘⌥→</kbd> and <kbd>⌘⇧]</kbd> for the next tab. See [[keyboard-shortcuts]].
+- Some shortcuts aren't in any menu, such as <kbd>⌘⌥→</kbd> and <kbd>⌘⇧]</kbd> for the next tab. They can still be changed in Settings. See [[keyboard-shortcuts]] and [[change-keyboard-shortcuts]].
 - macOS's App Shortcuts, in System Settings > Keyboard > Keyboard Shortcuts, can change the keys of any item on this page.
