@@ -1,0 +1,887 @@
+--- a/chrome/browser/resources/settings/BUILD.gn
++++ b/chrome/browser/resources/settings/BUILD.gn
+@@ -210,6 +210,8 @@
+     "appearance_page/appearance_fonts_page.ts",
+     "appearance_page/appearance_layout_page.html.ts",
+     "appearance_page/appearance_layout_page.ts",
++    "appearance_page/helm_commands_card.html.ts",
++    "appearance_page/helm_commands_card.ts",
+     "appearance_page/helm_look_page.html.ts",
+     "appearance_page/helm_look_page.ts",
+     "appearance_page/appearance_page.html.ts",
+@@ -607,6 +609,7 @@
+     "about_page/about_page.css",
+     "appearance_page/appearance_fonts_page.css",
+     "appearance_page/appearance_layout_page.css",
++    "appearance_page/helm_commands_card.css",
+     "appearance_page/helm_look_page.css",
+     "appearance_page/appearance_page.css",
+     "appearance_page/appearance_page_index.css",
+--- /dev/null
++++ b/chrome/browser/resources/settings/appearance_page/helm_commands_card.css
+@@ -0,0 +1,179 @@
++/* Copyright 2026 Overboard
++ * You can use, redistribute, and/or modify this source code under
++ * the terms of the GPL-3.0 license that can be found in the LICENSE file. */
++
++/* #css_wrapper_metadata_start
++ * #type=style-lit
++ * #import=chrome://resources/cr_elements/cr_shared_style_lit.css.js
++ * #import=chrome://resources/cr_elements/cr_icons_lit.css.js
++ * #import=chrome://resources/cr_elements/md_select_lit.css.js
++ * #import=../settings_shared_lit.css.js
++ * #include=cr-shared-style-lit cr-icons-lit md-select-lit settings-shared-lit
++ * #css_wrapper_metadata_end */
++
++/* Rows like Helm's other Settings lists (helm_look_page.css). */
++:host {
++  display: block;
++}
++
++.row {
++  align-items: center;
++  border-top: var(--cr-separator-line);
++  display: flex;
++  gap: 16px;
++  justify-content: space-between;
++  min-height: var(--cr-section-min-height);
++  padding: 8px var(--cr-section-padding);
++}
++
++.row.first {
++  border-top: none;
++}
++
++.label {
++  display: flex;
++  flex: 1;
++  flex-direction: column;
++  gap: 2px;
++  min-width: 0;
++}
++
++.label small,
++.empty,
++.keys,
++.ask {
++  color: var(--cr-secondary-text-color);
++  font-size: inherit;
++}
++
++.controls {
++  align-items: center;
++  display: flex;
++  flex: none;
++  gap: 4px;
++}
++
++.controls cr-toggle {
++  margin-inline-start: 8px;
++}
++
++.controls cr-button {
++  margin-inline-start: 4px;
++}
++
++/* The chain being edited, under its row. */
++.editor {
++  background: var(--helm-control-fill, rgba(127, 127, 127, .06));
++  border-top: var(--cr-separator-line);
++  display: flex;
++  flex-direction: column;
++  gap: 10px;
++  padding: 12px var(--cr-section-padding);
++}
++
++.name {
++  align-items: center;
++  display: flex;
++  gap: 12px;
++}
++
++.empty {
++  margin: 0;
++}
++
++.steps {
++  display: flex;
++  flex-direction: column;
++  gap: 6px;
++  list-style: none;
++  margin: 0;
++  padding: 0;
++}
++
++.step {
++  align-items: center;
++  display: flex;
++  gap: 8px;
++}
++
++.step .number {
++  color: var(--cr-secondary-text-color);
++  min-width: 16px;
++  text-align: end;
++}
++
++.step .what {
++  align-items: center;
++  display: flex;
++  flex: 1;
++  gap: 8px;
++  min-width: 0;
++}
++
++.step select.what {
++  max-width: 280px;
++}
++
++.step .controls {
++  margin-inline-start: auto;
++}
++
++.editor-foot {
++  align-items: center;
++  display: flex;
++  gap: 12px;
++}
++
++.editor-foot .keys {
++  flex: 1;
++}
++
++button.link {
++  background: none;
++  border: none;
++  color: var(--cr-link-color);
++  cursor: pointer;
++  font: inherit;
++  padding: 0;
++}
++
++input.text {
++  background: var(--helm-control-bg, rgba(127, 127, 127, .12));
++  border: none;
++  border-radius: 5px;
++  box-shadow: var(--helm-control-edge, none);
++  color: inherit;
++  font: inherit;
++  height: 22px;
++  padding: 0 6px;
++  width: 220px;
++}
++
++input.number-input {
++  text-align: end;
++  width: 64px;
++}
++
++:host-context([helm-settings]) .md-select {
++  --md-arrow-width: 9px;
++  --md-select-bg-color: var(--helm-control-bg);
++  --md-select-side-padding: 8px;
++  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="9" height="13" viewBox="0 0 9 13" fill="none" stroke="%238e8e93" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4.5 4.5 1.5l3 3M1.5 8.5l3 3 3-3"/></svg>');
++  background-size: 9px 13px;
++  border: none;
++  border-radius: 5px;
++  box-shadow: var(--helm-control-edge);
++  font-size: 13px;
++  height: 22px;
++}
++
++/* Helm's switches, like the rest of Settings (settings_toggle_button.css). */
++:host-context([helm-settings]) cr-toggle {
++  --cr-toggle-bar-border: none;
++  --cr-toggle-bar-width: 30px;
++  --cr-toggle-checked-button-color: white;
++  --cr-toggle-knob-diameter: 12px;
++  --cr-toggle-ripple-diameter: 0px;
++  --cr-toggle-unchecked-bar-color: var(--helm-switch-off);
++  --cr-toggle-unchecked-button-color: white;
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/appearance_page/helm_commands_card.html.ts
+@@ -0,0 +1,165 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++import {html} from '//resources/lit/v3_0/lit.rollup.js';
++
++import type {SettingsHelmCommandsCardElement} from './helm_commands_card.js';
++
++export function getHtml(this: SettingsHelmCommandsCardElement) {
++  // clang-format off
++  return html`<!--_html_template_start_-->
++${this.kind === 'sources' ? html`
++  <div class="row first">
++    <div class="label">
++      <span search-hint="command bar quick commands search sources order history bookmarks calculator settings closed tabs windows">What ⌘E searches</span>
++      <small>Turn a source off, or move it up or down to change where its results show. An exact match for a tab or command still comes first.</small>
++    </div>
++    ${!this.isDefaultSources_() ? html`
++      <cr-button @click="${this.onSourcesResetClick_}">Reset</cr-button>` : ''}
++  </div>
++  ${this.orderedSources_().map((s, i, all) => html`
++    <div class="row">
++      <div class="label">
++        <span>${s.name}</span>
++        <small>${s.about}</small>
++      </div>
++      <span class="controls">
++        <cr-icon-button class="icon-expand-less" data-id="${s.id}" data-by="-1"
++            ?disabled="${i === 0}" title="Move up"
++            aria-label="Move ${s.name} up" @click="${this.onSourceMoveClick_}">
++        </cr-icon-button>
++        <cr-icon-button class="icon-expand-more" data-id="${s.id}" data-by="1"
++            ?disabled="${i === all.length - 1}" title="Move down"
++            aria-label="Move ${s.name} down" @click="${this.onSourceMoveClick_}">
++        </cr-icon-button>
++        <cr-toggle data-id="${s.id}" ?checked="${s.on}"
++            ?disabled="${s.id === 'go'}" aria-label="${s.name}"
++            @change="${this.onSourceToggleChange_}">
++        </cr-toggle>
++      </span>
++    </div>`)}
++` : html`
++  <div class="row first">
++    <div class="label">
++      <span search-hint="command chains macro sequence several commands one key automate vivaldi">Command chains</span>
++      <small>${this.chainsNote_()}</small>
++    </div>
++    <cr-button ?disabled="${!this.canAddChain_()}"
++        @click="${this.onNewChainClick_}">New chain</cr-button>
++  </div>
++  ${this.chains_.map((chain, i, all) => html`
++    <div class="row">
++      <div class="label">
++        <span>${chain.name}</span>
++        <small>${this.chainSummary_(chain)}</small>
++      </div>
++      <span class="controls">
++        ${this.confirmDelete_ === chain.slot ? html`
++          <span class="ask">Delete ${chain.name}?</span>
++          <cr-button @click="${this.onCancelDeleteClick_}">Cancel</cr-button>
++          <cr-button class="action-button"
++              @click="${this.onConfirmDeleteClick_}">Delete</cr-button>` : html`
++          <cr-icon-button class="icon-expand-less" data-slot="${chain.slot}"
++              data-by="-1" ?disabled="${i === 0}" title="Move up"
++              aria-label="Move ${chain.name} up"
++              @click="${this.onChainMoveClick_}">
++          </cr-icon-button>
++          <cr-icon-button class="icon-expand-more" data-slot="${chain.slot}"
++              data-by="1" ?disabled="${i === all.length - 1}" title="Move down"
++              aria-label="Move ${chain.name} down"
++              @click="${this.onChainMoveClick_}">
++          </cr-icon-button>
++          <cr-button data-slot="${chain.slot}" @click="${this.onEditChainClick_}">
++            ${this.editing_ === chain.slot ? 'Close' : 'Edit'}
++          </cr-button>
++          <cr-button data-slot="${chain.slot}"
++              @click="${this.onDeleteChainClick_}">Delete</cr-button>`}
++      </span>
++    </div>
++    ${this.editing_ === chain.slot ? html`
++      <div class="editor">
++        <label class="name">
++          <span>Name</span>
++          <input class="text" type="text" maxlength="60" .value="${chain.name}"
++              aria-label="Chain name" spellcheck="false"
++              @change="${this.onNameChange_}">
++        </label>
++        ${!chain.steps.length ? html`
++          <p class="empty">No steps yet. Add a command, a wait or an address.</p>` : ''}
++        <ol class="steps">
++          ${chain.steps.map((step, index) => html`
++            <li class="step">
++              <span class="number">${index + 1}</span>
++              <select class="md-select kind" data-index="${index}"
++                  aria-label="Step ${index + 1}"
++                  @change="${this.onStepKindChange_}">
++                <option value="command"
++                    ?selected="${this.stepKind_(step) === 'command'}">Run a command</option>
++                <option value="delay"
++                    ?selected="${this.stepKind_(step) === 'delay'}">Wait</option>
++                <option value="url"
++                    ?selected="${this.stepKind_(step) === 'url'}">Open an address</option>
++              </select>
++              ${this.stepKind_(step) === 'command' ? html`
++                <select class="md-select what" data-index="${index}"
++                    aria-label="Command for step ${index + 1}"
++                    @change="${this.onStepCommandChange_}">
++                  ${this.stepCommands_().map(c => html`
++                    <option value="${c.commandId}"
++                        ?selected="${c.commandId === this.stepCommand_(step)}">${c.name}</option>`)}
++                </select>` : ''}
++              ${this.stepKind_(step) === 'delay' ? html`
++                <span class="what wait">
++                  <input class="text number-input" type="number" min="0.1"
++                      max="60" step="0.1" data-index="${index}"
++                      .value="${this.stepSeconds_(step)}"
++                      aria-label="Seconds to wait at step ${index + 1}"
++                      @change="${this.onStepDelayChange_}">
++                  <span>seconds</span>
++                </span>` : ''}
++              ${this.stepKind_(step) === 'url' ? html`
++                <span class="what">
++                  <input class="text" type="text" placeholder="example.com"
++                      spellcheck="false" data-index="${index}"
++                      .value="${this.stepUrl_(step)}"
++                      aria-label="Address for step ${index + 1}"
++                      @change="${this.onStepUrlChange_}">
++                  <select class="md-select" data-index="${index}"
++                      aria-label="Where step ${index + 1} opens it"
++                      @change="${this.onStepWhereChange_}">
++                    <option value="new" ?selected="${!this.stepHere_(step)}">in a new tab</option>
++                    <option value="here" ?selected="${this.stepHere_(step)}">in this tab</option>
++                  </select>
++                </span>` : ''}
++              <span class="controls">
++                <cr-icon-button class="icon-expand-less" data-index="${index}"
++                    data-by="-1" ?disabled="${index === 0}" title="Move up"
++                    aria-label="Move step ${index + 1} up"
++                    @click="${this.onStepMoveClick_}">
++                </cr-icon-button>
++                <cr-icon-button class="icon-expand-more" data-index="${index}"
++                    data-by="1" ?disabled="${index === chain.steps.length - 1}"
++                    title="Move down" aria-label="Move step ${index + 1} down"
++                    @click="${this.onStepMoveClick_}">
++                </cr-icon-button>
++                <cr-icon-button class="icon-clear" data-index="${index}"
++                    title="Remove" aria-label="Remove step ${index + 1}"
++                    @click="${this.onStepRemoveClick_}">
++                </cr-icon-button>
++              </span>
++            </li>`)}
++        </ol>
++        <div class="editor-foot">
++          <cr-button @click="${this.onAddStepClick_}">Add step</cr-button>
++          <span class="keys">${this.chainKeys_(chain) ?
++              `Keys: ${this.chainKeys_(chain)}` : 'No keys yet.'}
++            <button class="link" @click="${this.onShortcutsClick_}">Give it keys in Shortcuts</button>
++          </span>
++          <cr-button class="action-button" @click="${this.onDoneClick_}">Done</cr-button>
++        </div>
++      </div>` : ''}`)}
++`}
++<!--_html_template_end_-->`;
++  // clang-format on
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/appearance_page/helm_commands_card.ts
+@@ -0,0 +1,479 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++// Settings > Keyboard & commands: what the command bar (⌘E) searches and in
++// which order (helium.helm.commands.sources), and your command chains
++// (helium.helm.commands.chains). A chain runs its steps one after another
++// as one command, IDC_HELM_CHAIN_1 + its slot (browser_command_controller.cc),
++// so it can have keys in Shortcuts and a row in the command bar.
++
++import 'chrome://resources/cr_elements/cr_button/cr_button.js';
++import 'chrome://resources/cr_elements/cr_icon_button/cr_icon_button.js';
++import 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
++
++import {PrefService} from '/shared/settings/prefs2/pref_service.js';
++import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
++
++import {BrowserShortcutsHandlerFactory, BrowserShortcutsHandlerRemote, BrowserShortcutsPageCallbackRouter} from '../browser_shortcuts.mojom-webui.js';
++import type {BrowserShortcutCommand} from '../browser_shortcuts.mojom-webui.js';
++import {routes} from '../route.js';
++import {Router} from '../router.js';
++
++import {getCss} from './helm_commands_card.css.js';
++import {getHtml} from './helm_commands_card.html.js';
++
++export const SOURCES_PREF = 'helium.helm.commands.sources';
++export const CHAINS_PREF = 'helium.helm.commands.chains';
++
++// IDC_HELM_CHAIN_1 to IDC_HELM_CHAIN_20 (chrome_command_ids.h).
++const CHAIN_FIRST_COMMAND = 40750;
++const CHAIN_SLOTS = 20;
++const MAX_STEPS = 50;
++// IDC_NEW_TAB.
++const NEW_TAB_COMMAND = 34014;
++
++export interface CommandSource {
++  id: string;
++  name: string;
++  about: string;
++}
++
++// Helm's order (webui/pages/command.js SOURCE_ORDER).
++export const COMMAND_SOURCES: CommandSource[] = [
++  {id: 'calculator', name: 'Calculator',
++   about: 'Type a sum like 12*7. Return copies the answer.'},
++  {id: 'go', name: 'Go to an address or search',
++   about: 'Opens what you typed, or searches for it. Always on.'},
++  {id: 'tabs', name: 'Tabs in this window', about: 'Switch to an open tab.'},
++  {id: 'windows', name: 'Tabs in other windows',
++   about: 'Brings that window forward on the tab.'},
++  {id: 'actions', name: 'Commands',
++   about: 'Helm\'s commands, presets and your command chains.'},
++  {id: 'bookmarks', name: 'Bookmarks', about: 'Bookmarks whose name or address match.'},
++  {id: 'history', name: 'History',
++   about: 'Pages you visited. They show a moment after you stop typing.'},
++  {id: 'closed', name: 'Recently closed',
++   about: 'Tabs and windows you closed, back where they were.'},
++  {id: 'settings', name: 'Settings', about: 'Opens the Settings page for what you typed.'},
++];
++
++interface SavedSource {
++  id: string;
++  on: boolean;
++}
++
++export type ChainStep = {command: number}|{delay: number}|
++    {url: string, here?: boolean};
++
++export interface Chain {
++  name: string;
++  slot: number;
++  steps: ChainStep[];
++}
++
++export type StepKind = 'command'|'delay'|'url';
++
++export class SettingsHelmCommandsCardElement extends CrLitElement {
++  static get is() {
++    return 'settings-helm-commands-card';
++  }
++
++  static override get styles() {
++    return getCss();
++  }
++
++  override render() {
++    return getHtml.bind(this)();
++  }
++
++  static override get properties() {
++    return {
++      kind: {type: String},
++      sources_: {type: Array},
++      chains_: {type: Array},
++      commands_: {type: Array},
++      editing_: {type: Number},
++      confirmDelete_: {type: Number},
++    };
++  }
++
++  // 'sources' or 'chains': which block this card shows.
++  accessor kind: string = 'sources';
++  protected accessor sources_: SavedSource[] = [];
++  protected accessor chains_: Chain[] = [];
++  protected accessor commands_: BrowserShortcutCommand[] = [];
++  // The slot of the chain being edited, or -1.
++  protected accessor editing_: number = -1;
++  protected accessor confirmDelete_: number = -1;
++
++  private observers_: number[] = [];
++  private handler_: BrowserShortcutsHandlerRemote|null = null;
++  private callbackRouter_: BrowserShortcutsPageCallbackRouter|null = null;
++
++  override connectedCallback() {
++    super.connectedCallback();
++    const prefs = PrefService.getInstance();
++    prefs.whenInitialized().then(() => {
++      this.read_();
++      for (const key of [SOURCES_PREF, CHAINS_PREF]) {
++        this.observers_.push(prefs.addObserver(key, () => this.read_()));
++      }
++    });
++    if (this.kind === 'chains') {
++      // The commands a step can run, and each chain's keys.
++      this.handler_ = new BrowserShortcutsHandlerRemote();
++      this.callbackRouter_ = new BrowserShortcutsPageCallbackRouter();
++      BrowserShortcutsHandlerFactory.getRemote().createBrowserShortcutsHandler(
++          this.callbackRouter_.$.bindNewPipeAndPassRemote(),
++          this.handler_.$.bindNewPipeAndPassReceiver());
++      this.callbackRouter_.changed.addListener(() => this.loadCommands_());
++      this.loadCommands_();
++    }
++  }
++
++  override disconnectedCallback() {
++    super.disconnectedCallback();
++    for (const id of this.observers_) {
++      PrefService.getInstance().removeObserver(id);
++    }
++    this.observers_ = [];
++    this.handler_ = null;
++    this.callbackRouter_ = null;
++  }
++
++  private read_() {
++    const prefs = PrefService.getInstance();
++    const sources = prefs.getPref(SOURCES_PREF).value;
++    this.sources_ = Array.isArray(sources) ? sources as SavedSource[] : [];
++    // Only well-formed chains; a chain from an import or an agent may lack
++    // its steps.
++    const chains = prefs.getPref(CHAINS_PREF).value;
++    this.chains_ = (Array.isArray(chains) ? chains as Chain[] : [])
++                       .filter(c => c && typeof c.slot === 'number')
++                       .map(c => ({
++                              name: c.name || '',
++                              slot: c.slot,
++                              steps: Array.isArray(c.steps) ? c.steps : [],
++                            }));
++  }
++
++  private loadCommands_() {
++    this.handler_?.getCommands().then(({commands}) => {
++      this.commands_ = commands;
++    });
++  }
++
++  // ---- Sources ----
++
++  // Every source in your order, then any you haven't placed, with its
++  // switch.
++  protected orderedSources_(): Array<CommandSource&{on: boolean}> {
++    const known = new Map(COMMAND_SOURCES.map(s => [s.id, s]));
++    const out: Array<CommandSource&{on: boolean}> = [];
++    for (const saved of this.sources_) {
++      const source = saved && known.get(saved.id);
++      if (source) {
++        out.push({...source, on: saved.on !== false || source.id === 'go'});
++        known.delete(saved.id);
++      }
++    }
++    for (const source of known.values()) {
++      out.push({...source, on: true});
++    }
++    return out;
++  }
++
++  private saveSources_(list: Array<{id: string, on: boolean}>) {
++    void PrefService.getInstance().setPrefValue(
++        SOURCES_PREF, list.map(s => ({id: s.id, on: s.on})));
++  }
++
++  protected isDefaultSources_(): boolean {
++    return this.orderedSources_().every(
++        (s, i) => s.on && s.id === COMMAND_SOURCES[i]?.id);
++  }
++
++  protected onSourceToggleChange_(e: Event) {
++    const id = (e.currentTarget as HTMLElement).dataset['id'];
++    const list = this.orderedSources_();
++    const source = list.find(s => s.id === id);
++    if (!source || id === 'go') {
++      return;
++    }
++    source.on = !source.on;
++    this.saveSources_(list);
++  }
++
++  protected onSourceMoveClick_(e: Event) {
++    const target = e.currentTarget as HTMLElement;
++    const list = this.orderedSources_();
++    const from = list.findIndex(s => s.id === target.dataset['id']);
++    const to = from + Number(target.dataset['by']);
++    if (from < 0 || to < 0 || to >= list.length) {
++      return;
++    }
++    const [moved] = list.splice(from, 1);
++    list.splice(to, 0, moved);
++    this.saveSources_(list);
++  }
++
++  protected onSourcesResetClick_() {
++    void PrefService.getInstance().setPrefValue(SOURCES_PREF, []);
++  }
++
++  // ---- Chains ----
++
++  private saveChains_(chains: Chain[]) {
++    void PrefService.getInstance().setPrefValue(CHAINS_PREF, chains);
++  }
++
++  private updateChain_(slot: number, change: (chain: Chain) => void) {
++    const chains: Chain[] = structuredClone(this.chains_);
++    const chain = chains.find(c => c.slot === slot);
++    if (!chain) {
++      return;
++    }
++    change(chain);
++    this.saveChains_(chains);
++  }
++
++  protected canAddChain_(): boolean {
++    return this.chains_.length < CHAIN_SLOTS;
++  }
++
++  protected onNewChainClick_() {
++    const used = new Set(this.chains_.map(c => c.slot));
++    let slot = 0;
++    while (used.has(slot) && slot < CHAIN_SLOTS) {
++      slot++;
++    }
++    if (slot >= CHAIN_SLOTS) {
++      return;
++    }
++    const name = `Chain ${this.chains_.length + 1}`;
++    this.saveChains_([...this.chains_, {name, slot, steps: []}]);
++    this.editing_ = slot;
++    this.confirmDelete_ = -1;
++  }
++
++  protected onEditChainClick_(e: Event) {
++    const slot = Number((e.currentTarget as HTMLElement).dataset['slot']);
++    this.editing_ = this.editing_ === slot ? -1 : slot;
++    this.confirmDelete_ = -1;
++  }
++
++  protected onDoneClick_() {
++    this.editing_ = -1;
++  }
++
++  protected onChainMoveClick_(e: Event) {
++    const target = e.currentTarget as HTMLElement;
++    const chains = [...this.chains_];
++    const from = chains.findIndex(
++        c => c.slot === Number(target.dataset['slot']));
++    const to = from + Number(target.dataset['by']);
++    if (from < 0 || to < 0 || to >= chains.length) {
++      return;
++    }
++    const [moved] = chains.splice(from, 1);
++    chains.splice(to, 0, moved);
++    this.saveChains_(chains);
++  }
++
++  protected onDeleteChainClick_(e: Event) {
++    this.confirmDelete_ =
++        Number((e.currentTarget as HTMLElement).dataset['slot']);
++  }
++
++  protected onCancelDeleteClick_() {
++    this.confirmDelete_ = -1;
++  }
++
++  // Its keys go first, so a later chain in the same slot starts with none.
++  protected async onConfirmDeleteClick_() {
++    const slot = this.confirmDelete_;
++    this.confirmDelete_ = -1;
++    if (this.editing_ === slot) {
++      this.editing_ = -1;
++    }
++    if (this.handler_) {
++      await this.handler_.resetAcceleratorsForCommand(
++          CHAIN_FIRST_COMMAND + slot);
++    }
++    this.saveChains_(this.chains_.filter(c => c.slot !== slot));
++  }
++
++  protected onNameChange_(e: Event) {
++    const name = (e.currentTarget as HTMLInputElement).value.trim();
++    this.updateChain_(this.editing_, chain => {
++      chain.name = name.slice(0, 60) || chain.name;
++    });
++  }
++
++  // A new step opens a new tab until you pick something else.
++  private firstCommand_(): number|undefined {
++    const commands = this.stepCommands_();
++    return (commands.find(c => c.commandId === NEW_TAB_COMMAND) ||
++            commands[0])
++        ?.commandId;
++  }
++
++  protected onAddStepClick_() {
++    const command = this.firstCommand_();
++    this.updateChain_(this.editing_, chain => {
++      if (chain.steps.length < MAX_STEPS) {
++        chain.steps.push(command ? {command} : {delay: 500});
++      }
++    });
++  }
++
++  protected onStepKindChange_(e: Event) {
++    const target = e.currentTarget as HTMLSelectElement;
++    const index = Number(target.dataset['index']);
++    const kind = target.value as StepKind;
++    const command = this.firstCommand_() ?? 0;
++    this.updateChain_(this.editing_, chain => {
++      chain.steps[index] = kind === 'command' ? {command} :
++          kind === 'delay'                     ? {delay: 500} :
++                                                 {url: '', here: false};
++    });
++  }
++
++  protected onStepCommandChange_(e: Event) {
++    const target = e.currentTarget as HTMLSelectElement;
++    const index = Number(target.dataset['index']);
++    this.updateChain_(this.editing_, chain => {
++      chain.steps[index] = {command: Number(target.value)};
++    });
++  }
++
++  // Seconds in the field, milliseconds in the pref; 0.1 to 60 seconds.
++  protected onStepDelayChange_(e: Event) {
++    const target = e.currentTarget as HTMLInputElement;
++    const index = Number(target.dataset['index']);
++    const seconds = Math.min(60, Math.max(0.1, Number(target.value) || 0.5));
++    this.updateChain_(this.editing_, chain => {
++      chain.steps[index] = {delay: Math.round(seconds * 1000)};
++    });
++  }
++
++  protected onStepUrlChange_(e: Event) {
++    const target = e.currentTarget as HTMLInputElement;
++    const index = Number(target.dataset['index']);
++    this.updateChain_(this.editing_, chain => {
++      const step = chain.steps[index] as {url: string, here?: boolean};
++      chain.steps[index] = {url: target.value.trim(), here: !!step.here};
++    });
++  }
++
++  protected onStepWhereChange_(e: Event) {
++    const target = e.currentTarget as HTMLSelectElement;
++    const index = Number(target.dataset['index']);
++    this.updateChain_(this.editing_, chain => {
++      const step = chain.steps[index] as {url: string, here?: boolean};
++      chain.steps[index] = {url: step.url || '', here: target.value === 'here'};
++    });
++  }
++
++  protected onStepMoveClick_(e: Event) {
++    const target = e.currentTarget as HTMLElement;
++    const from = Number(target.dataset['index']);
++    const to = from + Number(target.dataset['by']);
++    this.updateChain_(this.editing_, chain => {
++      if (to < 0 || to >= chain.steps.length) {
++        return;
++      }
++      const [moved] = chain.steps.splice(from, 1);
++      chain.steps.splice(to, 0, moved);
++    });
++  }
++
++  protected onStepRemoveClick_(e: Event) {
++    const index = Number((e.currentTarget as HTMLElement).dataset['index']);
++    this.updateChain_(this.editing_, chain => {
++      chain.steps.splice(index, 1);
++    });
++  }
++
++  protected onShortcutsClick_() {
++    if (routes.SHORTCUTS) {
++      Router.getInstance().navigateTo(routes.SHORTCUTS);
++    }
++  }
++
++  // ---- What the template shows ----
++
++  // Commands a step can run: every command Shortcuts lists, by name, but no
++  // chains (a chain doesn't run other chains).
++  protected stepCommands_(): BrowserShortcutCommand[] {
++    return this.commands_
++        .filter(
++            c => c.commandId < CHAIN_FIRST_COMMAND ||
++                c.commandId >= CHAIN_FIRST_COMMAND + CHAIN_SLOTS)
++        .sort((a, b) => a.name.localeCompare(b.name));
++  }
++
++  protected stepKind_(step: ChainStep): StepKind {
++    return 'command' in step ? 'command' : 'delay' in step ? 'delay' : 'url';
++  }
++
++  protected stepCommand_(step: ChainStep): number {
++    return 'command' in step ? step.command : 0;
++  }
++
++  protected stepSeconds_(step: ChainStep): string {
++    return 'delay' in step ? String(step.delay / 1000) : '0.5';
++  }
++
++  protected stepUrl_(step: ChainStep): string {
++    return 'url' in step ? step.url : '';
++  }
++
++  protected stepHere_(step: ChainStep): boolean {
++    return 'url' in step && !!step.here;
++  }
++
++  private commandName_(id: number): string {
++    return this.commands_.find(c => c.commandId === id)?.name ||
++        `Command ${id}`;
++  }
++
++  // One line for a chain's row: its steps in words, then its keys.
++  protected chainSummary_(chain: Chain): string {
++    const steps = (chain.steps || []).map(step => {
++      if ('command' in step) {
++        return this.commandName_(step.command);
++      }
++      if ('delay' in step) {
++        return `wait ${step.delay / 1000} s`;
++      }
++      return step.url ? `open ${step.url}` : 'open an address';
++    });
++    const what = steps.length ? steps.join(', then ') : 'No steps yet';
++    const keys = this.chainKeys_(chain);
++    return keys ? `${what}. Keys: ${keys}` : what;
++  }
++
++  protected chainKeys_(chain: Chain): string {
++    const command =
++        this.commands_.find(c => c.commandId === CHAIN_FIRST_COMMAND + chain.slot);
++    return (command?.accelerators || []).map(a => a.displayText).join(' or ');
++  }
++
++  protected chainsNote_(): string {
++    return this.canAddChain_() ?
++        'A chain runs several commands one after another. Run it from ⌘E, ' +
++            'or give it keys in Shortcuts.' :
++        'You have 20 chains, the most Helm keeps. Delete one to add another.';
++  }
++}
++
++declare global {
++  interface HTMLElementTagNameMap {
++    'settings-helm-commands-card': SettingsHelmCommandsCardElement;
++  }
++}
++
++customElements.define(
++    SettingsHelmCommandsCardElement.is, SettingsHelmCommandsCardElement);
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -260,6 +260,12 @@
+     <settings-toggle-button class="hr" pref-key="${t.pref}" label="${t.label}"
+         sub-label="${this.toggleSub_(t)}">
+     </settings-toggle-button>`)}
++
++  ${g.after === 'commandSources' ? html`
++    <settings-helm-commands-card kind="sources"></settings-helm-commands-card>` : ''}
++
++  ${g.after === 'commandChains' ? html`
++    <settings-helm-commands-card kind="chains"></settings-helm-commands-card>` : ''}
+ 
+   ${g.after === 'commandBarLink' ? html`
+     <cr-link-row class="hr" label="Command bar"
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -13,6 +13,7 @@
+ import '../controls/settings_toggle_button.js';
+ import '../settings_page/settings_section.js';
+ import '../system_page/browser_shortcuts_page.js';
++import './helm_commands_card.js';
+ 
+ import {LifetimeBrowserProxyImpl} from '/shared/settings/lifetime_browser_proxy.js';
+ import {PrefServiceObserverMixinLit} from '/shared/settings/prefs2/pref_service_observer_mixin_lit.js';
+@@ -2336,6 +2337,10 @@
+         return [
+           {title: 'Keyboard shortcuts', group: 'keyboard.keys',
+            before: 'shortcutsLink'},
++          {title: 'Command bar', group: 'keyboard.commandBar',
++           after: 'commandSources'},
++          {title: 'Command chains', group: 'keyboard.chains',
++           after: 'commandChains'},
+           {title: 'Menus', group: 'keyboard.menus', after: 'menuItems'},
+         ];
+       default:

@@ -5,7 +5,7 @@ synonyms: hotkeys, keybindings, key bindings, keyboard commands, mac shortcuts, 
 origin: chromium
 status: shipped
 helm: Helm adds ⌘E and ⌘J. Helium changes ⌘S, ⌘⇧C, ⌘⇧I, ⌘⇧E, ⌘⇧L and ⌘⌥E. Everything else matches Chrome on the Mac.
-related: change-keyboard-shortcuts, extension-shortcuts, menu-bar, switch-tabs, reopen-closed-tab, save-page, command-bar, agent-panel
+related: change-keyboard-shortcuts, extension-shortcuts, menu-bar, switch-tabs, reopen-closed-tab, save-page, command-bar, agent-panel, command-chains
 order: 1
 source: chrome/browser/ui/cocoa/accelerators_cocoa.mm:32
 source: chrome/browser/global_keyboard_shortcuts_mac.mm:112
@@ -21,6 +21,7 @@ source: patches/helm/core/free-cmd-e-cmd-j.patch
 source: patches/helm/omnibox/paste-image-to-lens.patch
 source: extension/helm-core/manifest.json
 source: extension/helm-core/panel.js:321
+source: patches/helm/keyboard/unlock-tab-numbers-and-agent-key.patch
 ---
 
 Every keyboard shortcut Helm has on the Mac, grouped by what it does, with the menu bar item that shows it.
@@ -31,7 +32,8 @@ To switch to Chrome's, Safari's or Arc's keys in one step, see [[shortcut-sets]]
 
 ```shortcuts
 ⌘E | Open the command bar | View > Command Bar | Helm only. A page that uses ⌘E itself, such as a text editor, gets it first. With **Command bar** off in Settings, ⌘E goes to the page and View > Command Bar still opens the bar. See [[command-bar]].
-⌘J | Show or hide the agent panel | - | Helm only. Only while AI features are on in Settings > System; off, ⌘J goes to the page. See [[agent-panel]].
+⌘E, then a sum | Work out a sum, such as 12*7; ⏎ copies the answer | - | Helm only. See [[command-bar]].
+⌘J | Show or hide the agent panel | Window > Agent Panel | Helm only. Only while AI features are on in Settings > System; off, ⌘J goes to the page. Change or remove the key in Settings > Keyboard & commands > Shortcuts. See [[agent-panel]].
 ⏎ | Send your message in the agent panel | - | Helm only.
 ⇧⏎ | Start a new line in the agent panel | - | Helm only.
 ```
@@ -48,8 +50,8 @@ To switch to Chrome's, Safari's or Arc's keys in one step, see [[shortcut-sets]]
 ⌘⇧T | Reopen a closed tab | File > Reopen Closed Tab | Brings back the last tab, window or tab group you closed. See [[reopen-closed-tab]].
 ⌃Tab or ⌘⌥→ or ⌘⇧] or ⌃PgDn | Go to the next tab | Tabs > Select Next Tab | The menu shows ⌃Tab. With vertical tabs, the next tab is the one below. See [[switch-tabs]].
 ⇧⌃Tab or ⌘⌥← or ⌘⇧[ or ⌃PgUp | Go to the previous tab | Tabs > Select Previous Tab | The menu shows ⇧⌃Tab.
-⌘1 to ⌘8 | Go to tab 1 to 8 | - | Tabs in collapsed groups don't count. The keypad's number keys work too.
-⌘9 | Go to the last tab | -
+⌘1 to ⌘8 | Go to tab 1 to 8 | Tabs > Go to Tab | Tabs in collapsed groups don't count. The keypad's number keys work too. Change or remove them in Settings > Keyboard & commands > Shortcuts (Tab 1 to Tab 8).
+⌘9 | Go to the last tab | Tabs > Go to Tab > Last Tab
 ⇧⌃PgDn | Move the tab right, or down in vertical tabs | -
 ⇧⌃PgUp | Move the tab left, or up in vertical tabs | -
 ⌘⇧A | Search your open tabs | Tabs > Search Tabs…
@@ -190,7 +192,8 @@ Undo, Redo, Cut, Copy, Paste and Select All use the usual Mac keys: <kbd>⌘Z</k
 
 ## Good to know
 
-- Every Helm command has a menu bar item, with its shortcut if it has one. **View** has **Command Bar**, **Show All Tabs**, **Toolbar in Sidebar** and **Presets**. **Tabs** has **Close Other Unpinned Tabs**, **Reopen Closed Unpinned Tabs** and **Spaces**. **Window** has **Turn On AI Mode**.
+- Every Helm command has a menu bar item, with its shortcut if it has one. **View** has **Command Bar**, **Show All Tabs**, **Toolbar in Sidebar** and **Presets**. **Tabs** has **Go to Tab**, **Close Other Unpinned Tabs**, **Reopen Closed Unpinned Tabs** and **Spaces**. **Window** has **Agent Panel** and **Turn On AI Mode**.
+- [[command-chains]] run several commands from one key. Give a chain keys in Settings > Keyboard & commands > Shortcuts, where it's **Chain:** and its name.
 - Helm takes ⌘E and ⌘J off **Edit** > **Find** > **Use Selection for Find** and **Jump to Selection**. Both still work from the menu, with no shortcut. Chrome gives them ⌘E and ⌘J.
 - Downloads didn't move. They're on ⌘⇧J and ⌘⌥L, as in Chrome on the Mac.
 - Shortcuts you change in [[change-keyboard-shortcuts|Settings > System > Keyboard shortcuts]], or in macOS's App Shortcuts, replace the ones listed here. Extensions can add their own: see [[extension-shortcuts]].

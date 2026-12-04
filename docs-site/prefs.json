@@ -663,6 +663,30 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.commands.sources",
+   "type": "list",
+   "default": "[]",
+   "values": "The sources in your order, each {\"id\", \"on\"}. Ids: calculator, go, tabs, windows, actions, bookmarks, history, closed, settings. Empty is Helm's order with every source on; a source the list leaves out is on, after the rest. go is always on.",
+   "scope": "profile",
+   "page": "pages/command-bar.html",
+   "title": "Command bar",
+   "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.commands.chains",
+   "type": "list",
+   "default": "[]",
+   "values": "Your chains in order, each {\"name\", \"slot\", \"steps\"}. A step is {\"command\": id}, {\"delay\": milliseconds} or {\"url\": address, \"here\": true for this tab}. slot (0 to 19) is the chain's command, so its keys stay with it when you reorder.",
+   "scope": "profile",
+   "page": "pages/command-chains.html",
+   "title": "Command chains",
+   "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
    "name": "helium.browser.layout",
    "type": "integer",
    "default": "2",

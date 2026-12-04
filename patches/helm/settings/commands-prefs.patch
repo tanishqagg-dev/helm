@@ -1,0 +1,30 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -301,6 +301,15 @@
+   // Tab and page context menus (SO4): command ids to hide, in order lists.
+   registry->RegisterListPref("helium.helm.menus.tab_hidden");
+   registry->RegisterListPref("helium.helm.menus.page_hidden");
++  // The command bar (⌘E): which sources it searches, in order, as
++  // [{"id": "tabs", "on": true}, ...]. Empty is Helm's order with every
++  // source on; sources the list leaves out are on, after the rest
++  // (webui/pages/command.js).
++  registry->RegisterListPref("helium.helm.commands.sources");
++  // Command chains: [{"name", "slot" (0 to 19, its IDC_HELM_CHAIN_n),
++  // "steps": [{"command": id} | {"delay": ms} | {"url": "...", "here": bool}]}]
++  // (browser_command_controller.cc runs them).
++  registry->RegisterListPref("helium.helm.commands.chains");
+   // The new tab page's Customise options (background, shortcuts row, layout
+   // and so on), so presets and Settings can set them; the page keeps a copy
+   // in its own storage to paint the first frame.
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -322,7 +322,8 @@
+   }
+   for (const char* key :
+        {"helium.helm.menus.tab_hidden", "helium.helm.menus.page_hidden",
+-        "helium.helm.look.sidebar_sections"}) {
++        "helium.helm.look.sidebar_sections", "helium.helm.commands.sources",
++        "helium.helm.commands.chains"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kList;
+   }
+   for (const char* key : {"helium.helm.bookmarks.bar_folder",

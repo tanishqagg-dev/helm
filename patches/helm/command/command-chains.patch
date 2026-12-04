@@ -1,0 +1,373 @@
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -335,6 +335,32 @@
+ // AI mode (RAM council, item 6): Helm keeps as little memory as it can while
+ // a local model runs.
+ #define IDC_HELM_AI_MODE 40744
++// The agent panel (Helm Core's side panel), shown or hidden. A browser
++// command, so its key (⌘J) can be changed or removed like any other.
++#define IDC_HELM_AGENT_PANEL 40745
++// Command chains (Settings > Keyboard & commands > Command chains): each
++// chain in helium.helm.commands.chains keeps its slot, 0 to 19, and runs as
++// IDC_HELM_CHAIN_1 + slot, so it can have keys and a row in the command bar.
++#define IDC_HELM_CHAIN_1 40750
++#define IDC_HELM_CHAIN_2 40751
++#define IDC_HELM_CHAIN_3 40752
++#define IDC_HELM_CHAIN_4 40753
++#define IDC_HELM_CHAIN_5 40754
++#define IDC_HELM_CHAIN_6 40755
++#define IDC_HELM_CHAIN_7 40756
++#define IDC_HELM_CHAIN_8 40757
++#define IDC_HELM_CHAIN_9 40758
++#define IDC_HELM_CHAIN_10 40759
++#define IDC_HELM_CHAIN_11 40760
++#define IDC_HELM_CHAIN_12 40761
++#define IDC_HELM_CHAIN_13 40762
++#define IDC_HELM_CHAIN_14 40763
++#define IDC_HELM_CHAIN_15 40764
++#define IDC_HELM_CHAIN_16 40765
++#define IDC_HELM_CHAIN_17 40766
++#define IDC_HELM_CHAIN_18 40767
++#define IDC_HELM_CHAIN_19 40768
++#define IDC_HELM_CHAIN_20 40769
+ 
+ // Spell-check
+ #define IDC_SPELLCHECK_SUGGESTION_0     41000
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -23,6 +23,7 @@
+ #include "base/strings/strcat.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/string_number_conversions.h"
++#include "base/task/sequenced_task_runner.h"
+ #include "base/time/time.h"
+ #include "base/values.h"
+ #include "build/branding_buildflags.h"
+@@ -81,6 +82,7 @@
+ #include "chrome/browser/ui/lens/lens_overlay_controller.h"
+ #include "chrome/browser/ui/managed_ui.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
++#include "chrome/browser/ui/navigator/browser_navigator_params.h"
+ #include "chrome/browser/ui/page_info/page_info_dialog.h"
+ #include "chrome/browser/ui/passwords/ui_utils.h"
+ #include "chrome/browser/ui/profiles/profile_picker.h"
+@@ -88,6 +90,8 @@
+ #include "chrome/browser/ui/read_anything/read_anything_controller.h"
+ #include "chrome/browser/ui/read_anything/read_anything_entry_point_controller.h"
+ #include "chrome/browser/ui/side_panel/side_panel_entry_id.h"
++#include "chrome/browser/ui/side_panel/side_panel_entry_key.h"
++#include "chrome/browser/ui/side_panel/side_panel_enums.h"
+ #include "chrome/browser/ui/side_panel/side_panel_ui.h"
+ #include "chrome/browser/ui/singleton_tabs.h"
+ #include "chrome/browser/ui/startup/default_browser_prompt/default_browser_prompt_manager.h"
+@@ -142,6 +146,7 @@
+ #include "components/tabs/public/tab_group.h"
+ #include "components/tab_groups/tab_group_visual_data.h"
+ #include "components/tabs/public/tab_interface.h"
++#include "components/url_formatter/url_fixer.h"
+ #include "components/translate/core/browser/translate_manager.h"
+ #include "components/zoom/zoom_controller.h"
+ #include "content/public/browser/navigation_controller.h"
+@@ -163,6 +168,7 @@
+ #include "ui/base/ui_base_features.h"
+ #include "ui/base/window_open_disposition.h"
+ #include "ui/events/keycodes/keyboard_codes.h"
++#include "url/url_constants.h"
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+ #include "chrome/browser/devtools/devtools_policy_dialog.h"
+@@ -262,8 +268,109 @@
+                                       : *id)
+                      .Set("values", values->Clone()));
+   return true;
++}
++
++// Helm Core, the built-in extension whose side panel is the agent panel
++// (components/helm_core/extension_ids.h).
++constexpr char kHelmCoreId[] = "ienkocggofondbjhechjajhknlmkibgg";
++
++// Settings > System > AI features. Off, the agent panel's command is off too,
++// so its key reaches the page.
++bool HelmAiOn(Profile* profile) {
++  const PrefService::Preference* pref =
++      profile->GetPrefs()->FindPreference("helium.helm.ai.enabled");
++  return !pref || pref->GetValue()->GetIfBool().value_or(true);
++}
++
++// Command chains (Settings > Keyboard & commands > Command chains).
++// helium.helm.commands.chains is a list of {name, slot, steps}; slot (0 to
++// 19) picks the chain's command, IDC_HELM_CHAIN_1 + slot. A step is
++// {command: <id>}, {delay: <ms>} or {url: <address>, here: <bool>}.
++constexpr char kHelmChainsPref[] = "helium.helm.commands.chains";
++constexpr int kHelmChainSlots = IDC_HELM_CHAIN_20 - IDC_HELM_CHAIN_1 + 1;
++constexpr size_t kHelmChainMaxSteps = 50;
++constexpr int kHelmChainMaxDelayMs = 60000;
++
++bool IsHelmChainCommand(int id) {
++  return id >= IDC_HELM_CHAIN_1 && id <= IDC_HELM_CHAIN_20;
+ }
+ 
++const base::DictValue* HelmFindChain(PrefService* prefs, int slot) {
++  for (const base::Value& chain : prefs->GetList(kHelmChainsPref)) {
++    const base::DictValue* dict = chain.GetIfDict();
++    if (dict && dict->FindInt("slot") == slot) {
++      return dict;
++    }
++  }
++  return nullptr;
++}
++
++// Runs `steps` from `next` in `browser`, in order. A delay waits before the
++// next step; the chain stops if the window closes. A chain doesn't run other
++// chains, so none can start itself over and over. Commands that are off in
++// this window (the Settings rows say why) are skipped.
++void HelmRunChainSteps(base::WeakPtr<BrowserWindowInterface> browser,
++                       base::ListValue steps,
++                       size_t next) {
++  while (browser && next < steps.size() && next < kHelmChainMaxSteps) {
++    const base::DictValue* step = steps[next++].GetIfDict();
++    if (!step) {
++      continue;
++    }
++    if (const std::optional<int> delay = step->FindInt("delay")) {
++      if (*delay > 0) {
++        base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
++            FROM_HERE,
++            base::BindOnce(&HelmRunChainSteps, browser, std::move(steps),
++                           next),
++            base::Milliseconds(std::min(*delay, kHelmChainMaxDelayMs)));
++        return;
++      }
++      continue;
++    }
++    if (const std::optional<int> command = step->FindInt("command")) {
++      if (!IsHelmChainCommand(*command) &&
++          IsCommandEnabled(browser.get(), *command)) {
++        ExecuteCommand(browser.get(), *command);
++      }
++      continue;
++    }
++    if (const std::string* address = step->FindString("url")) {
++      const GURL url = url_formatter::FixupURL(*address, std::string());
++      if (!url.is_valid() || url.SchemeIs(url::kJavaScriptScheme)) {
++        continue;
++      }
++      NavigateParams params(browser.get(), url,
++                            ui::PAGE_TRANSITION_AUTO_BOOKMARK);
++      params.disposition = step->FindBool("here").value_or(false)
++                               ? WindowOpenDisposition::kCurrentTab
++                               : WindowOpenDisposition::kNewForegroundTab;
++      Navigate(&params);
++    }
++  }
++}
++
++void HelmRunChain(BrowserWindowInterface* browser, int id) {
++  const base::DictValue* chain = HelmFindChain(
++      browser->GetProfile()->GetPrefs(), id - IDC_HELM_CHAIN_1);
++  const base::ListValue* steps = chain ? chain->FindList("steps") : nullptr;
++  if (steps) {
++    HelmRunChainSteps(browser->GetWeakPtr(), steps->Clone(), 0);
++  }
++}
++
++// Chains' commands are on in normal windows for the slots that have a chain.
++void HelmUpdateChainCommands(CommandUpdater* updater,
++                             BrowserWindowInterface* browser) {
++  const bool normal =
++      browser->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL;
++  for (int slot = 0; slot < kHelmChainSlots; ++slot) {
++    updater->UpdateCommandEnabled(
++        IDC_HELM_CHAIN_1 + slot,
++        normal && HelmFindChain(browser->GetProfile()->GetPrefs(), slot));
++  }
++}
++
+ // Spaces (UI council track 6, G1): a space is a tab group in focus mode.
+ bool HelmSpacesOn(BrowserWindowInterface* browser) {
+   return browser->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL &&
+@@ -524,6 +631,29 @@
+             }
+           },
+           base::Unretained(this)));
++  // Helm: chains' commands follow the chains you have, and the agent
++  // panel's follows AI features.
++  profile_pref_registrar_.Add(
++      kHelmChainsPref,
++      base::BindRepeating(
++          [](BrowserCommandController* controller) {
++            HelmUpdateChainCommands(controller->command_updater_.get(),
++                                    controller->browser_);
++          },
++          base::Unretained(this)));
++  if (profile()->GetPrefs()->FindPreference("helium.helm.ai.enabled")) {
++    profile_pref_registrar_.Add(
++        "helium.helm.ai.enabled",
++        base::BindRepeating(
++            [](BrowserCommandController* controller) {
++              controller->command_updater_->UpdateCommandEnabled(
++                  IDC_HELM_AGENT_PANEL,
++                  controller->browser_->GetType() ==
++                          BrowserWindowInterface::Type::TYPE_NORMAL &&
++                      HelmAiOn(controller->profile()));
++            },
++            base::Unretained(this)));
++  }
+   profile_pref_registrar_.AddMultiple(
+       {prefs::kHeliumLayout, prefs::kVerticalCollapseShortcut},
+       base::BindRepeating(&BrowserCommandController::UpdateSaveAsState,
+@@ -836,6 +966,11 @@
+   //    E(kActionFoo, IDC_FOO)
+   // 2. Wire callback in BrowserActions::Initialize...() (browser_actions.cc).
+   // ===========================================================================
++  // Helm: a command chain runs its steps (HelmRunChain).
++  if (IsHelmChainCommand(id)) {
++    HelmRunChain(browser_, id);
++    return;
++  }
+   // The order of commands in this switch statement must match the function
+   // declaration order in browser.h!
+   switch (id) {
+@@ -913,6 +1048,15 @@
+                         !prefs->GetBoolean("helium.helm.ai_mode"));
+       break;
+     }
++    case IDC_HELM_AGENT_PANEL:
++      // Helm Core's side panel, shown or hidden. The command is off while AI
++      // features are off.
++      if (SidePanelUI* side_panel = SidePanelUI::From(browser_)) {
++        side_panel->Toggle(
++            SidePanelEntryKey(SidePanelEntryId::kExtension, kHelmCoreId),
++            SidePanelOpenTrigger::kToolbarButton);
++      }
++      break;
+     case IDC_HELM_TAB_OVERVIEW:
+       // G2: the grid of tabs; without it (no handler yet), Tab search.
+       if (!helm::ShowTabOverview(browser_)) {
+@@ -2443,6 +2587,9 @@
+     command_updater_->UpdateCommandEnabled(command,
+                                            enable_tab_search_commands);
+   }
++  command_updater_->UpdateCommandEnabled(
++      IDC_HELM_AGENT_PANEL, enable_tab_search_commands && HelmAiOn(profile()));
++  HelmUpdateChainCommands(command_updater_.get(), browser_);
+   // Open in Main Window: popups a site or another app opened, not Helm's
+   // own trusted ones (Settings).
+   command_updater_->UpdateCommandEnabled(
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
+@@ -10,6 +10,7 @@
+ #include <vector>
+ 
+ #include "base/check.h"
++#include "base/no_destructor.h"
+ #include "base/values.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/strings/strcat.h"
+@@ -102,6 +103,34 @@
+   return u"Preset " + base::NumberToString16(index + 1);
+ }
+ 
++// Command chains (helium.helm.commands.chains, Settings > Keyboard &
++// commands): IDC_HELM_CHAIN_1 + slot is the chain in that slot.
++constexpr char kHelmChainsPref[] = "helium.helm.commands.chains";
++
++bool IsHelmChain(int command_id) {
++  return command_id >= IDC_HELM_CHAIN_1 && command_id <= IDC_HELM_CHAIN_20;
++}
++
++// The chain's name, or nullptr when no chain has the slot.
++const std::string* HelmChainName(const PrefService* prefs, int slot) {
++  const PrefService::Preference* pref =
++      prefs ? prefs->FindPreference(kHelmChainsPref) : nullptr;
++  const base::ListValue* chains =
++      pref ? pref->GetValue()->GetIfList() : nullptr;
++  if (!chains) {
++    return nullptr;
++  }
++  for (const base::Value& chain : *chains) {
++    const base::DictValue* dict = chain.GetIfDict();
++    if (dict && dict->FindInt("slot") == slot) {
++      const std::string* name = dict->FindString("name");
++      static const base::NoDestructor<std::string> kUnnamed("Untitled chain");
++      return name && !name->empty() ? name : kUnnamed.get();
++    }
++  }
++  return nullptr;
++}
++
+ }  // namespace
+ 
+ std::optional<BrowserShortcutCommandLabel> GetBrowserShortcutCommandLabel(
+@@ -109,6 +138,21 @@
+     const PrefService* prefs) {
+   if (ShouldHideBrowserShortcutCommand(command_id)) {
+     return std::nullopt;
++  }
++
++  // Helm: a chain is "Chain: <name>". A slot with no chain has no command,
++  // so keys left on it are dropped; without prefs (only asking whether a
++  // command's keys can change) every slot can.
++  if (IsHelmChain(command_id)) {
++    const int slot = command_id - IDC_HELM_CHAIN_1;
++    if (!prefs) {
++      return HelmLabel(u"Command chain " + base::NumberToString16(slot + 1));
++    }
++    const std::string* name = HelmChainName(prefs, slot);
++    if (!name) {
++      return std::nullopt;
++    }
++    return HelmLabel(u"Chain: " + base::UTF8ToUTF16(*name));
+   }
+ 
+   switch (command_id) {
+@@ -373,6 +417,8 @@
+       return HelmLabel(u"Open in main window");
+     case IDC_HELM_TAB_OVERVIEW:
+       return HelmLabel(u"Show all tabs");
++    case IDC_HELM_AGENT_PANEL:
++      return HelmLabel(u"Agent panel");
+     case IDC_HELM_AI_MODE:
+       return HelmLabel(prefs && prefs->FindPreference("helium.helm.ai_mode") &&
+                                prefs->GetBoolean("helium.helm.ai_mode")
+@@ -458,6 +504,13 @@
+         IDC_HELM_TAB_OVERVIEW, IDC_READING_LIST_MENU_SHOW_UI,
+         IDC_SHOW_BOOKMARK_SIDE_PANEL, IDC_HELM_AI_MODE}) {
+     commands.push_back(command_id);
++  }
++  // Helm: the chains you have.
++  for (int command_id = IDC_HELM_CHAIN_1; command_id <= IDC_HELM_CHAIN_20;
++       ++command_id) {
++    if (HelmChainName(prefs, command_id - IDC_HELM_CHAIN_1)) {
++      commands.push_back(command_id);
++    }
+   }
+   return commands;
+ }
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_service.cc
+@@ -159,6 +159,11 @@
+                              on_label_pref_changed);
+   // AI mode's command says "Turn on" or "Turn off".
+   pref_change_registrar_.Add("helium.helm.ai_mode", on_label_pref_changed);
++  // Command chains come and go, and are named, in Settings.
++  if (prefs_->FindPreference("helium.helm.commands.chains")) {
++    pref_change_registrar_.Add("helium.helm.commands.chains",
++                               on_label_pref_changed);
++  }
+   // The command bar's default keys come and go with its switch, and AI mode
+   // with AI features.
+   for (const char* pref : {kCommandBarPref, kAiEnabledPref}) {
+@@ -564,6 +569,12 @@
+     }
+     defaults.try_emplace(command_id);
+   }
++  // Helm: with AI features off there's no agent panel, so its command and
++  // ⌘J aren't Helm's; the key reaches the page. Your changes to its keys
++  // come back with AI features.
++  if (AiFeaturesOff(prefs_)) {
++    defaults.erase(IDC_HELM_AGENT_PANEL);
++  }
+   return defaults;
+ }
+ 

@@ -23,6 +23,7 @@ source: patches/helium/macos/clean-main-menu.patch
 source: patches/helm/core/free-cmd-e-cmd-j.patch
 source: patches/helm/look/apple-native-presets-toolbar.patch
 source: patches/helm/ui/track7-toolbar-editor.patch
+source: patches/helm/keyboard/unlock-tab-numbers-and-agent-key.patch
 ---
 
 Every menu in Helm's Mac menu bar, from left to right, with each item's shortcut. Use it to find the exact menu path for something.
@@ -82,7 +83,7 @@ The menus are **Helm**, **File**, **Edit**, **View**, **Tabs**, **History**, **B
 | **Find** > **Find Next** | <kbd>⌘G</kbd> | |
 | **Find** > **Find Previous** | <kbd>⌘⇧G</kbd> | |
 | **Find** > **Use Selection for Find** | | No shortcut in Helm. Chrome uses <kbd>⌘E</kbd>, which opens Helm's command bar. |
-| **Find** > **Jump to Selection** | | No shortcut in Helm. Chrome uses <kbd>⌘J</kbd>, which opens Helm's agent panel. |
+| **Find** > **Jump to Selection** | | No shortcut in Helm. Chrome uses <kbd>⌘J</kbd>, which is **Window** > **Agent Panel** in Helm. |
 | **Spelling and Grammar** > **Show Spelling and Grammar** | <kbd>⌘:</kbd> | |
 | **Spelling and Grammar** > **Check Document Now** | <kbd>⌘;</kbd> | |
 | **Spelling and Grammar** > **Check Spelling While Typing** | | |
@@ -139,6 +140,7 @@ Chrome's View items for the Google Lens shortcut, AI Mode, search tools and vert
 | **Close Tabs to the Right** | | Reads **Close Tabs Below** with vertical tabs. |
 | **Move Tab to New Window** | | |
 | **Search Tabs…** | <kbd>⌘⇧A</kbd> | |
+| **Go to Tab** | | Helm only. **Tab 1** to **Tab 8** (<kbd>⌘1</kbd> to <kbd>⌘8</kbd>) and **Last Tab** (<kbd>⌘9</kbd>). Change their keys in [[change-keyboard-shortcuts]]. |
 | **Close Other Unpinned Tabs** | | Helm only. Closes the tabs below your pins that aren't in a folder, except the one you're on, like the sidebar's **Close 5 other unpinned tabs**. See [[clear-todays-tabs]]. |
 | **Reopen Closed Unpinned Tabs** | | Helm only. Brings back exactly the tabs it closed, where they were. |
 | **Spaces** | | Helm only. **New Space**, **Next Space** (<kbd>⌃⌥→</kbd>), **Previous Space** (<kbd>⌃⌥←</kbd>) and one item per space, named after it (<kbd>⌃1</kbd> to <kbd>⌃9</kbd>). Greyed out while [[spaces]] is off. |
@@ -185,6 +187,7 @@ The "Selected" versions act on the tab that has keyboard focus in the tab strip,
 | **Downloads** | <kbd>⌘⇧J</kbd> | <kbd>⌘⌥L</kbd> works too. When the downloads button shows in the toolbar, it opens that button's list instead of the downloads page. Helium only. |
 | **Extensions** | | Opens helm://extensions. |
 | **Task Manager** | | |
+| **Agent Panel** | <kbd>⌘J</kbd> | Helm only. Shows or hides the [[agent-panel]]. Hidden when AI features are off. |
 | **Turn On AI Mode** | | Helm only. Reads **Turn Off AI Mode** while it's on. Hidden when AI features are off. See [[use-less-memory]]. |
 | **Bring All to Front** | | |
 
@@ -196,5 +199,5 @@ Helm's Help menu holds only the macOS search field, which finds any menu item by
 
 ## Good to know
 
-- Some shortcuts aren't in any menu, such as <kbd>⌘1</kbd> to <kbd>⌘9</kbd> and the agent panel's <kbd>⌘J</kbd>. See [[keyboard-shortcuts]].
+- Some shortcuts aren't in any menu, such as <kbd>⌘⌥→</kbd> and <kbd>⌘⇧]</kbd> for the next tab. See [[keyboard-shortcuts]].
 - macOS's App Shortcuts, in System Settings > Keyboard > Keyboard Shortcuts, can change the keys of any item on this page.

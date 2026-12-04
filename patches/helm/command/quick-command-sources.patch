@@ -1,0 +1,392 @@
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.h
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.h
+@@ -9,6 +9,7 @@
+ 
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
++#include "base/task/cancelable_task_tracker.h"
+ #include "base/values.h"
+ #include "content/public/browser/web_ui_message_handler.h"
+ 
+@@ -16,6 +17,10 @@
+ class HelmCommandUI;
+ class Profile;
+ 
++namespace history {
++class QueryResults;
++}
++
+ // The command bar's line to the browser (webui/pages/command.js): what's
+ // open, opening addresses and searches, switching tabs and running Helm's
+ // actions (full-page screenshot, hiding an item with uBlock's picker, the
+@@ -39,6 +44,17 @@
+   void HandleClose(const base::ListValue& args);
+   // The new tab card with nothing typed: open an ordinary new tab page.
+   void HandleNewTabPage(const base::ListValue& args);
++  // Sources beyond this window (Vivaldi's Quick Commands): bookmarks that
++  // match, at once; history, when the history database answers; a tab in
++  // another window; a recently closed tab or window; a Settings page; and
++  // the calculator's answer, copied.
++  void HandleBookmarks(const base::ListValue& args);
++  void HandleHistory(const base::ListValue& args);
++  void OnHistory(std::string callback_id, history::QueryResults results);
++  void HandleSwitch(const base::ListValue& args);
++  void HandleRestore(const base::ListValue& args);
++  void HandleSettings(const base::ListValue& args);
++  void HandleCopy(const base::ListValue& args);
+ 
+   void Close();
+   BrowserWindowInterface* GetBrowser();
+@@ -46,6 +62,7 @@
+   void OnScreenshot(std::string callback_id, bool ok, std::string message);
+ 
+   const raw_ptr<HelmCommandUI> ui_;
++  base::CancelableTaskTracker history_tracker_;
+   base::WeakPtrFactory<HelmCommandHandler> weak_factory_{this};
+ };
+ 
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/ui/webui/helm_command/helm_command_handler.h"
+ 
+ #include <map>
++#include <memory>
+ #include <algorithm>
+ #include <iterator>
+ #include <string_view>
+@@ -16,6 +17,22 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/autocomplete/autocomplete_classifier_factory.h"
++#include "chrome/browser/bookmarks/bookmark_model_factory.h"
++#include "chrome/browser/history/history_service_factory.h"
++#include "chrome/browser/sessions/tab_restore_service_factory.h"
++#include "chrome/browser/ui/browser_live_tab_context.h"
++#include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
++#include "chrome/browser/ui/chrome_pages.h"
++#include "components/bookmarks/browser/bookmark_model.h"
++#include "components/bookmarks/browser/bookmark_node.h"
++#include "components/bookmarks/browser/bookmark_utils.h"
++#include "components/history/core/browser/history_service.h"
++#include "components/history/core/browser/history_types.h"
++#include "components/keyed_service/core/service_access_type.h"
++#include "components/sessions/core/tab_restore_service.h"
++#include "components/sessions/core/tab_restore_types.h"
++#include "ui/base/base_window.h"
++#include "ui/base/clipboard/scoped_clipboard_writer.h"
+ #include "chrome/browser/download/download_prefs.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/search_engines/template_url_service_factory.h"
+@@ -27,9 +44,6 @@
+ #include "chrome/browser/ui/tabs/tab_enums.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+-#include "chrome/browser/ui/side_panel/side_panel_entry_id.h"
+-#include "chrome/browser/ui/side_panel/side_panel_entry_key.h"
+-#include "chrome/browser/ui/side_panel/side_panel_ui.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/webui/helm_command/helm_command_ui.h"
+@@ -37,7 +51,6 @@
+ #include "chrome/browser/ui/webui/helm_command/helm_screenshot.h"
+ #include "chrome/browser/ui/webui/webui_embedding_context.h"
+ #include "components/helium_services/extension_ids.h"
+-#include "components/helm_core/extension_ids.h"
+ #include "components/omnibox/browser/autocomplete_classifier.h"
+ #include "components/omnibox/browser/autocomplete_match.h"
+ #include "components/prefs/pref_service.h"
+@@ -46,6 +59,7 @@
+ #include "components/search_engines/template_url_starter_pack_data.h"
+ #include "components/search_engines/template_url_service.h"
+ #include "components/tabs/public/tab_group.h"
++#include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_ui.h"
+ #include "extensions/browser/event_router.h"
+@@ -154,6 +168,8 @@
+     {"reset-sidebar-width", IDC_HELM_RESET_SIDEBAR_WIDTH},
+     {"share", IDC_HELM_SHARE},
+     {"customize-toolbar", IDC_HELM_CUSTOMIZE_TOOLBAR},
++    // The agent panel, shown or hidden (off while AI features are off).
++    {"agent", IDC_HELM_AGENT_PANEL},
+ };
+ 
+ constexpr const char* kAppIcons[] = {"glow",  "midnight", "paper",
+@@ -187,7 +203,27 @@
+   web_ui()->RegisterMessageCallback(
+       "helmCmdNewTabPage",
+       base::BindRepeating(&HelmCommandHandler::HandleNewTabPage,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmCmdBookmarks",
++      base::BindRepeating(&HelmCommandHandler::HandleBookmarks,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmCmdHistory", base::BindRepeating(&HelmCommandHandler::HandleHistory,
++                                            base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmCmdSwitch", base::BindRepeating(&HelmCommandHandler::HandleSwitch,
++                                           base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmCmdRestore", base::BindRepeating(&HelmCommandHandler::HandleRestore,
++                                            base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmCmdSettings",
++      base::BindRepeating(&HelmCommandHandler::HandleSettings,
+                           base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "helmCmdCopy", base::BindRepeating(&HelmCommandHandler::HandleCopy,
++                                         base::Unretained(this)));
+ }
+ 
+ BrowserWindowInterface* HelmCommandHandler::GetBrowser() {
+@@ -247,6 +283,64 @@
+     }
+   }
+   state.Set("tabs", std::move(tabs));
++  // Tabs in this profile's other windows, by tab handle.
++  base::ListValue others;
++  ProfileBrowserCollection::GetForProfile(profile)->ForEach(
++      [&](BrowserWindowInterface* browser) {
++        if (browser == GetBrowser() ||
++            browser->GetType() != BrowserWindowInterface::Type::TYPE_NORMAL) {
++          return true;
++        }
++        TabStripModel* model = browser->GetTabStripModel();
++        for (int i = 0; i < model->count() && others.size() < 200; ++i) {
++          content::WebContents* contents = model->GetWebContentsAt(i);
++          others.Append(
++              base::DictValue()
++                  .Set("id", model->GetTabAtIndex(i)->GetHandle().raw_value())
++                  .Set("title", contents->GetTitle())
++                  .Set("url", contents->GetVisibleURL().spec()));
++        }
++        return true;
++      });
++  state.Set("others", std::move(others));
++  // Recently closed tabs and windows, newest first, like History > Recently
++  // Closed.
++  base::ListValue closed;
++  if (sessions::TabRestoreService* restore =
++          TabRestoreServiceFactory::GetForProfile(profile)) {
++    for (const auto& entry : restore->entries()) {
++      if (closed.size() >= 10) {
++        break;
++      }
++      const sessions::tab_restore::Tab* tab = nullptr;
++      int count = 1;
++      if (entry->type == sessions::tab_restore::TAB) {
++        tab = static_cast<const sessions::tab_restore::Tab*>(entry.get());
++      } else if (entry->type == sessions::tab_restore::WINDOW) {
++        const auto* window =
++            static_cast<const sessions::tab_restore::Window*>(entry.get());
++        if (window->tabs.empty()) {
++          continue;
++        }
++        count = static_cast<int>(window->tabs.size());
++        tab = window->tabs[std::clamp(window->selected_tab_index, 0,
++                                      count - 1)]
++                  .get();
++      } else {
++        continue;
++      }
++      if (tab->navigations.empty()) {
++        continue;
++      }
++      const auto& nav = tab->navigations[tab->normalized_navigation_index()];
++      closed.Append(base::DictValue()
++                        .Set("id", entry->id.id())
++                        .Set("url", nav.virtual_url().spec())
++                        .Set("title", nav.title())
++                        .Set("tabs", count));
++    }
++  }
++  state.Set("closed", std::move(closed));
+ 
+   if (TemplateURLService* service =
+           TemplateURLServiceFactory::GetForProfile(profile)) {
+@@ -364,6 +458,8 @@
+     state.Set("groupUndo", HelmCanUndoSiteGroups(browser));
+   }
+   state.Set("spaces", prefs->GetBoolean("helium.helm.spaces.enabled"));
++  // Which sources to search, in order (Settings > Keyboard & commands).
++  state.Set("sources", prefs->GetList("helium.helm.commands.sources").Clone());
+   state.Set("bound", std::move(bound));
+   state.Set("commands", std::move(commands));
+   ResolveJavascriptCallback(args[0], state);
+@@ -567,21 +663,6 @@
+     event->user_gesture = extensions::EventRouter::UserGestureState::kEnabled;
+     extensions::EventRouter::Get(profile)->DispatchEventToExtension(
+         helium::kUBlockOriginComponentId, std::move(event));
+-    reply(true, "", true);
+-    return;
+-  }
+-
+-  if (action == "agent") {
+-    if (profile->GetPrefs()->FindPreference("helium.helm.ai.enabled") &&
+-        !profile->GetPrefs()->GetBoolean("helium.helm.ai.enabled")) {
+-      reply(false, "AI features are off in Settings.", false);
+-      return;
+-    }
+-    Close();
+-    if (SidePanelUI* side_panel = SidePanelUI::From(browser)) {
+-      side_panel->Show(SidePanelEntryKey(SidePanelEntryId::kExtension,
+-                                         helm::kHelmCoreExtensionId));
+-    }
+     reply(true, "", true);
+     return;
+   }
+@@ -725,3 +806,135 @@
+                                 .Set("message", message)
+                                 .Set("close", false));
+ }
++
++void HelmCommandHandler::HandleBookmarks(const base::ListValue& args) {
++  AllowJavascript();
++  base::ListValue list;
++  bookmarks::BookmarkModel* model =
++      BookmarkModelFactory::GetForBrowserContext(GetProfile());
++  const std::string query =
++      args.size() > 1 && args[1].is_string() ? args[1].GetString() : "";
++  if (model && model->loaded() && !query.empty()) {
++    bookmarks::QueryFields fields;
++    fields.word_phrase_query =
++        std::make_unique<std::u16string>(base::UTF8ToUTF16(query));
++    for (const bookmarks::BookmarkNode* node :
++         bookmarks::GetBookmarksMatchingProperties(model, fields, 6)) {
++      list.Append(base::DictValue()
++                      .Set("url", node->url().spec())
++                      .Set("title", node->GetTitle()));
++    }
++  }
++  ResolveJavascriptCallback(args[0], base::Value(std::move(list)));
++}
++
++void HelmCommandHandler::HandleHistory(const base::ListValue& args) {
++  AllowJavascript();
++  std::string callback_id = args[0].GetString();
++  const std::string query =
++      args.size() > 1 && args[1].is_string() ? args[1].GetString() : "";
++  history::HistoryService* history = HistoryServiceFactory::GetForProfile(
++      GetProfile(), ServiceAccessType::EXPLICIT_ACCESS);
++  if (!history || query.empty()) {
++    ResolveJavascriptCallback(base::Value(callback_id),
++                              base::Value(base::ListValue()));
++    return;
++  }
++  // Only the newest question matters; older ones still answer, and the page
++  // drops answers for text it no longer shows.
++  history::QueryOptions options;
++  options.max_count = 8;
++  options.duplicate_policy = history::QueryOptions::REMOVE_ALL_DUPLICATES;
++  history->QueryHistory(
++      base::UTF8ToUTF16(query), options,
++      base::BindOnce(&HelmCommandHandler::OnHistory,
++                     weak_factory_.GetWeakPtr(), std::move(callback_id)),
++      &history_tracker_);
++}
++
++void HelmCommandHandler::OnHistory(std::string callback_id,
++                                   history::QueryResults results) {
++  base::ListValue list;
++  for (const auto& result : results) {
++    if (!result.url().SchemeIsHTTPOrHTTPS()) {
++      continue;
++    }
++    list.Append(base::DictValue()
++                    .Set("url", result.url().spec())
++                    .Set("title", result.title())
++                    .Set("time",
++                         result.visit_time().InMillisecondsFSinceUnixEpoch()));
++  }
++  ResolveJavascriptCallback(base::Value(callback_id),
++                            base::Value(std::move(list)));
++}
++
++// A tab in another window of this profile: that window comes forward on it.
++void HelmCommandHandler::HandleSwitch(const base::ListValue& args) {
++  if (args.empty() || !args[0].is_int()) {
++    return;
++  }
++  tabs::TabInterface* tab = tabs::TabHandle(args[0].GetInt()).Get();
++  BrowserWindowInterface* browser =
++      tab ? tab->GetBrowserWindowInterface() : nullptr;
++  if (!browser || browser->GetProfile() != GetProfile()) {
++    return;
++  }
++  TabStripModel* model = browser->GetTabStripModel();
++  const int index = model->GetIndexOfTab(tab);
++  if (index == TabStripModel::kNoTab) {
++    return;
++  }
++  Close();
++  model->ActivateTabAt(index);
++  if (ui::BaseWindow* window = browser->GetWindow()) {
++    window->Activate();
++  }
++}
++
++void HelmCommandHandler::HandleRestore(const base::ListValue& args) {
++  BrowserWindowInterface* browser = GetBrowser();
++  if (!browser || args.empty() || !args[0].is_int()) {
++    return;
++  }
++  sessions::TabRestoreService* service =
++      TabRestoreServiceFactory::GetForProfile(GetProfile());
++  sessions::LiveTabContext* context =
++      BrowserLiveTabContext::FindContextWithID(browser->GetSessionID());
++  if (!service || !context) {
++    return;
++  }
++  Close();
++  service->RestoreEntryById(context,
++                            SessionID::FromSerializedValue(args[0].GetInt()),
++                            WindowOpenDisposition::kNewForegroundTab);
++}
++
++// A Settings page from the docs' index (webui/pages/settings-index.js), in
++// Helm's one Settings window.
++void HelmCommandHandler::HandleSettings(const base::ListValue& args) {
++  BrowserWindowInterface* browser = GetBrowser();
++  if (!browser || args.empty() || !args[0].is_string()) {
++    return;
++  }
++  const std::string& page = args[0].GetString();
++  // Route names only: letters, digits, "/" and "#".
++  for (char c : page) {
++    if (!base::IsAsciiAlphaNumeric(c) && c != '/' && c != '#') {
++      return;
++    }
++  }
++  Close();
++  chrome::ShowSettingsSubPage(browser, page);
++}
++
++// The calculator's answer. Only text the page computed, at most 64
++// characters.
++void HelmCommandHandler::HandleCopy(const base::ListValue& args) {
++  if (args.empty() || !args[0].is_string() ||
++      args[0].GetString().size() > 64) {
++    return;
++  }
++  ui::ScopedClipboardWriter(ui::ClipboardBuffer::kCopyPaste)
++      .WriteText(base::UTF8ToUTF16(args[0].GetString()));
++}
+--- a/chrome/browser/ui/webui/BUILD.gn
++++ b/chrome/browser/ui/webui/BUILD.gn
+@@ -735,10 +735,14 @@
+     "//chrome/browser/ui/browser_window",
+     "//chrome/browser/ui/helm:helm_commands",
+     ":theme_source",
++    "//chrome/browser/history",
++    "//components/bookmarks/browser",
+     "//components/favicon_base",
+     "//components/helium_services",
+     "//components/helm_core",
+     "//components/helm_pages",
++    "//components/history/core/browser",
++    "//components/sessions",
+     "//components/omnibox/browser",
+     "//components/prefs",
+     "//components/search_engines",

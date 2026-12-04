@@ -1,0 +1,205 @@
+--- a/chrome/browser/ui/cocoa/accelerators_cocoa.mm
++++ b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
+@@ -134,6 +134,19 @@
+      ui::VKEY_RIGHT},
+     {IDC_HELM_SPACE_PREVIOUS, ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN,
+      ui::VKEY_LEFT},
++    // Helm: ⌘1 to ⌘8 and ⌘9 (Tabs > Go to Tab) and the agent panel's ⌘J
++    // (Window > Agent Panel) are menu items too, so Settings > Keyboard
++    // shortcuts can change or remove them.
++    {IDC_SELECT_TAB_0, ui::EF_COMMAND_DOWN, ui::VKEY_1},
++    {IDC_SELECT_TAB_1, ui::EF_COMMAND_DOWN, ui::VKEY_2},
++    {IDC_SELECT_TAB_2, ui::EF_COMMAND_DOWN, ui::VKEY_3},
++    {IDC_SELECT_TAB_3, ui::EF_COMMAND_DOWN, ui::VKEY_4},
++    {IDC_SELECT_TAB_4, ui::EF_COMMAND_DOWN, ui::VKEY_5},
++    {IDC_SELECT_TAB_5, ui::EF_COMMAND_DOWN, ui::VKEY_6},
++    {IDC_SELECT_TAB_6, ui::EF_COMMAND_DOWN, ui::VKEY_7},
++    {IDC_SELECT_TAB_7, ui::EF_COMMAND_DOWN, ui::VKEY_8},
++    {IDC_SELECT_LAST_TAB, ui::EF_COMMAND_DOWN, ui::VKEY_9},
++    {IDC_HELM_AGENT_PANEL, ui::EF_COMMAND_DOWN, ui::VKEY_J},
+ };
+ 
+ ui::Accelerator AcceleratorForCloseWindow() {
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -553,6 +553,9 @@
+                   .command_id(IDC_TASK_MANAGER_MAIN_MENU)
+                   .remove_if(is_pwa),
+               // Helm: titled below.
++              Item(IDS_WINDOW_MENU_MAC)
++                  .command_id(IDC_HELM_AGENT_PANEL)
++                  .remove_if(is_pwa),
+               Item(IDS_WINDOW_MENU_MAC)
+                   .command_id(IDC_HELM_AI_MODE)
+                   .remove_if(is_pwa),
+@@ -567,6 +570,7 @@
+   // clang-format on
+   // Helm: "Turn On AI Mode" or "Turn Off AI Mode" follows the setting.
+   [item.submenu itemWithTag:IDC_HELM_AI_MODE].title = @"Turn On AI Mode";
++  [item.submenu itemWithTag:IDC_HELM_AGENT_PANEL].title = @"Agent Panel";
+   nsapp.windowsMenu = item.submenu;
+   return item;
+ }
+@@ -635,6 +639,29 @@
+               // Helm: "Add Tab to New Split View" is already higher up.
+               Item(IDS_SEARCH_TABS)
+                   .command_id(IDC_TAB_SEARCH),
++              // Helm: ⌘1 to ⌘9, as menu items so their keys can change.
++              // Titled below.
++              Item(IDS_SEARCH_TABS)
++                  .submenu({
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_SELECT_TAB_0),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_SELECT_TAB_1),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_SELECT_TAB_2),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_SELECT_TAB_3),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_SELECT_TAB_4),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_SELECT_TAB_5),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_SELECT_TAB_6),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_SELECT_TAB_7),
++                      Item(IDS_SEARCH_TABS)
++                          .command_id(IDC_SELECT_LAST_TAB),
++                  }),
+               // Helm: the sidebar's Clear, and Spaces. Titled below.
+               Item().is_separator(),
+               Item(IDS_SEARCH_TABS)
+@@ -680,6 +707,18 @@
+   [tab_menu itemWithTag:IDC_HELM_UNDO_CLEAR].title =
+       @"Reopen Closed Unpinned Tabs";
+   for (NSMenuItem* sub in tab_menu.itemArray) {
++    NSMenu* go_to = sub.submenu;
++    if (![go_to itemWithTag:IDC_SELECT_TAB_0]) {
++      continue;
++    }
++    sub.title = go_to.title = @"Go to Tab";
++    for (int i = 0; i < 8; ++i) {
++      [go_to itemWithTag:IDC_SELECT_TAB_0 + i].title =
++          [NSString stringWithFormat:@"Tab %d", i + 1];
++    }
++    [go_to itemWithTag:IDC_SELECT_LAST_TAB].title = @"Last Tab";
++  }
++  for (NSMenuItem* sub in tab_menu.itemArray) {
+     NSMenu* spaces = sub.submenu;
+     if (![spaces itemWithTag:IDC_HELM_NEW_SPACE]) {
+       continue;
+--- a/chrome/browser/global_keyboard_shortcuts_mac.mm
++++ b/chrome/browser/global_keyboard_shortcuts_mac.mm
+@@ -114,10 +114,11 @@
+     std::vector<KeyboardShortcutData> keys({
+     // cmd    shift  cntrl  option vkeycode               command
+     // ---    -----  -----  ------ --------               -------
+-      // Helm: ⌘E (command bar), ⇧⌘\ (Show All Tabs) and Spaces' ⌃1 to ⌃9
+-      // and ⌃⌥← / ⌃⌥→ are menu items (accelerators_cocoa.mm), not fixed keys
+-      // here: keys in this list can't be changed or removed in Settings, and
+-      // they fire even while their command is off.
++      // Helm: ⌘E (command bar), ⇧⌘\ (Show All Tabs), Spaces' ⌃1 to ⌃9
++      // and ⌃⌥← / ⌃⌥→, and ⌘1 to ⌘9 (Tabs > Go to Tab) are menu items
++      // (accelerators_cocoa.mm), not fixed keys here: keys in this list
++      // can't be changed or removed in Settings, and they fire even while
++      // their command is off. (⌘ with the keypad's digits went with them.)
+       {true,  true,  false, false, kVK_ANSI_RightBracket, IDC_SELECT_NEXT_TAB},
+       {true,  true,  false, false, kVK_ANSI_LeftBracket,  IDC_SELECT_PREVIOUS_TAB},
+       {false, false, true,  false, kVK_PageDown,          IDC_SELECT_NEXT_TAB},
+@@ -127,26 +128,6 @@
+       {false, true,  true,  false, kVK_PageDown,          IDC_MOVE_TAB_NEXT},
+       {false, true,  true,  false, kVK_PageUp,            IDC_MOVE_TAB_PREVIOUS},
+ 
+-      // Cmd-0..8 select the nth tab, with cmd-9 being "last tab".
+-      {true,  false, false, false, kVK_ANSI_1,            IDC_SELECT_TAB_0},
+-      {true,  false, false, false, kVK_ANSI_Keypad1,      IDC_SELECT_TAB_0},
+-      {true,  false, false, false, kVK_ANSI_2,            IDC_SELECT_TAB_1},
+-      {true,  false, false, false, kVK_ANSI_Keypad2,      IDC_SELECT_TAB_1},
+-      {true,  false, false, false, kVK_ANSI_3,            IDC_SELECT_TAB_2},
+-      {true,  false, false, false, kVK_ANSI_Keypad3,      IDC_SELECT_TAB_2},
+-      {true,  false, false, false, kVK_ANSI_4,            IDC_SELECT_TAB_3},
+-      {true,  false, false, false, kVK_ANSI_Keypad4,      IDC_SELECT_TAB_3},
+-      {true,  false, false, false, kVK_ANSI_5,            IDC_SELECT_TAB_4},
+-      {true,  false, false, false, kVK_ANSI_Keypad5,      IDC_SELECT_TAB_4},
+-      {true,  false, false, false, kVK_ANSI_6,            IDC_SELECT_TAB_5},
+-      {true,  false, false, false, kVK_ANSI_Keypad6,      IDC_SELECT_TAB_5},
+-      {true,  false, false, false, kVK_ANSI_7,            IDC_SELECT_TAB_6},
+-      {true,  false, false, false, kVK_ANSI_Keypad7,      IDC_SELECT_TAB_6},
+-      {true,  false, false, false, kVK_ANSI_8,            IDC_SELECT_TAB_7},
+-      {true,  false, false, false, kVK_ANSI_Keypad8,      IDC_SELECT_TAB_7},
+-      {true,  false, false, false, kVK_ANSI_9,            IDC_SELECT_LAST_TAB},
+-      {true,  false, false, false, kVK_ANSI_Keypad9,      IDC_SELECT_LAST_TAB},
+-
+       {true,  false, false, false, kVK_ANSI_S,            IDC_CTRL_S_SHORTCUT},
+       {true,  true,  false, false, kVK_ANSI_L,            IDC_TOGGLE_ZEN_MODE_TOP_CHROME_PIN},
+ 
+--- a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+@@ -397,6 +397,16 @@
+       if (name) {
+         result->new_title.emplace(*name);
+       }
++      break;
++    }
++    // Helm: the agent panel goes when AI features are off.
++    case IDC_HELM_AGENT_PANEL: {
++      const PrefService::Preference* ai =
++          browser->GetProfile()->GetPrefs()->FindPreference(
++              "helium.helm.ai.enabled");
++      result->set_hidden_state = true;
++      result->new_hidden_state =
++          ai && !ai->GetValue()->GetIfBool().value_or(true);
+       break;
+     }
+     // Helm: AI mode says what it will do, and goes when AI features are off.
+--- a/chrome/browser/extensions/extension_keybinding_registry.cc
++++ b/chrome/browser/extensions/extension_keybinding_registry.cc
+@@ -14,7 +14,6 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/tab_list/tab_list_interface.h"
+ #include "components/helm_core/extension_ids.h"
+-#include "components/prefs/pref_service.h"
+ #include "components/keyed_service/content/browser_context_keyed_service_shutdown_notifier_factory.h"
+ #include "components/keyed_service/core/keyed_service_shutdown_notifier.h"
+ #include "content/public/browser/browser_context.h"
+@@ -116,6 +115,13 @@
+   }
+   // This object only handles named commands, not toolbar action execution.
+   if (ShouldIgnoreCommand(command_name)) {
++    return;
++  }
++  // Helm: the agent panel's key belongs to the browser command
++  // IDC_HELM_AGENT_PANEL (Window > Agent Panel), which Settings > Keyboard
++  // shortcuts can change or remove and which is off while AI features are
++  // off. Helm Core's own toggle-agent command never takes a key.
++  if (extension->id() == helm::kHelmCoreExtensionId) {
+     return;
+   }
+ 
+@@ -434,15 +440,6 @@
+   auto targets = event_targets_.find(accelerator);
+   if (targets == event_targets_.end() || targets->second.empty())
+     return false;
+-
+-  // Helm: while AI features are off (Settings > System > AI features), the
+-  // agent panel's key (Helm Core's ⌘J) does nothing, so it goes on to the
+-  // page instead of being used up by a panel that won't open.
+-  const PrefService* prefs =
+-      Profile::FromBrowserContext(browser_context_)->GetPrefs();
+-  const PrefService::Preference* ai =
+-      prefs ? prefs->FindPreference("helium.helm.ai.enabled") : nullptr;
+-  const bool ai_off = ai && !ai->GetValue()->GetIfBool().value_or(true);
+ 
+   bool executed = false;
+   for (TargetList::const_iterator it = targets->second.begin();
+@@ -451,9 +448,6 @@
+              ->ExtensionHasEventListener(it->first, kOnCommandEventName)) {
+       continue;
+     }
+-    if (ai_off && it->first == helm::kHelmCoreExtensionId) {
+-      continue;
+-    }
+ 
+     if (extension_id.empty() || it->first == extension_id) {
+       CommandExecuted(it->first, it->second, accelerator);

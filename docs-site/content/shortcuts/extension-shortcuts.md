@@ -6,7 +6,7 @@ status: shipped
 path: helm://extensions/shortcuts
 menu: Window > Extensions > Keyboard shortcuts
 default: Each extension's suggested keys, if Helm and other extensions don't already use them
-helm: Helm's own ⌘E and ⌘J aren't listed here and can't be changed here.
+helm: Helm's own ⌘E and ⌘J aren't listed here. Change them in Settings > Keyboard & commands > Shortcuts.
 pref: extensions.commands | dictionary | {} | Maps each shortcut you or an extension set to the extension and command it runs
 related: keyboard-shortcuts, change-keyboard-shortcuts, manage-extensions
 order: 3
@@ -46,7 +46,7 @@ The media keys (play or pause, next track, previous track and stop) are the exce
 
 ## Good to know
 
-- Helm's <kbd>⌘E</kbd> command bar and <kbd>⌘J</kbd> agent panel don't appear on this page. The command bar is part of the browser, and the agent panel comes from a built-in extension this page doesn't list.
+- Helm's <kbd>⌘E</kbd> command bar and <kbd>⌘J</kbd> agent panel don't appear on this page. Both are browser commands: change their keys in **Settings** > **Keyboard & commands** > **Shortcuts**. See [[change-keyboard-shortcuts]].
 - Avoid <kbd>⌘E</kbd> and <kbd>⌘J</kbd> here. The page doesn't know Helm uses them and won't warn you, and an extension shortcut is checked before Helm's own, so it can stop the command bar or agent panel from opening.
 - The same goes for any Helm shortcut: if an extension shortcut uses the same keys, the extension wins.
 - If another extension already has the keys you press, they move to the command you're editing.

@@ -16,6 +16,7 @@ source: chrome/browser/ui/browser_command_controller.cc:827
 source: chrome/browser/ui/cocoa/tab_menu_bridge.h
 source: chrome/browser/ui/cocoa/main_menu_builder.mm:557
 source: patches/helm/omnibox/open-tabs-first.patch
+source: patches/helm/keyboard/unlock-tab-numbers-and-agent-key.patch
 ---
 
 Move to another tab without the mouse: by its place in the window, one step at a time, or by searching for it.
@@ -27,7 +28,7 @@ Move to another tab without the mouse: by its place in the window, one step at a
 | <kbd>⌘1</kbd> to <kbd>⌘8</kbd> | The first to eighth tab |
 | <kbd>⌘9</kbd> | The last tab, however many you have |
 
-The number keys on a keypad work too. Tabs inside a collapsed group don't count, so <kbd>⌘2</kbd> goes to the second tab you can see.
+The number keys on a keypad work too. Tabs inside a collapsed group don't count, so <kbd>⌘2</kbd> goes to the second tab you can see. The same commands are in the menu bar under **Tabs** > **Go to Tab**, and you can change or remove their keys in **Settings** > **Keyboard & commands** > **Shortcuts**, where they're **Tab 1** to **Tab 8** and **Last tab**. See [[change-keyboard-shortcuts]].
 
 ## One step at a time
 

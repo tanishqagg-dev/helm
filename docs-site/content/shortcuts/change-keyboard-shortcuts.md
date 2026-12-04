@@ -23,6 +23,8 @@ source: chrome/browser/ui/browser_shortcuts/browser_shortcut_service_factory.cc
 source: chrome/browser/ui/webui/settings/browser_shortcuts_handler.cc:89
 source: patches/helm/keyboard/every-command-sets-import.patch
 source: patches/helm/settings/layout-names-and-full-urls.patch
+source: patches/helm/keyboard/unlock-tab-numbers-and-agent-key.patch
+source: patches/helm/command/command-chains.patch
 ---
 
 Give Helm's commands your own keys, take keys away, or put the defaults back. Most shortcuts in the menu bar can be changed, and you can add a shortcut to commands that have none.
@@ -54,7 +56,10 @@ You can also give a shortcut to commands that have none, for example duplicating
 
 Every Helm command is on the page:
 
-- **Command bar** (<kbd>⌘E</kbd>), **Show all tabs** (<kbd>⇧⌘\</kbd>), **Go to space 1** to **9** (<kbd>⌃1</kbd> to <kbd>⌃9</kbd>), **Next space** (<kbd>⌃⌥→</kbd>) and **Previous space** (<kbd>⌃⌥←</kbd>) can be changed or removed like any menu shortcut, and the menu bar shows your keys. While **Command bar** is off in Settings, its <kbd>⌘E</kbd> doesn't show and goes to the page.
+- **Command bar** (<kbd>⌘E</kbd>), **Agent panel** (<kbd>⌘J</kbd>), **Show all tabs** (<kbd>⇧⌘\</kbd>), **Go to space 1** to **9** (<kbd>⌃1</kbd> to <kbd>⌃9</kbd>), **Next space** (<kbd>⌃⌥→</kbd>) and **Previous space** (<kbd>⌃⌥←</kbd>) can be changed or removed like any menu shortcut, and the menu bar shows your keys. While **Command bar** is off in Settings, its <kbd>⌘E</kbd> doesn't show and goes to the page.
+- **Tab 1** to **Tab 8** (<kbd>⌘1</kbd> to <kbd>⌘8</kbd>) and **Last tab** (<kbd>⌘9</kbd>) can be changed or removed too. They're in the menu bar under **Tabs** > **Go to Tab**.
+- **Agent panel** is listed only while AI features are on in Settings > System. With them off, <kbd>⌘J</kbd> goes to the page, and your keys for it come back when you turn them on again.
+- **Chain:** followed by a name, for each of your [[command-chains]]. They have no keys until you give them some.
 - These have no keys until you give them some: **New space**, **Reset sidebar width**, **Share**, **Customize toolbar**, **Toolbar in the sidebar, on or off**, **Close other unpinned tabs**, **Undo closing other unpinned tabs**, **Open in main window**, **Reading list panel** and **Bookmarks panel**.
 - **Turn on AI mode** is listed only while AI features are on in Settings > System. Keys you gave it come back when you turn them on again.
 - **Preset:** followed by a name, for each of your first eight presets, so a key can switch your whole look. Slots you haven't filled read **Preset 7** and **Preset 8**. See [[presets]].
@@ -69,10 +74,10 @@ Protected shortcuts have no ×. You can still add extra keys to their command, b
 
 - <kbd>⌘W</kbd> and <kbd>⌘⇧W</kbd>, which Helm swaps between Close Tab and Close Window depending on the window.
 - <kbd>⌘,</kbd> for Settings, and the full screen keys.
-- Every shortcut that works outside the menu bar: <kbd>⌘1</kbd> to <kbd>⌘9</kbd>, <kbd>⌘⌥→</kbd>, <kbd>⌘⌥←</kbd>, <kbd>⌘⇧]</kbd>, <kbd>⌘⇧[</kbd>, <kbd>⌃PgDn</kbd>, <kbd>⌃PgUp</kbd>, <kbd>⇧⌃PgDn</kbd>, <kbd>⇧⌃PgUp</kbd>, <kbd>⌘S</kbd>, <kbd>⌘⇧C</kbd>, <kbd>⌘⇧I</kbd>, <kbd>⌘⇧E</kbd>, <kbd>⌘⌥C</kbd>, <kbd>⌘⇧L</kbd>, <kbd>⌘⇧M</kbd>, <kbd>⌘⌥L</kbd>, <kbd>⌘⌥R</kbd>, <kbd>⌘⌥↑</kbd>, <kbd>⌘⌥↓</kbd>, <kbd>⌘⌥⇧A</kbd> and the tab group keys <kbd>⌘⌃C</kbd>, <kbd>⌘⌃P</kbd>, <kbd>⌘⌃W</kbd>, <kbd>⌘⌃X</kbd> and <kbd>⌘⌃Z</kbd>.
+- Every shortcut that works outside the menu bar: <kbd>⌘⌥→</kbd>, <kbd>⌘⌥←</kbd>, <kbd>⌘⇧]</kbd>, <kbd>⌘⇧[</kbd>, <kbd>⌃PgDn</kbd>, <kbd>⌃PgUp</kbd>, <kbd>⇧⌃PgDn</kbd>, <kbd>⇧⌃PgUp</kbd>, <kbd>⌘S</kbd>, <kbd>⌘⇧C</kbd>, <kbd>⌘⇧I</kbd>, <kbd>⌘⇧E</kbd>, <kbd>⌘⌥C</kbd>, <kbd>⌘⇧L</kbd>, <kbd>⌘⇧M</kbd>, <kbd>⌘⌥L</kbd>, <kbd>⌘⌥R</kbd>, <kbd>⌘⌥↑</kbd>, <kbd>⌘⌥↓</kbd>, <kbd>⌘⌥⇧A</kbd> and the tab group keys <kbd>⌘⌃C</kbd>, <kbd>⌘⌃P</kbd>, <kbd>⌘⌃W</kbd>, <kbd>⌘⌃X</kbd> and <kbd>⌘⌃Z</kbd>.
 - Any menu item whose keys you changed in macOS's App Shortcuts.
 
-The page doesn't list Cut, Copy, Paste, Undo, Redo, Select All, Quit, Hide or Minimize. Extension shortcuts, and the agent panel's <kbd>⌘J</kbd>, aren't on this page either. For extensions, see [[extension-shortcuts]].
+The page doesn't list Cut, Copy, Paste, Undo, Redo, Select All, Quit, Hide or Minimize. Extension shortcuts aren't on this page either. For those, see [[extension-shortcuts]].
 
 To change a protected menu bar shortcut, use the link at the top of the page: **System Settings > Keyboard > Keyboard Shortcuts > App Shortcuts**. It opens the Keyboard pane of macOS System Settings.
 

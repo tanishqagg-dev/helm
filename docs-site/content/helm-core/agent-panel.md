@@ -4,20 +4,21 @@ kind: feature
 synonyms: ai panel, ai sidebar, ask claude, claude in the browser, codex, t3 code, ai agent, ai assistant, copilot, chat with ai, cmd j, ⌘J, let ai use the browser, browser agent, hitch
 origin: helm
 status: shipped
-menu: Any page > ⌘J
+menu: Window > Agent Panel
 default: Closed. ⌘J opens it on the right of the window.
 helm: Helm has no AI of its own. The panel talks to the agent you already use, through Hitch.
 related: ai-features, connect-your-ai, helm-mcp, command-bar, full-page-screenshot, passwords, keyboard-shortcuts
 order: 2
 source: extension/helm-core/manifest.json
 source: extension/helm-core/README.md
+source: patches/helm/keyboard/unlock-tab-numbers-and-agent-key.patch
 ---
 
 Press ⌘J to open the agent panel on the right side of the window. You tell your own AI agent (Claude Code, Codex or T3 Code) what to do in the current tab, and watch each step as it works.
 
 ## Steps
 
-1. Press <kbd>⌘J</kbd>. Or press <kbd>⌘E</kbd> and pick **Agent panel**.
+1. Press <kbd>⌘J</kbd>. Or choose **Window** > **Agent Panel**, or press <kbd>⌘E</kbd> and pick **Agent panel**.
 2. Type what you want done in this tab, for example "find the cheapest flight on this page".
 3. Press <kbd>⏎</kbd> to send. <kbd>⇧⏎</kbd> starts a new line.
 4. Watch the steps fill in. Press **Stop** to end the task.
@@ -36,4 +37,4 @@ Press ⌘J to open the agent panel on the right side of the window. You tell you
 - To undo every **Always** answer, press <kbd>⌘E</kbd> and pick **Forget "Always" sign-in approvals**.
 - To see how the panel works without an agent, type `/demo` in the message box. It plays a scripted task and touches no pages. Type `/demo off` to leave.
 - With **AI features** off in **Settings** > **System**, the panel closes and <kbd>⌘J</kbd> and its <kbd>⌘E</kbd> row go. See [[ai-features]].
-- In Chrome on the Mac, <kbd>⌘J</kbd> is **Edit** > **Find** > **Jump to Selection**. Helm took the shortcut off that menu item. The panel's key can't be changed yet.
+- In Chrome on the Mac, <kbd>⌘J</kbd> is **Edit** > **Find** > **Jump to Selection**. Helm took the shortcut off that menu item. To give the panel other keys, or none, find **Agent panel** in **Settings** > **Keyboard & commands** > **Shortcuts**. See [[change-keyboard-shortcuts]].

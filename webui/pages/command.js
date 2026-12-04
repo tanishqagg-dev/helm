@@ -1,8 +1,13 @@
-// Helm's command bar (⌘E). One field over three groups: Go (open what you
-// typed, or search it), Tabs (this window's tabs) and Actions (Helm's own and
-// Chromium's commands). Served natively at chrome://helm-command.top-chrome;
-// HelmCommandHandler does the work.
+// Helm's command bar (⌘E). One field over every source Vivaldi's Quick
+// Commands searches: a calculator, Go (open what you typed, or search it),
+// this window's tabs, other windows' tabs, actions (Helm's and Chromium's
+// commands, presets and your command chains), bookmarks, history, recently
+// closed tabs and Settings pages. Settings > Keyboard & commands turns each
+// source on or off and orders them (helium.helm.commands.sources). Served
+// natively at chrome://helm-command.top-chrome; HelmCommandHandler does the
+// work, and nothing leaves the Mac.
 import { call, favicon } from './host.js'
+import { calculate } from './calc.js'
 
 const $ = id => document.getElementById(id)
 const input = $('q')
@@ -47,7 +52,10 @@ const ICON = {
   book: I('<path d="M6 3h12v18l-6-4-6 4z"/>'),
   puzzle: I('<path d="M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z"/>'),
   palette: I('<path d="M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-1.4 1.1-2.4 2.5-2.4H18a3 3 0 0 0 3-3 9 9 0 0 0-9-9z"/><circle cx="7.5" cy="11" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16.5" cy="11" r="1"/>'),
-  chart: I('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>')
+  chart: I('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
+  calc: I('<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M8.5 7.5h7M9 12h.01M12 12h.01M15 12h.01M9 15.5h.01M12 15.5h.01M15 15.5h.01"/>'),
+  chain: I('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
+  windows: I('<rect x="7" y="3" width="14" height="12" rx="2.5"/><path d="M17 15v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2h2"/>')
 }
 
 // Helm's and Chromium's actions. `when` hides an action that doesn't apply.
@@ -137,67 +145,206 @@ const keysOf = action => action.live ? action.keys
   : action.id in (state.bound || {}) ? state.bound[action.id].slice(0, 1) : action.keys
 
 // SO1 (UI council track 5): one source at a time. ">" lists only actions,
-// "@" only tabs and "?" only searches what follows; otherwise every source,
-// with an exact match on top.
+// "@" only tabs (every window's) and "?" only searches what follows;
+// otherwise every source that's on, with an exact match on top.
 const SOURCES = { '>': 'actions', '@': 'tabs', '?': 'search' }
 const SOURCE_NAMES = { actions: 'Actions only', tabs: 'Tabs only', search: 'Search only' }
+
+// Every source, in Helm's order. Settings > Keyboard & commands saves your
+// order and switches as [{id, on}] (helium.helm.commands.sources); a source
+// the list leaves out is on, after the rest. Go is always on.
+const SOURCE_ORDER = ['calculator', 'go', 'tabs', 'windows', 'actions', 'bookmarks', 'history', 'closed', 'settings']
+function sourceOrder() {
+  const saved = Array.isArray(state.sources) ? state.sources : []
+  const seen = new Set()
+  const order = []
+  for (const entry of saved) {
+    if (!entry || !SOURCE_ORDER.includes(entry.id) || seen.has(entry.id)) continue
+    seen.add(entry.id)
+    if (entry.on !== false || entry.id === 'go') order.push(entry.id)
+  }
+  return [...order, ...SOURCE_ORDER.filter(id => !seen.has(id))]
+}
+// How many rows each source shows for typed text.
+const LIMIT = { tabs: 5, windows: 4, actions: 8, bookmarks: 4, history: 5, closed: 3, settings: 4 }
+
+// Answers that arrive after the first frame (bookmarks and history), for
+// the text they answered. The first frame never waits for them.
+const late = { query: '', bookmarks: [], history: [] }
+let lateTimer = 0
+function askLate(q) {
+  if (late.query === q) return
+  late.query = q
+  late.bookmarks = []
+  late.history = []
+  clearTimeout(lateTimer)
+  // A sum isn't looked up: "12*7" would only find addresses with 12 and 7.
+  if (!q || card() || calculate(q)) return
+  const on = sourceOrder()
+  if (on.includes('bookmarks')) {
+    call('helmCmdBookmarks', q).then(list => {
+      if (late.query !== q) return
+      late.bookmarks = list || []
+      render(true)
+    }).catch(() => {})
+  }
+  // History waits for a pause in typing.
+  if (on.includes('history')) {
+    lateTimer = setTimeout(() => {
+      call('helmCmdHistory', q).then(list => {
+        if (late.query !== q) return
+        late.history = list || []
+        render(true)
+      }).catch(() => {})
+    }, 90)
+  }
+}
+
+// Settings pages, from the docs' front matter (settings-index.js, written by
+// docs-site/build.py). Loaded the first time you type, not with the bar.
+let settingsIndex = null
+let settingsLoading = false
+function loadSettings() {
+  if (settingsIndex || settingsLoading) return
+  settingsLoading = true
+  import('./settings-index.js').then(module => {
+    settingsIndex = module.SETTINGS || []
+    render(true)
+  }).catch(() => { settingsIndex = [] })
+}
+
+const pageRow = (kind, page, extra = {}) => ({
+  kind, url: page.url, title: page.title || hostOf(page.url) || page.url, sub: hostOf(page.url), ...extra })
+const matchPage = (q, page) => score(q, page.title || '', `${hostOf(page.url)} ${hostOf(page.url).split('.').join(' ')} ${page.url}`)
 
 function groups() {
   let q = input.value.trim()
   const prefix = /^([>@?])\s*/.exec(q)
   const only = prefix ? SOURCES[prefix[1]] : ''
   if (prefix) q = q.slice(prefix[0].length)
-  const out = []
   if (only === 'search') {
     // A leading "?" is the omnibox's own "search this, even if it looks
     // like an address".
     return q ? [['Search', [{ kind: 'go', text: `?${q}`, title: q, sub: `${state.engine} Search`, lead: ICON.search }]]] : []
+  }
+  // The new tab card keeps its own three groups: Go, this window's tabs and
+  // actions.
+  const order = card() ? ['go', 'tabs', 'actions'] : sourceOrder()
+  const has = id => order.includes(id)
+  const byId = {}
+
+  if (q && !only && has('calculator')) {
+    const sum = calculate(q)
+    if (sum) byId.calculator = [{ kind: 'calc', text: sum.text, title: sum.text, sub: `${q} =`, lead: ICON.calc, hint: 'Copy' }]
   }
   if (q && !only) {
     // "yt cats" searches the site whose keyword is "yt" (SO3); the row says
     // which site before you press Enter.
     const m = /^(\S+)\s+(.+)$/.exec(q)
     const site = m && (state.aliases || []).find(a => a.keyword.toLowerCase() === m[1].toLowerCase())
-    out.push(['Go', [site
+    byId.go = [site
       ? { kind: 'go', text: q, title: m[2], sub: `${site.name} Search`, lead: ICON.search }
       : looksLikeUrl(q)
       ? { kind: 'go', text: q, title: q.replace(/^https?:\/\//, ''), sub: 'Open', lead: ICON.globe }
-      : { kind: 'go', text: q, title: q, sub: `${state.engine} Search`, lead: ICON.search }]])
+      : { kind: 'go', text: q, title: q, sub: `${state.engine} Search`, lead: ICON.search }]
   }
-  const tabs = state.tabs.filter(tab => !tab.active)
+
+  const tabs = (has('tabs') || only === 'tabs' ? state.tabs : []).filter(tab => !tab.active)
     .map(tab => ({ kind: 'tab', index: tab.index, title: tab.title || hostOf(tab.url) || tab.url, sub: hostOf(tab.url), url: tab.url,
       points: score(q, tab.title || '', `${hostOf(tab.url)} ${hostOf(tab.url).split('.').join(' ')}`) }))
     .filter(tab => tab.points > 0)
     .sort((a, b) => b.points - a.points)
-    .slice(0, only === 'tabs' ? 12 : q ? 5 : 4)
-  if (only === 'tabs') return tabs.length ? [['Tabs', tabs]] : []
+    .slice(0, only === 'tabs' ? 12 : q ? LIMIT.tabs : 4)
+  // Other windows' tabs only for typed text, or with "@".
+  const others = (q || only === 'tabs') && !card() && (has('windows') || only === 'tabs')
+    ? (state.others || [])
+      .map(tab => pageRow('other', tab, { id: tab.id, sub: `Other window · ${hostOf(tab.url)}`, lead: ICON.windows, points: matchPage(q, tab) }))
+      .filter(tab => tab.points > 0)
+      .sort((a, b) => b.points - a.points)
+      .slice(0, only === 'tabs' ? 12 : LIMIT.windows)
+    : []
+  if (only === 'tabs') {
+    const all = [...tabs, ...others]
+    return all.length ? [['Tabs', all]] : []
+  }
   // The new tab card starts with just your open tabs; actions show once you type.
   if (card() && !q) return tabs.length ? [['Tabs', tabs]] : []
+  byId.tabs = tabs
+  byId.windows = others
+
   // Every command Settings > Keyboard lists (S7), with the shortcuts it has
-  // now; the bar's own actions show their live shortcuts too.
-  const own = ACTIONS.filter(action => !action.when || action.when(state))
+  // now; the bar's own actions show their live shortcuts too. Command chains
+  // are commands too (IDC_HELM_CHAIN_1 to 20).
+  const own = has('actions') || only === 'actions' ? ACTIONS.filter(action => !action.when || action.when(state)) : []
   const titles = new Set(own.map(action => titleOf(action).toLowerCase()))
-  const listed = (state.commands || [])
+  const listed = (has('actions') || only === 'actions' ? state.commands || [] : [])
     .filter(command => !titles.has(command.name.toLowerCase()))
-    .map(command => ({ id: `cmd:${command.id}`, title: command.name, words: 'command', icon: 'gear', keys: command.keys, live: true }))
+    .map(command => {
+      const chain = command.id >= 40750 && command.id <= 40769
+      return { id: `cmd:${command.id}`, title: command.name, words: chain ? 'chain command chain' : 'command', icon: chain ? 'chain' : 'gear', keys: command.keys, live: true }
+    })
   const actions = [...own, ...listed]
     .map(action => ({ kind: 'action', action, title: titleOf(action), sub: typeof action.sub === 'function' ? action.sub(state) : action.sub || '', keys: keysOf(action), lead: ICON[action.icon] || ICON.gear,
       points: score(q, titleOf(action), action.words) }))
     .filter(item => item.points > 0)
     .sort((a, b) => b.points - a.points)
-    .slice(0, only === 'actions' ? 12 : q ? 8 : 6)
+    .slice(0, only === 'actions' ? 12 : q ? LIMIT.actions : 6)
   if (only === 'actions') return actions.length ? [['Actions', actions]] : []
+  byId.actions = actions
+
+  if (q && !card()) {
+    // A page that's open already shows as its tab, not again below.
+    const open = new Set([...state.tabs, ...(state.others || [])].map(tab => tab.url))
+    // A closed tab shows once, under Recently closed, where Return brings
+    // it back where it was.
+    byId.closed = has('closed') ? (state.closed || [])
+      .map(entry => pageRow('closed', entry, { id: entry.id, sub: entry.tabs > 1 ? `Window, ${entry.tabs} tabs` : hostOf(entry.url), lead: ICON.undo, points: matchPage(q, entry) }))
+      .filter(entry => entry.points > 0)
+      .sort((a, b) => b.points - a.points)
+      .slice(0, LIMIT.closed) : []
+    const seen = new Set([...open, ...byId.closed.map(entry => entry.url)])
+    const fresh = page => !seen.has(page.url) && seen.add(page.url)
+    byId.bookmarks = late.query === q
+      ? late.bookmarks.filter(fresh).slice(0, LIMIT.bookmarks).map(page => pageRow('page', page, { lead: ICON.star }))
+      : []
+    byId.history = late.query === q
+      ? late.history.filter(fresh).slice(0, LIMIT.history).map(page => pageRow('page', page, { lead: ICON.clock }))
+      : []
+    if (has('settings')) loadSettings()
+    byId.settings = (settingsIndex || [])
+      .map(page => ({ kind: 'setting', route: page.p, title: page.t, sub: page.m, lead: ICON.gear, points: score(q, page.t, page.y) }))
+      .filter(page => page.points >= 40)
+      .sort((a, b) => b.points - a.points)
+      .slice(0, LIMIT.settings)
+  }
+
+  const NAMES = { calculator: 'Calculator', go: 'Go', tabs: 'Tabs', windows: 'Other windows', actions: q ? 'Actions' : 'Suggested',
+    bookmarks: 'Bookmarks', history: 'History', closed: 'Recently closed', settings: 'Settings' }
+  const out = []
+  for (const id of order) {
+    if (byId[id]?.length) out.push([NAMES[id], byId[id]])
+  }
   // Exact matches stay predictable: a tab whose title or site is exactly what
-  // you typed comes first, then a strong action match, then the Go row.
+  // you typed comes first, then a strong action match, then the rest in
+  // your order. A sum's answer stays on top.
   const exactTab = q && tabs[0] && (tabs[0].title.toLowerCase() === q.toLowerCase() || tabs[0].sub === q.toLowerCase())
-  if (q && actions[0]?.points >= 80) out.unshift(['Actions', actions.splice(0, 1)])
-  if (exactTab) out.unshift(['Tabs', tabs.splice(0, 1)])
-  if (tabs.length) out.push(['Tabs', tabs])
-  if (actions.length) out.push([q ? 'Actions' : 'Suggested', actions])
-  return out
+  const top = out.findIndex(([name]) => name !== 'Calculator')
+  const lift = (name, item) => {
+    const group = out.find(([n]) => n === name)
+    group[1] = group[1].filter(row => row !== item)
+    out.splice(Math.max(0, top), 0, [name, [item]])
+  }
+  if (q && actions[0]?.points >= 80 && has('actions')) lift('Actions', actions[0])
+  if (exactTab && has('tabs')) lift('Tabs', tabs[0])
+  return out.filter(([, items]) => items.length)
 }
 
-function render() {
+// A row's identity, so a late answer (bookmarks, history, Settings) doesn't
+// move the selection off the row you're on.
+const keyOf = item => item && `${item.kind}:${item.index ?? item.id ?? item.url ?? item.route ?? item.action?.id ?? item.text}`
+
+function render(keep = false) {
+  const was = keep ? keyOf(shown[selected]) : ''
   const all = groups()
   // Which source a prefix picked, or nothing.
   const prefix = /^([>@?])/.exec(input.value.trim())
@@ -205,6 +352,10 @@ function render() {
   else if (status.dataset.tone === 'source') say('')
   if (prefix) status.dataset.tone = 'source'
   shown = all.flatMap(([, items]) => items)
+  if (was) {
+    const index = shown.findIndex(item => keyOf(item) === was)
+    if (index >= 0) selected = index
+  }
   selected = Math.min(selected, Math.max(0, shown.length - 1))
   list.replaceChildren()
   let index = 0
@@ -227,7 +378,7 @@ function row(item, index) {
   li.setAttribute('aria-selected', String(index === selected))
   const lead = document.createElement('span')
   lead.className = 'lead'
-  if (item.kind === 'tab' && /^https?:/i.test(item.url)) {
+  if (['tab', 'other', 'page', 'closed'].includes(item.kind) && /^https?:/i.test(item.url)) {
     const img = document.createElement('img')
     img.alt = ''
     img.src = favicon(item.url, 16)
@@ -241,7 +392,7 @@ function row(item, index) {
   li.append(lead, title)
   // The selected row's quiet hint on the right, in the new tab card: only on
   // rows that don't simply search, Switch to tab and Open (an address).
-  const label = item.kind === 'tab' ? 'Switch to tab' : item.kind === 'go' && looksLikeUrl(item.text) ? 'Open' : ''
+  const label = item.kind === 'tab' || item.kind === 'other' ? 'Switch to tab' : item.kind === 'go' && looksLikeUrl(item.text) ? 'Open' : item.hint || ''
   if (item.sub) {
     const sub = document.createElement('span')
     // When the card's hint says the same (Open), the hint replaces it.
@@ -290,6 +441,15 @@ async function run(item, newTab = false) {
   if (!item || busy) return
   if (item.kind === 'go') return send('helmCmdGo', item.text, newTab)
   if (item.kind === 'tab') return send('helmCmdTab', item.index)
+  if (item.kind === 'other') return send('helmCmdSwitch', item.id)
+  if (item.kind === 'page') return send('helmCmdGo', item.url, newTab)
+  if (item.kind === 'closed') return send('helmCmdRestore', item.id)
+  if (item.kind === 'setting') return send('helmCmdSettings', item.route)
+  if (item.kind === 'calc') {
+    // Return copies the answer; the bar stays so you see it worked.
+    send('helmCmdCopy', item.text)
+    return say(`Copied ${item.text}`, 'ok')
+  }
   const id = item.action.id
   if (id.startsWith('go:')) return send('helmCmdGo', id.slice(3), true)
   busy = true
@@ -305,6 +465,9 @@ async function run(item, newTab = false) {
 
 input.addEventListener('input', () => {
   selected = 0
+  // Bookmarks and history only answer plain text, not ">", "@" or "?".
+  const raw = input.value.trim()
+  askLate(/^[>@?]/.test(raw) ? '' : raw)
   render()
 })
 input.addEventListener('keydown', event => {
@@ -328,7 +491,7 @@ input.addEventListener('keydown', event => {
 })
 
 const PLACEHOLDER = {
-  command: 'Search tabs, run an action, or type an address',
+  command: 'Search tabs, history and commands, or type an address',
   newtab: 'Search or type a URL',
 }
 async function refresh() {
@@ -351,6 +514,7 @@ const reloadTheme = () => { theme.href = `chrome://theme/colors.css?sets=ui,chro
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return
   input.value = ''
+  askLate('')
   selected = 0
   say('')
   reloadTheme()
