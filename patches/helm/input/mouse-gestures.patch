@@ -1,0 +1,925 @@
+--- a/chrome/browser/renderer_host/BUILD.gn
++++ b/chrome/browser/renderer_host/BUILD.gn
+@@ -63,6 +63,33 @@
+     ]
+   }
+ 
++  # Helm's mouse gestures, rocker gestures, mouse buttons and swipe choices
++  # over the page (Settings > Keyboard & commands > Mouse & trackpad).
++  source_set("helm_mouse_input") {
++    sources = [
++      "helm_mouse_input_mac.h",
++      "helm_mouse_input_mac.mm",
++    ]
++    frameworks = [
++      "Carbon.framework",
++      "Cocoa.framework",
++      "QuartzCore.framework",
++    ]
++    deps = [
++      "//base",
++      "//chrome/app:command_ids",
++      "//chrome/browser/profiles:profile",
++      "//chrome/browser/ui:browser_commands",
++      "//chrome/browser/ui/browser_shortcuts",
++      "//chrome/browser/ui/browser_window",
++      "//components/prefs",
++      "//components/tabs:public",
++      "//content/public/browser",
++      "//ui/base",
++      "//ui/gfx",
++    ]
++  }
++
+   source_set("delegate") {
+     sources = [ "chrome_render_widget_host_view_mac_delegate.h" ]
+     public_deps = [ "//content/public/browser" ]
+@@ -92,6 +119,7 @@
+     sources = [ "chrome_render_widget_host_view_mac_delegate.mm" ]
+     deps = [
+       ":delegate",
++      ":helm_mouse_input",
+       ":history_swiper",
+       ":history_swiping_control",
+       "//base",
+--- /dev/null
++++ b/chrome/browser/renderer_host/helm_mouse_input_mac.h
+@@ -0,0 +1,72 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_RENDERER_HOST_HELM_MOUSE_INPUT_MAC_H_
++#define CHROME_BROWSER_RENDERER_HOST_HELM_MOUSE_INPUT_MAC_H_
++
++#import <Cocoa/Cocoa.h>
++
++namespace content {
++class WebContents;
++}
++
++// Helm's mouse input over a tab's page (Vivaldi audit, gap 4; Settings >
++// Keyboard & commands > Mouse & trackpad, helm_gestures_card.ts):
++//
++// - Mouse gestures: hold the right button (or ⌥ and the left button) and
++//   draw strokes; letting go runs the command mapped to the shape.
++// - Rocker gestures: hold right and click left, or hold left and click right.
++// - The middle, back and forward buttons, and ⌘ or ⇧ with the middle
++//   button, mapped to any command.
++//
++// Every one is a browser command id (IDC_*), so a chain
++// (IDC_HELM_CHAIN_n) or a preset (IDC_HELM_APPLY_PRESET_n) works too.
++//
++// macOS opens the context menu on mouse-down. While gestures or rocker
++// gestures are on, the right button's mouse-down is held back from the page
++// and replayed when the button comes up without having moved past the
++// minimum stroke, so the page then gets its mouse-down and opens the menu.
++//
++// One instance per page view (ChromeRenderWidgetHostViewMacDelegate), fed
++// from its -handleEvent:, which sees every mouse and key event for the view
++// before the page does. With everything off it reads a pref on button-down
++// only, never on a mouse move.
++@interface HelmMouseInput : NSObject
++
++// Returns YES when Helm used `event` and the page must not get it.
++- (BOOL)handleEvent:(NSEvent*)event
++               view:(NSView*)view
++        webContents:(content::WebContents*)webContents;
++
++// Drops any gesture in progress, e.g. when the view goes away.
++- (void)cancel;
++
++// YES while a button is held back from the page: only then do drags, ups
++// and keys need -handleEvent:.
++@property(readonly, getter=isBusy) BOOL busy;
++
++@end
++
++namespace helm_input {
++
++// Two-finger swipes on the page (helium.helm.input.swipe.page). Returns the
++// command a swipe runs in that direction, 0 for Back and Forward (the
++// history swiper's own navigation) or -1 when page swipes are off.
++int PageSwipeCommand(content::WebContents* web_contents, bool forward);
++
++// Whether `command` can run now in the window that shows `web_contents`.
++bool CanRunCommand(content::WebContents* web_contents, int command);
++
++// Runs `command` in the window that shows `web_contents`, after the current
++// event, so a command that closes the tab never runs under its own view.
++void RunCommandSoon(content::WebContents* web_contents, int command);
++
++// Three-finger swipes (helium.helm.input.swipe.three), which macOS passes to
++// apps only when System Settings > Trackpad > More Gestures > Swipe between
++// pages uses three fingers. Watches swipe events only; installs once.
++void EnsureSwipeMonitor();
++
++}  // namespace helm_input
++
++#endif  // CHROME_BROWSER_RENDERER_HOST_HELM_MOUSE_INPUT_MAC_H_
+--- /dev/null
++++ b/chrome/browser/renderer_host/helm_mouse_input_mac.mm
+@@ -0,0 +1,693 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#import "chrome/browser/renderer_host/helm_mouse_input_mac.h"
++
++#import <Carbon/Carbon.h>  // kVK_Escape
++#import <QuartzCore/QuartzCore.h>
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <optional>
++#include <string>
++#include <string_view>
++
++#include "base/functional/bind.h"
++#include "base/memory/weak_ptr.h"
++#include "base/strings/string_util.h"
++#include "base/strings/sys_string_conversions.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/values.h"
++#include "chrome/app/chrome_command_ids.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_commands.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
++#include "components/prefs/pref_service.h"
++#include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/render_widget_host_view.h"
++#include "content/public/browser/web_contents.h"
++#include "ui/base/base_window.h"
++#include "ui/base/l10n/l10n_util.h"
++#include "ui/gfx/native_ui_types.h"
++#include "ui/gfx/text_utils.h"
++
++namespace {
++
++// Prefs (registered in browser_ui_prefs.cc, listed in prefs_util.cc).
++constexpr char kGesturesEnabled[] = "helium.helm.input.gestures.enabled";
++// "right", or "alt_left" for ⌥ and the left button.
++constexpr char kGesturesButton[] = "helium.helm.input.gestures.button";
++constexpr char kGesturesMinStroke[] = "helium.helm.input.gestures.min_stroke";
++constexpr char kGesturesTrail[] = "helium.helm.input.gestures.trail";
++// {"DR": IDC_CLOSE_TAB, ...}: U, D, L and R strokes in the order drawn.
++constexpr char kGesturesMap[] = "helium.helm.input.gestures.map";
++constexpr char kRockerEnabled[] = "helium.helm.input.rocker.enabled";
++// Hold right and click left; hold left and click right.
++constexpr char kRockerHoldRight[] = "helium.helm.input.rocker.hold_right";
++constexpr char kRockerHoldLeft[] = "helium.helm.input.rocker.hold_left";
++// {"middle" | "cmd_middle" | "shift_middle" | "back" | "forward": command}.
++// No entry keeps what the button does today.
++constexpr char kButtons[] = "helium.helm.input.buttons";
++// "history" (Back and Forward), "tabs", "spaces" or "off".
++constexpr char kSwipePage[] = "helium.helm.input.swipe.page";
++constexpr char kSwipeThree[] = "helium.helm.input.swipe.three";
++
++constexpr size_t kMaxStrokes = 8;
++// Movement under this (in points) is still a click: no trail yet.
++constexpr CGFloat kTrailStart = 4;
++
++PrefService* PrefsFor(content::WebContents* web_contents) {
++  if (!web_contents) {
++    return nullptr;
++  }
++  Profile* profile =
++      Profile::FromBrowserContext(web_contents->GetBrowserContext());
++  return profile ? profile->GetPrefs() : nullptr;
++}
++
++BrowserWindowInterface* BrowserFor(content::WebContents* web_contents) {
++  tabs::TabInterface* tab =
++      web_contents ? tabs::TabInterface::MaybeGetFromContents(web_contents)
++                   : nullptr;
++  return tab ? tab->GetBrowserWindowInterface() : nullptr;
++}
++
++// Gestures belong to tabs: not to side panels, bubbles or DevTools, and not
++// to a page that has locked the pointer (a game, a 3D view).
++bool IsGesturePage(content::WebContents* web_contents) {
++  if (!BrowserFor(web_contents)) {
++    return false;
++  }
++  content::RenderWidgetHostView* view =
++      web_contents->GetRenderWidgetHostView();
++  return !view || !view->IsPointerLocked();
++}
++
++int SwipeCommandFor(std::string_view action, bool forward) {
++  if (action == "tabs") {
++    return forward ? IDC_SELECT_NEXT_TAB : IDC_SELECT_PREVIOUS_TAB;
++  }
++  if (action == "spaces") {
++    return forward ? IDC_HELM_SPACE_NEXT : IDC_HELM_SPACE_PREVIOUS;
++  }
++  if (action == "off") {
++    return -1;
++  }
++  return 0;
++}
++
++// The name Settings > Shortcuts shows for `command`, such as "Close tab" or
++// "Chain: Morning".
++std::u16string CommandName(int command, const PrefService* prefs) {
++  std::optional<browser_shortcuts::BrowserShortcutCommandLabel> label =
++      browser_shortcuts::GetBrowserShortcutCommandLabel(command, prefs);
++  if (!label) {
++    return std::u16string();
++  }
++  std::u16string name = gfx::RemoveAccelerator(
++      !label->message_id && label->replacement ? *label->replacement
++      : label->replacement
++          ? l10n_util::GetStringFUTF16(label->message_id, *label->replacement)
++          : l10n_util::GetStringUTF16(label->message_id));
++  base::TrimWhitespace(name, base::TRIM_TRAILING, &name);
++  if (name.ends_with(u"...")) {
++    name.resize(name.size() - 3);
++  } else if (!name.empty() && name.back() == 0x2026) {
++    name.pop_back();
++  }
++  return name;
++}
++
++NSString* Arrows(const std::string& strokes) {
++  NSMutableString* text = [NSMutableString string];
++  for (char c : strokes) {
++    if (text.length) {
++      [text appendString:@" "];
++    }
++    [text appendString:c == 'U'   ? @"↑"
++                       : c == 'D' ? @"↓"
++                       : c == 'L' ? @"←"
++                                  : @"→"];
++  }
++  return text;
++}
++
++// The button an event is about: 0 left, 1 right, 2 and up the others. Left
++// and right go by the event's type, which every source sets.
++NSInteger ButtonOf(NSEvent* event) {
++  switch (event.type) {
++    case NSEventTypeLeftMouseDown:
++    case NSEventTypeLeftMouseUp:
++    case NSEventTypeLeftMouseDragged:
++      return 0;
++    case NSEventTypeRightMouseDown:
++    case NSEventTypeRightMouseUp:
++    case NSEventTypeRightMouseDragged:
++      return 1;
++    default:
++      return event.buttonNumber;
++  }
++}
++
++void RunNow(base::WeakPtr<content::WebContents> web_contents, int command) {
++  BrowserWindowInterface* browser = BrowserFor(web_contents.get());
++  if (browser && chrome::IsCommandEnabled(browser, command)) {
++    chrome::ExecuteCommand(browser, command);
++  }
++}
++
++// A three-finger swipe: Back or Forward as before, or the command
++// helium.helm.input.swipe.three picks, anywhere in a browser window.
++NSEvent* HandleSwipe(NSEvent* event) {
++  // Only sideways swipes; macOS sends ±1.
++  if (event.deltaX == 0 || !event.window) {
++    return event;
++  }
++  BrowserWindowInterface* browser = nullptr;
++  for (BrowserWindowInterface* b : GetAllBrowserWindowInterfaces()) {
++    if (b->GetWindow() &&
++        b->GetWindow()->GetNativeWindow().GetNativeNSWindow() ==
++            event.window) {
++      browser = b;
++      break;
++    }
++  }
++  if (!browser || !browser->GetProfile()) {
++    return event;
++  }
++  // As in BrowserView, deltaX > 0 is Back.
++  const int command = SwipeCommandFor(
++      browser->GetProfile()->GetPrefs()->GetString(kSwipeThree),
++      event.deltaX < 0);
++  if (command == 0) {
++    return event;
++  }
++  if (command > 0 && chrome::IsCommandEnabled(browser, command)) {
++    chrome::ExecuteCommand(browser, command);
++  }
++  return nil;
++}
++
++}  // namespace
++
++// The trail and the command's name, over the page while a gesture is drawn.
++// Views draw below the page's NSView, so this is an NSView on top of it, like
++// the history swiper's arrow. It never takes clicks.
++@interface HelmGestureOverlayView : NSView
++- (void)addPoint:(NSPoint)pointInWindow;
++- (void)setText:(NSString*)text known:(BOOL)known;
++@end
++
++@implementation HelmGestureOverlayView {
++  CAShapeLayer* __strong _trail;
++  CALayer* __strong _pill;
++  CATextLayer* __strong _label;
++  CGMutablePathRef _path;
++  BOOL _hasPoint;
++}
++
++- (instancetype)initWithFrame:(NSRect)frame {
++  if ((self = [super initWithFrame:frame])) {
++    self.wantsLayer = YES;
++    self.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
++    _path = CGPathCreateMutable();
++
++    _trail = [CAShapeLayer layer];
++    _trail.fillColor = nil;
++    _trail.strokeColor =
++        [NSColor.controlAccentColor colorWithAlphaComponent:0.9].CGColor;
++    _trail.lineWidth = 3;
++    _trail.lineCap = kCALineCapRound;
++    _trail.lineJoin = kCALineJoinRound;
++    // A faint edge so the line shows on pages of any colour.
++    _trail.shadowColor = NSColor.blackColor.CGColor;
++    _trail.shadowOpacity = 0.25;
++    _trail.shadowRadius = 1;
++    _trail.shadowOffset = CGSizeZero;
++    [self.layer addSublayer:_trail];
++
++    _pill = [CALayer layer];
++    _pill.backgroundColor = [NSColor colorWithWhite:0.08 alpha:0.82].CGColor;
++    _pill.cornerRadius = 12;
++    _pill.hidden = YES;
++    [self.layer addSublayer:_pill];
++
++    _label = [CATextLayer layer];
++    _label.font = (__bridge CFTypeRef)[NSFont systemFontOfSize:13
++                                                        weight:NSFontWeightMedium];
++    _label.fontSize = 13;
++    _label.alignmentMode = kCAAlignmentCenter;
++    _label.truncationMode = kCATruncationEnd;
++    [_pill addSublayer:_label];
++  }
++  return self;
++}
++
++- (void)dealloc {
++  CGPathRelease(_path);
++}
++
++- (NSView*)hitTest:(NSPoint)point {
++  return nil;
++}
++
++- (void)viewDidMoveToWindow {
++  [super viewDidMoveToWindow];
++  CGFloat scale = self.window ? self.window.backingScaleFactor : 2;
++  _label.contentsScale = scale;
++  _trail.contentsScale = scale;
++}
++
++- (void)addPoint:(NSPoint)pointInWindow {
++  NSPoint p = [self convertPoint:pointInWindow fromView:nil];
++  if (_hasPoint) {
++    CGPathAddLineToPoint(_path, nullptr, p.x, p.y);
++  } else {
++    CGPathMoveToPoint(_path, nullptr, p.x, p.y);
++    _hasPoint = YES;
++  }
++  [CATransaction begin];
++  [CATransaction setDisableActions:YES];
++  _trail.path = _path;
++  [CATransaction commit];
++}
++
++- (void)setText:(NSString*)text known:(BOOL)known {
++  [CATransaction begin];
++  [CATransaction setDisableActions:YES];
++  _pill.hidden = text.length == 0;
++  if (text.length) {
++    NSDictionary* attributes = @{
++      NSFontAttributeName : [NSFont systemFontOfSize:13
++                                              weight:NSFontWeightMedium],
++      NSForegroundColorAttributeName :
++          [NSColor colorWithWhite:1 alpha:known ? 1 : 0.6],
++    };
++    NSAttributedString* string =
++        [[NSAttributedString alloc] initWithString:text attributes:attributes];
++    _label.string = string;
++    NSSize size = string.size;
++    CGFloat width = std::min(std::ceil(size.width) + 28, NSWidth(self.bounds) - 24);
++    CGFloat height = std::ceil(size.height) + 12;
++    _pill.frame = CGRectMake(std::round((NSWidth(self.bounds) - width) / 2),
++                             std::round((NSHeight(self.bounds) - height) / 2),
++                             width, height);
++    _label.frame = CGRectMake(14, 6, width - 28, std::ceil(size.height));
++  }
++  [CATransaction commit];
++}
++
++@end
++
++@implementation HelmMouseInput {
++  // A button held back from the page: the gesture (or rocker) in progress.
++  BOOL _active;
++  // Drawing with ⌥ and the left button instead of the right.
++  BOOL _leftButton;
++  BOOL _gestures;
++  BOOL _rocker;
++  // The rocker fired while the right button was held: no menu, no gesture.
++  BOOL _rockerFired;
++  BOOL _trail;
++  // Sending the held-back mouse-down on to the page.
++  BOOL _replaying;
++  NSEvent* __strong _downEvent;
++  NSPoint _start;
++  NSPoint _anchor;
++  CGFloat _minStroke;
++  CGFloat _travel;
++  std::string _strokes;
++  base::DictValue _map;
++  int _rockerHoldRight;
++  std::string _shownStrokes;
++  HelmGestureOverlayView* __strong _overlay;
++  NSView* __weak _view;
++  base::WeakPtr<content::WebContents> _webContents;
++  // Buttons (by NSEvent buttonNumber) whose next up and drags the page must
++  // not get, and the command each runs on its up (0 for none).
++  uint32_t _swallowMask;
++  std::array<int, 32> _upCommand;
++}
++
++- (instancetype)init {
++  if ((self = [super init])) {
++    _upCommand.fill(0);
++    helm_input::EnsureSwipeMonitor();
++  }
++  return self;
++}
++
++- (void)dealloc {
++  [_overlay removeFromSuperview];
++}
++
++- (BOOL)handleEvent:(NSEvent*)event
++               view:(NSView*)view
++        webContents:(content::WebContents*)webContents {
++  if (_replaying) {
++    return NO;
++  }
++  switch (event.type) {
++    case NSEventTypeRightMouseDown:
++      return [self rightDown:event view:view webContents:webContents];
++    case NSEventTypeLeftMouseDown:
++      return [self leftDown:event view:view webContents:webContents];
++    case NSEventTypeOtherMouseDown:
++      return [self otherDown:event webContents:webContents];
++    case NSEventTypeRightMouseDragged:
++    case NSEventTypeLeftMouseDragged:
++    case NSEventTypeOtherMouseDragged:
++      if (_active && event.type == (_leftButton ? NSEventTypeLeftMouseDragged
++                                                : NSEventTypeRightMouseDragged)) {
++        [self dragged:event];
++        return YES;
++      }
++      return [self isSwallowing:ButtonOf(event)];
++    case NSEventTypeRightMouseUp:
++    case NSEventTypeLeftMouseUp:
++    case NSEventTypeOtherMouseUp:
++      return [self up:event view:view];
++    case NSEventTypeKeyDown:
++      // Escape drops the gesture: no command and no menu.
++      if (_active && event.keyCode == kVK_Escape) {
++        [self swallowNextUp:_leftButton ? 0 : 1 command:0];
++        [self end];
++        return YES;
++      }
++      return NO;
++    default:
++      return NO;
++  }
++}
++
++- (BOOL)isBusy {
++  return _active || _swallowMask != 0;
++}
++
++- (void)cancel {
++  [self end];
++  _swallowMask = 0;
++}
++
++// ---- Buttons down ----
++
++- (BOOL)rightDown:(NSEvent*)event
++             view:(NSView*)view
++      webContents:(content::WebContents*)webContents {
++  if (_active) {
++    // The right button while drawing with ⌥ and the left: keep the menu
++    // closed until the gesture is over.
++    [self swallowNextUp:1 command:0];
++    return YES;
++  }
++  PrefService* prefs = PrefsFor(webContents);
++  if (!prefs || !IsGesturePage(webContents)) {
++    return NO;
++  }
++  const bool rocker = prefs->GetBoolean(kRockerEnabled);
++  // Rocker: hold left, click right.
++  if (rocker && (NSEvent.pressedMouseButtons & 1)) {
++    [self swallowNextUp:1 command:0];
++    helm_input::RunCommandSoon(webContents,
++                               prefs->GetInteger(kRockerHoldLeft));
++    return YES;
++  }
++  const bool gestures = prefs->GetBoolean(kGesturesEnabled) &&
++                        prefs->GetString(kGesturesButton) != "alt_left";
++  if (!gestures && !rocker) {
++    return NO;
++  }
++  [self begin:event
++             view:view
++      webContents:webContents
++            prefs:prefs
++       leftButton:NO
++         gestures:gestures
++           rocker:rocker];
++  return YES;
++}
++
++- (BOOL)leftDown:(NSEvent*)event
++            view:(NSView*)view
++     webContents:(content::WebContents*)webContents {
++  if (_active) {
++    if (!_leftButton && _rocker) {
++      // Rocker: hold right, click left.
++      _rockerFired = YES;
++      [_overlay removeFromSuperview];
++      _overlay = nil;
++      [self swallowNextUp:0 command:0];
++      helm_input::RunCommandSoon(webContents, _rockerHoldRight);
++      return YES;
++    }
++    [self swallowNextUp:0 command:0];
++    return YES;
++  }
++  // Without ⌥ this is an ordinary click: no pref is read.
++  const NSEventModifierFlags flags =
++      event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
++  if (!(flags & NSEventModifierFlagOption) ||
++      (flags & (NSEventModifierFlagCommand | NSEventModifierFlagControl))) {
++    return NO;
++  }
++  PrefService* prefs = PrefsFor(webContents);
++  if (!prefs || !prefs->GetBoolean(kGesturesEnabled) ||
++      prefs->GetString(kGesturesButton) != "alt_left" ||
++      !IsGesturePage(webContents)) {
++    return NO;
++  }
++  [self begin:event
++             view:view
++      webContents:webContents
++            prefs:prefs
++       leftButton:YES
++         gestures:YES
++           rocker:NO];
++  return YES;
++}
++
++- (BOOL)otherDown:(NSEvent*)event
++      webContents:(content::WebContents*)webContents {
++  const NSInteger button = event.buttonNumber;
++  if (_active) {
++    [self swallowNextUp:button command:0];
++    return YES;
++  }
++  const char* key = nullptr;
++  if (button == 2) {
++    const NSEventModifierFlags flags =
++        event.modifierFlags & (NSEventModifierFlagCommand |
++                               NSEventModifierFlagShift |
++                               NSEventModifierFlagOption |
++                               NSEventModifierFlagControl);
++    key = flags == 0                          ? "middle"
++          : flags == NSEventModifierFlagCommand ? "cmd_middle"
++          : flags == NSEventModifierFlagShift   ? "shift_middle"
++                                                : nullptr;
++  } else if (button == 3) {
++    key = "back";
++  } else if (button == 4) {
++    key = "forward";
++  }
++  PrefService* prefs = key ? PrefsFor(webContents) : nullptr;
++  if (!prefs || !IsGesturePage(webContents)) {
++    return NO;
++  }
++  const int command = prefs->GetDict(kButtons).FindInt(key).value_or(0);
++  if (command <= 0) {
++    return NO;
++  }
++  // Like the back and forward buttons today, the command runs on the up.
++  [self swallowNextUp:button command:command];
++  _webContents = webContents->GetWeakPtr();
++  return YES;
++}
++
++// ---- The gesture ----
++
++- (void)begin:(NSEvent*)event
++           view:(NSView*)view
++    webContents:(content::WebContents*)webContents
++          prefs:(PrefService*)prefs
++     leftButton:(BOOL)leftButton
++       gestures:(BOOL)gestures
++         rocker:(BOOL)rocker {
++  _active = YES;
++  _leftButton = leftButton;
++  _gestures = gestures;
++  _rocker = rocker;
++  _rockerFired = NO;
++  _downEvent = event;
++  _start = _anchor = event.locationInWindow;
++  _travel = 0;
++  _strokes.clear();
++  _shownStrokes.clear();
++  _view = view;
++  _webContents = webContents->GetWeakPtr();
++  _rockerHoldRight = rocker ? prefs->GetInteger(kRockerHoldRight) : 0;
++  if (gestures) {
++    _minStroke = std::clamp(prefs->GetInteger(kGesturesMinStroke), 10, 200);
++    _trail = prefs->GetBoolean(kGesturesTrail);
++    _map = prefs->GetDict(kGesturesMap).Clone();
++  }
++}
++
++- (void)dragged:(NSEvent*)event {
++  if (!_gestures || _rockerFired) {
++    return;
++  }
++  const NSPoint p = event.locationInWindow;
++  _travel = std::max(_travel, std::hypot(p.x - _start.x, p.y - _start.y));
++  const CGFloat dx = p.x - _anchor.x;
++  const CGFloat dy = p.y - _anchor.y;
++  if (std::hypot(dx, dy) >= _minStroke) {
++    // Window coordinates: y grows upwards.
++    const char stroke = std::abs(dx) > std::abs(dy) ? (dx > 0 ? 'R' : 'L')
++                                                    : (dy > 0 ? 'U' : 'D');
++    if (_strokes.empty() || _strokes.back() != stroke) {
++      // Past the longest shape, nothing matches; the label says so.
++      _strokes.push_back(_strokes.size() < kMaxStrokes ? stroke : '?');
++    }
++    _anchor = p;
++  }
++  if (!_trail || _travel < kTrailStart) {
++    return;
++  }
++  NSView* view = _view;
++  if (!_overlay && view) {
++    _overlay = [[HelmGestureOverlayView alloc] initWithFrame:view.bounds];
++    [view addSubview:_overlay];
++    [_overlay addPoint:_start];
++  }
++  [_overlay addPoint:p];
++  if (_strokes != _shownStrokes) {
++    _shownStrokes = _strokes;
++    const int command = [self command];
++    std::u16string name;
++    if (command > 0) {
++      name = CommandName(command, PrefsFor(_webContents.get()));
++    }
++    NSString* text = Arrows(_strokes);
++    if (_strokes.find('?') != std::string::npos) {
++      text = @"Too many strokes";
++    } else if (!name.empty()) {
++      text = [NSString stringWithFormat:@"%@   %@", text,
++                                        base::SysUTF16ToNSString(name)];
++    } else {
++      text = [NSString stringWithFormat:@"%@   No command", text];
++    }
++    [_overlay setText:text known:!name.empty()];
++  }
++}
++
++- (int)command {
++  if (_strokes.empty() || _strokes.find('?') != std::string::npos) {
++    return 0;
++  }
++  return _map.FindInt(_strokes).value_or(0);
++}
++
++- (BOOL)up:(NSEvent*)event view:(NSView*)view {
++  const NSInteger button = ButtonOf(event);
++  const NSInteger held = _leftButton ? 0 : 1;
++  if (_active && button == held) {
++    if (_rockerFired) {
++      [self end];
++      return YES;
++    }
++    if (_strokes.empty() && _travel < _minStroke) {
++      // A click after all: the page gets its mouse-down now (and opens its
++      // menu), then this up as usual.
++      NSEvent* down = _downEvent;
++      [self end];
++      if (down && view) {
++        _replaying = YES;
++        if (button == 0) {
++          [view mouseDown:down];
++        } else {
++          [view rightMouseDown:down];
++        }
++        _replaying = NO;
++      }
++      return NO;
++    }
++    const int command = [self command];
++    content::WebContents* web_contents = _webContents.get();
++    [self end];
++    if (command > 0) {
++      helm_input::RunCommandSoon(web_contents, command);
++    }
++    return YES;
++  }
++  if (![self isSwallowing:button]) {
++    return NO;
++  }
++  _swallowMask &= ~(1u << button);
++  const int command = _upCommand[button];
++  _upCommand[button] = 0;
++  if (command > 0) {
++    helm_input::RunCommandSoon(_webContents.get(), command);
++  }
++  return YES;
++}
++
++- (void)end {
++  _active = NO;
++  _downEvent = nil;
++  _strokes.clear();
++  _shownStrokes.clear();
++  _map = base::DictValue();
++  [_overlay removeFromSuperview];
++  _overlay = nil;
++}
++
++- (void)swallowNextUp:(NSInteger)button command:(int)command {
++  if (button < 0 || button >= 32) {
++    return;
++  }
++  _swallowMask |= 1u << button;
++  _upCommand[button] = command;
++}
++
++- (BOOL)isSwallowing:(NSInteger)button {
++  return button >= 0 && button < 32 && (_swallowMask & (1u << button));
++}
++
++@end
++
++namespace helm_input {
++
++int PageSwipeCommand(content::WebContents* web_contents, bool forward) {
++  PrefService* prefs = BrowserFor(web_contents) ? PrefsFor(web_contents)
++                                                : nullptr;
++  return prefs ? SwipeCommandFor(prefs->GetString(kSwipePage), forward) : 0;
++}
++
++bool CanRunCommand(content::WebContents* web_contents, int command) {
++  BrowserWindowInterface* browser = BrowserFor(web_contents);
++  return browser && chrome::IsCommandEnabled(browser, command);
++}
++
++void RunCommandSoon(content::WebContents* web_contents, int command) {
++  if (!web_contents || command <= 0) {
++    return;
++  }
++  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++      FROM_HERE, base::BindOnce(&RunNow, web_contents->GetWeakPtr(), command));
++}
++
++void EnsureSwipeMonitor() {
++  static id monitor = nil;
++  if (!monitor) {
++    monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskSwipe
++                                                    handler:^(NSEvent* event) {
++                                                      return HandleSwipe(event);
++                                                    }];
++  }
++}
++
++}  // namespace helm_input
+--- a/chrome/browser/renderer_host/chrome_render_widget_host_view_mac_delegate.mm
++++ b/chrome/browser/renderer_host/chrome_render_widget_host_view_mac_delegate.mm
+@@ -13,6 +13,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #import "chrome/browser/renderer_host/chrome_render_widget_host_view_mac_history_swiper.h"
+ #include "chrome/browser/renderer_host/chrome_render_widget_host_view_mac_history_swiping_control.h"
++#import "chrome/browser/renderer_host/helm_mouse_input_mac.h"
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/tabs/inactive_window_mouse_event_controller.h"
+ #include "chrome/browser/ui/tabs/public/tab_features.h"
+@@ -51,6 +52,9 @@
+ 
+   // Responsible for 2-finger swipes history navigation.
+   HistorySwiper* __strong _historySwiper;
++
++  // Helm: mouse gestures, rocker gestures and mouse buttons over the page.
++  HelmMouseInput* __strong _helmMouseInput;
+ }
+ 
+ - (instancetype)initWithRenderWidgetHost:
+@@ -60,6 +64,7 @@
+     _widgetProcessId = renderWidgetHost->GetProcess()->GetDeprecatedID();
+     _widgetRoutingId = renderWidgetHost->GetRoutingID();
+     _historySwiper = [[HistorySwiper alloc] initWithDelegate:self];
++    _helmMouseInput = [[HelmMouseInput alloc] init];
+     // Clip bounds so history swiper navigation layer doesn't overflow the
+     // bounds when in Split View or with a Side Panel open.
+     [self viewThatWantsHistoryOverlay].clipsToBounds = YES;
+@@ -69,6 +74,7 @@
+ 
+ - (void)dealloc {
+   [_historySwiper setDelegate:nil];
++  [_helmMouseInput cancel];
+ }
+ 
+ - (content::WebContents*)webContents {
+@@ -129,6 +135,32 @@
+ // delegate method if implemented. Return YES if the event is fully handled, or
+ // NO if normal processing should take place.
+ - (BOOL)handleEvent:(NSEvent*)event {
++  // Helm: a button going down may start a gesture. Drags, ups and keys only
++  // matter while one is going; moves and scrolls never.
++  BOOL helmInput = NO;
++  switch (event.type) {
++    case NSEventTypeLeftMouseDown:
++    case NSEventTypeRightMouseDown:
++    case NSEventTypeOtherMouseDown:
++      helmInput = YES;
++      break;
++    case NSEventTypeLeftMouseDragged:
++    case NSEventTypeRightMouseDragged:
++    case NSEventTypeOtherMouseDragged:
++    case NSEventTypeLeftMouseUp:
++    case NSEventTypeRightMouseUp:
++    case NSEventTypeOtherMouseUp:
++    case NSEventTypeKeyDown:
++      helmInput = _helmMouseInput.busy;
++      break;
++    default:
++      break;
++  }
++  if (helmInput && [_helmMouseInput handleEvent:event
++                                           view:self.nsView
++                                    webContents:self.webContents]) {
++    return YES;
++  }
+   return [_historySwiper handleEvent:event];
+ }
+ 
+@@ -162,7 +194,10 @@
+   }
+   auto* swiping_control =
+       history_swiper::HistorySwipingControl::FromWebContents(webContents);
+-  return !swiping_control || swiping_control->ShouldAllowHistorySwiping();
++  // Helm: Settings > Keyboard & commands > Mouse & trackpad can turn page
++  // swipes off.
++  return (!swiping_control || swiping_control->ShouldAllowHistorySwiping()) &&
++         helm_input::PageSwipeCommand(webContents, true) >= 0;
+ }
+ 
+ - (NSView*)viewThatWantsHistoryOverlay {
+@@ -176,6 +211,14 @@
+     return NO;
+   }
+ 
++  // Helm: a page swipe can switch tabs or Spaces instead.
++  const int helmCommand = helm_input::PageSwipeCommand(
++      webContents, direction == history_swiper::kForwards);
++  if (helmCommand != 0) {
++    return helmCommand > 0 &&
++           helm_input::CanRunCommand(webContents, helmCommand);
++  }
++
+   if (direction == history_swiper::kForwards) {
+     return chrome::CanGoForward(webContents);
+   } else {
+@@ -187,6 +230,13 @@
+                    onWindow:(NSWindow*)window {
+   content::WebContents* webContents = self.webContents;
+   if (!webContents) {
++    return;
++  }
++
++  const int helmCommand = helm_input::PageSwipeCommand(
++      webContents, direction == history_swiper::kForwards);
++  if (helmCommand != 0) {
++    helm_input::RunCommandSoon(webContents, helmCommand);
+     return;
+   }
+ 

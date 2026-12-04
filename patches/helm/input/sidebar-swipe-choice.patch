@@ -1,0 +1,67 @@
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.cc
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.h"
+ 
+ #include <cmath>
++#include <string>
+ 
+ #include "base/feature_list.h"
+ #include "base/i18n/rtl.h"
+@@ -14,8 +15,25 @@
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
+ #include "chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h"
++#include "components/prefs/pref_service.h"
+ #include "ui/events/event.h"
+ 
++namespace {
++
++// Settings > Keyboard & commands > Mouse & trackpad: what a two-finger swipe
++// on the sidebar does. "spaces" (switch Space, or the focused tab group with
++// Spaces off), "tabs" (previous or next tab) or "off".
++constexpr char kHelmSidebarSwipePref[] = "helium.helm.input.swipe.sidebar";
++
++std::string HelmSidebarSwipe(TabStripModel* model) {
++  if (!model || !model->profile()) {
++    return "spaces";
++  }
++  return model->profile()->GetPrefs()->GetString(kHelmSidebarSwipePref);
++}
++
++}  // namespace
++
+ VerticalTabStripFocusSwipeController::VerticalTabStripFocusSwipeController(
+     VerticalTabStripRegionView* region_view)
+     : region_view_(region_view) {
+@@ -118,7 +136,11 @@
+ 
+     if (std::abs(cumulative_x_) >= kAxisLockThreshold &&
+         std::abs(cumulative_x_) > std::abs(cumulative_y_)) {
+-      gesture_state_ = GestureState::kHorizontalSwipe;
++      // Helm: with sidebar swipes off, the swipe is left alone.
++      gesture_state_ =
++          HelmSidebarSwipe(region_view_->tab_strip_model()) == "off"
++              ? GestureState::kVerticalPassthrough
++              : GestureState::kHorizontalSwipe;
+     }
+   }
+ 
+@@ -156,6 +178,17 @@
+   // Helm: with Spaces on, a swipe moves between spaces only, never to the
+   // unfocused strip (UI council track 6, G1).
+   TabStripModel* const model = region_view_->tab_strip_model();
++  // Or between tabs, if Settings says so.
++  if (HelmSidebarSwipe(model) == "tabs") {
++    if (model->count() > 1) {
++      if (forward) {
++        model->SelectNextTab();
++      } else {
++        model->SelectPreviousTab();
++      }
++    }
++    return;
++  }
+   if (HelmSpacesBar::IsOn(model->profile()->GetPrefs(), model)) {
+     HelmSpacesBar::Rotate(model, forward);
+     return;

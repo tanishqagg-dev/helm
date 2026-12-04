@@ -1,0 +1,917 @@
+--- a/chrome/browser/resources/settings/BUILD.gn
++++ b/chrome/browser/resources/settings/BUILD.gn
+@@ -212,6 +212,8 @@
+     "appearance_page/appearance_layout_page.ts",
+     "appearance_page/helm_commands_card.html.ts",
+     "appearance_page/helm_commands_card.ts",
++    "appearance_page/helm_gestures_card.html.ts",
++    "appearance_page/helm_gestures_card.ts",
+     "appearance_page/helm_web_panels_card.html.ts",
+     "appearance_page/helm_web_panels_card.ts",
+     "appearance_page/helm_look_page.html.ts",
+@@ -612,6 +614,7 @@
+     "appearance_page/appearance_fonts_page.css",
+     "appearance_page/appearance_layout_page.css",
+     "appearance_page/helm_commands_card.css",
++    "appearance_page/helm_gestures_card.css",
+     "appearance_page/helm_web_panels_card.css",
+     "appearance_page/helm_look_page.css",
+     "appearance_page/appearance_page.css",
+--- /dev/null
++++ b/chrome/browser/resources/settings/appearance_page/helm_gestures_card.css
+@@ -0,0 +1,181 @@
++/* Copyright 2026 Overboard
++ * You can use, redistribute, and/or modify this source code under
++ * the terms of the GPL-3.0 license that can be found in the LICENSE file. */
++
++/* #css_wrapper_metadata_start
++ * #type=style-lit
++ * #import=chrome://resources/cr_elements/cr_shared_style_lit.css.js
++ * #import=chrome://resources/cr_elements/cr_icons_lit.css.js
++ * #import=chrome://resources/cr_elements/md_select_lit.css.js
++ * #import=../settings_shared_lit.css.js
++ * #include=cr-shared-style-lit cr-icons-lit md-select-lit settings-shared-lit
++ * #css_wrapper_metadata_end */
++
++/* Rows like Helm's other Settings lists (helm_commands_card.css). */
++:host {
++  display: block;
++}
++
++.row {
++  align-items: center;
++  border-top: var(--cr-separator-line);
++  display: flex;
++  gap: 16px;
++  justify-content: space-between;
++  min-height: var(--cr-section-min-height);
++  padding: 8px var(--cr-section-padding);
++}
++
++.row.first {
++  border-top: none;
++}
++
++/* Each part of the card starts with its name, a little apart. */
++.row.heading {
++  margin-top: 12px;
++}
++
++/* Swipe choices sit under their explanation, which can be long. */
++.row.stack {
++  align-items: flex-start;
++  flex-direction: column;
++  gap: 8px;
++}
++
++.label {
++  display: flex;
++  flex: 1;
++  flex-direction: column;
++  gap: 2px;
++  min-width: 0;
++}
++
++.label small {
++  color: var(--cr-secondary-text-color);
++  font-size: inherit;
++}
++
++.controls {
++  align-items: center;
++  display: flex;
++  flex: none;
++  gap: 6px;
++}
++
++.row > .md-select,
++.controls .md-select {
++  flex: none;
++  width: 220px;
++}
++
++/* The shape you draw: a line from where you start to a dot where you let
++   go. */
++.shape {
++  flex: none;
++  height: 24px;
++  width: 24px;
++}
++
++.shape path {
++  fill: none;
++  stroke: var(--cr-primary-text-color);
++  stroke-linecap: round;
++  stroke-linejoin: round;
++  stroke-width: 1.8;
++}
++
++.shape circle {
++  fill: var(--cr-checked-color);
++}
++
++.shape.empty {
++  border: 1.5px dashed var(--cr-secondary-text-color);
++  border-radius: 6px;
++  box-sizing: border-box;
++  opacity: .5;
++}
++
++.strokes {
++  display: flex;
++  gap: 2px;
++}
++
++.stroke {
++  background: var(--helm-control-fill, rgba(127, 127, 127, .12));
++  border: none;
++  border-radius: 5px;
++  color: var(--cr-primary-text-color);
++  cursor: pointer;
++  font: inherit;
++  font-size: 14px;
++  height: 24px;
++  width: 26px;
++}
++
++.stroke:disabled {
++  cursor: default;
++  opacity: .35;
++}
++
++.stroke:focus-visible {
++  outline: 2px solid var(--cr-focus-outline-color);
++}
++
++/* The same segmented choice as the rest of the page (helm_look_page.css). */
++.segmented {
++  background: var(--helm-control-fill, rgba(127, 127, 127, .12));
++  border-radius: 7px;
++  display: flex;
++  flex: none;
++  gap: 2px;
++  padding: 2px;
++}
++
++.segmented button {
++  align-items: center;
++  background: none;
++  border: none;
++  border-radius: 5px;
++  color: var(--cr-secondary-text-color);
++  cursor: pointer;
++  display: flex;
++  font: inherit;
++  font-size: 13px;
++  min-height: 22px;
++  padding: 2px 12px;
++  white-space: nowrap;
++}
++
++.segmented button[aria-checked='true'] {
++  background: var(--helm-control-bg, var(--cr-card-background-color));
++  box-shadow: var(--helm-control-edge, 0 1px 3px rgba(0, 0, 0, .18));
++  color: var(--cr-primary-text-color);
++}
++
++.segmented button:focus-visible {
++  outline: 2px solid var(--cr-focus-outline-color);
++}
++
++:host-context([helm-settings]) .md-select {
++  --md-arrow-width: 9px;
++  --md-select-bg-color: var(--helm-control-bg);
++  --md-select-side-padding: 8px;
++  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="9" height="13" viewBox="0 0 9 13" fill="none" stroke="%238e8e93" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4.5 4.5 1.5l3 3M1.5 8.5l3 3 3-3"/></svg>');
++  background-size: 9px 13px;
++  border: none;
++  border-radius: 5px;
++  box-shadow: var(--helm-control-edge);
++  font-size: 13px;
++  height: 22px;
++}
++
++/* Helm's switches, like the rest of Settings (settings_toggle_button.css). */
++:host-context([helm-settings]) cr-toggle {
++  --cr-toggle-bar-border: none;
++  --cr-toggle-bar-width: 30px;
++  --cr-toggle-checked-button-color: white;
++  --cr-toggle-knob-diameter: 12px;
++  --cr-toggle-ripple-diameter: 0px;
++  --cr-toggle-unchecked-bar-color: var(--helm-switch-off);
++  --cr-toggle-unchecked-button-color: white;
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/appearance_page/helm_gestures_card.html.ts
+@@ -0,0 +1,187 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++import {html} from '//resources/lit/v3_0/lit.rollup.js';
++
++import type {SettingsHelmGesturesCardElement} from './helm_gestures_card.js';
++import {BUTTON_ROWS, GESTURE_ROWS, INPUT_PREFS, STROKES, SWIPE_ROWS} from './helm_gestures_card.js';
++
++export function getHtml(this: SettingsHelmGesturesCardElement) {
++  // clang-format off
++  return html`<!--_html_template_start_-->
++<div class="row first">
++  <div class="label">
++    <span search-hint="mouse gestures right drag draw strokes vivaldi opera">Mouse gestures</span>
++    <small>Hold the right button and draw a shape to run a command. Let go without moving and the right-click menu opens.</small>
++  </div>
++  <cr-toggle data-pref="${INPUT_PREFS.gestures}"
++      ?checked="${this.isOn_(INPUT_PREFS.gestures)}"
++      aria-label="Mouse gestures" @change="${this.onToggleChange_}">
++  </cr-toggle>
++</div>
++${this.isOn_(INPUT_PREFS.gestures) ? html`
++  ${GESTURE_ROWS.map(row => html`
++    <div class="row">
++      <div class="label">
++        <span>${row.label}</span>
++        <small>${row.about}</small>
++      </div>
++      <div class="segmented" role="radiogroup" aria-label="${row.label}">
++        ${row.choices.map(c => html`
++          <button role="radio"
++              aria-checked="${this.valueOf_(row.pref) === c.value}"
++              data-pref="${row.pref}" data-value="${c.value}"
++              @click="${this.onChoiceClick_}">${c.label}</button>`)}
++      </div>
++    </div>`)}
++  <div class="row">
++    <div class="label">
++      <span>Show the trail</span>
++      <small>A line where you draw, and the name of the command it will run.</small>
++    </div>
++    <cr-toggle data-pref="${INPUT_PREFS.trail}"
++        ?checked="${this.isOn_(INPUT_PREFS.trail)}"
++        aria-label="Show the trail" @change="${this.onToggleChange_}">
++    </cr-toggle>
++  </div>
++  <div class="row">
++    <div class="label">
++      <span>Gestures</span>
++      <small>Each shape runs a command, a chain or a preset.</small>
++    </div>
++    ${!this.isDefaultGestures_() ? html`
++      <cr-button @click="${this.onResetGesturesClick_}">Reset gestures</cr-button>` : ''}
++  </div>
++  ${this.gestureList_().map(g => html`
++    <div class="row gesture">
++      <svg class="shape" viewBox="0 0 24 24" aria-hidden="true">
++        <path d="${this.shapePath_(g.strokes)}"></path>
++        <circle cx="${this.shapeEndX_(g.strokes)}"
++            cy="${this.shapeEndY_(g.strokes)}" r="2.2"></circle>
++      </svg>
++      <div class="label">
++        <span>${this.describe_(g.strokes)}</span>
++        <small>${this.arrows_(g.strokes)}</small>
++      </div>
++      <span class="controls">
++        <select class="md-select" data-strokes="${g.strokes}"
++            aria-label="Command for ${this.describe_(g.strokes)}"
++            @change="${this.onGestureCommandChange_}">
++          ${this.commandChoices_(g.command).map(c => html`
++            <option value="${c.id}" ?selected="${c.selected}">${c.name}</option>`)}
++        </select>
++        <cr-icon-button class="icon-clear" data-strokes="${g.strokes}"
++            title="Remove" aria-label="Remove ${this.describe_(g.strokes)}"
++            @click="${this.onRemoveGestureClick_}">
++        </cr-icon-button>
++      </span>
++    </div>`)}
++  <div class="row gesture add">
++    ${!this.draft_ ? html`
++      <span class="shape empty" aria-hidden="true"></span>` : html`
++      <svg class="shape" viewBox="0 0 24 24" aria-hidden="true">
++        <path d="${this.shapePath_(this.draft_)}"></path>
++        <circle cx="${this.shapeEndX_(this.draft_)}"
++            cy="${this.shapeEndY_(this.draft_)}" r="2.2"></circle>
++      </svg>`}
++    <div class="label">
++      <span>Add a gesture</span>
++      <small>${this.draftNote_()}</small>
++    </div>
++    <span class="controls">
++      <span class="strokes" role="group" aria-label="Strokes">
++        ${STROKES.map(s => html`
++          <button class="stroke" data-stroke="${s.stroke}"
++              ?disabled="${!this.canAddStroke_(s.stroke)}"
++              title="${s.name}" aria-label="${s.name}"
++              @click="${this.onStrokeClick_}">${s.arrow}</button>`)}
++      </span>
++      <cr-icon-button class="icon-clear" ?disabled="${!this.draft_}"
++          title="Start again" aria-label="Start the shape again"
++          @click="${this.onClearDraftClick_}">
++      </cr-icon-button>
++      <select class="md-select" aria-label="Command for the new gesture"
++          @change="${this.onDraftCommandChange_}">
++        ${this.commandChoices_(this.draftCommand_).map(c => html`
++          <option value="${c.id}" ?selected="${c.selected}">${c.name}</option>`)}
++      </select>
++      <cr-button ?disabled="${!this.draft_}" @click="${this.onAddGestureClick_}">
++        Add
++      </cr-button>
++    </span>
++  </div>` : ''}
++
++<div class="row heading">
++  <div class="label">
++    <span search-hint="rocker gestures hold right click left back forward vivaldi">Rocker gestures</span>
++    <small>Hold one button and click the other. While this is on, the right-click menu opens when you let go.</small>
++  </div>
++  <cr-toggle data-pref="${INPUT_PREFS.rocker}"
++      ?checked="${this.isOn_(INPUT_PREFS.rocker)}"
++      aria-label="Rocker gestures" @change="${this.onToggleChange_}">
++  </cr-toggle>
++</div>
++${this.isOn_(INPUT_PREFS.rocker) ? html`
++  <div class="row">
++    <div class="label"><span>Hold right, click left</span></div>
++    <select class="md-select" data-pref="${INPUT_PREFS.holdRight}"
++        aria-label="Hold right, click left"
++        @change="${this.onRockerCommandChange_}">
++      ${this.commandChoices_(this.rockerCommand_(INPUT_PREFS.holdRight)).map(c => html`
++        <option value="${c.id}" ?selected="${c.selected}">${c.name}</option>`)}
++    </select>
++  </div>
++  <div class="row">
++    <div class="label"><span>Hold left, click right</span></div>
++    <select class="md-select" data-pref="${INPUT_PREFS.holdLeft}"
++        aria-label="Hold left, click right"
++        @change="${this.onRockerCommandChange_}">
++      ${this.commandChoices_(this.rockerCommand_(INPUT_PREFS.holdLeft)).map(c => html`
++        <option value="${c.id}" ?selected="${c.selected}">${c.name}</option>`)}
++    </select>
++  </div>` : ''}
++
++<div class="row heading">
++  <div class="label">
++    <span search-hint="mouse buttons middle click back forward button 3 4 5 map remap">Mouse buttons</span>
++    <small>What each button does over a page. Default keeps what it does now.</small>
++  </div>
++</div>
++${BUTTON_ROWS.map(b => html`
++  <div class="row">
++    <div class="label">
++      <span>${b.label}</span>
++      <small>${b.about}</small>
++    </div>
++    <select class="md-select" data-key="${b.key}" aria-label="${b.label}"
++        @change="${this.onButtonCommandChange_}">
++      <option value="0" ?selected="${this.buttonCommand_(b.key) === 0}">Default</option>
++      ${this.commandChoices_(this.buttonCommand_(b.key)).map(c => html`
++        <option value="${c.id}" ?selected="${c.selected}">${c.name}</option>`)}
++    </select>
++  </div>`)}
++
++<div class="row heading">
++  <div class="label">
++    <span search-hint="trackpad swipe two fingers three fingers back forward switch tab space sidebar">Trackpad swipes</span>
++    <small>Left and right swipes. Up and down always scroll.</small>
++  </div>
++</div>
++${SWIPE_ROWS.map(row => html`
++  <div class="row stack">
++    <div class="label">
++      <span>${row.label}</span>
++      <small>${row.about}</small>
++    </div>
++    <div class="segmented" role="radiogroup" aria-label="${row.label}">
++      ${row.choices.map(c => html`
++        <button role="radio"
++            aria-checked="${this.valueOf_(row.pref) === c.value}"
++            data-pref="${row.pref}" data-value="${c.value}"
++            @click="${this.onChoiceClick_}">${c.label}</button>`)}
++    </div>
++  </div>`)}
++<!--_html_template_end_-->`;
++  // clang-format on
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/appearance_page/helm_gestures_card.ts
+@@ -0,0 +1,491 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++// Settings > Keyboard & commands > Mouse & trackpad (Vivaldi audit, gap 4):
++// mouse gestures, rocker gestures, what the mouse buttons do and what
++// trackpad swipes do (helium.helm.input.*). The browser side is
++// renderer_host/helm_mouse_input_mac.h for the page and
++// vertical_tab_strip_focus_swipe_controller.cc for the sidebar. Commands
++// come from Shortcuts' list (BrowserShortcutsHandler.getCommands), so chains
++// and presets can be picked too. Every change is saved at once.
++
++import 'chrome://resources/cr_elements/cr_button/cr_button.js';
++import 'chrome://resources/cr_elements/cr_icon_button/cr_icon_button.js';
++import 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
++
++import {PrefService} from '/shared/settings/prefs2/pref_service.js';
++import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
++
++import {BrowserShortcutsHandlerFactory, BrowserShortcutsHandlerRemote, BrowserShortcutsPageCallbackRouter} from '../browser_shortcuts.mojom-webui.js';
++import type {BrowserShortcutCommand} from '../browser_shortcuts.mojom-webui.js';
++
++import {getCss} from './helm_gestures_card.css.js';
++import {getHtml} from './helm_gestures_card.html.js';
++
++export const INPUT_PREFS = {
++  gestures: 'helium.helm.input.gestures.enabled',
++  button: 'helium.helm.input.gestures.button',
++  minStroke: 'helium.helm.input.gestures.min_stroke',
++  trail: 'helium.helm.input.gestures.trail',
++  map: 'helium.helm.input.gestures.map',
++  rocker: 'helium.helm.input.rocker.enabled',
++  holdRight: 'helium.helm.input.rocker.hold_right',
++  holdLeft: 'helium.helm.input.rocker.hold_left',
++  buttons: 'helium.helm.input.buttons',
++  swipePage: 'helium.helm.input.swipe.page',
++  swipeSidebar: 'helium.helm.input.swipe.sidebar',
++  swipeThree: 'helium.helm.input.swipe.three',
++};
++
++// chrome_command_ids.h.
++const BACK = 33000;
++const FORWARD = 33001;
++const RELOAD = 33002;
++const NEW_TAB = 34014;
++const CLOSE_TAB = 34015;
++const DUPLICATE_TAB = 34027;
++const RESTORE_TAB = 34028;
++
++// Helm's gestures, the same as browser_ui_prefs.cc registers.
++export const DEFAULT_GESTURES: Record<string, number> = {
++  L: BACK,
++  R: FORWARD,
++  DR: CLOSE_TAB,
++  UD: RELOAD,
++  DU: DUPLICATE_TAB,
++  U: NEW_TAB,
++  LU: RESTORE_TAB,
++};
++
++// The editor makes shapes of up to 4 strokes; the browser reads up to 8.
++const MAX_STROKES = 4;
++
++export interface Choice {
++  value: string;
++  label: string;
++}
++
++export interface ChoiceRow {
++  pref: string;
++  label: string;
++  about: string;
++  choices: Choice[];
++}
++
++export interface ButtonRow {
++  key: string;
++  label: string;
++  about: string;
++}
++
++export const STROKES: Array<{stroke: string, arrow: string, name: string}> = [
++  {stroke: 'U', arrow: '↑', name: 'Up'},
++  {stroke: 'D', arrow: '↓', name: 'Down'},
++  {stroke: 'L', arrow: '←', name: 'Left'},
++  {stroke: 'R', arrow: '→', name: 'Right'},
++];
++
++export const BUTTON_ROWS: ButtonRow[] = [
++  {key: 'middle', label: 'Middle button',
++   about: 'Button 3. On a link it opens a new tab.'},
++  {key: 'cmd_middle', label: '⌘ and middle button',
++   about: 'Holding ⌘ while you press button 3.'},
++  {key: 'shift_middle', label: '⇧ and middle button',
++   about: 'Holding ⇧ while you press button 3.'},
++  {key: 'back', label: 'Back button', about: 'Button 4. Goes back.'},
++  {key: 'forward', label: 'Forward button', about: 'Button 5. Goes forward.'},
++];
++
++const PAGE_SWIPES: Choice[] = [
++  {value: 'history', label: 'Back and forward'},
++  {value: 'tabs', label: 'Switch tab'},
++  {value: 'spaces', label: 'Switch Space'},
++  {value: 'off', label: 'Nothing'},
++];
++
++export const SWIPE_ROWS: ChoiceRow[] = [
++  {pref: INPUT_PREFS.swipePage, label: 'Two fingers on the page',
++   about: 'Swipe left or right past the edge of the page. Needs Swipe ' +
++       'between pages on in System Settings > Trackpad > More Gestures.',
++   choices: PAGE_SWIPES},
++  {pref: INPUT_PREFS.swipeSidebar, label: 'Two fingers on the sidebar',
++   about: 'Swipe left or right over the tabs. With Spaces off, Switch Space ' +
++       'moves between focused tab groups.',
++   choices: [
++     {value: 'spaces', label: 'Switch Space'},
++     {value: 'tabs', label: 'Switch tab'},
++     {value: 'off', label: 'Nothing'},
++   ]},
++  {pref: INPUT_PREFS.swipeThree, label: 'Three fingers',
++   about: 'Only reach Helm when Swipe between pages uses three fingers in ' +
++       'System Settings > Trackpad > More Gestures. Otherwise macOS keeps ' +
++       'them, for example to switch full-screen apps, and this does nothing.',
++   choices: PAGE_SWIPES},
++];
++
++export const GESTURE_ROWS: ChoiceRow[] = [
++  {pref: INPUT_PREFS.button, label: 'Draw with',
++   about: 'With ⌥ and the left button, the right-click menu opens at once ' +
++       'as usual.',
++   choices: [
++     {value: 'right', label: 'Right button'},
++     {value: 'alt_left', label: '⌥ and left button'},
++   ]},
++  {pref: INPUT_PREFS.minStroke, label: 'Stroke length',
++   about: 'How far you move before a stroke counts. Less than that is a ' +
++       'click.',
++   choices: [
++     {value: '20', label: 'Short'},
++     {value: '30', label: 'Medium'},
++     {value: '50', label: 'Long'},
++   ]},
++];
++
++// "DR" as words: "Down, then right".
++export function describeStrokes(strokes: string): string {
++  const names = [...strokes].map(
++      s => STROKES.find(x => x.stroke === s)?.name.toLowerCase() || s);
++  if (!names.length) {
++    return '';
++  }
++  const text = names.join(', then ');
++  return text.charAt(0).toUpperCase() + text.slice(1);
++}
++
++// "DR" as arrows: "↓ →".
++export function strokeArrows(strokes: string): string {
++  return [...strokes]
++      .map(s => STROKES.find(x => x.stroke === s)?.arrow || s)
++      .join(' ');
++}
++
++// The shape as SVG points in a 24 × 24 box, one segment per stroke, so the
++// list can show what you draw.
++export function strokePoints(strokes: string): Array<[number, number]> {
++  const points: Array<[number, number]> = [[0, 0]];
++  let x = 0;
++  let y = 0;
++  for (const s of strokes) {
++    x += s === 'R' ? 1 : s === 'L' ? -1 : 0;
++    y += s === 'D' ? 1 : s === 'U' ? -1 : 0;
++    points.push([x, y]);
++  }
++  // A stroke back the way it came (up, then down) is drawn a little to the
++  // side so it doesn't hide the first.
++  for (let i = 2; i < points.length; i++) {
++    if (points[i][0] === points[i - 2][0] &&
++        points[i][1] === points[i - 2][1]) {
++      const horizontal = points[i][1] === points[i - 1][1];
++      points[i] = horizontal ? [points[i][0], points[i][1] + 0.35] :
++                               [points[i][0] + 0.35, points[i][1]];
++    }
++  }
++  const xs = points.map(p => p[0]);
++  const ys = points.map(p => p[1]);
++  const minX = Math.min(...xs);
++  const minY = Math.min(...ys);
++  const span = Math.max(Math.max(...xs) - minX, Math.max(...ys) - minY, 1);
++  const scale = 18 / span;
++  const offsetX = 3 + (18 - (Math.max(...xs) - minX) * scale) / 2;
++  const offsetY = 3 + (18 - (Math.max(...ys) - minY) * scale) / 2;
++  return points.map(
++      ([px, py]) => [offsetX + (px - minX) * scale, offsetY + (py - minY) * scale]);
++}
++
++export class SettingsHelmGesturesCardElement extends CrLitElement {
++  static get is() {
++    return 'settings-helm-gestures-card';
++  }
++
++  static override get styles() {
++    return getCss();
++  }
++
++  override render() {
++    return getHtml.bind(this)();
++  }
++
++  static override get properties() {
++    return {
++      values_: {type: Object},
++      commands_: {type: Array},
++      draft_: {type: String},
++      draftCommand_: {type: Number},
++    };
++  }
++
++  // The current value of each pref in INPUT_PREFS, by pref name.
++  protected accessor values_: Record<string, unknown> = {};
++  protected accessor commands_: BrowserShortcutCommand[] = [];
++  // The shape being made in Add a gesture, and the command it will run.
++  protected accessor draft_: string = '';
++  protected accessor draftCommand_: number = NEW_TAB;
++
++  private observers_: number[] = [];
++  private handler_: BrowserShortcutsHandlerRemote|null = null;
++  private callbackRouter_: BrowserShortcutsPageCallbackRouter|null = null;
++
++  override connectedCallback() {
++    super.connectedCallback();
++    const prefs = PrefService.getInstance();
++    prefs.whenInitialized().then(() => {
++      this.read_();
++      for (const key of Object.values(INPUT_PREFS)) {
++        this.observers_.push(prefs.addObserver(key, () => this.read_()));
++      }
++    });
++    // Every command, chain and preset, by name; renamed chains update.
++    this.handler_ = new BrowserShortcutsHandlerRemote();
++    this.callbackRouter_ = new BrowserShortcutsPageCallbackRouter();
++    BrowserShortcutsHandlerFactory.getRemote().createBrowserShortcutsHandler(
++        this.callbackRouter_.$.bindNewPipeAndPassRemote(),
++        this.handler_.$.bindNewPipeAndPassReceiver());
++    this.callbackRouter_.changed.addListener(() => this.loadCommands_());
++    this.loadCommands_();
++  }
++
++  override disconnectedCallback() {
++    super.disconnectedCallback();
++    for (const id of this.observers_) {
++      PrefService.getInstance().removeObserver(id);
++    }
++    this.observers_ = [];
++    this.handler_ = null;
++    this.callbackRouter_ = null;
++  }
++
++  private read_() {
++    const prefs = PrefService.getInstance();
++    const values: Record<string, unknown> = {};
++    for (const key of Object.values(INPUT_PREFS)) {
++      values[key] = prefs.getPref(key).value;
++    }
++    this.values_ = values;
++  }
++
++  private loadCommands_() {
++    this.handler_?.getCommands().then(({commands}) => {
++      this.commands_ = [...commands].sort((a, b) => a.name.localeCompare(b.name));
++    });
++  }
++
++  private set_(pref: string, value: unknown) {
++    void PrefService.getInstance().setPrefValue(pref, value);
++  }
++
++  // ---- Reading values ----
++
++  protected isOn_(pref: string): boolean {
++    return this.values_[pref] === true;
++  }
++
++  protected valueOf_(pref: string): string {
++    const value = this.values_[pref];
++    return value === undefined || value === null ? '' : String(value);
++  }
++
++  protected gestures_(): Record<string, number> {
++    const map = this.values_[INPUT_PREFS.map];
++    return map && typeof map === 'object' ? map as Record<string, number> :
++                                            {};
++  }
++
++  // Shortest first, then in the order the arrows are listed.
++  protected gestureList_(): Array<{strokes: string, command: number}> {
++    const order = (s: string) =>
++        [...s].map(c => 'UDLR'.indexOf(c)).join('');
++    return Object.entries(this.gestures_())
++        .filter(([strokes]) => /^[UDLR]+$/.test(strokes))
++        .map(([strokes, command]) => ({strokes, command}))
++        .sort((a, b) => a.strokes.length - b.strokes.length ||
++                  order(a.strokes).localeCompare(order(b.strokes)));
++  }
++
++  protected isDefaultGestures_(): boolean {
++    const map = this.gestures_();
++    const keys = Object.keys(map);
++    return keys.length === Object.keys(DEFAULT_GESTURES).length &&
++        keys.every(k => map[k] === DEFAULT_GESTURES[k]);
++  }
++
++  protected buttonCommand_(key: string): number {
++    const buttons = this.values_[INPUT_PREFS.buttons];
++    const value = buttons && typeof buttons === 'object' ?
++        (buttons as Record<string, number>)[key] :
++        undefined;
++    return typeof value === 'number' ? value : 0;
++  }
++
++  protected commandName_(id: number): string {
++    return this.commands_.find(c => c.commandId === id)?.name ||
++        'Unknown command';
++  }
++
++  // The picker's options; a command that's gone (a deleted chain) stays
++  // listed under its old id so the row still shows what's saved.
++  protected hasCommand_(id: number): boolean {
++    return this.commands_.some(c => c.commandId === id);
++  }
++
++  protected shapePath_(strokes: string): string {
++    return strokePoints(strokes)
++        .map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`)
++        .join(' ');
++  }
++
++  // Where the shape ends, for its dot.
++  protected shapeEndX_(strokes: string): number {
++    return strokePoints(strokes).at(-1)?.[0] ?? 0;
++  }
++
++  protected shapeEndY_(strokes: string): number {
++    return strokePoints(strokes).at(-1)?.[1] ?? 0;
++  }
++
++  // A picker's options: every command by name, and a saved one that's gone
++  // (a deleted chain) as "Unknown command" so the row still shows it.
++  protected commandChoices_(selected: number):
++      Array<{id: number, name: string, selected: boolean}> {
++    const choices = this.commands_.map(
++        c => ({id: c.commandId, name: c.name, selected: c.commandId === selected}));
++    if (selected > 0 && !this.hasCommand_(selected)) {
++      choices.unshift({id: selected, name: 'Unknown command', selected: true});
++    }
++    return choices;
++  }
++
++  protected rockerCommand_(pref: string): number {
++    return Number(this.valueOf_(pref));
++  }
++
++  protected describe_(strokes: string): string {
++    return describeStrokes(strokes);
++  }
++
++  protected arrows_(strokes: string): string {
++    return strokeArrows(strokes);
++  }
++
++  protected canAddStroke_(stroke: string): boolean {
++    return this.draft_.length < MAX_STROKES && !this.draft_.endsWith(stroke);
++  }
++
++  // What Add does with the shape: add it, or say which gesture has it.
++  protected draftNote_(): string {
++    if (!this.draft_) {
++      return 'Click the arrows in the order you draw them.';
++    }
++    const existing = this.gestures_()[this.draft_];
++    return existing !== undefined ?
++        `${describeStrokes(this.draft_)} runs ${
++            this.commandName_(existing)} now. Add replaces it.` :
++        describeStrokes(this.draft_);
++  }
++
++  // ---- Changes ----
++
++  protected onToggleChange_(e: Event) {
++    const target = e.currentTarget as HTMLElement&{checked: boolean};
++    const pref = target.dataset['pref'];
++    if (pref) {
++      this.set_(pref, target.checked);
++    }
++  }
++
++  protected onChoiceClick_(e: Event) {
++    const target = e.currentTarget as HTMLElement;
++    const pref = target.dataset['pref'];
++    const value = target.dataset['value'];
++    if (!pref || value === undefined) {
++      return;
++    }
++    this.set_(pref, pref === INPUT_PREFS.minStroke ? Number(value) : value);
++  }
++
++  protected onGestureCommandChange_(e: Event) {
++    const target = e.currentTarget as HTMLSelectElement;
++    const strokes = target.dataset['strokes'];
++    if (strokes) {
++      this.set_(
++          INPUT_PREFS.map,
++          {...this.gestures_(), [strokes]: Number(target.value)});
++    }
++  }
++
++  protected onRemoveGestureClick_(e: Event) {
++    const strokes = (e.currentTarget as HTMLElement).dataset['strokes'];
++    if (!strokes) {
++      return;
++    }
++    const map = {...this.gestures_()};
++    delete map[strokes];
++    this.set_(INPUT_PREFS.map, map);
++  }
++
++  protected onResetGesturesClick_() {
++    this.set_(INPUT_PREFS.map, {...DEFAULT_GESTURES});
++  }
++
++  protected onStrokeClick_(e: Event) {
++    const stroke = (e.currentTarget as HTMLElement).dataset['stroke'];
++    if (stroke && this.canAddStroke_(stroke)) {
++      this.draft_ += stroke;
++    }
++  }
++
++  protected onClearDraftClick_() {
++    this.draft_ = '';
++  }
++
++  protected onDraftCommandChange_(e: Event) {
++    this.draftCommand_ = Number((e.currentTarget as HTMLSelectElement).value);
++  }
++
++  protected onAddGestureClick_() {
++    if (!this.draft_) {
++      return;
++    }
++    this.set_(
++        INPUT_PREFS.map,
++        {...this.gestures_(), [this.draft_]: this.draftCommand_});
++    this.draft_ = '';
++  }
++
++  protected onRockerCommandChange_(e: Event) {
++    const target = e.currentTarget as HTMLSelectElement;
++    const pref = target.dataset['pref'];
++    if (pref) {
++      this.set_(pref, Number(target.value));
++    }
++  }
++
++  // 0 is the button's own behaviour: its entry goes.
++  protected onButtonCommandChange_(e: Event) {
++    const target = e.currentTarget as HTMLSelectElement;
++    const key = target.dataset['key'];
++    if (!key) {
++      return;
++    }
++    const buttons = this.values_[INPUT_PREFS.buttons];
++    const map: Record<string, number> = buttons && typeof buttons === 'object' ?
++        {...(buttons as Record<string, number>)} :
++        {};
++    const command = Number(target.value);
++    if (command > 0) {
++      map[key] = command;
++    } else {
++      delete map[key];
++    }
++    this.set_(INPUT_PREFS.buttons, map);
++  }
++}
++
++declare global {
++  interface HTMLElementTagNameMap {
++    'settings-helm-gestures-card': SettingsHelmGesturesCardElement;
++  }
++}
++
++customElements.define(
++    SettingsHelmGesturesCardElement.is, SettingsHelmGesturesCardElement);
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -272,6 +272,9 @@
+   ${g.after === 'commandChains' ? html`
+     <settings-helm-commands-card kind="chains"></settings-helm-commands-card>` : ''}
+ 
++  ${g.after === 'mouse' ? html`
++    <settings-helm-gestures-card></settings-helm-gestures-card>` : ''}
++
+   ${g.after === 'commandBarLink' ? html`
+     <cr-link-row class="hr" label="Command bar"
+         sub-label="${this.commandBarNote_()}"
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -14,6 +14,7 @@
+ import '../settings_page/settings_section.js';
+ import '../system_page/browser_shortcuts_page.js';
+ import './helm_commands_card.js';
++import './helm_gestures_card.js';
+ import './helm_web_panels_card.js';
+ 
+ import {LifetimeBrowserProxyImpl} from '/shared/settings/lifetime_browser_proxy.js';
+@@ -2360,6 +2361,7 @@
+           {title: 'Command chains', group: 'keyboard.chains',
+            after: 'commandChains'},
+           {title: 'Menus', group: 'keyboard.menus', after: 'menuItems'},
++          {title: 'Mouse & trackpad', group: 'keyboard.mouse', after: 'mouse'},
+         ];
+       default:
+         return [

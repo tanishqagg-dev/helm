@@ -1,0 +1,74 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -354,6 +354,42 @@
+   registry->RegisterStringPref("helium.helm.settings.last_pane", "");
+   // The Dock icon: glow (the bundle's own), midnight, paper, ember, ocean, mono.
+   registry->RegisterStringPref("helium.helm.look.app_icon", "glow");
++  // Mouse & trackpad (Vivaldi audit, gap 4; renderer_host/
++  // helm_mouse_input_mac.h). Gestures: strokes (U, D, L, R in the order
++  // drawn) to command ids (chrome_command_ids.h, which this target doesn't
++  // depend on), drawn with "right" or "alt_left".
++  constexpr int kBack = 33000;           // IDC_BACK
++  constexpr int kForward = 33001;        // IDC_FORWARD
++  constexpr int kReload = 33002;         // IDC_RELOAD
++  constexpr int kNewTab = 34014;         // IDC_NEW_TAB
++  constexpr int kCloseTab = 34015;       // IDC_CLOSE_TAB
++  constexpr int kDuplicateTab = 34027;   // IDC_DUPLICATE_TAB
++  constexpr int kRestoreTab = 34028;     // IDC_RESTORE_TAB
++  registry->RegisterBooleanPref("helium.helm.input.gestures.enabled", false);
++  registry->RegisterStringPref("helium.helm.input.gestures.button", "right");
++  registry->RegisterIntegerPref("helium.helm.input.gestures.min_stroke", 30);
++  registry->RegisterBooleanPref("helium.helm.input.gestures.trail", true);
++  registry->RegisterDictionaryPref("helium.helm.input.gestures.map",
++                                   base::DictValue()
++                                       .Set("L", kBack)
++                                       .Set("R", kForward)
++                                       .Set("DR", kCloseTab)
++                                       .Set("UD", kReload)
++                                       .Set("DU", kDuplicateTab)
++                                       .Set("U", kNewTab)
++                                       .Set("LU", kRestoreTab));
++  // Rocker: hold right and click left, hold left and click right.
++  registry->RegisterBooleanPref("helium.helm.input.rocker.enabled", false);
++  registry->RegisterIntegerPref("helium.helm.input.rocker.hold_right",
++                                kForward);
++  registry->RegisterIntegerPref("helium.helm.input.rocker.hold_left", kBack);
++  // Buttons ("middle", "cmd_middle", "shift_middle", "back", "forward") to
++  // command ids; no entry keeps what the button does.
++  registry->RegisterDictionaryPref("helium.helm.input.buttons");
++  // Swipes: "history", "tabs", "spaces" or "off".
++  registry->RegisterStringPref("helium.helm.input.swipe.page", "history");
++  registry->RegisterStringPref("helium.helm.input.swipe.sidebar", "spaces");
++  registry->RegisterStringPref("helium.helm.input.swipe.three", "history");
+ 
+   registry->RegisterBooleanPref(prefs::kHomePageIsNewTabPage, true,
+                                 pref_registration_flags);
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -362,6 +362,26 @@
+   (*s_allowlist)["helium.helm.features.auto_pip"] =
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)["helium.helm.ai.client"] = settings_api::PrefType::kString;
++  // Helm: Settings > Keyboard & commands > Mouse & trackpad.
++  for (const char* key :
++       {"helium.helm.input.gestures.enabled", "helium.helm.input.gestures.trail",
++        "helium.helm.input.rocker.enabled"}) {
++    (*s_allowlist)[key] = settings_api::PrefType::kBoolean;
++  }
++  for (const char* key : {"helium.helm.input.gestures.min_stroke",
++                          "helium.helm.input.rocker.hold_right",
++                          "helium.helm.input.rocker.hold_left"}) {
++    (*s_allowlist)[key] = settings_api::PrefType::kNumber;
++  }
++  for (const char* key :
++       {"helium.helm.input.gestures.button", "helium.helm.input.swipe.page",
++        "helium.helm.input.swipe.sidebar", "helium.helm.input.swipe.three"}) {
++    (*s_allowlist)[key] = settings_api::PrefType::kString;
++  }
++  for (const char* key :
++       {"helium.helm.input.gestures.map", "helium.helm.input.buttons"}) {
++    (*s_allowlist)[key] = settings_api::PrefType::kDictionary;
++  }
+   // Helm: Settings > System > AI features, the switch for every AI feature.
+   (*s_allowlist)["helium.helm.ai.enabled"] = settings_api::PrefType::kBoolean;
+   // Helm: "Let AI agents control Helm". Chromium's chrome://inspect switch
