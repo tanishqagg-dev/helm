@@ -46,13 +46,14 @@
             .filter(g => g.spaces.length);
     });
 
-    // Where it all goes. Every Arc profile lands in this one Helm profile.
+    // What Import copies and where it goes: every Arc profile lands in this
+    // one Helm profile. Said above the button, with what stays in Arc
+    // (launch review round 3, issue 2), so nothing sits only below it.
     const destination = $derived.by(() => {
         if (!preview || preview.destination === undefined) return "";
         const into = preview.destination || s.arc.thisProfile;
         if (profiles.length > 1) {
             return substituteLocalizedString(s.arc.intoShared, {
-                count: profiles.length,
                 names: count.list(profiles.map(p => p.name || p.dir)),
                 profile: into,
             });
@@ -88,18 +89,14 @@
             </div>
         </header>
 
-        <!-- Where it comes from and where it goes, then the action, which
-             stays in view while the details below scroll (launch review
-             round 2, finding 4). -->
+        <!-- What it copies, where it goes and what stays in Arc, then the
+             action, which stays in view while the spaces below scroll
+             (launch review round 2, finding 4; round 3, issue 2). -->
         <p class="totals">{totals}</p>
-        {#if destination}
-            <dl class="facts">
-                <div>
-                    <dt>{s.arc.intoTitle}</dt>
-                    <dd>{destination}</dd>
-                </div>
-            </dl>
-        {/if}
+        <div class="facts">
+            {#if destination}<p>{destination}</p>{/if}
+            <p class="leaves">{s.arc.leaves}</p>
+        </div>
 
         {#if partly}
             <p class="note" role="status">
@@ -154,17 +151,6 @@
                 {/each}
             </ol>
         {/each}
-
-        <dl class="facts">
-            <div>
-                <dt>{s.arc.copiesTitle}</dt>
-                <dd>{s.arc.copies}</dd>
-            </div>
-            <div>
-                <dt>{s.arc.leavesTitle}</dt>
-                <dd>{s.arc.leaves}</dd>
-            </div>
-        </dl>
     </section>
 {/if}
 
@@ -297,29 +283,19 @@
     .facts {
         display: flex;
         flex-direction: column;
-        gap: 8px;
-        margin: 0;
+        gap: 6px;
         padding: 12px 14px;
         border-radius: 14px;
         background: rgb(8 8 12 / 0.28);
 
-        & div {
-            display: grid;
-            grid-template-columns: 116px minmax(0, 1fr);
-            gap: 12px;
-        }
-
-        & dt {
-            font-size: 13px;
-            font-weight: 560;
-            color: var(--secondary);
-        }
-
-        & dd {
-            margin: 0;
+        & p {
             font-size: 13.5px;
             color: var(--paper);
             text-wrap: pretty;
+        }
+
+        & .leaves {
+            color: var(--secondary);
         }
     }
 
@@ -336,20 +312,28 @@
         margin-bottom: -14px;
     }
 
+    /* Sticky offsets count from inside the step's top padding, so the strip
+     * reaches up through it (top and margin undo it, padding adds it back):
+     * docked, it covers the list's whole top edge and nothing shows above
+     * the button. Opaque, so the rows scrolling under it can't be read
+     * through it (launch review round 3, issue 2). */
     .dock {
         position: sticky;
-        top: 0;
+        top: calc(-1 * var(--pad-top, 20px));
         z-index: 2;
-        margin: 0 -18px;
-        padding: 6px 18px;
-        border-radius: 16px;
+        margin: calc(-1 * var(--pad-top, 20px)) -18px 0;
+        padding: calc(6px + var(--pad-top, 20px)) 18px 8px;
+        border-radius: 0 0 16px 16px;
+        pointer-events: none;
         transition: background-color 0.2s, box-shadow 0.2s;
 
+        & > * {
+            pointer-events: auto;
+        }
+
         &.stuck {
-            background: rgb(14 12 20 / 0.86);
-            -webkit-backdrop-filter: blur(16px);
-            backdrop-filter: blur(16px);
-            box-shadow: 0 12px 24px -12px rgb(4 4 8 / 0.9);
+            background: rgb(16 13 22);
+            box-shadow: 0 12px 20px -10px rgb(4 4 8 / 0.9);
         }
     }
 

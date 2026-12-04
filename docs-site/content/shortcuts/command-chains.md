@@ -38,12 +38,14 @@ Changes save as you make them, and the editor says **Saved**. An address Helm ca
 
 ## Try a chain
 
-**Run chain** in the editor runs the saved chain once, in the window Settings is in, and shows how each step went:
+**Run chain** in the editor runs the saved chain once in a browsing window, the way its keys would: your most recent window other than the one Settings is in, or a new window if there's none. That window comes to the front, and the editor says where it ran, such as "Ran all 3 steps in the window “Inbox”", by the window's front tab. It shows how each step went:
 
 - **Done** under each step that worked.
-- **Failed** and the reason under the first step that didn't, such as a command that can't run in this window right now. The chain stops there, and the steps after it say **Didn't run**.
+- **Failed** and the reason under the first step that didn't, such as a command that can't run in that window right now. The chain stops there, and the steps after it say **Didn't run**.
 
-An address step set to **in this tab** opens in a new tab when you run the chain from Settings, so Settings stays open. Run chain is off until every step can run: a chain with no steps, or an address step with no address, can't be run or given keys yet.
+An address step set to **in this tab** opens in that window's front tab, as it does from the chain's keys. Run chain is off until every step can run: a chain with no steps, or an address step with no address, can't be run or given keys yet.
+
+While an address waits to be fixed, **Done** reads **Close and discard the address**, because closing the editor then drops that address.
 
 ## Run a chain
 

@@ -37,5 +37,5 @@ Sets how much Helm animates: **Full**, **Subtle** or **Off**. It covers the side
 - With **Reduce motion** on in macOS (System Settings > Accessibility > Display), Helm keeps gentle fades but stops anything that moves, whatever you pick here.
 - Helm used to call **Full** "System". It still gives way to macOS's **Reduce motion**.
 - On the new tab page, **Full** lets the glow drift with the pointer and breathe. **Subtle** keeps the glow still, as macOS's **Reduce motion** does, and the page only fades. **Off** animates nothing, not even the glow fading in. A change shows at once, even on a new tab that's already open. See [[new-tab-background]].
-- **Moving glow** under **Effects** turns the new tab page's glow off on its own. It's the same switch as in **New tab page**. While Motion is **Subtle** or **Off**, or macOS's **Reduce motion** is on, the row says why the glow is holding still, and an on switch reads **On when Motion is Full**.
+- **Moving glow** under **Effects** turns the new tab page's glow off on its own. It's the same switch as in **New tab page**, and both say the same thing. While Motion is **Subtle** or **Off**, or macOS's **Reduce motion** is on, the row says why the glow is holding still, and an on switch reads **On when Motion is Full**.
 - Web pages have their own animations. This setting doesn't change them.

@@ -347,26 +347,14 @@
 <message name="IDS_HELIUM_ONBOARDING_ARC_PROFILE_LABEL" desc="Heading above the spaces from one of Arc's profiles, in the Arc import card. NAME is the profile's name in Arc.">
   Arc profile: <ph name="NAME">$1<ex>Work</ex></ph>
 </message>
-<message name="IDS_HELIUM_ONBOARDING_ARC_COPIES_TITLE" desc="Label in the Arc import card for what the import brings.">
-  Comes across
+<message name="IDS_HELIUM_ONBOARDING_ARC_LEAVES" desc="Above the Import from Arc button: what the import does not copy, and where some of it can come from instead. Your other browsers is the name of a list further down the page.">
+  Open tabs, history, saved passwords, sign-ins and extensions stay in Arc. You can bring Arc's history from Your other browsers below, and its sign-ins after.
 </message>
-<message name="IDS_HELIUM_ONBOARDING_ARC_COPIES" desc="What the Arc import brings. Favourites are the sites pinned at the top of Arc's sidebar.">
-  Spaces, their pinned tabs and folders, and favourites.
+<message name="IDS_HELIUM_ONBOARDING_ARC_INTO_ONE" desc="Above the Import from Arc button: what the import copies and the Helm profile it goes into. Favourites are the sites pinned at the top of Arc's sidebar. PROFILE is the Helm profile's name.">
+  Copies spaces, pinned tabs, folders and favourites from Arc into this Helm profile, <ph name="PROFILE">$1<ex>Tanishq</ex></ph>.
 </message>
-<message name="IDS_HELIUM_ONBOARDING_ARC_LEAVES_TITLE" desc="Label in the Arc import card for what the import does not bring.">
-  Stays in Arc
-</message>
-<message name="IDS_HELIUM_ONBOARDING_ARC_LEAVES" desc="What the Arc import does not bring, and where some of it can come from instead.">
-  History, saved passwords and sign-ins. You can bring Arc's history from the list below, and its sign-ins after.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_ARC_INTO_TITLE" desc="Label in the Arc import card for the Helm profile the import goes into.">
-  Goes into
-</message>
-<message name="IDS_HELIUM_ONBOARDING_ARC_INTO_ONE" desc="The Helm profile the Arc import goes into. PROFILE is its name.">
-  This Helm profile, <ph name="PROFILE">$1<ex>Tanishq</ex></ph>.
-</message>
-<message name="IDS_HELIUM_ONBOARDING_ARC_INTO_SHARED" desc="The Helm profile the Arc import goes into, when Arc had several profiles with their own sign-ins. PROFILE is the Helm profile's name, COUNT how many Arc profiles, NAMES their names.">
-  This Helm profile, <ph name="PROFILE">$1<ex>Tanishq</ex></ph>, takes everything from Arc's <ph name="COUNT">$2<ex>2</ex></ph> profiles (<ph name="NAMES">$3<ex>Personal and Work</ex></ph>). Their spaces share its sign-ins.
+<message name="IDS_HELIUM_ONBOARDING_ARC_INTO_SHARED" desc="Above the Import from Arc button, when Arc had several profiles with their own sign-ins: what the import copies and the Helm profile it goes into. PROFILE is the Helm profile's name, NAMES the Arc profiles' names.">
+  Copies spaces, pinned tabs, folders and favourites from Arc's <ph name="NAMES">$1<ex>Personal and Work</ex></ph> profiles into this Helm profile, <ph name="PROFILE">$2<ex>Tanishq</ex></ph>. All the spaces share its sign-ins.
 </message>
 <message name="IDS_HELIUM_ONBOARDING_ARC_THIS_PROFILE" desc="Stands in for the Helm profile's name when Helm can't tell it, as PROFILE in the lines about where the Arc import goes.">
   the one you're setting up

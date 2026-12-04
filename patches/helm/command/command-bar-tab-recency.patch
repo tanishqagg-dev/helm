@@ -1,0 +1,26 @@
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -323,7 +323,11 @@
+                       .Set("title", contents->GetTitle())
+                       .Set("url", contents->GetVisibleURL().spec())
+                       .Set("active", i == model->active_index())
+-                      .Set("space", SpaceNameOf(model, i, spaces)));
++                      .Set("space", SpaceNameOf(model, i, spaces))
++                      // When it was last in front, so ⌘E keeps the most
++                      // recent of two tabs on the same address.
++                      .Set("last", contents->GetLastActiveTime()
++                                       .InMillisecondsFSinceUnixEpoch()));
+     }
+   }
+   state.Set("tabs", std::move(tabs));
+@@ -349,7 +353,9 @@
+                   .Set("title", contents->GetTitle())
+                   .Set("url", contents->GetVisibleURL().spec())
+                   .Set("space", SpaceNameOf(model, i, spaces))
+-                  .Set("window", window));
++                  .Set("window", window)
++                  .Set("last", contents->GetLastActiveTime()
++                                   .InMillisecondsFSinceUnixEpoch()));
+         }
+         return true;
+       });

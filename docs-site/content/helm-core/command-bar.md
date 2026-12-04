@@ -52,7 +52,12 @@ Each kind of result is a source, shown under its own heading:
 | **Recently closed** | Tabs and windows you closed. <kbd>⏎</kbd> brings one back. |
 | **Settings** | Settings pages for what you typed, such as `vertical tabs` or `cookies`. <kbd>⏎</kbd> opens the page in Settings. |
 
-A page that's already open shows once, as its tab, not again under Bookmarks or History. A tab whose title or site is exactly what you typed comes first, then a command that matches closely, then the rest in your order.
+A page that's already open shows once, as its tab, not again under Bookmarks or History. Tabs open on exactly the same address show once too, as the one you used most recently, marked **2 open**. Tabs with the same title on the same site show their paths instead of the site, such as `/docs/alpha.html`, so you can tell them apart. Recently closed does the same.
+
+The first row is highlighted, so <kbd>⏎</kbd> opens it:
+
+- When a tab, bookmark, history page or closed tab has exactly the title or address you typed, it comes first, and the **Go** row is right under it, one <kbd>↓</kbd> away.
+- Otherwise a command that matches closely comes first, then **Go**, then the rest in your order. With no close command, **Go** leads.
 
 Everything is looked up on your Mac. Nothing you type in the bar is sent anywhere until you open or search it.
 

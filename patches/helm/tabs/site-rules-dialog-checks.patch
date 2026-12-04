@@ -1,0 +1,255 @@
+--- a/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.cc
++++ b/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.cc
+@@ -23,6 +23,7 @@
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/browser_tabstrip.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+ #include "chrome/browser/ui/helm/helm_spaces.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_group_theme.h"
+@@ -37,6 +38,7 @@
+ #include "components/tabs/public/tab_group.h"
+ #include "components/tab_groups/tab_group_visual_data.h"
+ #include "components/vector_icons/vector_icons.h"
++#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/base/accelerators/accelerator.h"
+ #include "ui/base/models/image_model.h"
+@@ -64,9 +66,11 @@
+ #include "ui/views/controls/label.h"
+ #include "ui/views/controls/menu/menu_runner.h"
+ #include "ui/views/controls/scroll_view.h"
++#include "ui/views/style/typography.h"
+ #include "ui/views/view_class_properties.h"
+ #include "ui/views/view_utils.h"
+ #include "ui/views/widget/widget.h"
++#include "url/gurl.h"
+ 
+ namespace {
+ 
+@@ -380,10 +384,41 @@
+  private:
+   const std::u16string icon_;
+ };
++
++// The name of the Space with ID `id` in any of `profile`'s windows, or ""
++// when none is open. An unnamed Space is "Space 2", by its place in the bar.
++std::u16string SpaceNameById(Profile* profile, const std::string& id) {
++  std::u16string name;
++  ProfileBrowserCollection::GetForProfile(profile)->ForEach(
++      [&](BrowserWindowInterface* browser) {
++        TabStripModel* const model = browser->GetTabStripModel();
++        const std::optional<tab_groups::TabGroupId> group =
++            helm::FindSpaceById(model, profile->GetPrefs(), id);
++        if (!group) {
++          return true;
++        }
++        std::vector<tab_groups::TabGroupId> order;
++        for (int i = 0; i < model->count(); ++i) {
++          const std::optional<tab_groups::TabGroupId> at =
++              model->GetTabGroupForTab(i);
++          if (at && !std::ranges::contains(order, *at)) {
++            order.push_back(*at);
++          }
++        }
++        const auto place = std::ranges::find(order, *group);
++        name = NameOf(model, *group, static_cast<size_t>(place - order.begin()));
++        return false;
++      });
++  return name;
++}
+ 
+ // "Sites that open here…": the sites whose links open in a Space, one per
+-// line (helm::RouteToSpace).
+-class SpaceSitesDialog : public views::BubbleDialogDelegate {
++// line (helm::RouteToSpace). Says how a site matches, then checks each line
++// as it's typed: which lines won't be saved and why, what a line saves as,
++// and which sites move here from another Space (launch review round 3,
++// issue 3).
++class SpaceSitesDialog : public views::BubbleDialogDelegate,
++                         public views::TextfieldController {
+  public:
+   SpaceSitesDialog(views::View* anchor,
+                    BrowserWindowInterface* browser,
+@@ -396,18 +431,29 @@
+     SetButtonLabel(ui::mojom::DialogButton::kOk, u"Save");
+     SetAcceptCallback(base::BindOnce(&SpaceSitesDialog::Save,
+                                      base::Unretained(this)));
++    // Stays open while you switch to a page or another app to copy a site,
++    // so what you've typed isn't lost. Cancel, Save or Esc close it.
++    set_close_on_deactivate(false);
++    // HelmSpacesBar keeps this delegate after its widget closes; stop
++    // following the browser window then, or its next theme change (a new
++    // Space, dark mode) reaches the closed bubble and crashes.
++    RegisterWindowClosingCallback(base::BindOnce(
++        [](SpaceSitesDialog* dialog) { dialog->SetAnchorView(nullptr); },
++        base::Unretained(this)));
+     auto contents = std::make_unique<views::View>();
+     contents->SetLayoutManager(std::make_unique<views::BoxLayout>(
+         views::BoxLayout::Orientation::kVertical, gfx::Insets(),
+         views::LayoutProvider::Get()->GetDistanceMetric(
+             views::DISTANCE_RELATED_CONTROL_VERTICAL)));
+-    auto hint = std::make_unique<views::Label>(
+-        u"One per line, like github.com or google.com/maps. Links to them "
+-        u"from other Spaces or other apps open here.");
+-    hint->SetMultiLine(true);
+-    hint->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+-    hint->SizeToFit(kWidth);
+-    contents->AddChildView(std::move(hint));
++    AddText(contents.get(),
++            u"One per line, like github.com or google.com/maps. Links to "
++            u"them from other Spaces or other apps open here.",
++            views::style::STYLE_PRIMARY);
++    AddText(contents.get(),
++            u"github.com also covers its subdomains, like docs.github.com. "
++            u"google.com/maps covers only pages under that path. A site can "
++            u"belong to one Space.",
++            views::style::STYLE_SECONDARY);
+     auto sites = std::make_unique<views::Textarea>();
+     std::u16string text;
+     for (const std::string& site : helm::SpaceSitesOf(
+@@ -417,14 +463,135 @@
+     sites->SetText(text);
+     sites->SetPreferredSize(gfx::Size(kWidth, 112));
+     sites->GetViewAccessibility().SetName(u"Sites that open in " + name);
++    sites->set_controller(this);
+     sites_ = contents->AddChildView(std::move(sites));
++    status_ = AddText(contents.get(), std::u16string(),
++                      views::style::STYLE_PRIMARY);
++    status_->SetVisible(false);
+     SetContentsView(std::move(contents));
++    Check(/*resize=*/false);
+   }
+ 
+   views::View* GetInitiallyFocusedView() override { return sites_; }
+ 
++  // views::TextfieldController:
++  void ContentsChanged(views::Textfield* sender,
++                       const std::u16string& new_contents) override {
++    Check(/*resize=*/true);
++  }
++
+  private:
+   static constexpr int kWidth = 300;
++  static constexpr size_t kMostNotes = 6;
++
++  static views::Label* AddText(views::View* parent,
++                               const std::u16string& text,
++                               int style) {
++    auto label = std::make_unique<views::Label>(
++        text, views::style::CONTEXT_DIALOG_BODY_TEXT, style);
++    label->SetMultiLine(true);
++    label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++    label->SizeToFit(kWidth);
++    return parent->AddChildView(std::move(label));
++  }
++
++  // Why `line` isn't a site (helm::NormalizeSite said no).
++  static std::u16string WhyNot(const std::string& line) {
++    std::string site = line;
++    for (const std::string_view scheme : {"https://", "http://"}) {
++      if (base::StartsWith(site, scheme,
++                           base::CompareCase::INSENSITIVE_ASCII)) {
++        site.erase(0, scheme.size());
++        break;
++      }
++    }
++    if (site.find_first_of(" \t") != std::string::npos) {
++      return u"has a space in it";
++    }
++    const GURL url("https://" + site);
++    if (!site.starts_with("/") && url.is_valid() && !url.host().empty() &&
++        !url.HostIsIPAddress()) {
++      std::string host(url.host());
++      if (host.starts_with("www.")) {
++        host.erase(0, 4);
++      }
++      if (host.find('.') == std::string::npos ||
++          net::registry_controlled_domains::HostIsRegistryIdentifier(
++              host,
++              net::registry_controlled_domains::EXCLUDE_PRIVATE_REGISTRIES)) {
++        return u"is a whole domain ending, which is too broad";
++      }
++    }
++    return u"isn't a site address";
++  }
++
++  // Checks every line and says what Save will do with them.
++  void Check(bool resize) {
++    Profile* const profile = browser_->GetProfile();
++    PrefService* const prefs = profile->GetPrefs();
++    const std::string here = helm::SpaceIdOf(prefs, group_);
++    const base::DictValue* const rules =
++        prefs->FindPreference(helm::kSpaceSitesPref)
++            ? &prefs->GetDict(helm::kSpaceSitesPref)
++            : nullptr;
++    std::vector<std::u16string> notes;
++    std::vector<std::string> seen;
++    const std::vector<std::string> lines =
++        base::SplitString(base::UTF16ToUTF8(sites_->GetText()), "\n,",
++                          base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
++    for (size_t i = 0; i < lines.size(); ++i) {
++      const std::u16string line = base::UTF8ToUTF16(lines[i]);
++      const std::u16string number = base::NumberToString16(i + 1);
++      const std::optional<std::string> site = helm::NormalizeSite(lines[i]);
++      if (!site) {
++        notes.push_back(u"Line " + number + u" (" + line + u") " +
++                        WhyNot(lines[i]) + u", so it won't be saved.");
++        continue;
++      }
++      const std::u16string site16 = base::UTF8ToUTF16(*site);
++      if (const auto earlier = std::ranges::find(seen, *site);
++          earlier != seen.end()) {
++        notes.push_back(u"Line " + number + u" (" + line +
++                        u") repeats an earlier line, so it's saved once.");
++        continue;
++      }
++      seen.push_back(*site);
++      if (site16 != line) {
++        notes.push_back(u"Line " + number + u" saves as " + site16 + u".");
++      }
++      if (!rules) {
++        continue;
++      }
++      for (const auto [id, list] : *rules) {
++        if (id == here || !list.is_list() ||
++            !std::ranges::contains(list.GetList(), base::Value(*site))) {
++          continue;
++        }
++        const std::u16string from = SpaceNameById(profile, id);
++        notes.push_back(site16 + u" will move here from " +
++                        (from.empty() ? u"another Space" : from) +
++                        u", which opens it now.");
++        break;
++      }
++    }
++    std::u16string text;
++    for (size_t i = 0; i < notes.size() && i < kMostNotes; ++i) {
++      text += (i ? u"\n" : u"") + notes[i];
++    }
++    if (notes.size() > kMostNotes) {
++      text += u"\nAnd " + base::NumberToString16(notes.size() - kMostNotes) +
++              u" more.";
++    }
++    if (text == status_->GetText()) {
++      return;
++    }
++    status_->SetText(text);
++    status_->SetVisible(!text.empty());
++    status_->SizeToFit(kWidth);
++    if (resize && GetWidget()) {
++      SizeToContents();
++    }
++  }
+ 
+   void Save() {
+     if (!browser_->GetTabStripModel()->group_model()->ContainsTabGroup(
+@@ -444,6 +611,7 @@
+   const raw_ptr<BrowserWindowInterface> browser_;
+   const tab_groups::TabGroupId group_;
+   raw_ptr<views::Textarea> sites_ = nullptr;
++  raw_ptr<views::Label> status_ = nullptr;
+ };
+ 
+ // One choice in the Space editor's icon row: the colour dot (no icon) or an

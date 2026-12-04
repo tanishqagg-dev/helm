@@ -66,11 +66,13 @@ If macOS will ask for permission, setup says so above the import button. Safari'
 
 ### From Arc
 
-The Arc card starts with what it found and the Helm profile it goes into, then **Import from Arc**, which stays in view while you scroll. Below that it lists your spaces, grouped by Arc profile when you have more than one, and says:
+The Arc card starts with what it found. Above **Import from Arc** it says what the import does:
 
-- **Comes across**: spaces, their pinned tabs and folders, and favourites. Folders keep their nesting and order. See [[spaces]].
-- **Stays in Arc**: history, saved passwords and sign-ins. Arc's history can come from its row in the browser list, and its sign-ins from **Stay signed in** after the import.
-- **Goes into**: the Helm profile you're setting up. Arc keeps sign-ins separately for each of its profiles. In Helm, every imported space shares this profile's sign-ins, and Arc's favourites from all its profiles become one set of pinned tabs.
+- It copies spaces, their pinned tabs and folders, and favourites, from each Arc profile into the Helm profile you're setting up, named in the card. Folders keep their nesting and order. See [[spaces]].
+- Open tabs, history, saved passwords, sign-ins and extensions stay in Arc. Arc's history can come from its row under **Your other browsers**, and its sign-ins from **Stay signed in** after the import.
+- Arc keeps sign-ins separately for each of its profiles. In Helm, every imported space shares this profile's sign-ins, and the card says so when Arc has more than one profile. Arc's favourites from all its profiles become one set of pinned tabs.
+
+**Import from Arc** stays in view while you scroll through your spaces, which are listed below it, grouped by Arc profile when you have more than one.
 
 Click **Import from Arc**. Your imported Spaces appear in the sidebar. Press <kbd>⌃1</kbd> to <kbd>⌃9</kbd> to switch between them. Imported tabs stay unloaded until you open them.
 

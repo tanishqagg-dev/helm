@@ -31,8 +31,9 @@ The panel opens straight away. A site you already have just opens its panel.
 
 ## Use a panel
 
-- The top of the side panel shows a button for each panel, after Helm's own panels (bookmarks, reading list and, with AI features on, the agent panel). Click one to switch. The one showing has its name next to its icon.
-- Click **⋯** at the top of the side panel, or right-click a panel's button, for **Back**, **Reload**, **Mobile site**, **Keep loaded**, **Open in new tab** and **Remove panel**.
+- The top of the side panel shows a button for each panel, after Helm's own panels (bookmarks, reading list and, with AI features on, the agent panel). Click one to switch. The one showing has its name next to its icon. Point at a button to see its name and the site it's on.
+- Panels on the same site would share one icon, so each gets a letter tile instead: the first letter of its name, on a colour of its own.
+- Click **⋯** at the top of the side panel, or right-click a panel's button, for **Back**, **Reload**, **Mobile site**, **Keep loaded**, **Open in new tab** and **Remove panel**. The menu's title is the site the panel is on now, such as `notes.example.com`, even after you follow a link inside it.
 - Links that open a new tab or window open as tabs, not in the panel.
 - The page keeps going while you switch tabs or panels, so a chat stays signed in and a video keeps playing.
 

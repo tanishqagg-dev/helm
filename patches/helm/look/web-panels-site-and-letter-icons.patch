@@ -1,0 +1,177 @@
+--- a/chrome/browser/ui/views/side_panel/helm/helm_web_panels.cc
++++ b/chrome/browser/ui/views/side_panel/helm/helm_web_panels.cc
+@@ -20,6 +20,7 @@
+ #include "base/no_destructor.h"
+ #include "base/observer_list.h"
+ #include "base/scoped_observation.h"
++#include "base/i18n/case_conversion.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+@@ -67,7 +68,9 @@
+ #include "content/public/browser/web_contents_delegate.h"
+ #include "content/public/browser/web_contents_observer.h"
+ #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
++#include "cc/paint/paint_flags.h"
+ #include "third_party/skia/include/core/SkBitmap.h"
++#include "third_party/skia/include/core/SkColor.h"
+ #include "ui/actions/actions.h"
+ #include "ui/base/metadata/metadata_header_macros.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+@@ -76,7 +79,11 @@
+ #include "ui/base/page_transition_types.h"
+ #include "ui/base/window_open_disposition.h"
+ #include "ui/color/color_id.h"
++#include "ui/gfx/canvas.h"
+ #include "ui/gfx/favicon_size.h"
++#include "ui/gfx/font.h"
++#include "ui/gfx/font_list.h"
++#include "ui/gfx/image/canvas_image_source.h"
+ #include "ui/gfx/image/image.h"
+ #include "ui/gfx/image/image_skia.h"
+ #include "ui/gfx/text_constants.h"
+@@ -166,6 +173,66 @@
+   return *cache;
+ }
+ 
++// A page's site as a panel names it: its host without "www.", and its port
++// when it has one ("127.0.0.1:8795").
++std::u16string SiteOf(const GURL& url) {
++  std::string host(url.host());
++  if (host.starts_with("www.")) {
++    host.erase(0, 4);
++  }
++  if (url.has_port()) {
++    host += ":" + std::string(url.port());
++  }
++  return base::UTF8ToUTF16(host);
++}
++
++// Panels on the same site would show the same favicon, so each gets a
++// letter tile instead: its name's first letter on its own colour (launch
++// review round 3, issue 6).
++class LetterTile : public gfx::CanvasImageSource {
++ public:
++  LetterTile(std::u16string letter, SkColor color)
++      : gfx::CanvasImageSource(
++            gfx::Size(gfx::kFaviconSize, gfx::kFaviconSize)),
++        letter_(std::move(letter)),
++        color_(color) {}
++
++  void Draw(gfx::Canvas* canvas) override {
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setColor(color_);
++    canvas->DrawRoundRect(gfx::Rect(size()), 4, flags);
++    const gfx::FontList font = gfx::FontList().DeriveWithSizeDelta(-2)
++                                   .DeriveWithWeight(gfx::Font::Weight::BOLD);
++    canvas->DrawStringRectWithFlags(letter_, font, SK_ColorWHITE,
++                                    gfx::Rect(size()),
++                                    gfx::Canvas::TEXT_ALIGN_CENTER);
++  }
++
++ private:
++  const std::u16string letter_;
++  const SkColor color_;
++};
++
++ui::ImageModel LetterTileFor(const std::u16string& name, size_t place) {
++  static constexpr SkColor kColors[] = {
++      SkColorSetRGB(0x2F, 0x6F, 0xE4), SkColorSetRGB(0xD2, 0x4A, 0x2A),
++      SkColorSetRGB(0x1C, 0x8C, 0x5E), SkColorSetRGB(0x84, 0x4F, 0xE0),
++      SkColorSetRGB(0xBE, 0x37, 0x86), SkColorSetRGB(0x9A, 0x6A, 0x0C),
++  };
++  std::u16string letter = u"?";
++  for (const char16_t c : name) {
++    if (!base::IsUnicodeWhitespace(c)) {
++      letter = base::i18n::ToUpper(std::u16string(1, c));
++      break;
++    }
++  }
++  return ui::ImageModel::FromImageSkia(gfx::ImageSkia(
++      std::make_unique<LetterTile>(
++          std::move(letter), kColors[place % std::size(kColors)]),
++      gfx::Size(gfx::kFaviconSize, gfx::kFaviconSize)));
++}
++
+ int HeaderIconSize() {
+   return ChromeLayoutProvider::Get()->GetDistanceMetric(
+       ChromeDistanceMetric::DISTANCE_SIDE_PANEL_HEADER_VECTOR_ICON_SIZE);
+@@ -317,6 +384,9 @@
+       contents_->GetController().Reload(content::ReloadType::NORMAL, true);
+     }
+   }
++  // The site the panel shows now, after any link it followed.
++  std::u16string site() const { return SiteOf(CurrentUrl()); }
++
+   GURL CurrentUrl() const {
+     if (contents_ && contents_->GetLastCommittedURL().is_valid()) {
+       return contents_->GetLastCommittedURL();
+@@ -556,6 +626,23 @@
+     return panels_;
+   }
+ 
++  // The panel's icon in the header: its favicon, or, when another panel is
++  // on the same site, a letter tile in a colour of its own.
++  ui::ImageModel IconFor(const WebPanel* panel) const {
++    const std::string host(GURL(panel->url()).host());
++    size_t place = 0;
++    size_t same = 0;
++    for (const auto& other : panels_) {
++      if (GURL(other->url()).host() == host) {
++        if (other.get() == panel) {
++          place = same;
++        }
++        ++same;
++      }
++    }
++    return same > 1 ? LetterTileFor(panel->title(), place) : panel->icon();
++  }
++
+   WebPanel* Find(const std::string& url) {
+     for (auto& panel : panels_) {
+       if (panel->url() == url) {
+@@ -829,6 +916,10 @@
+ 
+   explicit WebPanelMenu(base::WeakPtr<WebPanel> panel)
+       : ui::SimpleMenuModel(this), panel_(std::move(panel)) {
++    // Which site the panel is on now (launch review round 3, issue 6).
++    if (panel_) {
++      AddTitle(panel_->site());
++    }
+     AddItem(kBack, u"Back");
+     AddItem(kReload, u"Reload");
+     AddSeparator(ui::NORMAL_SEPARATOR);
+@@ -985,6 +1076,7 @@
+     std::u16string name;
+     ui::ImageModel icon;
+     std::string web_url;  // Empty for Helm's own panels.
++    std::u16string site;  // The site a web panel is on now.
+   };
+ 
+   // Helm's own panels that this window has, in a fixed order.
+@@ -1042,8 +1134,9 @@
+     std::vector<Item> items = OwnPanels();
+     if (panels_ && panels_->enabled()) {
+       for (const auto& panel : panels_->panels()) {
+-        items.push_back(
+-            {panel->key(), panel->title(), panel->icon(), panel->url()});
++        items.push_back({panel->key(), panel->title(),
++                         panels_->IconFor(panel.get()), panel->url(),
++                         panel->site()});
+       }
+     }
+     for (Item& item : items) {
+@@ -1053,7 +1146,11 @@
+                               base::Unretained(this), item.key),
+           active ? item.name : std::u16string());
+       button->SetImageModel(views::Button::STATE_NORMAL, item.icon);
+-      button->SetTooltipText(item.name);
++      // A web panel's tooltip says which site it's on: Notes, 127.0.0.1.
++      button->SetTooltipText(
++          item.site.empty() || item.site == item.name
++              ? item.name
++              : item.name + u", " + item.site);
+       button->GetViewAccessibility().SetName(item.name);
+       button->SetImageLabelSpacing(6);
+       button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(4, 6)));

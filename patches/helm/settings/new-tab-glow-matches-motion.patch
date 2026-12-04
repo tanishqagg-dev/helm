@@ -1,0 +1,81 @@
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -242,6 +242,8 @@
+ 
+ // The command bar (IDC_HELM_COMMAND_BAR), its switch and its default key.
+ const COMMAND_BAR_PREF = 'helium.helm.features.command_bar';
++// The new tab page's Moving glow, in Motion and in New tab page.
++const GLOW_PREF = 'helium.helm.look.ntp_glow';
+ const COMMAND_BAR_COMMAND = 40710;
+ const COMMAND_BAR_DEFAULT_KEY = 'Meta+KeyE';
+ 
+@@ -2414,6 +2416,11 @@
+ 
+   // A switch's small text; the command bar's names its key.
+   protected toggleSub_(toggle: LookToggle): string {
++    // New tab page's Moving glow says what Motion's does (Sol review 3,
++    // issue 7).
++    if (toggle.pref === GLOW_PREF) {
++      return this.glowNote_('newtab');
++    }
+     if (toggle.pref !== COMMAND_BAR_PREF) {
+       return toggle.sub || '';
+     }
+@@ -2575,9 +2582,8 @@
+     {pref: 'bookmark_bar.show_tab_groups', group: 'toolbar.bookmarks',
+      label: 'Tab groups in the bookmarks bar',
+      when: v => v['bookmark_bar.visibility_state'] !== 2},
+-    {pref: 'helium.helm.look.ntp_glow', group: 'newtab.newtab',
+-     label: 'Moving glow',
+-     sub: 'Off, Automatic uses Plain behind the search field'},
++    // Its note and state are Motion's (toggleSub_, glowNote_).
++    {pref: GLOW_PREF, group: 'newtab.newtab', label: 'Moving glow'},
+     {pref: 'helium.helm.look.mac_menus', group: 'keyboard.menus',
+      label: 'Mac menu wording',
+      sub: 'New Private Window and Share… in the menus, with no icon column'},
+@@ -3013,10 +3019,13 @@
+     return this.motionLevel_() !== 0 || this.reduceMotion_;
+   }
+ 
+-  protected glowNote_(): string {
++  // Moving glow's note, the same in Motion and in New tab page, except for
++  // where else the switch is.
++  protected glowNote_(page: 'motion'|'newtab'): string {
+     if (!this.glowHeld_()) {
+-      return 'The new tab page\'s drifting background, also in New tab ' +
+-          'page. Off, Automatic uses Plain.';
++      return 'The new tab page\'s drifting background, also in ' +
++          (page === 'motion' ? 'New tab page' : 'Motion') +
++          '. Off, Automatic uses Plain.';
+     }
+     const why = this.reduceMotion_ ? 'Reduce motion is on in macOS' :
+         this.motionLevel_() === 1  ? 'Motion is Subtle' :
+@@ -3027,7 +3036,7 @@
+   // What the switch means while the glow is held still: it's on, but only
+   // moves once motion allows. Empty when it moves, or when it's off.
+   protected glowState_(): string {
+-    if (!this.glowHeld_() || !this.lookValues_['helium.helm.look.ntp_glow']) {
++    if (!this.glowHeld_() || !this.lookValues_[GLOW_PREF]) {
+       return '';
+     }
+     return this.reduceMotion_ && this.motionLevel_() === 0 ?
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -259,6 +259,8 @@
+   ${repeat(this.togglesIn_(g.group), t => t.pref, t => html`
+     <settings-toggle-button class="hr" pref-key="${t.pref}" label="${t.label}"
+         sub-label="${this.toggleSub_(t)}">
++      ${t.pref === 'helium.helm.look.ntp_glow' && this.glowState_() ? html`
++        <span slot="more-actions" class="glow-state">${this.glowState_()}</span>` : ''}
+     </settings-toggle-button>`)}
+ 
+   ${g.after === 'commandSources' ? html`
+@@ -382,7 +384,7 @@
+     </div>
+     <settings-toggle-button class="hr" pref-key="helium.helm.look.ntp_glow"
+         label="Moving glow on the new tab page"
+-        sub-label="${this.glowNote_()}">
++        sub-label="${this.glowNote_('motion')}">
+       ${this.glowState_() ? html`
+         <span slot="more-actions" class="glow-state">${this.glowState_()}</span>` : ''}
+     </settings-toggle-button>` : ''}

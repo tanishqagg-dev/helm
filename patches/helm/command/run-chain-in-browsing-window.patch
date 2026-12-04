@@ -1,0 +1,334 @@
+--- a/chrome/browser/ui/webui/settings/appearance_handler.h
++++ b/chrome/browser/ui/webui/settings/appearance_handler.h
+@@ -18,6 +18,7 @@
+ class WebUI;
+ }
+ 
++class BrowserWindowInterface;
+ class Profile;
+ 
+ namespace settings {
+@@ -46,10 +47,14 @@
+   // Helm: puts the window's toolbar into edit mode (helm_commands.h).
+   void HelmCustomizeToolbarOnWindow(const base::ListValue& args);
+   // Helm: Settings > Keyboard & commands > Run chain. Runs a command chain's
+-  // steps once in this Settings tab's window and answers with each step's
+-  // result, stopping at the first that fails.
++  // steps once in a browsing window, as its keys would: the most recent
++  // normal window that isn't this Settings tab's, or a new one. Answers with
++  // the window it used and each step's result, stopping at the first that
++  // fails.
+   void HelmRunChain(const base::ListValue& args);
+   void HelmRunChainSteps(std::string callback_id,
++                         base::WeakPtr<BrowserWindowInterface> target,
++                         base::DictValue answer,
+                          base::ListValue steps,
+                          size_t next,
+                          base::ListValue results);
+--- a/chrome/browser/ui/webui/settings/appearance_handler.cc
++++ b/chrome/browser/ui/webui/settings/appearance_handler.cc
+@@ -18,10 +18,14 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/themes/theme_service_factory.h"
+ #include "chrome/browser/ui/browser_commands.h"
++#include "chrome/browser/ui/navigator/browser_navigator.h"
++#include "chrome/browser/ui/navigator/browser_navigator_params.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
++#include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+ #include "chrome/browser/ui/side_panel/side_panel_action_callback.h"
+ #include "chrome/browser/ui/side_panel/side_panel_enums.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_metrics.h"
+ #include "chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.h"
+ #include "chrome/browser/ui/webui/settings/settings_element_ids.h"
+@@ -33,6 +37,7 @@
+ #include "content/public/browser/web_ui.h"
+ #include "ui/actions/actions.h"
+ #include "ui/base/page_transition_types.h"
++#include "ui/base/base_window.h"
+ #include "ui/base/window_open_disposition.h"
+ #include "url/url_constants.h"
+ 
+@@ -149,24 +154,60 @@
+   if (args.size() < 2 || !args[0].is_string() || !args[1].is_list()) {
+     return;
+   }
+-  HelmRunChainSteps(args[0].GetString(), args[1].GetList().Clone(), 0,
++  // Not the window Settings is in: a step "in this tab" would replace
++  // Settings, and the chain's keys run in a browsing window anyway (launch
++  // review round 3, issue 5). The most recent other normal window of this
++  // profile, or a new one.
++  BrowserWindowInterface* const settings =
++      GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(
++          web_ui()->GetWebContents());
++  BrowserWindowInterface* target = nullptr;
++  ProfileBrowserCollection::GetForProfile(profile_)->ForEach(
++      [&](BrowserWindowInterface* browser) {
++        if (browser == settings ||
++            browser->GetType() != BrowserWindowInterface::TYPE_NORMAL) {
++          return true;
++        }
++        target = browser;
++        return false;
++      },
++      BrowserCollection::Order::kActivation);
++  base::DictValue answer;
++  if (target) {
++    content::WebContents* const front =
++        target->GetTabStripModel()->GetActiveWebContents();
++    answer.Set("window", front ? front->GetTitle() : std::u16string());
++  } else {
++    target = chrome::OpenEmptyWindow(profile_,
++                                     /*should_trigger_session_restore=*/false);
++    answer.Set("created", true);
++  }
++  if (target) {
++    // In front, as it would be when you press the chain's keys.
++    target->GetWindow()->Show();
++  }
++  HelmRunChainSteps(args[0].GetString(),
++                    target ? target->GetWeakPtr()
++                           : base::WeakPtr<BrowserWindowInterface>(),
++                    std::move(answer), args[1].GetList().Clone(), 0,
+                     base::ListValue());
+ }
+ 
+ // Like HelmRunChainSteps in browser_command_controller.cc, but it reports:
+-// [{ok, reason}] for each step it tried. Reasons: "off" (the command can't
+-// run in this window now), "chain" (a chain doesn't run chains), "address"
+-// (not an address Helm can open), "window" (the window closed), "step" (not
+-// a step it knows). An address that would open "in this tab" opens in a new
+-// tab, so Settings stays: "new-tab".
+-void AppearanceHandler::HelmRunChainSteps(std::string callback_id,
+-                                          base::ListValue steps,
+-                                          size_t next,
+-                                          base::ListValue results) {
+-  BrowserWindowInterface* const browser =
+-      GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(
+-          web_ui()->GetWebContents());
++// {window, created, steps: [{ok, reason}]}, a result for each step it tried.
++// Reasons: "off" (the command can't run in that window now), "chain" (a
++// chain doesn't run chains), "address" (not an address Helm can open),
++// "window" (the window closed, or none could open), "step" (not a step it
++// knows).
++void AppearanceHandler::HelmRunChainSteps(
++    std::string callback_id,
++    base::WeakPtr<BrowserWindowInterface> target,
++    base::DictValue answer,
++    base::ListValue steps,
++    size_t next,
++    base::ListValue results) {
+   while (next < steps.size() && next < kHelmChainMaxSteps) {
++    BrowserWindowInterface* const browser = target.get();
+     const base::DictValue* step = steps[next++].GetIfDict();
+     if (!browser) {
+       results.Append(StepResult(false, "window"));
+@@ -183,8 +224,8 @@
+             FROM_HERE,
+             base::BindOnce(&AppearanceHandler::HelmRunChainSteps,
+                            weak_ptr_factory_.GetWeakPtr(),
+-                           std::move(callback_id), std::move(steps), next,
+-                           std::move(results)),
++                           std::move(callback_id), target, std::move(answer),
++                           std::move(steps), next, std::move(results)),
+             base::Milliseconds(std::min(*delay, kHelmChainMaxDelayMs)));
+         return;
+       }
+@@ -199,7 +240,8 @@
+         results.Append(StepResult(false, "off"));
+         break;
+       }
+-      // The command may close this tab, and this handler with it.
++      // The command may close Settings (Close Window, say), and this
++      // handler with it.
+       base::WeakPtr<AppearanceHandler> self = weak_ptr_factory_.GetWeakPtr();
+       chrome::ExecuteCommand(browser, *command);
+       if (!self) {
+@@ -215,22 +257,22 @@
+         results.Append(StepResult(false, "address"));
+         break;
+       }
+-      const bool here = step->FindBool("here").value_or(false);
+-      browser->OpenURL(
+-          content::OpenURLParams(url, content::Referrer(),
+-                                 WindowOpenDisposition::kNewForegroundTab,
+-                                 ui::PAGE_TRANSITION_AUTO_BOOKMARK,
+-                                 /*is_renderer_initiated=*/false),
+-          /*navigation_handle_callback=*/{});
+-      results.Append(here ? StepResult(true, "new-tab") : StepResult(true));
++      // Same as the chain's keys: "in this tab" is that window's tab.
++      NavigateParams params(browser, url, ui::PAGE_TRANSITION_AUTO_BOOKMARK);
++      params.disposition = step->FindBool("here").value_or(false)
++                               ? WindowOpenDisposition::kCurrentTab
++                               : WindowOpenDisposition::kNewForegroundTab;
++      Navigate(&params);
++      results.Append(StepResult(true));
+       continue;
+     }
+     results.Append(StepResult(false, "step"));
+     break;
+   }
+   if (IsJavascriptAllowed()) {
++    answer.Set("steps", std::move(results));
+     ResolveJavascriptCallback(base::Value(callback_id),
+-                              base::Value(std::move(results)));
++                              base::Value(std::move(answer)));
+   }
+ }
+ 
+--- a/chrome/browser/resources/settings/appearance_page/helm_commands_card.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_commands_card.ts
+@@ -9,7 +9,9 @@
+ // so it can have keys in Shortcuts and a row in the command bar. Every edit
+ // is saved at once, except an address that isn't one: it waits in the field
+ // with the reason until it's fixed. Run chain runs the saved chain once in
+-// this window (AppearanceHandler::HelmRunChain) and shows each step's result.
++// a browsing window, the most recent one that isn't Settings' or a new one
++// (AppearanceHandler::HelmRunChain), and shows which window and each step's
++// result.
+ 
+ import 'chrome://resources/cr_elements/cr_button/cr_button.js';
+ import 'chrome://resources/cr_elements/cr_icon_button/cr_icon_button.js';
+@@ -84,10 +86,19 @@
+   reason?: string;
+ }
+ 
+-// The last Run chain: the chain's slot, and its results so far.
++// Run chain's answer: the window it ran in (its front tab's title), or
++// created when it opened a new one, and each step's result.
++export interface RunAnswer {
++  window?: string;
++  created?: boolean;
++  steps: StepResult[];
++}
++
++// The last Run chain: the chain's slot, where it ran and its results so far.
+ export interface ChainRun {
+   slot: number;
+   running: boolean;
++  where: string;
+   results: StepResult[];
+ }
+ 
+@@ -506,18 +517,24 @@
+     });
+   }
+ 
+-  // Runs the saved chain once in this window and shows how each step went.
++  // Runs the saved chain once in a browsing window and shows where and how
++  // each step went.
+   protected async onRunClick_() {
+     const chain = this.chains_.find(c => c.slot === this.editing_);
+     if (!chain || !this.chainState_(chain).ready || this.run_?.running) {
+       return;
+     }
+     const slot = chain.slot;
+-    this.run_ = {slot, running: true, results: []};
+-    const results =
+-        await sendWithPromise<StepResult[]>('helmRunChain', chain.steps);
++    this.run_ = {slot, running: true, where: '', results: []};
++    const answer =
++        await sendWithPromise<RunAnswer|null>('helmRunChain', chain.steps);
+     if (this.run_?.slot === slot) {
+-      this.run_ = {slot, running: false, results: results || []};
++      this.run_ = {
++        slot,
++        running: false,
++        where: this.whereRan_(answer),
++        results: answer?.steps || [],
++      };
+     }
+   }
+ 
+@@ -602,6 +619,19 @@
+     return {ready: true, error: false, text: 'Saved'};
+   }
+ 
++  // Done leaves an address that isn't saved behind, so then it says so and
++  // isn't the main button (launch review round 3, issue 5).
++  protected doneLabel_(): string {
++    const drafts = Object.keys(this.urlDrafts_).length;
++    return drafts === 0 ? 'Done' :
++        drafts === 1    ? 'Close and discard the address' :
++                          'Close and discard the addresses';
++  }
++
++  protected doneClass_(): string {
++    return Object.keys(this.urlDrafts_).length ? '' : 'action-button';
++  }
++
+   protected stateClass_(chain: Chain): string {
+     const state = this.chainState_(chain);
+     return state.error ? 'state error' : state.ready ? 'state saved' : 'state';
+@@ -618,16 +648,14 @@
+       return run.running ? '' : 'Didn\'t run';
+     }
+     if (result.ok) {
+-      return result.reason === 'new-tab' ?
+-          'Done, in a new tab so Settings stays open' :
+-          'Done';
++      return 'Done';
+     }
+     const step = chain.steps[index];
+     switch (result.reason) {
+       case 'off':
+         return `Failed: ${
+             step && 'command' in step ? this.commandName_(step.command) :
+-                                        'This command'} can't run in this ` +
++                                        'This command'} can't run in that ` +
+             'window right now';
+       case 'chain':
+         return 'Failed: a chain can\'t run another chain';
+@@ -654,21 +682,36 @@
+       return '';
+     }
+     if (run.running) {
+-      return 'Running…';
++      return 'Running in a browsing window…';
+     }
++    const where = run.where ? ` ${run.where}` : '';
+     const failed = run.results.findIndex(r => !r.ok);
+     if (failed >= 0) {
+       const left = chain.steps.length - failed - 1;
+-      return `Stopped at step ${failed + 1}.` +
++      return `Stopped at step ${failed + 1}${where}.` +
+           (left > 0 ? ` ${left === 1 ? 'The step after it' :
+                                        `The ${left} steps after it`} ` +
+                    'didn\'t run.' :
+                       '');
+     }
+-    return run.results.length === 1 ? 'Ran its one step.' :
+-                                      `Ran all ${run.results.length} steps.`;
++    return run.results.length === 1 ?
++        `Ran its one step${where}.` :
++        `Ran all ${run.results.length} steps${where}.`;
+   }
+ 
++  // "in a new window", or "in the window “Inbox”" by its front tab.
++  private whereRan_(answer: RunAnswer|null): string {
++    if (!answer) {
++      return '';
++    }
++    if (answer.created) {
++      return 'in a new window';
++    }
++    const title = answer.window || '';
++    const name = title.length > 40 ? `${title.slice(0, 39).trim()}…` : title;
++    return name ? `in the window \u201C${name}\u201D` : 'in your last window';
++  }
++
+   private commandName_(id: number): string {
+     return this.commands_.find(c => c.commandId === id)?.name ||
+         `Command ${id}`;
+--- a/chrome/browser/resources/settings/appearance_page/helm_commands_card.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_commands_card.html.ts
+@@ -167,7 +167,7 @@
+           <cr-button ?disabled="${!this.chainState_(chain).ready || !!this.run_?.running}"
+               @click="${this.onRunClick_}">Run chain</cr-button>
+           <span class="${this.stateClass_(chain)}" role="status">${this.chainState_(chain).text}</span>
+-          <cr-button class="action-button" @click="${this.onDoneClick_}">Done</cr-button>
++          <cr-button class="${this.doneClass_()}" @click="${this.onDoneClick_}">${this.doneLabel_()}</cr-button>
+         </div>
+         <div class="keys">
+           ${this.chainState_(chain).ready ? html`

@@ -20,8 +20,10 @@ Choose sites that always open in one Space, like Arc's Air Traffic Control. Put 
 
 1. Go to the Space the sites should open in.
 2. Click the Space's name at the top of the sidebar, then **Sites that open here…**. It's also in the Space editor (right-click the name or the Space's dot).
-3. Type one site per line, such as `github.com` or `google.com/maps`.
-4. Click **Save**.
+3. Type one site per line, such as `github.com` or `google.com/maps`. The dialog checks each line as you type and lists any it won't save, and why, such as a line with a space in it or a whole domain ending like `com`. It also says when a line saves in a tidier form (`https://www.github.com/` saves as `github.com`) and when a site will move here from another Space.
+4. Click **Save**. Lines that aren't sites are left out.
+
+The dialog stays open if you switch to a page or another app to copy a site. **Cancel** or <kbd>Esc</kbd> closes it without saving.
 
 To stop a site opening there, delete its line and click **Save**.
 

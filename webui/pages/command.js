@@ -21,6 +21,9 @@ let state = { mode: 'command', tabs: [], engine: 'Google', vertical: false, comp
 const card = () => state.mode === 'newtab'
 let shown = []
 let selected = 0
+// Whether you've moved the highlight since you last typed. Until you do, a
+// late answer (bookmarks, history) may take the default highlight.
+let moved = false
 let busy = false
 
 const I = d => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`
@@ -225,6 +228,46 @@ function loadSettings() {
   }).catch(() => { settingsIndex = [] })
 }
 
+// A page's path, for telling apart pages on one site: /docs/alpha.html.
+// A long one keeps its end, where pages differ.
+function pathOf(url) {
+  try {
+    const u = new URL(url)
+    const path = `${u.pathname}${u.search}${u.hash}`
+    return path.length > 32 ? `\u2026${path.slice(-31)}` : path
+  } catch { return url }
+}
+// Open tabs on exactly the same address show once: the one you were on
+// most recently, saying how many are open (2 open). Tabs with the same title on the
+// same site show their paths, so you can tell them apart (Sol review 3,
+// issue 4).
+function tidyTabs(list) {
+  const newest = new Map()
+  const count = new Map()
+  for (const tab of list) {
+    const was = newest.get(tab.url)
+    if (!was || (tab.last || 0) > (was.last || 0)) newest.set(tab.url, tab)
+    count.set(tab.url, (count.get(tab.url) || 0) + 1)
+  }
+  const kept = list.filter(tab => newest.get(tab.url) === tab)
+  const twinKey = tab => `${(tab.title || '').toLowerCase()}\n${hostOf(tab.url)}`
+  const urls = new Map()
+  for (const tab of kept) urls.set(twinKey(tab), (urls.get(twinKey(tab)) || 0) + 1)
+  for (const tab of kept) {
+    tab.site = urls.get(twinKey(tab)) > 1 ? pathOf(tab.url) : hostOf(tab.url)
+    tab.copies = count.get(tab.url)
+  }
+  return kept
+}
+// "3 open" on a tab that stands for three on the same address.
+const copiesOf = tab => tab.copies > 1 ? `${tab.copies} open` : ''
+// A local row (tab, bookmark, history, recently closed) that is exactly
+// what you typed: its title, or its address with or without https:// and
+// www.
+const bare = text => text.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '')
+const isExact = (q, row) => !!q && !!row && ((row.title || '').toLowerCase() === q.toLowerCase() ||
+  (!!row.url && (row.url === q || bare(row.url) === bare(q))))
+
 const pageRow = (kind, page, extra = {}) => ({
   kind, url: page.url, title: page.title || hostOf(page.url) || page.url, sub: hostOf(page.url), ...extra })
 const matchPage = (q, page) => score(q, page.title || '', `${hostOf(page.url)} ${hostOf(page.url).split('.').join(' ')} ${page.url}`)
@@ -261,18 +304,24 @@ function groups() {
       : { kind: 'go', text: q, title: searchTitle(state.engine, q), lead: ICON.search }]
   }
 
-  const tabs = (has('tabs') || only === 'tabs' ? state.tabs : []).filter(tab => !tab.active)
+  // Other windows' tabs only for typed text, or with "@". Duplicates fold
+  // across windows too: the most recent one stays.
+  const withOthers = (q || only === 'tabs') && !card() && (has('windows') || only === 'tabs')
+  const pool = tidyTabs([
+    ...(has('tabs') || only === 'tabs' ? state.tabs : []).filter(tab => !tab.active).map(tab => ({ ...tab, here: true })),
+    ...(withOthers ? state.others || [] : []).map(tab => ({ ...tab }))])
+  const tabs = pool.filter(tab => tab.here)
     .map(tab => ({ kind: 'tab', index: tab.index, title: tab.title || hostOf(tab.url) || tab.url, url: tab.url,
       // The card's selected row says Switch to tab on its own (its hint).
-      sub: card() ? hostOf(tab.url) : [switchLabel(tab, false), hostOf(tab.url)].filter(Boolean).join(' \u00B7 '),
-      points: score(q, tab.title || '', `${hostOf(tab.url)} ${hostOf(tab.url).split('.').join(' ')}`) }))
+      sub: card() ? [copiesOf(tab), tab.site].filter(Boolean).join(' \u00B7 ')
+        : [switchLabel(tab, false), copiesOf(tab), tab.site].filter(Boolean).join(' \u00B7 '),
+      points: isExact(q, tab) ? 100 : score(q, tab.title || '', `${hostOf(tab.url)} ${hostOf(tab.url).split('.').join(' ')}`) }))
     .filter(tab => tab.points > 0)
     .sort((a, b) => b.points - a.points)
     .slice(0, only === 'tabs' ? 12 : q ? LIMIT.tabs : 4)
-  // Other windows' tabs only for typed text, or with "@".
-  const others = (q || only === 'tabs') && !card() && (has('windows') || only === 'tabs')
-    ? (state.others || [])
-      .map(tab => pageRow('other', tab, { id: tab.id, sub: [switchLabel(tab, true), hostOf(tab.url)].filter(Boolean).join(' \u00B7 '), lead: ICON.windows, points: matchPage(q, tab) }))
+  const others = withOthers
+    ? pool.filter(tab => !tab.here)
+      .map(tab => pageRow('other', tab, { id: tab.id, sub: [switchLabel(tab, true), copiesOf(tab), tab.site].filter(Boolean).join(' \u00B7 '), lead: ICON.windows, points: matchPage(q, tab) }))
       .filter(tab => tab.points > 0)
       .sort((a, b) => b.points - a.points)
       .slice(0, only === 'tabs' ? 12 : LIMIT.windows)
@@ -311,8 +360,19 @@ function groups() {
     const open = new Set([...state.tabs, ...(state.others || [])].map(tab => tab.url))
     // A closed tab shows once, under Recently closed, where Return brings
     // it back where it was.
-    byId.closed = has('closed') ? (state.closed || [])
-      .map(entry => pageRow('closed', entry, { id: entry.id, sub: entry.tabs > 1 ? `Window, ${entry.tabs} tabs` : hostOf(entry.url), lead: ICON.undo, points: matchPage(q, entry) }))
+    // The same page closed twice shows once, the latest; closed pages with
+    // the same title on one site show their paths, like open tabs.
+    const closedOnce = (state.closed || []).filter((entry, i, all) =>
+      entry.tabs > 1 || all.findIndex(other => !(other.tabs > 1) && other.url === entry.url) === i)
+    const closedTwins = new Map()
+    for (const entry of closedOnce) {
+      const key = `${(entry.title || '').toLowerCase()}\n${hostOf(entry.url)}`
+      closedTwins.set(key, (closedTwins.get(key) || 0) + 1)
+    }
+    const closedSite = entry => closedTwins.get(`${(entry.title || '').toLowerCase()}\n${hostOf(entry.url)}`) > 1
+      ? pathOf(entry.url) : hostOf(entry.url)
+    byId.closed = has('closed') ? closedOnce
+      .map(entry => pageRow('closed', entry, { id: entry.id, sub: entry.tabs > 1 ? `Window, ${entry.tabs} tabs` : closedSite(entry), lead: ICON.undo, points: matchPage(q, entry) }))
       .filter(entry => entry.points > 0)
       .sort((a, b) => b.points - a.points)
       .slice(0, LIMIT.closed) : []
@@ -338,18 +398,29 @@ function groups() {
   for (const id of order) {
     if (byId[id]?.length) out.push([NAMES[id], byId[id]])
   }
-  // Exact matches stay predictable: a tab whose title or site is exactly what
-  // you typed comes first, then a strong action match, then the rest in
-  // your order. A sum's answer stays on top.
-  const exactTab = q && tabs[0] && (tabs[0].title.toLowerCase() === q.toLowerCase() || tabs[0].sub === q.toLowerCase())
+  // Exact matches stay predictable. A tab, bookmark, history page or closed
+  // tab whose title or address is exactly what you typed comes first, with
+  // the search row right under it, one arrow away (Sol review 3, issue 4).
+  // Otherwise a strong action match, then the rest in your order, so the
+  // search row leads when nothing local matches exactly. A sum's answer
+  // stays on top.
   const top = out.findIndex(([name]) => name !== 'Calculator')
   const lift = (name, item) => {
     const group = out.find(([n]) => n === name)
+    if (!group) return
     group[1] = group[1].filter(row => row !== item)
     out.splice(Math.max(0, top), 0, [name, [item]])
   }
+  let exact = null
+  for (const id of ['tabs', 'windows', 'bookmarks', 'history', 'closed']) {
+    const hit = has(id) && (byId[id] || []).find(row => isExact(q, row))
+    if (hit) { exact = [NAMES[id], hit]; break }
+  }
   if (q && actions[0]?.points >= 80 && has('actions')) lift('Actions', actions[0])
-  if (exactTab && has('tabs')) lift('Tabs', tabs[0])
+  if (exact) {
+    if (byId.go?.length) lift('Go', byId.go[0])
+    lift(...exact)
+  }
   return out.filter(([, items]) => items.length)
 }
 
@@ -358,7 +429,9 @@ function groups() {
 const keyOf = item => item && `${item.kind}:${item.index ?? item.id ?? item.url ?? item.route ?? item.action?.id ?? item.text}`
 
 function render(keep = false) {
-  const was = keep ? keyOf(shown[selected]) : ''
+  // Keep the highlight on the row you moved to; until you move it, the
+  // default (top) row may change as late answers come in.
+  const was = keep && moved ? keyOf(shown[selected]) : ''
   const all = groups()
   // Which source a prefix picked, or nothing.
   const prefix = /^([>@?])/.exec(input.value.trim())
@@ -370,6 +443,7 @@ function render(keep = false) {
     const index = shown.findIndex(item => keyOf(item) === was)
     if (index >= 0) selected = index
   }
+  if (keep && !moved) selected = 0
   selected = Math.min(selected, Math.max(0, shown.length - 1))
   list.replaceChildren()
   let index = 0
@@ -431,7 +505,7 @@ function row(item, index) {
     hint.append(Object.assign(document.createElement('kbd'), { textContent: '↵' }))
     li.append(hint)
   }
-  li.addEventListener('mousemove', () => select(index))
+  li.addEventListener('mousemove', () => { moved = true; select(index) })
   li.addEventListener('click', event => run(item, card() ? !event.metaKey : event.metaKey))
   return li
 }
@@ -479,6 +553,7 @@ async function run(item, newTab = false) {
 
 input.addEventListener('input', () => {
   selected = 0
+  moved = false
   // Bookmarks and history only answer plain text, not ">", "@" or "?".
   const raw = input.value.trim()
   askLate(/^[>@?]/.test(raw) ? '' : raw)
@@ -487,9 +562,11 @@ input.addEventListener('input', () => {
 input.addEventListener('keydown', event => {
   if (event.key === 'ArrowDown' || (event.key === 'n' && event.ctrlKey)) {
     event.preventDefault()
+    moved = true
     select(selected + 1)
   } else if (event.key === 'ArrowUp' || (event.key === 'p' && event.ctrlKey)) {
     event.preventDefault()
+    moved = true
     select(selected - 1)
   } else if (event.key === 'Enter') {
     event.preventDefault()
@@ -530,6 +607,7 @@ document.addEventListener('visibilitychange', () => {
   input.value = ''
   askLate('')
   selected = 0
+  moved = false
   say('')
   reloadTheme()
   // The bubble is reused, and it only appears once the page says it's ready:
