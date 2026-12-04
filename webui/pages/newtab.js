@@ -119,7 +119,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   function refreshIcons() {
     clearTimeout(iconsTimer);
     iconsTimer = setTimeout(async () => {
-      const sites = list().filter(s => isSite(s.url) && !brandOf(hostOf(s.url)) && !iconsAsked.has(hostOf(s.url)));
+      const sites = list().flatMap(s => s.items || [s]).filter(s => isSite(s.url) && !brandOf(hostOf(s.url)) && !iconsAsked.has(hostOf(s.url)));
       if (!sites.length) return;
       let changed = false;
       await Promise.all(sites.map(async s => {
@@ -133,7 +133,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
       }));
       if (!changed) return;
       // Only the sites the page can show keep their icons.
-      const keep = new Set([...mostVisited, ...shortcuts, ...folderSites].map(s => hostOf(s.url)));
+      const keep = new Set([...mostVisited, ...allLinks(), ...Object.values(folderCache).flatMap(f => f.sites)].map(s => hostOf(s.url)));
       icons = Object.fromEntries(Object.entries(icons).filter(([h]) => keep.has(h)));
       store.set('icons', icons);
       renderTiles();
@@ -148,7 +148,8 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // The page follows the window's light or dark appearance. "Automatic" is
   // Aurora in dark and Paper in light; Aurora and Plain take the window colour.
   const scheme = () => (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-  const DEFAULTS = { bg: 'auto', mode: 'most', rows: 1, labels: true, logo: true, closed: false, reading: false, layout: 'centred', dim: 25, blur: 0, folder: '' };
+  // rows: 0 is All. cols: 'auto' or 4 to 8. size: small, medium or large.
+  const DEFAULTS = { bg: 'auto', mode: 'most', rows: 1, labels: true, logo: true, closed: false, reading: false, layout: 'centred', dim: 25, blur: 0, folder: '', cols: 'auto', size: 'medium' };
   let settings = { ...DEFAULTS, ...store.get('settings', {}) };
   // Older pages saved no background for "follow the system", and hid
   // shortcuts with a separate switch.
@@ -159,12 +160,51 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   // Aurora. Remembered here so the next new tab paints it first (boot.js).
   let nativeStyle = localStorage.getItem('helm-ntp:native') === '1';
   const resolveBg = () => (settings.bg === 'auto' ? (nativeStyle ? 'plain' : scheme() === 'light' ? 'paper' : 'aurora') : settings.bg);
-  let shortcuts = store.get('shortcuts', DEFAULT_SHORTCUTS.map(s => ({ ...s })));
+  // Shortcut groups (helium.helm.ntp.dials), like Vivaldi's Speed Dial:
+  //   { groups: [{ id, name, kind, folder, items }], active, hidden }
+  // Each group shows your own list ('mine'), Most visited ('most') or a
+  // bookmarks folder ('folder'). Your own list holds shortcuts ({ name, url })
+  // and folders ({ id, name, items: [shortcuts] }). The first group's kind and
+  // folder are Customise's Shortcuts and folder options (settings.mode and
+  // .folder, which presets and Settings set); its own kind is remembered for
+  // when Shortcuts is Hidden. hidden: the Most visited sites you hid.
+  // One group is the page as it always was: no group tabs.
+  // Older pages kept the list and hidden sites in this page's storage only;
+  // they move into the group pref unchanged (loadHelmPrefs).
+  const DIALS_PREF = 'helium.helm.ntp.dials';
+  const KINDS = ['mine', 'most', 'folder'];
+  const str = (v, max = 2048) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const cleanLink = x => (x && typeof x === 'object' && typeof x.url === 'string' && x.url ? { name: str(x.name, 200), url: str(x.url) } : null);
+  // Same shape and key order as the browser hands back, so copies compare as
+  // text.
+  function cleanDials(d) {
+    if (!d || typeof d !== 'object' || !Array.isArray(d.groups) || !d.groups.length) return null;
+    const ids = new Set();
+    const uid = id => { id = str(id, 40) || Math.random().toString(36).slice(2, 9); while (ids.has(id)) id += 'x'; ids.add(id); return id; };
+    const groups = d.groups.filter(g => g && typeof g === 'object').map(g => ({
+      folder: str(g.folder, 40),
+      id: uid(g.id),
+      items: (Array.isArray(g.items) ? g.items : []).map(x => (x && Array.isArray(x.items)
+        ? { id: uid(x.id), items: x.items.map(cleanLink).filter(Boolean), name: str(x.name, 200) }
+        : cleanLink(x))).filter(Boolean),
+      kind: KINDS.includes(g.kind) ? g.kind : 'mine',
+      name: str(g.name, 200),
+    }));
+    if (!groups.length) return null;
+    return {
+      active: groups.some(g => g.id === d.active) ? d.active : groups[0].id,
+      groups,
+      hidden: (Array.isArray(d.hidden) ? d.hidden : []).filter(u => typeof u === 'string'),
+    };
+  }
+  let dials = cleanDials(store.get('dials', null)) || cleanDials({
+    groups: [{ id: 'main', kind: KINDS.includes(settings.mode) ? settings.mode : 'most', folder: settings.folder, items: store.get('shortcuts', DEFAULT_SHORTCUTS) }],
+    hidden: store.get('hidden', []),
+  });
   // Most visited comes from the browser; sites you hide stay hidden.
   // The last list shown, so the first frame has its tiles: arriving a moment
   // later, they pushed the centred logo and search box up by a row.
   let mostVisited = store.get('most', []);
-  let hidden = store.get('hidden', []);
   let glow = null;
   // Customise's options also live in a pref (helium.helm.ntp.settings), so
   // presets and Settings can set them; the copy here paints the first frame.
@@ -179,10 +219,22 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     prefPending = true;
     prefTimer = setTimeout(() => host.setPref(SETTINGS_PREF, optionsOf(settings)).catch(() => {}).finally(() => { prefPending = false; }), 300);
   };
-  const save = () => { store.set('settings', settings); store.set('shortcuts', shortcuts); store.set('hidden', hidden); savePref(); };
+  let dialsTimer = 0, dialsPending = false;
+  const saveDials = () => {
+    // The first group remembers its own kind and folder, for when Shortcuts
+    // is Hidden and for when it moves along the row.
+    const first = dials.groups[0];
+    first.kind = kindOf(first); first.folder = folderOf(first);
+    store.set('dials', dials);
+    clearTimeout(dialsTimer);
+    dialsPending = true;
+    dialsTimer = setTimeout(() => host.setPref(DIALS_PREF, dials).catch(() => {}).finally(() => { dialsPending = false; }), 300);
+  };
+  const save = () => { store.set('settings', settings); savePref(); saveDials(); };
   // ---- what a most-visited tile is: one per site, never a search page,
   // named the way people say it ("MDN", not "developer.moz…").
-  const PER_ROW = 6, MOST = 12;
+  // Most visited keeps up to 24 sites, for more rows and columns.
+  const MOST = 24;
   const NAMES = {
     'github.com': 'GitHub', 'youtube.com': 'YouTube', 'developer.mozilla.org': 'MDN',
     'news.ycombinator.com': 'Hacker News', 'wikipedia.org': 'Wikipedia', 'reddit.com': 'Reddit',
@@ -233,7 +285,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     }
     const seen = new Set();
     mostVisited = sites
-      .filter(x => /^https?:/i.test(x.url) && !hidden.includes(x.url) && !isSearchPage(x.url, x.title) && !isSignIn(hostOf(x.url)))
+      .filter(x => /^https?:/i.test(x.url) && !dials.hidden.includes(x.url) && !isSearchPage(x.url, x.title) && !isSignIn(hostOf(x.url)))
       .map(x => ({ name: nameFor(x.url, x.title), url: x.url, full: x.title || hostOf(x.url) }))
       // One per site, and never two tiles with the same name.
       .filter(x => { const k = siteOf(hostOf(x.url)), n = 'n:' + x.name.toLowerCase(); return !seen.has(k) && !seen.has(n) && seen.add(k) && seen.add(n); })
@@ -241,7 +293,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     // Redraw only if the list changed, so the tiles' fade doesn't play twice.
     if (JSON.stringify(mostVisited) === JSON.stringify(store.get('most', []))) return;
     store.set('most', mostVisited);
-    if (settings.mode === 'most') renderTiles();
+    if (kindOf(shownGroup()) === 'most') renderTiles();
   }
 
   // ---- toast ----
@@ -265,98 +317,392 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
 
   // ---- shortcuts ----
   const tiles = $('.tiles');
+  const newId = () => Math.random().toString(36).slice(2, 9);
+  const shownGroup = () => dials.groups.find(g => g.id === dials.active) || dials.groups[0];
+  // The first group follows Customise's Shortcuts and folder options.
+  function kindOf(g) { return g === dials.groups[0] && KINDS.includes(settings.mode) ? settings.mode : g.kind; }
+  function folderOf(g) { return g === dials.groups[0] ? settings.folder || '' : g.folder; }
+  const allLinks = () => dials.groups.flatMap(g => g.items.flatMap(x => x.items || [x]));
+  // A folder of your own shortcuts open in place of the group (in memory
+  // only: every new tab opens on the group).
+  let openFolder = null;
+  const folderNow = () => (openFolder && kindOf(shownGroup()) === 'mine' ? shownGroup().items.find(x => x.id === openFolder && x.items) || null : null);
+  // The list being shown and edited: the open folder's, or the group's own.
+  const ownList = () => folderNow()?.items || shownGroup().items;
   // Shortcuts from a bookmarks folder (UI council track 6, G5, like Safari's
-  // Favourites): its sites in its order, read-only here.
-  let folderSites = store.get('folder-sites', []);
+  // Favourites): its sites in its order, read-only here. Kept by folder id
+  // ('' is Automatic), so each group's tiles are there in the first frame.
+  let folderCache = store.get('folder-cache', null) || { [settings.folder || '']: { title: '', sites: store.get('folder-sites', []) } };
   async function loadFolder() {
+    const id = folderOf(shownGroup());
+    let next = { title: '', sites: [] };
     try {
-      const r = await host.folderSites(settings.folder);
-      folderSites = (r?.sites || []).map(s => ({ url: s.url, name: s.title || hostOf(s.url), full: s.title }));
-    } catch { folderSites = []; }
-    if (JSON.stringify(folderSites) === JSON.stringify(store.get('folder-sites', []))) return;
-    store.set('folder-sites', folderSites);
-    if (settings.mode === 'folder') renderTiles();
+      const r = await host.folderSites(id);
+      next = { title: r?.title || '', sites: (r?.sites || []).map(s => ({ url: s.url, name: s.title || hostOf(s.url), full: s.title })) };
+    } catch {}
+    if (JSON.stringify(next) === JSON.stringify(folderCache[id])) return;
+    folderCache[id] = next;
+    // Only the folders some group shows stay cached.
+    const used = new Set(dials.groups.filter(g => kindOf(g) === 'folder').map(folderOf));
+    folderCache = Object.fromEntries(Object.entries(folderCache).filter(([k]) => used.has(k) || k === id));
+    store.set('folder-cache', folderCache);
+    renderTiles();
   }
-  host.on('bookmarks-changed', () => { if (settings.mode === 'folder') loadFolder(); });
-  const list = () => (settings.mode === 'mine' ? shortcuts : settings.mode === 'most' ? mostVisited : settings.mode === 'folder' ? folderSites : []);
-  let tilesSig = window.helmBootTiles ? localStorage.getItem('helm-ntp:tiles-sig') : null;
-  function renderTiles() {
-    const mine = settings.mode === 'mine', room = settings.rows * PER_ROW;
-    const items = list().slice(0, room);
-    const canAdd = mine && shortcuts.length < room;
-    tiles.hidden = settings.mode === 'hidden' || settings.layout === 'minimal';
-    const html = items.map((s, i) => `
+  host.on('bookmarks-changed', () => { if (kindOf(shownGroup()) === 'folder') loadFolder(); });
+  const list = () => {
+    if (settings.mode === 'hidden') return [];
+    const g = shownGroup(), kind = kindOf(g);
+    return kind === 'mine' ? ownList() : kind === 'most' ? mostVisited.filter(x => !dials.hidden.includes(x.url)) : kind === 'folder' ? folderCache[folderOf(g)]?.sites || [] : [];
+  };
+  const isMine = () => settings.mode !== 'hidden' && kindOf(shownGroup()) === 'mine';
+  // A group you haven't named goes by what it shows. New groups get a name.
+  const groupName = g => g.name || (kindOf(g) === 'most' ? 'Most visited'
+    : kindOf(g) === 'folder' ? folderCache[folderOf(g)]?.title || 'Bookmarks' : 'My shortcuts');
+  // Tiles per row and how many rows: Automatic is about 550 pt of tiles (six
+  // medium ones), wrapping in a narrow window.
+  const AUTO_COLS = { small: 7, medium: 6, large: 5 };
+  const perRow = () => (Number(settings.cols) >= 4 ? Number(settings.cols) : AUTO_COLS[settings.size] || 6);
+  const room = () => (settings.rows > 0 ? settings.rows * perRow() : Infinity);
+  const CHEVRON = I('<path d="m6 9 6 6 6-6"/>'), BACK = I('<path d="m15 18-6-6 6-6"/>');
+  const CHECK = I('<path d="m5 12 5 5 9-10"/>');
+
+  function groupsBar() {
+    if (dials.groups.length < 2 || openFolder) return '';
+    const shown = shownGroup();
+    return `<div class="groups" role="tablist" aria-label="Shortcut groups">${dials.groups.map((g, i) => {
+      const on = g === shown;
+      return `<div class="gw${on ? ' on' : ''}" data-g="${esc(g.id)}"><button type="button" class="gtab" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}" draggable="true" data-g="${esc(g.id)}">${esc(groupName(g))}</button>${on ? `<button type="button" class="gmore" data-g="${esc(g.id)}" aria-label="Options for ${esc(groupName(g))}" aria-haspopup="menu" aria-expanded="false">${CHEVRON}</button>` : ''}</div>`;
+    }).join('')}<button type="button" class="gadd" data-gadd aria-label="Add group" title="Add group">${ICON.plus}</button></div>`;
+  }
+  function folderHead(f) {
+    return `<div class="crumb"><button type="button" class="back" data-back title="Back to ${esc(groupName(shownGroup()))}" aria-label="Back to ${esc(groupName(shownGroup()))}">${BACK}<span>${esc(groupName(shownGroup()))}</span></button><input class="fname" value="${esc(f.name)}" aria-label="Folder name" placeholder="Folder" maxlength="60" spellcheck="false"></div>`;
+  }
+  const tileHtml = (s, i, mine) => (s.items ? `
+      <div class="tile fold" style="--i:${i}" data-i="${i}" draggable="true">
+        <button type="button" class="hit" data-open="${i}" title="${esc(s.name || 'Folder')}\n${s.items.length === 1 ? '1 shortcut' : `${s.items.length} shortcuts`}"><span class="ic">${s.items.slice(0, 4).map(x => `<span class="mini">${favicon(x.url, x.name)}</span>`).join('')}</span><span class="name">${esc(s.name || 'Folder')}</span></button>
+        <button type="button" class="more" data-i="${i}" aria-label="More actions for ${esc(s.name || 'Folder')}" aria-haspopup="menu" aria-expanded="false">${ICON.dots}</button>
+      </div>` : `
       <div class="tile" style="--i:${i}" data-i="${i}"${mine ? ' draggable="true"' : ''}>
         <a class="hit" href="${esc(s.url)}" data-i="${i}"${mine ? ' draggable="false"' : ''} title="${esc(s.full || s.name)}\n${esc(hostOf(s.url))}"><span class="ic">${favicon(s.url, s.name)}</span><span class="name">${esc(s.name)}</span></a>
-        ${settings.mode === 'folder' ? '' : `<button type="button" class="more" data-i="${i}" aria-label="More actions for ${esc(s.name)}" aria-haspopup="menu" aria-expanded="false">${ICON.dots}</button>`}
-      </div>`).join('') + (canAdd ? `
+        ${kindOf(shownGroup()) === 'folder' ? '' : `<button type="button" class="more" data-i="${i}" aria-label="More actions for ${esc(s.name)}" aria-haspopup="menu" aria-expanded="false">${ICON.dots}</button>`}
+      </div>`);
+  let tilesSig = window.helmBootTiles ? localStorage.getItem('helm-ntp:tiles-sig') : null;
+  function renderTiles({ swap = false } = {}) {
+    if (openFolder && !folderNow()) openFolder = null;
+    const mine = isMine(), folder = folderNow();
+    const items = list().slice(0, room());
+    const canAdd = mine && items.length < room();
+    tiles.hidden = settings.mode === 'hidden' || settings.layout === 'minimal';
+    const html = (folder ? folderHead(folder) : groupsBar()) + items.map((s, i) => tileHtml(s, i, mine)).join('') + (canAdd ? `
       <div class="tile add" style="--i:${items.length}"><button type="button" class="hit" data-add><span class="ic">${ICON.plus}</span><span class="name">Add shortcut</span></button></div>` : '');
     // The same tiles as on screen (boot.js drew the last ones before the
     // first frame) stay untouched, so their icons don't reload. Different
     // ones swap at once. Only tiles arriving on an empty row fade in (.fresh).
     const iconSig = s => { const i = icons[hostOf(s.url)]; return i ? `${i.tone}:${i.src ? i.src.length + i.src.slice(-12) : '-'}` : ''; };
-    const sig = JSON.stringify([settings.mode, canAdd, items.map(s => [s.url, s.name, iconSig(s)])]);
+    const sigOf = s => (s.items ? ['F', s.id, s.name, s.items.slice(0, 4).map(iconSig).join(), s.items.map(x => x.url).join(' ')] : [s.url, s.name, iconSig(s)]);
+    const view = dials.groups.length > 1 || folder ? [dials.active, folder?.id || '', folder?.name || '', dials.groups.map(g => groupName(g))] : null;
+    const sig = JSON.stringify([kindOf(shownGroup()), canAdd, items.map(sigOf), ...(view ? [view] : [])]);
     refreshIcons();
     if (sig === tilesSig) return;
     const empty = !tiles.children.length;
     tilesSig = sig;
+    // Keep a name being typed in the open folder's name field.
+    const typing = document.activeElement?.classList.contains('fname') ? document.activeElement.value : null;
     tiles.innerHTML = html;
+    if (typing !== null) { const f = tiles.querySelector('.fname'); f.value = typing; f.focus(); }
     tiles.classList.toggle('fresh', empty);
-    try { localStorage.setItem('helm-ntp:tiles-html', html); localStorage.setItem('helm-ntp:tiles-sig', sig); } catch {}
+    if (swap) { tiles.classList.remove('swap'); void tiles.offsetWidth; tiles.classList.add('swap'); }
+    // The next new tab paints what this one would open on: the group, not a
+    // folder inside it.
+    if (!folder) try { localStorage.setItem('helm-ntp:tiles-html', html); localStorage.setItem('helm-ntp:tiles-sig', sig); } catch {}
   }
-  // Your own shortcuts reorder: drag one onto another, or ⌥ and an arrow key.
-  let dragFrom = -1;
-  function moveShortcut(from, to, keepFocus) {
-    if (from === to || to < 0 || to >= shortcuts.length) return;
-    const before = shortcuts.map(s => ({ ...s }));
-    const [moved] = shortcuts.splice(from, 1);
-    shortcuts.splice(to, 0, moved);
+
+  // Every change to the shortcuts and groups offers Undo.
+  function change(label, fn, more = []) {
+    const before = JSON.stringify(dials), mode = settings.mode, folder = settings.folder;
+    fn();
     save(); renderTiles();
-    if (keepFocus) tiles.querySelector(`a.hit[data-i="${to}"]`)?.focus();
-    toast(`${moved.name} moved`, { actions: [{ label: 'Undo', fn: () => { shortcuts = before; save(); renderTiles(); } }] });
+    if (label) toast(label, { actions: [{ label: 'Undo', fn: () => {
+      dials = JSON.parse(before); settings.mode = mode; settings.folder = folder;
+      save(); renderTiles(); syncPanel();
+    } }, ...more] });
+  }
+  // Reorders and removals in the first place keep Customise's Shortcuts
+  // option on the first group's kind.
+  function regroup(fn) {
+    const first = dials.groups[0];
+    first.kind = kindOf(first); first.folder = folderOf(first);
+    fn();
+    const now = dials.groups[0];
+    if (now !== first) {
+      if (settings.mode !== 'hidden') settings.mode = now.kind;
+      settings.folder = now.folder;
+    }
+  }
+
+  // Your own shortcuts reorder: drag one onto another's side, or ⌥ and an
+  // arrow key. Dropped on a shortcut's middle, the two make a folder; on a
+  // folder, it goes in. On a group's name, it moves to that group; on the
+  // open folder's back button, out of the folder.
+  function moveShortcut(from, to, keepFocus) {
+    const arr = ownList();
+    if (from === to || to < 0 || to >= arr.length) return;
+    const name = arr[from].name || 'Folder';
+    change(`${name} moved`, () => { const [moved] = arr.splice(from, 1); arr.splice(to, 0, moved); });
+    if (keepFocus) tiles.querySelector(`.tile[data-i="${to}"] .hit`)?.focus();
+  }
+  let drag = null;
+  const clearDrop = () => tiles.querySelectorAll('.drop-into, .drop-before, .drop-after, .drop-to').forEach(el => el.classList.remove('drop-into', 'drop-before', 'drop-after', 'drop-to'));
+  function dropZone(e) {
+    if (!drag) return null;
+    if (drag.group) {
+      const w = e.target.closest('.gw');
+      return w && w.dataset.g !== drag.group ? { el: w, kind: 'group' } : null;
+    }
+    const gw = e.target.closest('.gw');
+    if (gw) {
+      const g = dials.groups.find(x => x.id === gw.dataset.g);
+      return g && g !== shownGroup() && kindOf(g) === 'mine' ? { el: gw, kind: 'to', g } : null;
+    }
+    if (e.target.closest('.back')) return ownList()[drag.from]?.items ? null : { el: e.target.closest('.back'), kind: 'out' };
+    const t = e.target.closest('.tile[draggable="true"]');
+    if (!t || +t.dataset.i === drag.from) return null;
+    const r = t.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
+    const rtl = getComputedStyle(tiles).direction === 'rtl';
+    const dragged = ownList()[drag.from];
+    const into = !dragged?.items && !folderNow() && x > .28 && x < .72;
+    return { el: t, kind: into ? 'into' : (x < .5) !== rtl ? 'before' : 'after', i: +t.dataset.i };
   }
   tiles.addEventListener('dragstart', e => {
+    const gtab = e.target.closest?.('.gtab');
+    if (gtab) { drag = { group: gtab.dataset.g }; e.dataTransfer.effectAllowed = 'move'; return; }
     const t = e.target.closest?.('.tile[draggable="true"]');
     if (!t) return;
-    dragFrom = +t.dataset.i; e.dataTransfer.effectAllowed = 'move'; t.classList.add('dragging');
+    drag = { from: +t.dataset.i }; e.dataTransfer.effectAllowed = 'move'; t.classList.add('dragging');
+    closeTileMenu(false);
   });
-  tiles.addEventListener('dragover', e => { if (dragFrom >= 0 && e.target.closest('.tile[draggable="true"]')) e.preventDefault(); });
-  tiles.addEventListener('drop', e => {
-    const t = e.target.closest('.tile[draggable="true"]');
-    if (dragFrom < 0 || !t) return;
-    e.preventDefault(); moveShortcut(dragFrom, +t.dataset.i);
-  });
-  tiles.addEventListener('dragend', () => { dragFrom = -1; tiles.querySelector('.dragging')?.classList.remove('dragging'); });
-  tiles.addEventListener('keydown', e => {
-    if (settings.mode !== 'mine' || !e.altKey || !/^Arrow/.test(e.key)) return;
-    const a = e.target.closest('a.hit'); if (!a) return;
+  tiles.addEventListener('dragover', e => {
+    const z = dropZone(e);
+    clearDrop();
+    if (!z) return;
     e.preventDefault();
-    const i = +a.dataset.i;
+    z.el.classList.add(z.kind === 'into' ? 'drop-into' : z.kind === 'before' ? 'drop-before' : z.kind === 'after' ? 'drop-after' : 'drop-to');
+  });
+  tiles.addEventListener('dragleave', e => { if (!tiles.contains(e.relatedTarget)) clearDrop(); });
+  tiles.addEventListener('drop', e => {
+    const z = dropZone(e), d = drag;
+    // The drop redraws the tiles, so dragend lands on a node that's gone.
+    drag = null;
+    clearDrop();
+    if (!z) return;
+    e.preventDefault();
+    if (z.kind === 'group') return moveGroup(d.group, dials.groups.findIndex(g => g.id === z.el.dataset.g));
+    const from = d.from, arr = ownList(), item = arr[from];
+    if (z.kind === 'before' || z.kind === 'after') {
+      let to = z.i + (z.kind === 'after' ? 1 : 0);
+      if (from < to) to--;
+      return moveShortcut(from, to);
+    }
+    if (z.kind === 'to') return change(`${item.name} moved to ${groupName(z.g)}`, () => { arr.splice(from, 1); z.g.items.push(item); });
+    if (z.kind === 'out') {
+      const g = shownGroup(), f = folderNow();
+      return change(`${item.name} moved out of ${f.name || 'the folder'}`, () => {
+        arr.splice(from, 1);
+        g.items.splice(g.items.indexOf(f) + 1, 0, item);
+        if (!f.items.length) { g.items.splice(g.items.indexOf(f), 1); openFolder = null; }
+      });
+    }
+    // Into: a folder takes it; a shortcut becomes a folder of the two.
+    const target = arr[z.i];
+    if (target.items) return change(`${item.name} added to ${target.name || 'Folder'}`, () => { arr.splice(from, 1); target.items.push(item); });
+    change('Folder made', () => {
+      const folder = { id: newId(), items: [target, item], name: 'Folder' };
+      arr[z.i] = folder; arr.splice(arr.indexOf(item), 1);
+    });
+  });
+  tiles.addEventListener('dragend', () => { drag = null; clearDrop(); tiles.querySelector('.dragging')?.classList.remove('dragging'); });
+  tiles.addEventListener('keydown', e => {
+    // Group names: arrows move along them, ⌥ and an arrow moves the group.
+    const gtab = e.target.closest('.gtab');
+    if (gtab && /^Arrow(Left|Right)$/.test(e.key)) {
+      e.preventDefault();
+      const i = dials.groups.findIndex(g => g.id === gtab.dataset.g), d = (e.key === 'ArrowLeft') !== (getComputedStyle(tiles).direction === 'rtl') ? -1 : 1;
+      if (e.altKey) { moveGroup(gtab.dataset.g, i + d); tiles.querySelector(`.gtab[data-g="${CSS.escape(gtab.dataset.g)}"]`)?.focus(); return; }
+      const next = dials.groups[(i + d + dials.groups.length) % dials.groups.length];
+      switchGroup(next.id);
+      tiles.querySelector(`.gtab[data-g="${CSS.escape(next.id)}"]`)?.focus();
+      return;
+    }
+    if (gtab && e.key === 'F2') { e.preventDefault(); renameGroup(gtab.dataset.g); return; }
+    if (e.target.classList.contains('fname')) {
+      if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.target.value = folderNow()?.name || ''; e.target.blur(); }
+      return;
+    }
+    if (!isMine() || !e.altKey || !/^Arrow/.test(e.key)) return;
+    const a = e.target.closest('.tile .hit'); if (!a) return;
+    e.preventDefault();
+    const i = +a.closest('.tile').dataset.i;
     moveShortcut(i, i + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1), true);
+  });
+  // The open folder's name saves when you leave the field or press Return.
+  tiles.addEventListener('change', e => {
+    if (!e.target.classList.contains('fname')) return;
+    const f = folderNow(), name = e.target.value.trim() || 'Folder';
+    if (f && f.name !== name) change('Folder renamed', () => { f.name = name; });
   });
   tiles.addEventListener('click', e => {
     if (e.target.closest('a.hit')) return; // a normal link: the browser opens it
     if (e.target.closest('[data-add]')) return openDialog(-1);
+    if (e.target.closest('[data-gadd]')) return addGroup();
+    if (e.target.closest('[data-back]')) return closeFolder();
+    const open = e.target.closest('[data-open]');
+    if (open) return openFolderAt(+open.dataset.open);
+    const gmore = e.target.closest('.gmore');
+    if (gmore) return openGroupMenu(gmore, gmore.dataset.g);
+    const gtab = e.target.closest('.gtab');
+    if (gtab) return switchGroup(gtab.dataset.g);
     const more = e.target.closest('.more');
     if (more) openTileMenu(more, +more.dataset.i);
   });
+  tiles.addEventListener('dblclick', e => { const gtab = e.target.closest('.gtab'); if (gtab) renameGroup(gtab.dataset.g); });
+  // Right-click opens the same menus as the ⋯ and chevron buttons.
+  tiles.addEventListener('contextmenu', e => {
+    const gw = e.target.closest('.gw');
+    if (gw) { e.preventDefault(); if (gw.dataset.g !== dials.active) switchGroup(gw.dataset.g); const b = tiles.querySelector('.gmore'); if (b) openGroupMenu(b, b.dataset.g); return; }
+    const more = e.target.closest('.tile')?.querySelector('.more');
+    if (more) { e.preventDefault(); openTileMenu(more, +more.dataset.i); }
+  });
 
-  // Tile menu: Edit / Remove, like Chromium.
+  // ---- groups and folders ----
+  // Switching groups and opening folders keep the tiles' room, so the
+  // search box and the group names stay where they are under the pointer.
+  // It only grows while the page is open; Customise's tile options reset it.
+  let held = 0;
+  function holdHeight(reset = false) {
+    held = reset ? 0 : Math.max(held, tiles.offsetHeight);
+    tiles.style.minHeight = held ? `${held}px` : '';
+  }
+  function switchGroup(id) {
+    if (id === dials.active && !openFolder) return;
+    holdHeight();
+    openFolder = null;
+    dials.active = id;
+    saveDials(); renderTiles({ swap: true }); syncPanel();
+    if (kindOf(shownGroup()) === 'folder') loadFolder();
+  }
+  function moveGroup(id, to) {
+    const from = dials.groups.findIndex(g => g.id === id);
+    if (from < 0 || to < 0 || to >= dials.groups.length || from === to) return;
+    change(`${groupName(dials.groups[from])} moved`, () => regroup(() => { const [g] = dials.groups.splice(from, 1); dials.groups.splice(to, 0, g); }));
+  }
+  function addGroup() {
+    closePanel();
+    const g = { folder: '', id: newId(), items: [], kind: 'mine', name: '' };
+    change('', () => { dials.groups.push(g); dials.active = g.id; openFolder = null; });
+    renameGroup(g.id, true);
+  }
+  function deleteGroup(id) {
+    const g = dials.groups.find(x => x.id === id);
+    if (!g || dials.groups.length < 2) return;
+    change(`${groupName(g)} deleted`, () => regroup(() => {
+      const i = dials.groups.indexOf(g);
+      dials.groups.splice(i, 1);
+      if (dials.active === id) dials.active = dials.groups[Math.max(0, i - 1)].id;
+      openFolder = null;
+    }));
+    syncPanel();
+    if (kindOf(shownGroup()) === 'folder') loadFolder();
+  }
+  function setKind(g, kind) {
+    if (kind === 'hidden') { settings.mode = 'hidden'; return; }
+    if (g === dials.groups[0]) settings.mode = kind;
+    else { g.kind = kind; if (settings.mode === 'hidden') settings.mode = dials.groups[0].kind; }
+  }
+  // Rename in place: the name becomes a field; Return or leaving it saves,
+  // Escape keeps the old name. A new group starts here.
+  function renameGroup(id, fresh = false) {
+    const gw = tiles.querySelector(`.gw[data-g="${CSS.escape(id)}"]`), g = dials.groups.find(x => x.id === id);
+    if (!gw || !g) return;
+    const i = dials.groups.indexOf(g);
+    const input = document.createElement('input');
+    input.className = 'gname'; input.value = g.name || (fresh ? '' : groupName(g)); input.placeholder = `Group ${i + 1}`;
+    input.maxLength = 60; input.spellcheck = false; input.setAttribute('aria-label', 'Group name');
+    input.style.width = `${Math.max(9, input.value.length + 2)}ch`;
+    gw.replaceChildren(input);
+    input.focus(); input.select();
+    let done = false;
+    const finish = keep => {
+      if (done) return; done = true;
+      const name = input.value.trim() || (fresh ? `Group ${i + 1}` : g.name);
+      tilesSig = null;
+      if (keep && name !== g.name && !(name === groupName(g) && !g.name)) change(fresh ? '' : 'Group renamed', () => { g.name = name; });
+      else renderTiles();
+      tiles.querySelector(`.gtab[data-g="${CSS.escape(id)}"]`)?.focus();
+    };
+    input.addEventListener('input', () => { input.style.width = `${Math.max(9, input.value.length + 2)}ch`; });
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(fresh); }
+    });
+    input.addEventListener('blur', () => finish(true));
+  }
+  function openFolderAt(i) {
+    const f = ownList()[i];
+    if (!f?.items) return;
+    holdHeight();
+    openFolder = f.id;
+    renderTiles({ swap: true });
+    tiles.querySelector('.tile .hit, .back')?.focus();
+  }
+  function closeFolder() {
+    const id = openFolder;
+    if (!id) return;
+    openFolder = null;
+    renderTiles({ swap: true });
+    const at = shownGroup().items.findIndex(x => x.id === id);
+    tiles.querySelector(`.tile[data-i="${at}"] .hit`)?.focus();
+  }
+
+  // Tile and group menus: Edit / Remove like Chromium, plus groups and folders.
   const menu = $('#tile-menu');
   let menuFor = null;
-  function openTileMenu(btn, i) {
+  const item = (act, icon, label, extra = '') => `<button type="button" role="menuitem" data-act="${act}"${extra}>${icon}${label}</button>`;
+  function showMenu(btn, html, ctx) {
     closeTileMenu();
-    menuFor = { btn, i };
-    menu.innerHTML = settings.mode === 'mine'
-      ? `<button type="button" role="menuitem" data-act="edit">${ICON.edit}Edit shortcut</button><button type="button" role="menuitem" data-act="remove">${ICON.trash}Remove</button>`
-      : `<button type="button" role="menuitem" data-act="remove">${ICON.hide}Don't show on this page</button>`;
+    menuFor = { btn, ...ctx };
+    menu.innerHTML = html;
     const r = btn.getBoundingClientRect();
     menu.hidden = false;
-    menu.style.left = Math.min(r.left, innerWidth - menu.offsetWidth - 8) + 'px';
-    menu.style.top = r.bottom + 6 + 'px';
+    menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px';
+    menu.style.top = Math.min(r.bottom + 6, innerHeight - menu.offsetHeight - 8) + 'px';
     btn.setAttribute('aria-expanded', 'true');
     menu.querySelector('button').focus();
   }
+  function openTileMenu(btn, i) {
+    const s = ownList()[i] || list()[i];
+    if (!isMine()) return showMenu(btn, item('remove', ICON.hide, 'Don\'t show on this page'), { i });
+    if (s.items) return showMenu(btn, item('open', FOLDER, 'Open folder') + item('rename', ICON.edit, 'Rename folder') + item('remove', ICON.trash, 'Remove folder'), { i });
+    const others = folderNow() ? [] : dials.groups.filter(g => g !== shownGroup() && kindOf(g) === 'mine');
+    showMenu(btn, item('edit', ICON.edit, 'Edit shortcut')
+      + (folderNow() ? item('out', BACK, 'Move out of folder') : '')
+      + others.map(g => item(`to:${g.id}`, MOVE, `Move to ${esc(groupName(g))}`)).join('')
+      + item('remove', ICON.trash, 'Remove'), { i });
+  }
+  function openGroupMenu(btn, id) {
+    const g = dials.groups.find(x => x.id === id), i = dials.groups.indexOf(g), kind = kindOf(g);
+    const radio = (k, label) => `<button type="button" role="menuitemradio" aria-checked="${kind === k}" data-act="kind:${k}">${kind === k ? CHECK : '<span class="ico"></span>'}${label}</button>`;
+    showMenu(btn, item('g-rename', ICON.edit, 'Rename group')
+      + '<div class="sep" role="separator"></div>'
+      + radio('mine', 'My shortcuts') + radio('most', 'Most visited') + radio('folder', 'Bookmarks folder')
+      + (kind === 'folder' ? item('g-folder', FOLDER, 'Choose folder…') : '')
+      + '<div class="sep" role="separator"></div>'
+      + (i > 0 ? item('g-left', BACK, 'Move left') : '')
+      + (i < dials.groups.length - 1 ? item('g-right', I('<path d="m9 18 6-6-6-6"/>'), 'Move right') : '')
+      + item('g-delete', ICON.trash, 'Delete group'), { g: id });
+  }
+  const FOLDER = I('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>');
+  const MOVE = I('<path d="M5 12h14M13 6l6 6-6 6"/>');
   function closeTileMenu(refocus) {
     if (menu.hidden) return;
     menu.hidden = true;
@@ -367,10 +713,41 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   menu.addEventListener('click', e => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (!act || !menuFor) return;
-    const i = menuFor.i;
+    const { i, g: gid } = menuFor;
     closeTileMenu(false);
+    if (gid) {
+      const g = dials.groups.find(x => x.id === gid), at = dials.groups.indexOf(g);
+      if (!g) return;
+      if (act === 'g-rename') renameGroup(gid);
+      if (act === 'g-left') moveGroup(gid, at - 1);
+      if (act === 'g-right') moveGroup(gid, at + 1);
+      if (act === 'g-delete') deleteGroup(gid);
+      if (act === 'g-folder') openFolderDialog(g);
+      if (act.startsWith('kind:')) {
+        const kind = act.slice(5);
+        if (kind !== kindOf(g)) change(`${groupName(g)} shows ${kind === 'mine' ? 'your shortcuts' : kind === 'most' ? 'most visited sites' : 'a bookmarks folder'}`, () => { setKind(g, kind); openFolder = null; });
+        syncPanel();
+        if (kind === 'folder') { loadFolder(); openFolderDialog(g); }
+        if (kind === 'most') loadMostVisited();
+      }
+      return;
+    }
     if (act === 'edit') openDialog(i);
     if (act === 'remove') removeTile(i);
+    if (act === 'open') openFolderAt(i);
+    if (act === 'rename') { openFolderAt(i); const f = tiles.querySelector('.fname'); f?.focus(); f?.select(); }
+    if (act === 'out') {
+      const arr = ownList(), s = arr[i], g = shownGroup(), f = folderNow();
+      change(`${s.name} moved out of ${f.name || 'the folder'}`, () => {
+        arr.splice(i, 1);
+        g.items.splice(g.items.indexOf(f) + 1, 0, s);
+        if (!f.items.length) { g.items.splice(g.items.indexOf(f), 1); openFolder = null; }
+      });
+    }
+    if (act.startsWith('to:')) {
+      const to = dials.groups.find(x => x.id === act.slice(3)), arr = ownList(), s = arr[i];
+      if (to) change(`${s.name} moved to ${groupName(to)}`, () => { arr.splice(i, 1); to.items.push(s); });
+    }
   });
   menu.addEventListener('keydown', e => {
     const items = [...menu.querySelectorAll('button')], at = items.indexOf(document.activeElement);
@@ -381,14 +758,18 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   });
 
   function removeTile(i) {
-    const arr = list(), before = arr.map(s => ({ ...s })), hiddenBefore = [...hidden];
-    const [gone] = arr.splice(i, 1);
-    if (settings.mode === 'most') hidden = [...hidden, gone.url];
-    save(); renderTiles();
-    toast(settings.mode === 'mine' ? 'Shortcut removed' : `${gone.name} hidden`, { actions: [
-      { label: 'Undo', fn: () => { arr.splice(0, arr.length, ...before); hidden = hiddenBefore; save(); renderTiles(); } },
-      ...(settings.mode === 'most' ? [{ label: 'Show all', fn: () => { hidden = []; save(); loadMostVisited(); } }] : []),
-    ] });
+    const arr = list(), gone = arr[i];
+    if (!gone) return;
+    if (!isMine()) {
+      return change(`${gone.name} hidden`, () => { dials.hidden = [...dials.hidden, gone.url]; },
+        [{ label: 'Show all', fn: () => { change('', () => { dials.hidden = []; }); loadMostVisited(); } }]);
+    }
+    const f = folderNow();
+    change(gone.items ? 'Folder removed' : 'Shortcut removed', () => {
+      arr.splice(i, 1);
+      // An emptied folder goes too.
+      if (f && !f.items.length) { const g = shownGroup(); g.items.splice(g.items.indexOf(f), 1); openFolder = null; }
+    });
   }
 
   // Add / edit dialog
@@ -398,9 +779,10 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   const normal = u => { u = u.trim(); if (!u) return ''; if (!/^[a-z]+:\/\//i.test(u)) u = 'https://' + u; try { const x = new URL(u); return x.hostname.includes('.') || x.hostname === 'localhost' ? x.href.replace(/\/$/, '') : ''; } catch { return ''; } };
   function openDialog(i) {
     editing = i;
+    const s = ownList()[i];
     $('#dlg-title').textContent = i < 0 ? 'Add shortcut' : 'Edit shortcut';
-    fName.value = i < 0 ? '' : shortcuts[i].name;
-    fUrl.value = i < 0 ? '' : shortcuts[i].url;
+    fName.value = i < 0 ? '' : s.name;
+    fUrl.value = i < 0 ? '' : s.url;
     done.disabled = !normal(fUrl.value);
     dlg.showModal();
     (i < 0 ? fName : fUrl).focus();
@@ -410,11 +792,26 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   dform.addEventListener('submit', e => {
     const url = normal(fUrl.value);
     if (!url) { e.preventDefault(); return; }
-    const before = shortcuts.map(s => ({ ...s }));
     const item = { name: fName.value.trim() || hostOf(url), url };
-    if (editing < 0) shortcuts.push(item); else shortcuts[editing] = item;
-    save(); renderTiles();
-    toast(editing < 0 ? 'Shortcut added' : 'Shortcut edited', { actions: [{ label: 'Undo', fn: () => { shortcuts = before; save(); renderTiles(); } }] });
+    const arr = ownList(), at = editing;
+    change(at < 0 ? 'Shortcut added' : 'Shortcut edited', () => { if (at < 0) arr.push(item); else arr[at] = item; });
+  });
+
+  // A group's bookmarks folder, chosen on the page.
+  const gdlg = $('#gdlg'), gform = gdlg.querySelector('form'), gselect = gform.elements.folder;
+  let folderFor = null;
+  async function openFolderDialog(g) {
+    folderFor = g.id;
+    await fillFolders(gselect, folderOf(g));
+    gdlg.showModal();
+    gselect.focus();
+  }
+  gform.querySelector('[data-cancel]').addEventListener('click', () => gdlg.close());
+  gform.addEventListener('submit', () => {
+    const g = dials.groups.find(x => x.id === folderFor);
+    if (!g || gselect.value === folderOf(g)) return;
+    change('', () => { if (g === dials.groups[0]) settings.folder = gselect.value; else g.folder = gselect.value; });
+    syncPanel(); loadFolder();
   });
 
   // ---- Customize panel ----
@@ -431,13 +828,12 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   customizeBtn.addEventListener('click', () => panel.classList.contains('on') ? closePanel() : openPanel());
   panel.querySelector('[data-close]').addEventListener('click', closePanel);
   // The folder picker: every bookmarks folder, indented by depth.
-  async function fillFolders() {
-    const select = panel.querySelector('select[name="folder"]');
+  async function fillFolders(select = panel.querySelector('select[name="folder"]'), value = folderOf(shownGroup())) {
     let folders = [];
     try { folders = await host.bookmarkFolders(); } catch {}
     select.innerHTML = '<option value="">Automatic: Favourites, or the bookmarks bar</option>' +
       folders.map(f => `<option value="${esc(f.id)}">${'\u2003'.repeat(f.depth)}${esc(f.title || 'Untitled folder')}</option>`).join('');
-    select.value = folders.some(f => f.id === settings.folder) ? settings.folder : '';
+    select.value = folders.some(f => f.id === value) ? value : '';
   }
   function syncPanel() {
     panel.querySelectorAll('.swatch[data-bg]').forEach(s => s.setAttribute('aria-checked', String(s.dataset.bg === settings.bg)));
@@ -445,13 +841,21 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     panel.querySelector('.photo-tune').hidden = settings.bg !== 'photo';
     const dim = panel.querySelector('input[name="dim"]');
     dim.value = settings.dim; dim.nextElementSibling.value = `${settings.dim}%`;
+    // Shortcuts is the shown group's kind; with more than one group, the
+    // panel says which group it's for.
+    const kind = settings.mode === 'hidden' ? 'hidden' : kindOf(shownGroup());
+    const value = key => (key === 'mode' ? kind : String(settings[key]));
     panel.querySelectorAll('.seg[data-key]').forEach(seg => seg.querySelectorAll('button').forEach(b =>
-      b.setAttribute('aria-checked', String(String(settings[seg.dataset.key]) === b.dataset.v))));
-    panel.querySelector('.tile-opts').hidden = settings.mode === 'hidden';
-    panel.querySelector('.mine-only').hidden = settings.mode !== 'mine';
-    panel.querySelector('.folder-only').hidden = settings.mode !== 'folder';
-    panel.querySelector('.reset-tiles').hidden = !['mine', 'most'].includes(settings.mode);
-    if (settings.mode === 'folder') fillFolders();
+      b.setAttribute('aria-checked', String(value(seg.dataset.key) === b.dataset.v))));
+    const many = dials.groups.length > 1 && kind !== 'hidden';
+    const note = panel.querySelector('.group-note');
+    note.hidden = !many;
+    if (many) note.textContent = `For the ${groupName(shownGroup())} group. Each group has its own.`;
+    panel.querySelector('.tile-opts').hidden = kind === 'hidden';
+    panel.querySelector('.mine-only').hidden = kind !== 'mine';
+    panel.querySelector('.folder-only').hidden = kind !== 'folder';
+    panel.querySelector('.reset-tiles').hidden = !['mine', 'most'].includes(kind);
+    if (kind === 'folder') fillFolders();
     for (const name of ['logo', 'labels', 'closed', 'reading']) panel.querySelector(`input[name="${name}"]`).checked = settings[name];
   }
   panel.addEventListener('click', e => {
@@ -461,10 +865,13 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     const seg = e.target.closest('.seg[data-key] button');
     if (seg) {
       const key = seg.parentElement.dataset.key, v = seg.dataset.v;
-      settings[key] = key === 'rows' || key === 'blur' ? Number(v) : v;
+      if (key === 'mode') { setKind(shownGroup(), v); openFolder = null; }
+      else settings[key] = key === 'rows' || key === 'blur' || (key === 'cols' && v !== 'auto') ? Number(v) : v;
+      if (['rows', 'cols', 'size', 'mode', 'layout'].includes(key)) holdHeight(true);
       save(); applyLook(); renderTiles(); loadSections(); syncPanel();
       // Bookmarks: the folder choice shows at once, in view.
       if (key === 'mode' && v === 'folder') { loadFolder(); panel.querySelector('.folder-only').scrollIntoView({ block: 'nearest' }); }
+      if (key === 'mode' && v === 'most') loadMostVisited();
     }
     const photoAct = e.target.closest('[data-photo]')?.dataset.photo;
     if (photoAct === 'change') photoPicker.click();
@@ -478,19 +885,18 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
       const before = { ...settings };
       const restoreLook = s => {
         settings = s; save(); applyBg(); applyLook(); renderTiles(); loadSections(); syncPanel();
-        if (settings.mode === 'folder') loadFolder();
+        if (kindOf(shownGroup()) === 'folder') loadFolder();
       };
       restoreLook({ ...DEFAULTS });
       toast('Appearance and layout reset', { actions: [{ label: 'Undo', fn: () => restoreLook(before) }] });
     }
-    // Shortcut tiles have their own reset: your shortcuts go, and sites you
-    // hid from Most visited come back. With Undo.
+    // Shortcut tiles have their own reset: the shown group's own shortcuts
+    // go, and sites you hid from Most visited come back. With Undo.
     if (e.target.closest('.reset-tiles')) {
-      const before = JSON.parse(JSON.stringify({ shortcuts, hidden }));
-      const restoreTiles = s => { shortcuts = s.shortcuts; hidden = s.hidden; save(); renderTiles(); loadMostVisited(); };
-      restoreTiles({ shortcuts: DEFAULT_SHORTCUTS.map(x => ({ ...x })), hidden: [] });
-      toast('Shortcut tiles reset', { actions: [{ label: 'Undo', fn: () => restoreTiles(before) }] });
+      change('Shortcut tiles reset', () => { shownGroup().items = DEFAULT_SHORTCUTS.map(x => ({ ...x })); dials.hidden = []; openFolder = null; });
+      loadMostVisited();
     }
+    if (e.target.closest('.add-group')) addGroup();
   });
   panel.addEventListener('input', e => {
     if (e.target.name !== 'dim') return;
@@ -501,10 +907,12 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     const t = e.target;
     if (['logo', 'labels', 'closed', 'reading'].includes(t.name)) {
       settings[t.name] = t.checked;
+      if (t.name === 'labels') holdHeight(true);
       save(); applyLook(); loadSections();
     }
     if (t.name === 'folder') {
-      settings.folder = t.value;
+      const g = shownGroup();
+      if (g === dials.groups[0]) settings.folder = t.value; else g.folder = t.value;
       save(); loadFolder();
     }
   });
@@ -516,6 +924,9 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     b.dataset.layout = settings.layout;
     b.style.setProperty('--photo-dim', String(settings.dim / 100));
     b.style.setProperty('--photo-blur', `${settings.blur}px`);
+    // Tile size and columns (boot.js sets the same before the first frame).
+    if (['small', 'large'].includes(settings.size)) b.dataset.tiles = settings.size; else delete b.dataset.tiles;
+    if (Number(settings.cols) >= 4) b.style.setProperty('--cols', String(Number(settings.cols))); else b.style.removeProperty('--cols');
     tiles.hidden = settings.mode === 'hidden' || settings.layout === 'minimal';
   }
 
@@ -648,7 +1059,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
   const helm = { ready: false, icon: 'glow', vertical: false, compact: false };
   async function loadHelmPrefs() {
     try {
-      const prefs = await host.getPrefs([ICON_PREF, COMPACT_PREF, LAYOUT_PREF, GLOW_PREF, GRAY_PREF, STYLE_PREF, SETTINGS_PREF, MOTION_PREF]);
+      const prefs = await host.getPrefs([ICON_PREF, COMPACT_PREF, LAYOUT_PREF, GLOW_PREF, GRAY_PREF, STYLE_PREF, SETTINGS_PREF, MOTION_PREF, DIALS_PREF]);
       glowMotion = ['system', 'subtle', 'off'][prefs[MOTION_PREF]] || 'system';
       if (glowMotion === 'system') delete document.documentElement.dataset.motion;
       else document.documentElement.dataset.motion = glowMotion;
@@ -664,10 +1075,23 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
           settings = next;
           store.set('settings', settings);
           applyBg(); applyLook(); renderTiles(); loadSections();
-          if (settings.mode === 'folder') loadFolder();
+          if (kindOf(shownGroup()) === 'folder') loadFolder();
         }
       } else if (Object.keys(store.get('settings', {})).length) {
         savePref();
+      }
+      // Groups and shortcuts: another new tab's change, or the first time,
+      // this page's own list moving into the pref (an older page kept it here
+      // only).
+      if (!dialsPending) {
+        const shared = cleanDials(prefs[DIALS_PREF]);
+        if (!shared) saveDials();
+        else if (JSON.stringify(shared) !== JSON.stringify(dials)) {
+          dials = shared;
+          store.set('dials', dials);
+          renderTiles(); syncPanel();
+          if (kindOf(shownGroup()) === 'folder') loadFolder();
+        }
       }
       document.body.classList.toggle('ink', prefs[GRAY_PREF] === true);
       if ((prefs[STYLE_PREF] === 1) !== nativeStyle) {
@@ -1042,16 +1466,17 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     if (e.key === 'Escape') {
       if (!menu.hidden) { e.preventDefault(); return closeTileMenu(true); }
       if (panel.classList.contains('on')) { e.preventDefault(); return closePanel(); }
+      if (openFolder && !dlg.open && !gdlg.open && !e.defaultPrevented) { e.preventDefault(); return closeFolder(); }
     }
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || dlg.open) return;
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || dlg.open || gdlg.open) return;
     if (document.activeElement !== document.body) return;
     // Like Chromium: start typing anywhere and it lands in the search box.
     if (e.key === '/') { e.preventDefault(); input.focus(); }
     else if (e.key.length === 1 && e.key !== ' ') input.focus();
   });
   addEventListener('pointerdown', e => {
-    if (!menu.hidden && !menu.contains(e.target) && !e.target.closest('.more')) closeTileMenu(false);
-    if (panel.classList.contains('on') && !panel.contains(e.target) && !customizeBtn.contains(e.target) && !dlg.open) closePanel();
+    if (!menu.hidden && !menu.contains(e.target) && !e.target.closest('.more, .gmore')) closeTileMenu(false);
+    if (panel.classList.contains('on') && !panel.contains(e.target) && !customizeBtn.contains(e.target) && !dlg.open && !gdlg.open) closePanel();
     if (!suggest.hidden && !box.contains(e.target)) closeSuggest();
   });
 
@@ -1091,7 +1516,7 @@ import { deletePhoto, getPhoto, savePhoto } from './photo.js';
     applyBg(); update(); syncPanel();
   }
   applyLook(); renderTiles(); loadMostVisited(); loadHelmPrefs(); loadSections(); refreshTabs();
-  if (settings.mode === 'folder') loadFolder();
+  if (kindOf(shownGroup()) === 'folder') loadFolder();
   // Coming back to an old new tab: refresh what may have changed.
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { iconsAsked.clear(); loadMostVisited(); refreshIcons(); } });
   setTimeout(() => document.body.classList.add('settled'), 1600);

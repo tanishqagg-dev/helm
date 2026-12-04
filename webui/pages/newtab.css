@@ -177,24 +177,28 @@ body[data-bg="photo"] .say { text-shadow: 0 1px 12px rgb(0 0 0 / .45); }
 .suggest .head { padding: 6px 16px 4px; font-size: 12px; font-weight: 560; color: var(--dim); }
 
 /* ---- shortcuts: Chromium's 112px tiles ---- */
-/* Six tiles at a 92 pt pitch, 40 pt icons, 12 pt names (UI council). */
-.tiles { display: flex; flex-wrap: wrap; justify-content: center; max-width: 552px; margin-top: 30px; }
-.tiles.two { max-width: 552px; }
+/* Six tiles at a 92 pt pitch, 40 pt icons, 12 pt names (UI council).
+   Small and Large scale them; Automatic columns keep about 550 pt of tiles,
+   and a chosen count (--cols, 4 to 8) sets the row. */
+body { --pitch: 92px; --tile-h: 92px; --ic: 40px; --ic-fav: 20px; --name: 12px; --hit-top: 14px; --hit-gap: 9px; --cols-auto: 6; }
+body[data-tiles="small"] { --pitch: 76px; --tile-h: 76px; --ic: 32px; --ic-fav: 16px; --name: 11px; --hit-top: 10px; --hit-gap: 7px; --cols-auto: 7; }
+body[data-tiles="large"] { --pitch: 116px; --tile-h: 116px; --ic: 56px; --ic-fav: 28px; --name: 12.5px; --hit-top: 17px; --hit-gap: 11px; --cols-auto: 5; }
+.tiles { display: flex; flex-wrap: wrap; justify-content: center; max-width: calc(var(--cols, var(--cols-auto)) * var(--pitch)); margin-top: 30px; }
 .tiles[hidden] { display: none; }
 /* Until newtab.js draws the shortcuts, the rows boot.js expects keep their
    room. */
 .tiles:empty { min-height: var(--tiles-room, 0px); }
-.tile { position: relative; width: 92px; height: 92px; border-radius: 12px; transition: background-color .2s; }
+.tile { position: relative; width: var(--pitch); height: var(--tile-h); border-radius: 12px; transition: background-color .2s; }
 /* Tiles boot.js drew are there in the first frame; ones arriving later on an
    empty row fade in. */
 body:not(.settled) .tiles.fresh .tile { animation: fade-in .12s var(--ease) both; }
 .tile:hover, .tile:focus-within { background: var(--tile-hover); }
-.tile .hit { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 9px; padding-top: 14px; border-radius: inherit; }
-.tile .ic { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--tile-ic); box-shadow: inset 0 0 0 1px var(--hair); transition: transform .4s var(--spring); }
+.tile .hit { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: var(--hit-gap); padding-top: var(--hit-top); border-radius: inherit; }
+.tile .ic { width: var(--ic); height: var(--ic); border-radius: 50%; display: grid; place-items: center; background: var(--tile-ic); box-shadow: inset 0 0 0 1px var(--hair); transition: transform .4s var(--spring); }
 body[data-bg="paper"] .tile .ic { box-shadow: 0 0 0 1px var(--hair), 0 2px 6px -3px var(--shadow); }
 .tile:hover .ic { transform: translateY(-2px); }
-.tile .ic .fav { width: 20px; height: 20px; }
-.tile .name { max-width: 84px; font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .ic .fav { width: var(--ic-fav); height: var(--ic-fav); }
+.tile .name { max-width: calc(var(--pitch) - 8px); font-size: var(--name); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile .more { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: var(--dim); opacity: 0; transition: opacity .15s; }
 .tile .more .ico { width: 16px; height: 16px; }
 .tile:hover .more, .tile .more:focus-visible, .tile .more[aria-expanded="true"] { opacity: 1; }
@@ -205,7 +209,7 @@ body[data-bg="paper"] .tile .ic { box-shadow: 0 0 0 1px var(--hair), 0 2px 6px -
 /* Favicons: brand marks, or a coloured initial like Chromium's fallback. */
 .fav { width: 24px; height: 24px; }
 .mono { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: var(--m); color: #fff; font-weight: 650; font-size: 13px; }
-.ic .mono { width: 28px; height: 28px; font-size: 14px; }
+.ic .mono { width: calc(var(--ic) * .7); height: calc(var(--ic) * .7); font-size: calc(var(--ic) * .35); }
 .opt .mono { width: 16px; height: 16px; font-size: 9.5px; }
 
 /* ---- corners ---- */
@@ -375,17 +379,73 @@ body[data-bg="photo"] .box { background: color-mix(in srgb, var(--surface) 90%, 
 /* Show the Helm logo: off closes the gap. Show names: off makes tiles icons only. */
 body.no-logo .logo { display: none; }
 body.no-labels .tile .name { display: none; }
-body.no-labels .tile { height: 68px; }
+body.no-labels .tile { height: calc(var(--tile-h) - 24px); }
 
 /* Layout: Centred (default), Leading, Search only. */
 body[data-layout="leading"] .page { align-items: flex-start; padding-inline-start: max(40px, 9vw); }
-body[data-layout="leading"] .tiles { justify-content: flex-start; }
+body[data-layout="leading"] :is(.tiles, .groups, .crumb) { justify-content: flex-start; }
 body[data-layout="leading"] .sections { align-self: flex-start; }
 body[data-layout="minimal"] .logo, body[data-layout="minimal"] .tiles, body[data-layout="minimal"] .sections { display: none; }
 
-/* Reordering your own shortcuts. */
+/* Reordering your own shortcuts. A bar shows where a dragged one lands; a
+   ring, that dropping makes a folder or adds to one. */
 .tile[draggable="true"] { cursor: grab; }
 .tile.dragging { opacity: .4; }
+.tile.drop-into .ic { box-shadow: 0 0 0 2px var(--color-sys-primary, var(--accent)); }
+.tile.drop-before::before, .tile.drop-after::after { content: ""; position: absolute; top: 12%; bottom: 26%; width: 2px; border-radius: 1px;
+  background: var(--color-sys-primary, var(--accent)); }
+.tile.drop-before::before { inset-inline-start: -1px; }
+.tile.drop-after::after { inset-inline-end: -1px; }
+
+/* Folders in the grid: their first four sites in a rounded square. */
+.tile.fold .ic { border-radius: 30%; display: grid; grid-template-columns: repeat(2, calc(var(--ic) * .3)); grid-auto-rows: calc(var(--ic) * .3);
+  gap: calc(var(--ic) * .08); place-content: center; }
+.tile.fold .mini { display: grid; place-items: center; width: 100%; height: 100%; }
+.tile.fold .mini :is(.fav, img.fav, .mono) { width: 100%; height: 100%; border-radius: 3px; }
+.tile.fold .mini .mono { border-radius: 50%; font-size: calc(var(--ic) * .17); font-weight: 650; }
+
+/* Groups: their names in a row above the tiles, only once there are two. */
+.groups { flex: 0 0 100%; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px; margin-bottom: 14px; }
+.gw { display: flex; align-items: center; height: 30px; border-radius: 15px; transition: background-color .2s; }
+.gw.on { background: var(--btn); box-shadow: inset 0 0 0 1px var(--hair); }
+.gtab { height: 30px; padding: 0 13px; border-radius: 15px; font-size: 13px; font-weight: 520; color: var(--dim); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; transition: color .2s; }
+.gw:not(.on) .gtab:hover { color: var(--text); background: var(--tile-hover); }
+.gw.on .gtab { color: var(--text); padding-inline-end: 2px; }
+.gmore, .gadd { width: 26px; height: 26px; margin-inline-end: 2px; border-radius: 50%; display: grid; place-items: center; color: var(--dim); }
+.gmore .ico, .gadd .ico { width: 14px; height: 14px; }
+.gmore:hover, .gadd:hover { background: var(--btn-hover); color: var(--text); }
+.gadd { margin-inline-start: 4px; }
+.gname { height: 30px; min-width: 9ch; padding: 0 12px; border: 0; border-radius: 15px; outline: 0; font: inherit; font-size: 13px; font-weight: 520;
+  color: var(--text); background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--color-sys-primary, var(--accent)); }
+.gw.drop-to, .back.drop-to { background: var(--btn-hover); box-shadow: inset 0 0 0 1.5px var(--color-sys-primary, var(--accent)); }
+
+/* An open folder: back to its group, and its name, which you can edit. */
+.crumb { flex: 0 0 100%; display: flex; justify-content: center; align-items: center; gap: 6px; margin-bottom: 14px; }
+.back { height: 30px; padding: 0 12px 0 6px; border-radius: 15px; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--dim); transition: background-color .2s, color .2s; }
+.back .ico { width: 16px; height: 16px; }
+.back:hover { background: var(--btn); color: var(--text); }
+.fname { field-sizing: content; min-width: 6ch; max-width: 30ch; height: 30px; padding: 0 10px; border: 0; border-radius: 9px; outline: 0; background: none; font: inherit; font-size: 14px; font-weight: 600;
+  color: var(--text); text-align: center; transition: background-color .2s; }
+body[data-layout="leading"] .fname { text-align: start; }
+.fname:hover { background: var(--row); }
+.fname:focus { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--color-sys-primary, var(--accent)); }
+
+/* Switching groups and opening a folder: a short fade, no travel. Motion Off
+   turns it off with everything else. */
+.tiles.swap > *, body.settled .tiles.swap > * { animation: fade-in .16s var(--ease) both; }
+:root[data-motion="subtle"] body.settled .tiles.swap > * { animation: fade-in .16s both; }
+
+/* The menus' radio rows and separators (a group's menu). */
+.pop .sep { height: 1px; margin: 5px 8px; background: var(--hair); }
+.pop button[role="menuitemradio"][aria-checked="true"] .ico { color: var(--color-sys-primary, var(--accent)); }
+.pop button { white-space: nowrap; }
+.dlg select { display: block; width: 100%; height: 40px; margin-top: 8px; padding: 0 10px; border-radius: 10px; border: 0; font: inherit; font-size: 14px; color: var(--text);
+  background: var(--btn); }
+.panel .tile-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 10px 0; }
+.panel .tile-btns .reset-tiles { margin: 0; }
+.panel .tile-opts .seg button { min-width: 0; padding: 0 4px; }
+.panel .tile-opts .cap { margin: 14px 10px 0; font-size: 12px; color: var(--dim); }
+.panel .tile-opts .cap + .seg { margin-top: 6px; }
 
 /* Sections: Recently closed and Reading list. */
 .sections { display: flex; flex-direction: column; gap: 18px; width: min(552px, 92vw); margin-top: 28px; }

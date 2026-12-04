@@ -16,7 +16,8 @@ source: webui/pages/newtab.js
 source: patches/helm/ntp/native-new-tab-page.patch
 source: patches/helm/ntp/ntp-council-track2.patch
 source: patches/helm/ntp/ntp-owns-focus.patch
-pref: helium.helm.ntp.settings | dictionary | {} | The Customise panel's choices: background, layout, shortcuts, rows, names, logo, sections, dim and blur
+pref: helium.helm.ntp.settings | dictionary | {} | The Customise panel's choices: background, layout, shortcuts, rows, columns, tile size, names, logo, sections, dim and blur
+pref: helium.helm.ntp.dials | dictionary | {} | Your shortcut groups, your own shortcuts and folders, and the most visited sites you hid. See [[new-tab-shortcuts]]
 source: patches/helm/look/experience-preset-format.patch
 source: patches/helm/settings/new-tab-page-options.patch
 ---
@@ -38,9 +39,9 @@ The page slides aside while the panel is open, so you can still see the search b
 |---|---|---|
 | **Background** | Automatic (default), Plain, Aurora, Paper, Your photo | [[new-tab-background]] |
 | **Layout** | Centred (default), Left, Search only; **Show the Helm logo** | [[new-tab-layout]] |
-| **Shortcuts** | Most visited (default), My shortcuts, Bookmarks (a folder you pick), Hidden; 1 or 2 rows; **Show names** | [[new-tab-shortcuts]] |
+| **Shortcuts** | Most visited (default), My shortcuts, Bookmarks (a folder you pick), Hidden; 1, 2 or 3 rows, or all; Auto or 4 to 8 in a row; Small, Medium or Large; **Show names**; **Add a group** | [[new-tab-shortcuts]], [[new-tab-layout]] |
 | **Sections** | **Recently closed** and **Reading list**, both off | [[new-tab-sections]] |
-| **Reset shortcut tiles** | Removes the shortcuts you added and brings back sites you hid, with **Undo** | [[new-tab-shortcuts]] |
+| **Reset shortcut tiles** | Removes the shortcuts and folders in the group on screen and brings back sites you hid, with **Undo** | [[new-tab-shortcuts]] |
 | **Reset appearance and layout** | Puts the choices above back to Helm's, with **Undo**. Your shortcut tiles stay, and your photo stays saved. | |
 
 ## Good to know
@@ -51,4 +52,4 @@ The page slides aside while the panel is open, so you can still see the search b
 - The box has a steady ring in your accent colour. With **Ink**, it uses the macOS focus colour.
 - Light or dark follows **Mode** in **Settings** > **Look**, not a setting on this page. See [[light-and-dark]].
 - The app icon and the compact sidebar used to be in this panel. They're in Settings now: **Look** and **Sidebar & tabs**. See [[app-icon]] and [[compact-sidebar]].
-- The panel's choices are also saved in your profile (`helium.helm.ntp.settings`), so a **Work like…** card can set them and every open new tab page follows. A card can switch the shortcuts to **Bookmarks**, but the folder stays yours. Your shortcut tiles and hidden sites stay with the page. See [[presets]].
+- The panel's choices are also saved in your profile (`helium.helm.ntp.settings`), so a **Work like…** card can set them and every open new tab page follows. A card can switch the shortcuts to **Bookmarks**, but the folder stays yours. Your shortcut groups, shortcuts and hidden sites are in their own pref (`helium.helm.ntp.dials`), so a card never changes them. See [[presets]].

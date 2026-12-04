@@ -46,6 +46,9 @@ const helmBoot = () => {
   document.body.dataset.layout = ['leading', 'minimal'].includes(saved.layout) ? saved.layout : 'centred'
   if (saved.logo === false) document.body.classList.add('no-logo')
   if (saved.labels === false) document.body.classList.add('no-labels')
+  // Shortcut size and columns, so the tiles below draw at their size.
+  if (['small', 'large'].includes(saved.size)) document.body.dataset.tiles = saved.size
+  if (Number(saved.cols) >= 4) document.body.style.setProperty('--cols', String(Number(saved.cols)))
   if (typeof saved.dim === 'number') document.body.style.setProperty('--photo-dim', String(saved.dim / 100))
   if (typeof saved.blur === 'number') document.body.style.setProperty('--photo-blur', `${saved.blur}px`)
   if (bg === 'photo') {
@@ -74,10 +77,13 @@ const helmBoot = () => {
   // tintPoster), so it's there in the first frame. newtab.js redraws it if the
   // window colour has changed since.
   // Room for the shortcut rows before newtab.js draws them, so the centred
-  // logo and search box don't move up when they arrive (6 to a row, 92 px).
+  // logo and search box don't move up when they arrive (6 to a row, 92 px,
+  // at the default size and columns).
   const count = key => { try { return (JSON.parse(localStorage.getItem('helm-ntp:' + key) || 'null') || []).length } catch { return 0 } }
   const mode = saved.mode || 'most'
-  const room = (saved.rows || 1) * 6
+  const perRow = Number(saved.cols) >= 4 ? Number(saved.cols) : { small: 7, large: 5 }[saved.size] || 6
+  const pitch = { small: 76, large: 116 }[saved.size] || 92
+  const room = saved.rows === 0 ? Infinity : (saved.rows || 1) * perRow
   // Nothing saved yet (first run, or setup's framed preview, whose storage
   // is its own): assume one row of most-visited sites, so the preview and the
   // first new tab after it put the logo in the same place.
@@ -85,12 +91,13 @@ const helmBoot = () => {
   const tiles = mode === 'hidden' || saved.layout === 'minimal' ? 0
     : mode === 'most' ? most : mode === 'folder' ? count('folder-sites')
     : mode === 'mine' ? (localStorage.getItem('helm-ntp:shortcuts') ? count('shortcuts') + 1 : room) : 0
-  const rows = Math.ceil(Math.min(tiles, room) / 6)
-  if (rows) document.body.style.setProperty('--tiles-room', `${rows * 92}px`)
+  const rows = Math.ceil(Math.min(tiles, room) / perRow)
+  if (rows) document.body.style.setProperty('--tiles-room', `${rows * pitch}px`)
   // The last tiles newtab.js drew, put in as the parser reaches <nav
-  // class="tiles">, so the first frame has the whole page: logo, search box
-  // and shortcuts together. newtab.js keeps them if nothing changed.
-  const lastTiles = rows ? localStorage.getItem('helm-ntp:tiles-html') : null
+  // class="tiles">, so the first frame has the whole page: logo, search box,
+  // the group names and shortcuts together. newtab.js keeps them if nothing
+  // changed.
+  const lastTiles = mode !== 'hidden' && saved.layout !== 'minimal' ? localStorage.getItem('helm-ntp:tiles-html') : null
   if (lastTiles) {
     const fill = () => {
       const nav = document.querySelector('nav.tiles')

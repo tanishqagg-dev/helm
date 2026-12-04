@@ -79,13 +79,22 @@
   <div class="seg" role="radiogroup" aria-label="Shortcuts" data-key="mode">
     <button type="button" role="radio" data-v="most">Most visited</button><button type="button" role="radio" data-v="mine">My shortcuts</button><button type="button" role="radio" data-v="folder">Bookmarks</button><button type="button" role="radio" data-v="hidden">Hidden</button>
   </div>
+  <p class="hint group-note" hidden></p>
   <div class="tile-opts">
     <div class="seg" role="radiogroup" aria-label="Rows of shortcuts" data-key="rows">
-      <button type="button" role="radio" data-v="1">1 row</button><button type="button" role="radio" data-v="2">2 rows</button>
+      <button type="button" role="radio" data-v="1">1 row</button><button type="button" role="radio" data-v="2">2 rows</button><button type="button" role="radio" data-v="3">3 rows</button><button type="button" role="radio" data-v="0">All</button>
+    </div>
+    <p class="cap" aria-hidden="true">Shortcuts in a row</p>
+    <div class="seg" role="radiogroup" aria-label="Shortcuts in a row" data-key="cols">
+      <button type="button" role="radio" data-v="auto">Auto</button><button type="button" role="radio" data-v="4">4</button><button type="button" role="radio" data-v="5">5</button><button type="button" role="radio" data-v="6">6</button><button type="button" role="radio" data-v="7">7</button><button type="button" role="radio" data-v="8">8</button>
+    </div>
+    <p class="cap" aria-hidden="true">Shortcut size</p>
+    <div class="seg" role="radiogroup" aria-label="Shortcut size" data-key="size">
+      <button type="button" role="radio" data-v="small">Small</button><button type="button" role="radio" data-v="medium">Medium</button><button type="button" role="radio" data-v="large">Large</button>
     </div>
     <div class="opts"><label><input type="checkbox" name="labels"><span>Show names</span></label></div>
-    <p class="hint mine-only">Drag shortcuts to reorder them, or select one and press ⌥ and an arrow key.</p>
-    <button type="button" class="btn reset-tiles">Reset shortcut tiles</button>
+    <p class="hint mine-only">Drag shortcuts to reorder them, or select one and press ⌥ and an arrow key. Drop one on another to make a folder.</p>
+    <div class="tile-btns"><button type="button" class="btn add-group">Add a group</button><button type="button" class="btn reset-tiles">Reset shortcut tiles</button></div>
     <div class="folder-only">
       <label class="folder-pick"><span>Choose bookmark folder</span><select name="folder" aria-label="Choose bookmark folder"><option value="">Automatic: Favourites, or the bookmarks bar</option></select></label>
       <p class="hint">Sites in this folder, in its order. Change them in Bookmarks.</p>
@@ -106,6 +115,14 @@
     <label>Name<input name="name" autocomplete="off"></label>
     <label>URL<input name="url" autocomplete="off" spellcheck="false" inputmode="url"></label>
     <div class="acts"><button type="button" class="btn" value="cancel" data-cancel>Cancel</button><button class="btn primary" value="ok" disabled>Done</button></div>
+  </form>
+</dialog>
+
+<dialog class="dlg" id="gdlg">
+  <form method="dialog">
+    <h2>Bookmarks folder</h2>
+    <label>The group shows this folder's sites, in its order<select name="folder" aria-label="Bookmarks folder"></select></label>
+    <div class="acts"><button type="button" class="btn" value="cancel" data-cancel>Cancel</button><button class="btn primary" value="ok">Done</button></div>
   </form>
 </dialog>
 
