@@ -18,6 +18,10 @@ if (location.hash.startsWith('#preview')) {
   const mem = new Map()
   Storage.prototype.getItem = function (k) { k = String(k); return mem.has(k) ? mem.get(k) : null }
   Storage.prototype.setItem = function (k, v) { mem.set(String(k), String(v)) }
+  // Setup passes the engine it will search with (#preview&…&engine=<name>):
+  // a framed preview can't ask the browser, and would otherwise say Google.
+  const engine = new URLSearchParams(location.hash.slice(1)).get('engine')
+  if (engine) mem.set('helm.engine', JSON.stringify({ name: engine }))
   Storage.prototype.removeItem = function (k) { mem.delete(String(k)) }
 }
 const helmBoot = () => {
