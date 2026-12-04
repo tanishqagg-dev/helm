@@ -6,10 +6,11 @@ origin: helm
 status: shipped
 menu: Any page > ⌘E > Hide an item on this page
 default: Nothing hidden
-related: block-ads, block-cookie-banners, command-bar
+related: block-ads, block-cookie-banners, command-bar, restyle-sites
 order: 5
 source: patches/helm/command/native-command-bar.patch
 source: webui/pages/command.js
+source: webui/pages/restyle.js
 ---
 
 Point at anything on a page and hide it: a sidebar, a recommendations box, a sticky video. The command bar opens uBlock Origin's picker for you, and what you hide stays hidden every time you come back to that site.
@@ -28,6 +29,15 @@ Point at anything on a page and hide it: a sidebar, a recommendations box, a sti
 3. Reload the page to bring them back.
 
 ## Bring hidden items back
+
+On the site itself:
+
+1. Right-click the page and choose **Restyle This Site…**.
+2. Under **Hidden items**, click **Show** next to the item. The page reloads with it back.
+
+The panel lists the items you hid on that site, and its **Hide an item…** button opens the same picker. See [[restyle-sites]].
+
+For any site, from uBlock Origin:
 
 1. Click the extensions button (the puzzle piece), then **uBlock Origin**, then the gear button.
 2. Open **My filters**. Each line is one thing you hid.

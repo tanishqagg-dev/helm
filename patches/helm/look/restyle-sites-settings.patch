@@ -1,0 +1,269 @@
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -859,6 +859,7 @@
+   {key: 'split_link', label: 'Open link in split view'},
+   {key: 'preview_link', label: 'Preview link'},
+   {key: 'web_panel', label: 'Open in side panel'},
++  {key: 'restyle', label: 'Restyle this site'},
+   {key: 'save_link', label: 'Save link as'},
+   {key: 'copy_link_text', label: 'Copy link text'},
+   {key: 'read_later_link', label: 'Add link to reading list'},
+@@ -884,6 +885,19 @@
+     'look'|'sidebar'|'toolbar'|'motion'|'newtab'|'keyboard'|'content';
+ 
+ export const SITE_FILTERS_PREF = 'helium.helm.site_filters';
++// Restyle this site (helm_site_filters.h, webui/pages/restyle.js): each
++// site's tint, font, text size and width and own CSS. The panel edits
++// them; Settings lists them with Edit and Remove.
++export const RESTYLE_PREF = 'helium.helm.restyle.sites';
++// The restyle panel's named tints (restyle.js TINTS).
++const RESTYLE_TINTS: Record<string, string> = {
++  '#f3ead8': 'Linen',
++  '#f6edc4': 'Sun',
++  '#e1ead9': 'Sage',
++  '#dce7f1': 'Harbour',
++  '#e7e2f3': 'Iris',
++  '#f4e1e1': 'Rose',
++};
+ // Dark page turns on Blink's dark mode for the site, and Never dark keeps
+ // it as it is when Dark pages is on for every site (helm_site_filters.h).
+ // The old Invert colours ("invert") counts as Dark page.
+@@ -915,6 +929,7 @@
+     return {
+       section: {type: String, reflect: true},
+       siteFilters_: {type: Object},
++      restyles_: {type: Object},
+       newFilterSite_: {type: String},
+       playerSites_: {type: Object},
+       confirmPlayerClear_: {type: Boolean},
+@@ -2220,6 +2235,51 @@
+   protected accessor siteFilters_: Record<string, Record<string, boolean>> =
+       {};
+   protected siteFilterKinds_ = SITE_FILTER_KINDS;
++  protected accessor restyles_: Record<string, Record<string, unknown>> = {};
++
++  protected restyleHosts_(): string[] {
++    return Object.keys(this.restyles_).sort();
++  }
++
++  // What a site's restyle changes, in a few words.
++  protected restyleNote_(host: string): string {
++    const r = this.restyles_[host] || {};
++    const parts: string[] = [];
++    if (typeof r['tint'] === 'string' && r['tint']) {
++      parts.push(`${RESTYLE_TINTS[r['tint']] || r['tint']} tint at ${
++          r['tint_strength'] ?? 100}%`);
++    }
++    const font = r['font'];
++    if (typeof font === 'string' && font) {
++      parts.push(({system: 'System font', serif: 'Serif', mono: 'Mono'} as
++                  Record<string, string>)[font] || font);
++    }
++    if (typeof r['text_size'] === 'number' && r['text_size'] !== 100) {
++      parts.push(`Text ${r['text_size']}%`);
++    }
++    if (typeof r['width'] === 'number' && r['width']) {
++      parts.push(`Lines up to ${r['width']} characters`);
++    }
++    if (typeof r['css'] === 'string' && r['css'].trim()) {
++      const lines = r['css'].trim().split('\n').length;
++      parts.push(lines === 1 ? '1 line of CSS' : `${lines} lines of CSS`);
++    }
++    parts.push(r['subdomains'] === true ? 'With its subdomains' :
++                                          'This host only');
++    return parts.join(' · ');
++  }
++
++  protected onRestyleEditClick_(e: Event) {
++    const host = (e.currentTarget as HTMLElement).dataset['host'] || '';
++    chrome.send('helmRestyleEdit', [host]);
++  }
++
++  protected onRestyleRemoveClick_(e: Event) {
++    const host = (e.currentTarget as HTMLElement).dataset['host'] || '';
++    const sites = {...this.restyles_};
++    delete sites[host];
++    this.set_(RESTYLE_PREF, sites);
++  }
+ 
+   protected siteFilterHosts_(): string[] {
+     return Object.keys(this.siteFilters_).sort();
+@@ -2397,6 +2457,8 @@
+         return [
+           {title: 'Page filters', group: 'content.filters',
+            after: 'siteFilters'},
++          {title: 'Restyled sites', group: 'content.restyle',
++           after: 'restyles'},
+           {title: 'Protected content', group: 'content.drm',
+            after: 'playerData'},
+         ];
+@@ -2608,6 +2670,11 @@
+      label: 'Centre the address field',
+      when: v => v['helium.browser.layout'] !== 2},
+     // Apple's player (helm.webkit_player.enabled, helm_webkit_player.h).
++    {pref: 'helium.helm.restyle.enabled', group: 'content.restyle',
++     label: 'Restyle sites',
++     sub: 'Your tints, fonts, text widths and CSS for the sites below. ' +
++         'Off, every site looks as it made itself, and your restyles stay ' +
++         'saved'},
+     {pref: 'helm.webkit_player.enabled', group: 'content.drm',
+      label: 'Play Netflix in Apple\'s player',
+      sub: 'Netflix only plays in Safari\'s engine on a Mac, so Helm opens ' +
+@@ -3238,6 +3305,8 @@
+       this.siteFilters_ =
+           (prefs.getPref(SITE_FILTERS_PREF).value || {}) as
+           Record<string, Record<string, boolean>>;
++      this.restyles_ = (prefs.getPref(RESTYLE_PREF).value || {}) as
++          Record<string, Record<string, unknown>>;
+       // Keep the commands' list in step with the presets shown here.
+       // Filled in as Settings would, without replacing your own shortcuts
+       // (only Settings' checklist can) and without opt-ins.
+@@ -3266,6 +3335,7 @@
+         ...toolbarKeys,
+         ...presetKeys,
+         SITE_FILTERS_PREF,
++        RESTYLE_PREF,
+         HOME_PAGE_PREF,
+         TAB_MENU_PREF,
+         PAGE_MENU_PREF,
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -427,6 +427,22 @@
+             @click="${this.onAddSiteFilterClick_}">Add</cr-button>
+       </span>
+     </div>` : ''}
++
++  ${g.after === 'restyles' ? html`
++    ${!this.restyleHosts_().length ? html`
++      <div class="look-row"><div class="look-label"><span search-hint="restyle tint font text width custom css user style site boost theme a website">No restyled sites yet</span><small>On a site, right-click the page or press ⌘E and choose Restyle this site.</small></div></div>` : ''}
++    ${this.restyleHosts_().map(host => html`
++      <div class="look-row">
++        <div class="look-label"><span search-hint="restyle tint font css">${host}</span><small>${this.restyleNote_(host)}</small></div>
++        <span class="restyle-actions">
++          <cr-button data-host="${host}" @click="${this.onRestyleEditClick_}">
++            Edit
++          </cr-button>
++          <cr-button data-host="${host}" @click="${this.onRestyleRemoveClick_}">
++            Remove
++          </cr-button>
++        </span>
++      </div>`)}` : ''}
+ 
+   ${g.after === 'playerData' ? html`
+     <div class="look-row">
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.css
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.css
+@@ -775,3 +775,9 @@
+   gap: 12px;
+ }
+ 
++/* Restyled sites: Edit and Remove side by side. */
++.restyle-actions {
++  display: flex;
++  flex: none;
++  gap: 8px;
++}
+--- a/chrome/browser/ui/webui/settings/appearance_handler.h
++++ b/chrome/browser/ui/webui/settings/appearance_handler.h
+@@ -58,6 +58,9 @@
+                          base::ListValue steps,
+                          size_t next,
+                          base::ListValue results);
++  // Helm: Settings > Website content > Restyled sites > Edit. Opens the
++  // site in a new tab of a browsing window and its restyle panel there.
++  void HelmRestyleEdit(const base::ListValue& args);
+   // Opens the Customize Chrome side panel to the toolbar section.
+   void OpenCustomizeChromeToolbarSection(const base::ListValue& args);
+   // Reset toolbar pinning to the default settings.
+--- a/chrome/browser/ui/webui/settings/appearance_handler.cc
++++ b/chrome/browser/ui/webui/settings/appearance_handler.cc
+@@ -32,7 +32,9 @@
+ #include "chrome/browser/ui/webui/settings/settings_utils.h"
+ #include "chrome/common/pref_names.h"
+ #include "components/url_formatter/url_fixer.h"
++#include "content/public/browser/navigation_handle.h"
+ #include "content/public/browser/page_navigator.h"
++#include "content/public/browser/web_contents_observer.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_ui.h"
+ #include "ui/actions/actions.h"
+@@ -107,6 +109,10 @@
+       "helmRunChain", base::BindRepeating(&AppearanceHandler::HelmRunChain,
+                                           base::Unretained(this)));
+   web_ui()->RegisterMessageCallback(
++      "helmRestyleEdit",
++      base::BindRepeating(&AppearanceHandler::HelmRestyleEdit,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
+       "resetPinnedToolbarActions",
+       base::BindRepeating(&AppearanceHandler::ResetPinnedToolbarActions,
+                           base::Unretained(this)));
+@@ -147,6 +153,68 @@
+     return;
+   }
+   chrome::ExecuteCommand(browser, IDC_HELM_CUSTOMIZE_TOOLBAR);
++}
++
++namespace {
++
++// Shows the restyle panel once the site's page has committed in its tab
++// (the panel restyles what the tab shows), then goes away.
++class HelmRestyleWhenLoaded : public content::WebContentsObserver {
++ public:
++  HelmRestyleWhenLoaded(content::WebContents* contents,
++                        base::WeakPtr<BrowserWindowInterface> browser)
++      : content::WebContentsObserver(contents), browser_(browser) {}
++
++  void DidFinishNavigation(content::NavigationHandle* handle) override {
++    if (!handle->IsInPrimaryMainFrame() || !handle->HasCommitted() ||
++        handle->IsSameDocument()) {
++      return;
++    }
++    if (browser_ && !handle->IsErrorPage() &&
++        browser_->GetTabStripModel()->GetActiveWebContents() ==
++            web_contents()) {
++      chrome::ExecuteCommand(browser_.get(), IDC_HELM_RESTYLE_SITE);
++    }
++    delete this;
++  }
++  void WebContentsDestroyed() override { delete this; }
++
++ private:
++  base::WeakPtr<BrowserWindowInterface> browser_;
++};
++
++}  // namespace
++
++void AppearanceHandler::HelmRestyleEdit(const base::ListValue& args) {
++  if (args.empty() || !args[0].is_string()) {
++    return;
++  }
++  const GURL url = url_formatter::FixupURL(args[0].GetString(), std::string());
++  if (!url.SchemeIsHTTPOrHTTPS()) {
++    return;
++  }
++  // A browsing window, not the one Settings is in if it can't hold tabs.
++  BrowserWindowInterface* target = nullptr;
++  ProfileBrowserCollection::GetForProfile(profile_)->ForEach(
++      [&](BrowserWindowInterface* browser) {
++        if (browser->GetType() != BrowserWindowInterface::TYPE_NORMAL) {
++          return true;
++        }
++        target = browser;
++        return false;
++      },
++      BrowserCollection::Order::kActivation);
++  if (!target) {
++    return;
++  }
++  NavigateParams params(target, url, ui::PAGE_TRANSITION_AUTO_BOOKMARK);
++  params.disposition = WindowOpenDisposition::kNewForegroundTab;
++  Navigate(&params);
++  if (params.navigated_or_inserted_contents) {
++    new HelmRestyleWhenLoaded(params.navigated_or_inserted_contents,
++                              target->GetWeakPtr());
++  }
++  target->GetWindow()->Show();
+ }
+ 
+ void AppearanceHandler::HelmRunChain(const base::ListValue& args) {

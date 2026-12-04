@@ -1,0 +1,27 @@
+--- a/third_party/ublock/js/commands.js
++++ b/third_party/ublock/js/commands.js
+@@ -129,6 +129,24 @@
+         });
+         return;
+     }
++    // Helm: Restyle this site lists the items you hid on a site and can
++    // show one again. The browser sends "helm-unhide" and the exact lines
++    // to drop from My filters, one per line.
++    if ( command.startsWith('helm-unhide\n') ) {
++        const drop = new Set(
++            command.split('\n').slice(1).map(s => s.trim()).filter(s => s !== '')
++        );
++        const details = await µb.loadUserFilters();
++        if ( details.error || drop.size === 0 ) { return; }
++        const lines = details.content.split('\n');
++        const kept = lines.filter(line => drop.has(line.trim()) === false);
++        if ( kept.length === lines.length ) { return; }
++        await µb.saveUserFilters(kept.join('\n'));
++        await µb.loadFilterLists();
++        const tab = await vAPI.tabs.getCurrent();
++        if ( tab instanceof Object ) { vAPI.tabs.reload(tab.id); }
++        return;
++    }
+     // Tab-specific commands
+     const tab = await vAPI.tabs.getCurrent();
+     if ( tab instanceof Object === false ) { return; }

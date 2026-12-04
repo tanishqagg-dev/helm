@@ -810,13 +810,25 @@
    "name": "helium.browser.mru_tab_cycling",
    "type": "boolean",
    "default": "false",
-   "values": "true makes Ctrl+Tab go to the tab you used before this one",
+   "values": "true makes Ctrl+Tab go to the tab you used before this one, and puts the tab switcher's tabs in the order you last used them",
    "scope": "profile",
    "page": "pages/ctrl-tab-order.html",
    "title": "Switch tabs in recently used order",
    "settings_path": "helm://settings/sidebarAndTabs",
    "status": "shipped",
    "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.keys.tab_switcher",
+   "type": "boolean",
+   "default": "true",
+   "values": "\u2303Tab shows a tab switcher while you hold \u2303",
+   "scope": "profile",
+   "page": "pages/ctrl-tab-order.html",
+   "title": "Switch tabs in recently used order",
+   "settings_path": "helm://settings/sidebarAndTabs",
+   "status": "shipped",
+   "agents_can_set": false
   },
   {
    "name": "helium.helm.look.custom_colors",
@@ -2043,6 +2055,30 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.restyle.sites",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "Sites and their restyles, as {host: {subdomains, tint, tint_strength, dark_wash, font, text_size, width, css}}. subdomains true covers the host and every subdomain",
+   "scope": "profile",
+   "page": "pages/restyle-sites.html",
+   "title": "Restyle a site",
+   "settings_path": "helm://settings/websiteContent",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.restyle.enabled",
+   "type": "boolean",
+   "default": "true",
+   "values": "Off turns every restyle off without deleting them",
+   "scope": "profile",
+   "page": "pages/restyle-sites.html",
+   "title": "Restyle a site",
+   "settings_path": "helm://settings/websiteContent",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
    "name": "helium.helm.menus.tab_hidden",
    "type": "list",
    "default": "[]",
@@ -2543,6 +2579,42 @@
    "page": "pages/swipe-a-tab.html",
    "title": "Swipe a tab",
    "settings_path": "helm://settings/sidebarAndTabs",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.keys.tab_switcher",
+   "type": "boolean",
+   "default": "true",
+   "values": "\u2303Tab shows a tab switcher while you hold \u2303",
+   "scope": "profile",
+   "page": "pages/switch-tabs.html",
+   "title": "Switch tabs with the keyboard",
+   "settings_path": null,
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
+   "name": "helium.helm.keys.tab_switcher_all_spaces",
+   "type": "boolean",
+   "default": "false",
+   "values": "true lists every Space's tabs in the switcher, not only the current Space's",
+   "scope": "profile",
+   "page": "pages/switch-tabs.html",
+   "title": "Switch tabs with the keyboard",
+   "settings_path": null,
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
+   "name": "helium.browser.mru_tab_cycling",
+   "type": "boolean",
+   "default": "false",
+   "values": "true puts the switcher's tabs in the order you last used them",
+   "scope": "profile",
+   "page": "pages/switch-tabs.html",
+   "title": "Switch tabs with the keyboard",
+   "settings_path": null,
    "status": "shipped",
    "agents_can_set": true
   },

@@ -8,7 +8,7 @@ menu: Settings > Website content > Page filters
 default: No sites. Dark pages only on the sites you choose.
 pref: helium.helm.site_filters | dictionary | {} | Sites and their filters, as {host: {grayscale, dark, light, contrast}} booleans. light keeps a site as it is when dark pages are on for every site; invert, the old filter, counts as dark
 pref: helium.helm.dark_pages | integer | 0 | 0 = only sites you choose, 1 = every site, 2 = every site while Helm is dark
-related: light-and-dark, font-size, command-bar, increase-contrast
+related: restyle-sites, light-and-dark, font-size, command-bar, increase-contrast
 order: 16
 source: patches/helm/look/page-filters-and-bar-glass.patch
 source: patches/helm/look/dark-pages.patch
@@ -19,6 +19,8 @@ source: patches/helm/settings/one-control-per-setting.patch
 ---
 
 Make one site **Grayscale**, give it a **Dark page**, or **More contrast**. Each site keeps its own filters. Dark pages can also cover every site, or every site while Helm is dark.
+
+For more than a filter, such as a tint, another font, shorter lines or your own CSS, see [[restyle-sites]]. Its panel has the same **Dark page** switch.
 
 ## Dark pages
 
@@ -45,6 +47,10 @@ Add the same site again to give it a second filter.
 2. Press <kbd>⌘E</kbd> and type the site's name, or `grayscale`, `dark` or `contrast`.
 3. Pick **Grayscale** *site*, **Dark page for** *site* or **More contrast on** *site*. The page changes at once.
 4. To undo, pick the same row again (it now reads **Stop grayscale on** *site*, **Turn off dark page on** *site* or **Normal contrast on** *site*), or **Clear** *site*'**s filters**.
+
+## From the restyle panel
+
+Right-click the page and choose **Restyle This Site…**, then turn **Dark page** on or off. It's the same setting as here. See [[restyle-sites]].
 
 ## See and change every site's filters
 

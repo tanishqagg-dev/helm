@@ -1,0 +1,27 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -355,6 +355,11 @@
+   // Dark pages (helm_site_filters.h): 0 only on the sites you choose, 1 on
+   // every site, 2 on every site while Helm is dark.
+   registry->RegisterIntegerPref("helium.helm.dark_pages", 0);
++  // Restyle this site (helm_site_filters.h): host to {tint, tint_strength,
++  // dark_wash, font, text_size, width, css, subdomains}, and one switch for
++  // all of them.
++  registry->RegisterDictionaryPref("helium.helm.restyle.sites");
++  registry->RegisterBooleanPref("helium.helm.restyle.enabled", true);
+   // G4 (UI council track 6): with tabs in one row (Compact), the address
+   // field sits in the active tab's place, Safari's compact tab bar.
+   registry->RegisterBooleanPref("helium.helm.look.address_in_tab", false);
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -320,6 +320,10 @@
+   (*s_allowlist)["helium.helm.tabs.quick_window_on_top"] =
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)["helium.helm.dark_pages"] = settings_api::PrefType::kNumber;
++  (*s_allowlist)["helium.helm.restyle.sites"] =
++      settings_api::PrefType::kDictionary;
++  (*s_allowlist)["helium.helm.restyle.enabled"] =
++      settings_api::PrefType::kBoolean;
+   for (const char* key :
+        {"helium.helm.look.custom_colors", "helium.helm.site_filters",
+         "helium.helm.ntp.settings", "helium.helm.spaces.pins",

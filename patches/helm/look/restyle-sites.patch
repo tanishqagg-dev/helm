@@ -1,0 +1,1771 @@
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -304,6 +304,9 @@
+ // The sidebar's Clear: close today's tabs, and bring them back.
+ #define IDC_HELM_CLEAR_TODAY 40715
+ #define IDC_HELM_UNDO_CLEAR 40716
++// Restyle this site…: the active site's restyle panel (tint, font, text
++// width, dark page, hidden items, your own CSS).
++#define IDC_HELM_RESTYLE_SITE 40717
+ // Make Helm yours > Presets, by position: built-ins, then your own.
+ #define IDC_HELM_APPLY_PRESET_1 40720
+ #define IDC_HELM_APPLY_PRESET_2 40721
+--- a/tools/metrics/histograms/metadata/page/histograms.xml
++++ b/tools/metrics/histograms/metadata/page/histograms.xml
+@@ -1089,6 +1089,7 @@
+   <variant name=".Feed"/>
+   <variant name=".Feedback"/>
+   <variant name=".HelmCommand"/>
++  <variant name=".HelmRestyle"/>
+   <variant name=".HistoryClustersSidePanel"/>
+   <variant name=".HistorySidePanel"/>
+   <variant name=".LensOverlayUntrusted"/>
+--- a/chrome/browser/helm_site_filters.h
++++ b/chrome/browser/helm_site_filters.h
+@@ -5,12 +5,21 @@
+ #ifndef CHROME_BROWSER_HELM_SITE_FILTERS_H_
+ #define CHROME_BROWSER_HELM_SITE_FILTERS_H_
+ 
++#include <set>
++#include <string>
++
+ #include "components/prefs/pref_change_registrar.h"
++#include "content/public/browser/global_routing_id.h"
+ #include "content/public/browser/web_contents_observer.h"
+ #include "content/public/browser/web_contents_user_data.h"
+ 
+ class GURL;
++class PrefService;
+ 
++namespace base {
++class DictValue;
++}  // namespace base
++
+ namespace blink::web_pref {
+ struct WebPreferences;
+ }  // namespace blink::web_pref
+@@ -30,6 +39,19 @@
+ // the old colour-inverting filter, counts as "dark".) Off, the page's
+ // WebPreferences are Chromium's own, so a site without dark pages costs
+ // nothing.
++//
++// Restyle this site (helium.helm.restyle.sites, {host: {...}}): a colour
++// wash, a font, a text size, a text width and the user's own CSS for one
++// site. The wash, font and width are a user-origin style sheet and the
++// user's CSS an author-origin one, inserted by key into each frame of the
++// site through the extensions renderer's code injection (the path
++// tabs.insertCSS takes), once the frame's document commits. A frame only
++// gets them when both it and its tab's page belong to the restyled site, so
++// an embedded frame from another site never does, and a restyled site
++// embedded elsewhere doesn't either. Text size scales the page's default
++// font sizes in its WebPreferences. A site without a restyle gets nothing
++// sent and its preferences untouched; helium.helm.restyle.enabled off turns
++// every restyle off.
+ class HelmSiteFilters : public content::WebContentsObserver,
+                         public content::WebContentsUserData<HelmSiteFilters> {
+  public:
+@@ -48,6 +70,19 @@
+   static bool OverrideWebPreferences(content::WebContents* contents,
+                                      blink::web_pref::WebPreferences* prefs);
+ 
++  // The restyle for `url` and the key it's saved under, or null: the host
++  // itself, else the nearest parent domain saved with "subdomains".
++  static const base::DictValue* RestyleFor(const PrefService& prefs,
++                                           const GURL& url,
++                                           std::string* key = nullptr);
++
++  // The user-origin style sheet for `restyle` (wash, font, width, plus the
++  // site's grayscale and contrast filters, which it would otherwise hide),
++  // or empty. `dark` picks the wash for a dark page.
++  static std::string RestyleSheet(const base::DictValue& restyle,
++                                  const std::string& filters,
++                                  bool dark);
++
+   HelmSiteFilters(const HelmSiteFilters&) = delete;
+   HelmSiteFilters& operator=(const HelmSiteFilters&) = delete;
+   ~HelmSiteFilters() override;
+@@ -55,6 +90,8 @@
+   // content::WebContentsObserver:
+   void PrimaryMainDocumentElementAvailable() override;
+   void ReadyToCommitNavigation(content::NavigationHandle* handle) override;
++  void DidFinishNavigation(content::NavigationHandle* handle) override;
++  void RenderFrameDeleted(content::RenderFrameHost* frame) override;
+ 
+  private:
+   friend class content::WebContentsUserData<HelmSiteFilters>;
+@@ -63,10 +100,18 @@
+   void Apply();
+   // Dark pages turned on or off for this page: recompute its preferences.
+   void ApplyDark();
++  // A restyle changed: every frame of this tab gets its new sheets, and
++  // frames that had sheets and match nothing now lose them.
++  void ApplyRestyle();
++  // Sends `frame` its restyle sheets (removing old ones first), or removes
++  // them. `fresh`: a new document, which has none yet.
++  void RestyleFrame(content::RenderFrameHost* frame, bool fresh);
+ 
+   PrefChangeRegistrar registrar_;
+   // Whether this page has a filter on it now, so clearing it is needed.
+   bool applied_ = false;
++  // Frames that hold restyle sheets now.
++  std::set<content::GlobalRenderFrameHostId> restyled_;
+ 
+   WEB_CONTENTS_USER_DATA_KEY_DECL();
+ };
+--- a/chrome/browser/helm_site_filters.cc
++++ b/chrome/browser/helm_site_filters.cc
+@@ -4,11 +4,16 @@
+ 
+ #include "chrome/browser/helm_site_filters.h"
+ 
++#include <algorithm>
++#include <cmath>
+ #include <string>
+ #include <vector>
+ 
+ #include "base/functional/bind.h"
++#include "base/functional/callback_helpers.h"
++#include "base/strings/string_number_conversions.h"
+ #include "base/strings/string_util.h"
++#include "base/strings/stringprintf.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/values.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -18,6 +23,13 @@
+ #include "content/public/browser/navigation_handle.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/web_contents.h"
++#include "extensions/browser/extension_web_contents_observer.h"
++#include "extensions/common/mojom/code_injection.mojom.h"
++#include "extensions/common/mojom/css_origin.mojom-shared.h"
++#include "extensions/common/mojom/frame.mojom.h"
++#include "extensions/common/mojom/host_id.mojom.h"
++#include "extensions/common/mojom/match_origin_as_fallback.mojom-shared.h"
++#include "extensions/common/mojom/run_location.mojom-shared.h"
+ #include "third_party/blink/public/common/web_preferences/web_preferences.h"
+ #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom-shared.h"
+ #include "ui/color/color_provider_key.h"
+@@ -27,6 +39,13 @@
+ 
+ constexpr char kFiltersPref[] = "helium.helm.site_filters";
+ constexpr char kDarkPagesPref[] = "helium.helm.dark_pages";
++constexpr char kRestylePref[] = "helium.helm.restyle.sites";
++constexpr char kRestyleOnPref[] = "helium.helm.restyle.enabled";
++// The keys the two sheets are inserted under in each frame.
++constexpr char kRestyleSheetKey[] = "helm-restyle";
++constexpr char kRestyleCssKey[] = "helm-restyle-css";
++// The user's own CSS is cut off past this size.
++constexpr size_t kMaxCss = 100 * 1024;
+ 
+ // `url`'s site's filters, or null.
+ const base::DictValue* SiteFor(const PrefService& prefs, const GURL& url) {
+@@ -58,6 +77,64 @@
+   return base::JoinString(parts, " ");
+ }
+ 
++// "#rrggbb" as 0..1 channels, or false.
++bool ParseColour(const std::string& text, double rgb[3]) {
++  if (text.size() != 7 || text[0] != '#') {
++    return false;
++  }
++  for (int i = 0; i < 3; ++i) {
++    int value = 0;
++    if (!base::HexStringToInt(text.substr(1 + 2 * i, 2), &value)) {
++      return false;
++    }
++    rgb[i] = value / 255.0;
++  }
++  return true;
++}
++
++// Percent-encodes everything but letters and digits, for a data: URL.
++std::string EncodeForDataUrl(const std::string& text) {
++  std::string out;
++  for (unsigned char c : text) {
++    if (base::IsAsciiAlphaNumeric(c)) {
++      out += static_cast<char>(c);
++    } else {
++      base::StringAppendF(&out, "%%%02X", c);
++    }
++  }
++  return out;
++}
++
++// A font family name the user picked, safe inside double quotes: letters,
++// digits, spaces and . - _ ' and any non-ASCII letters.
++std::string CleanFamily(const std::string& family) {
++  std::string out;
++  for (unsigned char c : family) {
++    if (c >= 0x80 || base::IsAsciiAlphaNumeric(c) || c == ' ' || c == '.' ||
++        c == '-' || c == '_' || c == '\'') {
++      out += static_cast<char>(c);
++    }
++  }
++  return std::string(base::TrimWhitespaceASCII(out, base::TRIM_ALL));
++}
++
++bool RestylesOn(const PrefService& prefs) {
++  return prefs.FindPreference(kRestylePref) &&
++         (!prefs.FindPreference(kRestyleOnPref) ||
++          prefs.GetBoolean(kRestyleOnPref));
++}
++
++// The page's text size, in percent, as the restyle asks (100 = as is).
++int TextSizeFor(const PrefService& prefs, const GURL& url) {
++  if (!RestylesOn(prefs)) {
++    return 100;
++  }
++  const base::DictValue* restyle = HelmSiteFilters::RestyleFor(prefs, url);
++  return restyle ? std::clamp(restyle->FindInt("text_size").value_or(100), 50,
++                              200)
++                 : 100;
++}
++
+ // Chromium's own "force dark" switch for every page, which dark pages
+ // leave alone.
+ bool ForcedDarkEverywhere(content::WebContents* contents) {
+@@ -129,24 +206,165 @@
+   if (!contents || !prefs) {
+     return false;
+   }
++  bool changed = false;
+   if (!IsDarkPage(contents, contents->GetLastCommittedURL())) {
+     // Back from a dark page: off again, unless Chromium's own switch is on.
+-    if (!prefs->force_dark_mode_enabled || ForcedDarkEverywhere(contents)) {
+-      return false;
++    if (prefs->force_dark_mode_enabled && !ForcedDarkEverywhere(contents)) {
++      prefs->force_dark_mode_enabled = false;
++      changed = true;
+     }
+-    prefs->force_dark_mode_enabled = false;
+-    return true;
++  } else {
++    // Blink darkens what the page didn't make dark itself; a page that
++    // supports a dark colour scheme shows its own.
++    changed = !prefs->force_dark_mode_enabled ||
++              prefs->preferred_color_scheme !=
++                  blink::mojom::PreferredColorScheme::kDark;
++    prefs->force_dark_mode_enabled = true;
++    prefs->preferred_color_scheme = blink::mojom::PreferredColorScheme::kDark;
+   }
+-  // Blink darkens what the page didn't make dark itself; a page that
+-  // supports a dark colour scheme shows its own.
+-  const bool changed =
+-      !prefs->force_dark_mode_enabled ||
+-      prefs->preferred_color_scheme != blink::mojom::PreferredColorScheme::kDark;
+-  prefs->force_dark_mode_enabled = true;
+-  prefs->preferred_color_scheme = blink::mojom::PreferredColorScheme::kDark;
++
++  // Restyle's text size: the profile's default sizes, scaled for this
++  // site, or put back as they are.
++  Profile* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
++  if (!profile) {
++    return changed;
++  }
++  const PrefService& user_prefs = *profile->GetPrefs();
++  const int percent = TextSizeFor(user_prefs, contents->GetLastCommittedURL());
++  const int size = static_cast<int>(std::lround(
++      user_prefs.GetInteger(::prefs::kWebKitDefaultFontSize) * percent / 100.0));
++  const int fixed = static_cast<int>(
++      std::lround(user_prefs.GetInteger(::prefs::kWebKitDefaultFixedFontSize) *
++                  percent / 100.0));
++  if (prefs->default_font_size != size ||
++      prefs->default_fixed_font_size != fixed) {
++    prefs->default_font_size = size;
++    prefs->default_fixed_font_size = fixed;
++    changed = true;
++  }
+   return changed;
+ }
+ 
++// static
++const base::DictValue* HelmSiteFilters::RestyleFor(const PrefService& prefs,
++                                                   const GURL& url,
++                                                   std::string* key) {
++  if (!url.SchemeIsHTTPOrHTTPS() || !prefs.FindPreference(kRestylePref)) {
++    return nullptr;
++  }
++  const base::DictValue& sites = prefs.GetDict(kRestylePref);
++  if (sites.empty()) {
++    return nullptr;
++  }
++  std::string host = base::ToLowerASCII(url.host());
++  if (const base::DictValue* site = sites.FindDict(host)) {
++    if (key) {
++      *key = host;
++    }
++    return site;
++  }
++  // The whole site: a parent domain saved with its subdomains.
++  for (size_t dot = host.find('.'); dot != std::string::npos;
++       dot = host.find('.', dot + 1)) {
++    const std::string parent = host.substr(dot + 1);
++    if (parent.find('.') == std::string::npos && parent != "localhost") {
++      break;  // Never a whole top-level domain.
++    }
++    const base::DictValue* site = sites.FindDict(parent);
++    if (site && site->FindBool("subdomains").value_or(false)) {
++      if (key) {
++        *key = parent;
++      }
++      return site;
++    }
++  }
++  return nullptr;
++}
++
++// static
++std::string HelmSiteFilters::RestyleSheet(const base::DictValue& restyle,
++                                          const std::string& filters,
++                                          bool dark) {
++  std::string sheet;
++  // The wash: an SVG table filter on the root element. Light pages move only
++  // their lightest colours (the top quarter of each channel) toward the
++  // tint, so backgrounds take it while text and darker colours keep theirs.
++  // Dark pages (or a dark page from Dark pages) lift their darkest quarter
++  // toward a deep shade of it instead, at most 15% of the tint. The root
++  // element keeps fixed elements fixed under a filter.
++  std::string filter;
++  double rgb[3];
++  const std::string* tint = restyle.FindString("tint");
++  const int strength =
++      std::clamp(restyle.FindInt("tint_strength").value_or(0), 0, 100);
++  if (tint && strength > 0 && ParseColour(*tint, rgb)) {
++    const bool dark_wash = dark || restyle.FindBool("dark_wash").value_or(false);
++    std::string funcs;
++    for (int i = 0; i < 3; ++i) {
++      const double s = strength / 100.0;
++      const std::string table =
++          dark_wash
++              ? base::StringPrintf("%.3f 0.25 0.5 0.75 1", s * rgb[i] * 0.15)
++              : base::StringPrintf("0 0.25 0.5 0.75 %.3f",
++                                   1.0 - s * (1.0 - rgb[i]));
++      base::StringAppendF(&funcs, "<feFunc%c type='table' tableValues='%s'/>",
++                          "RGB"[i], table.c_str());
++    }
++    const std::string svg =
++        "<svg xmlns='http://www.w3.org/2000/svg'><filter id='w' "
++        "color-interpolation-filters='sRGB'><feComponentTransfer>" +
++        funcs + "</feComponentTransfer></filter></svg>";
++    filter = "url(\"data:image/svg+xml," + EncodeForDataUrl(svg) + "#w\")";
++  }
++  if (!filters.empty()) {
++    filter = filter.empty() ? filters : filter + " " + filters;
++  }
++  if (!filter.empty()) {
++    // A filtered root no longer paints the canvas past its own box, so it
++    // fills the window: a short page's background (washed) reaches the
++    // bottom instead of white.
++    sheet += ":root { filter: " + filter +
++             " !important; min-height: 100vh !important; }\n";
++  }
++
++  // The font, everywhere but code, icon fonts and other glyph sets.
++  if (const std::string* font = restyle.FindString("font");
++      font && !font->empty()) {
++    std::string stack;
++    bool mono = false;
++    if (*font == "system") {
++      stack = "-apple-system, BlinkMacSystemFont, system-ui, sans-serif";
++    } else if (*font == "serif") {
++      stack = "ui-serif, \"New York\", \"Iowan Old Style\", Charter, "
++              "Georgia, serif";
++    } else if (*font == "mono") {
++      stack = "ui-monospace, \"SF Mono\", Menlo, monospace";
++      mono = true;
++    } else if (const std::string family = CleanFamily(*font);
++               !family.empty()) {
++      stack = "\"" + family + "\", system-ui, sans-serif";
++    }
++    if (!stack.empty()) {
++      sheet += std::string(":root :is(body, body *):not(") +
++               (mono ? "" : "code, code *, pre, pre *, kbd, samp, tt, var, ") +
++               "i, svg, svg *, math, math *, [aria-hidden='true'], "
++               "[class*='icon' i], [class*='fa-'], [class*='material' i], "
++               "[class*='symbol' i], [class*='glyph' i], .katex, .katex *, "
++               ".MathJax, .MathJax *) { font-family: " +
++               stack + " !important; }\n";
++    }
++  }
++
++  // Text width: long lines of reading text stop at a readable measure.
++  if (const int width = restyle.FindInt("width").value_or(0); width > 0) {
++    sheet += base::StringPrintf(
++        ":root :is(p, li, dd, dt, blockquote, figcaption, h1, h2, h3, h4, h5, "
++        "h6) { max-inline-size: %dch !important; }\n",
++        std::clamp(width, 30, 200));
++  }
++  return sheet;
++}
++
+ HelmSiteFilters::HelmSiteFilters(content::WebContents* contents)
+     : content::WebContentsObserver(contents),
+       content::WebContentsUserData<HelmSiteFilters>(*contents) {
+@@ -157,6 +375,7 @@
+                      [](HelmSiteFilters* self) {
+                        self->Apply();
+                        self->ApplyDark();
++                       self->ApplyRestyle();
+                      },
+                      base::Unretained(this)));
+   if (registrar_.prefs()->FindPreference(kDarkPagesPref)) {
+@@ -164,6 +383,17 @@
+                                        &HelmSiteFilters::ApplyDark,
+                                        base::Unretained(this)));
+   }
++  // Restyles change while you edit one: the tab follows at once.
++  for (const char* pref : {kRestylePref, kRestyleOnPref}) {
++    if (registrar_.prefs()->FindPreference(pref)) {
++      registrar_.Add(pref, base::BindRepeating(
++                               [](HelmSiteFilters* self) {
++                                 self->ApplyRestyle();
++                                 self->ApplyDark();
++                               },
++                               base::Unretained(this)));
++    }
++  }
+ }
+ 
+ HelmSiteFilters::~HelmSiteFilters() = default;
+@@ -203,12 +433,121 @@
+   const bool dark =
+       IsDarkPage(web_contents(), web_contents()->GetLastCommittedURL()) ||
+       ForcedDarkEverywhere(web_contents());
+-  if (dark !=
+-      web_contents()->GetOrCreateWebPreferences().force_dark_mode_enabled) {
++  const blink::web_pref::WebPreferences& now =
++      web_contents()->GetOrCreateWebPreferences();
++  const PrefService& prefs = *registrar_.prefs();
++  const int size = static_cast<int>(
++      std::lround(prefs.GetInteger(::prefs::kWebKitDefaultFontSize) *
++                  TextSizeFor(prefs, web_contents()->GetLastCommittedURL()) /
++                  100.0));
++  if (dark != now.force_dark_mode_enabled || size != now.default_font_size) {
+     web_contents()->NotifyPreferencesChanged();
+   }
+ }
+ 
++void HelmSiteFilters::DidFinishNavigation(content::NavigationHandle* handle) {
++  if (!handle->HasCommitted() || handle->IsSameDocument() ||
++      handle->IsErrorPage()) {
++    return;
++  }
++  if (content::RenderFrameHost* frame = handle->GetRenderFrameHost()) {
++    // A page back from the back/forward cache keeps the sheets it had.
++    RestyleFrame(frame, /*fresh=*/!handle->IsServedFromBackForwardCache());
++  }
++  // A new page in the tab: its subframes are matched against it again
++  // as they commit.
++}
++
++void HelmSiteFilters::RenderFrameDeleted(content::RenderFrameHost* frame) {
++  restyled_.erase(frame->GetGlobalId());
++}
++
++void HelmSiteFilters::ApplyRestyle() {
++  web_contents()->ForEachRenderFrameHost(
++      [this](content::RenderFrameHost* frame) {
++        if (frame->IsRenderFrameLive()) {
++          RestyleFrame(frame, /*fresh=*/false);
++        }
++      });
++}
++
++void HelmSiteFilters::RestyleFrame(content::RenderFrameHost* frame,
++                                   bool fresh) {
++  const content::GlobalRenderFrameHostId id = frame->GetGlobalId();
++  if (fresh) {
++    restyled_.erase(id);
++  }
++  const PrefService& prefs = *registrar_.prefs();
++  // The frame's own site and its page's must be the same restyled site.
++  std::string sheet;
++  std::string css;
++  if (RestylesOn(prefs)) {
++    GURL url = frame->GetLastCommittedURL();
++    if (!url.SchemeIsHTTPOrHTTPS()) {
++      url = frame->GetLastCommittedOrigin().GetURL();
++    }
++    const GURL page = frame->GetOutermostMainFrame()->GetLastCommittedURL();
++    std::string key;
++    std::string page_key;
++    const base::DictValue* restyle = RestyleFor(prefs, url, &key);
++    if (restyle && RestyleFor(prefs, page, &page_key) && key == page_key) {
++      sheet = RestyleSheet(*restyle, FilterFor(prefs, url),
++                           IsDarkPage(web_contents(), page));
++      if (const std::string* own = restyle->FindString("css")) {
++        base::TruncateUTF8ToByteSize(*own, kMaxCss, &css);
++      }
++    }
++  }
++  const bool had = restyled_.contains(id);
++  if (sheet.empty() && css.empty() && !had) {
++    return;  // Not restyled, and never was: nothing is sent.
++  }
++  auto* observer =
++      extensions::ExtensionWebContentsObserver::GetForWebContents(
++          web_contents());
++  extensions::mojom::LocalFrame* local =
++      observer ? observer->GetLocalFrame(frame) : nullptr;
++  if (!local) {
++    return;
++  }
++  auto send = [&](const char* key, extensions::mojom::CSSOrigin origin,
++                  const std::string& code, bool add) {
++    std::vector<extensions::mojom::CSSSourcePtr> sources;
++    sources.push_back(extensions::mojom::CSSSource::New(code, key));
++    auto params = extensions::mojom::ExecuteCodeParams::New();
++    params->host_id = extensions::mojom::HostID::New(
++        extensions::mojom::HostID::HostType::kWebUi, "helm-restyle");
++    params->injection = extensions::mojom::CodeInjection::NewCss(
++        extensions::mojom::CSSInjection::New(
++            std::move(sources), origin,
++            add ? extensions::mojom::CSSInjection::Operation::kAdd
++                : extensions::mojom::CSSInjection::Operation::kRemove));
++    params->match_origin_as_fallback_behavior =
++        extensions::mojom::MatchOriginAsFallbackBehavior::kNever;
++    params->run_at = extensions::mojom::RunLocation::kDocumentStart;
++    // Not an extension: the renderer then only checks that the frame still
++    // shows this document (its main frame) before it inserts the sheet.
++    params->is_web_view = true;
++    params->webview_src = frame->GetLastCommittedURL();
++    local->ExecuteCode(std::move(params), base::DoNothing());
++  };
++  if (had || !fresh) {
++    send(kRestyleSheetKey, extensions::mojom::CSSOrigin::kUser, "", false);
++    send(kRestyleCssKey, extensions::mojom::CSSOrigin::kAuthor, "", false);
++  }
++  if (!sheet.empty()) {
++    send(kRestyleSheetKey, extensions::mojom::CSSOrigin::kUser, sheet, true);
++  }
++  if (!css.empty()) {
++    send(kRestyleCssKey, extensions::mojom::CSSOrigin::kAuthor, css, true);
++  }
++  if (sheet.empty() && css.empty()) {
++    restyled_.erase(id);
++  } else {
++    restyled_.insert(id);
++  }
++}
++
+ void HelmSiteFilters::Apply() {
+   const PrefService& prefs = *Profile::FromBrowserContext(
+                                   web_contents()->GetBrowserContext())
+--- a/chrome/browser/ui/helm/helm_commands.h
++++ b/chrome/browser/ui/helm/helm_commands.h
+@@ -103,6 +103,13 @@
+ void SetTabOverviewHandler(TabOverviewHandler handler);
+ bool ShowTabOverview(BrowserWindowInterface* browser);
+ 
++// Restyle this site (IDC_HELM_RESTYLE_SITE): the active tab's site in a
++// panel. Views own the panel and register the handler; it returns false
++// when it didn't show (no handler, or the tab isn't a website).
++using RestylePanelHandler = bool (*)(BrowserWindowInterface* browser);
++void SetRestylePanelHandler(RestylePanelHandler handler);
++bool ShowRestylePanel(BrowserWindowInterface* browser);
++
+ // Quick windows (UI council track 6, G3, like Little Arc): with
+ // helium.helm.tabs.quick_window, a link from another app opens in a small
+ // window of its own, which File > Open in Main Window
+--- a/chrome/browser/ui/helm/helm_commands.cc
++++ b/chrome/browser/ui/helm/helm_commands.cc
+@@ -17,6 +17,7 @@
+ RevealChrome g_reveal_chrome = nullptr;
+ NewTabCardHandler g_new_tab_card_handler = nullptr;
+ NewTabPillBoundsQuery g_new_tab_pill_bounds = nullptr;
++RestylePanelHandler g_restyle_panel_handler = nullptr;
+ 
+ // Windows whose command bar was last opened as the new tab card. Only ever
+ // compared, never dereferenced.
+@@ -37,6 +38,15 @@
+   }
+ }
+ 
++void SetRestylePanelHandler(RestylePanelHandler handler) {
++  g_restyle_panel_handler = handler;
++}
++
++bool ShowRestylePanel(BrowserWindowInterface* browser) {
++  return g_restyle_panel_handler && browser &&
++         g_restyle_panel_handler(browser);
++}
++
+ void SetToolbarEditorHandler(ToolbarEditorHandler handler) {
+   g_toolbar_editor_handler = handler;
+ }
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -1054,6 +1054,9 @@
+     case IDC_HELM_UNDO_CLEAR:
+       helm::ClearToday(browser_, id == IDC_HELM_UNDO_CLEAR);
+       break;
++    case IDC_HELM_RESTYLE_SITE:
++      helm::ShowRestylePanel(browser_);
++      break;
+     case IDC_HELM_APPLY_PRESET_1:
+     case IDC_HELM_APPLY_PRESET_2:
+     case IDC_HELM_APPLY_PRESET_3:
+@@ -2646,7 +2649,7 @@
+         IDC_HELM_APPLY_PRESET_2, IDC_HELM_APPLY_PRESET_3,
+         IDC_HELM_APPLY_PRESET_4, IDC_HELM_APPLY_PRESET_5,
+         IDC_HELM_APPLY_PRESET_6, IDC_HELM_APPLY_PRESET_7,
+-        IDC_HELM_APPLY_PRESET_8, IDC_HELM_AI_MODE}) {
++        IDC_HELM_APPLY_PRESET_8, IDC_HELM_AI_MODE, IDC_HELM_RESTYLE_SITE}) {
+     command_updater_->UpdateCommandEnabled(command,
+                                            enable_tab_search_commands);
+   }
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
+@@ -421,6 +421,8 @@
+       return HelmLabel(u"Close other unpinned tabs");
+     case IDC_HELM_UNDO_CLEAR:
+       return HelmLabel(u"Undo closing other unpinned tabs");
++    case IDC_HELM_RESTYLE_SITE:
++      return HelmLabel(u"Restyle this site");
+     case IDC_HELM_SPACE_1:
+     case IDC_HELM_SPACE_2:
+     case IDC_HELM_SPACE_3:
+@@ -535,7 +537,8 @@
+         IDC_HELM_NEW_SPACE, IDC_HELM_OPEN_IN_MAIN_WINDOW,
+         IDC_HELM_TAB_OVERVIEW, IDC_READING_LIST_MENU_SHOW_UI,
+         IDC_SHOW_BOOKMARK_SIDE_PANEL, IDC_HELM_AI_MODE,
+-        IDC_HELM_KEYBOARD_SHORTCUTS, IDC_HELM_LET_SITE_USE_KEY}) {
++        IDC_HELM_KEYBOARD_SHORTCUTS, IDC_HELM_LET_SITE_USE_KEY,
++        IDC_HELM_RESTYLE_SITE}) {
+     commands.push_back(command_id);
+   }
+   // Helm: Add as a web panel, and the first nine panels you have.
+@@ -625,6 +628,7 @@
+     case IDC_FOCUS_LOCATION:
+     case IDC_FOCUS_SEARCH:
+     case IDC_OPEN_FILE:
++    case IDC_HELM_RESTYLE_SITE:
+       return u"Pages and the address bar";
+     case IDC_FIND:
+     case IDC_FIND_NEXT:
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -1344,6 +1344,7 @@
+       {"open_link_profile", {IDC_CONTENT_CONTEXT_OPENLINKINPROFILE}},
+       {"split_link", {IDC_CONTENT_CONTEXT_OPENLINKSPLITVIEW}},
+       {"preview_link", {IDC_CONTENT_CONTEXT_HELM_PREVIEWLINK}},
++      {"restyle", {IDC_HELM_RESTYLE_SITE}},
+       {"web_panel",
+        {IDC_CONTENT_CONTEXT_HELM_OPEN_IN_PANEL,
+         IDC_CONTENT_CONTEXT_HELM_OPENLINK_IN_PANEL}},
+@@ -2748,6 +2749,10 @@
+       menu_model_.AddItem(IDC_CONTENT_CONTEXT_HELM_OPEN_IN_PANEL,
+                           u"Open in Side Panel");
+     }
++    // Helm: this site's restyle panel (helm_site_filters.h).
++    if (IsNormalBrowser() && params_.page_url.SchemeIsHTTPOrHTTPS()) {
++      menu_model_.AddItem(IDC_HELM_RESTYLE_SITE, u"Restyle This Site…");
++    }
+ 
+     // Translate to language
+     if (CanTranslate(/*menu_logging=*/true)) {
+@@ -2779,6 +2784,10 @@
+     menu_model_.AddItem(IDC_CONTENT_CONTEXT_HELM_OPEN_IN_PANEL,
+                         u"Open in Side Panel");
+   }
++  // Helm: this site's restyle panel (helm_site_filters.h).
++  if (IsNormalBrowser() && params_.page_url.SchemeIsHTTPOrHTTPS()) {
++    menu_model_.AddItem(IDC_HELM_RESTYLE_SITE, u"Restyle This Site…");
++  }
+   AppendLiveCaptionItem();
+ 
+   if (features::IsReadAnythingMenuShuffleExperimentEnabled()) {
+@@ -3680,6 +3689,8 @@
+ 
+     case IDC_CONTENT_CONTEXT_HELM_OPEN_IN_PANEL:
+       return IsNormalBrowser();
++    case IDC_HELM_RESTYLE_SITE:
++      return IsNormalBrowser();
+     case IDC_CONTENT_CONTEXT_HELM_OPENLINK_IN_PANEL:
+       return IsNormalBrowser() && params_.link_url.is_valid() &&
+              IsOpenLinkAllowedByDlp(params_.link_url);
+@@ -4054,6 +4065,12 @@
+           /*started_from_context_menu=*/true,
+           page_load_metrics::NavigationInitiatorHolder::AttacherCallback(
+               chrome_navigation_initiator::kContextMenuOpenLink));
++      break;
++
++    case IDC_HELM_RESTYLE_SITE:
++      if (BrowserWindowInterface* browser = GetBrowser()) {
++        chrome::ExecuteCommand(browser, IDC_HELM_RESTYLE_SITE);
++      }
+       break;
+ 
+     case IDC_CONTENT_CONTEXT_HELM_OPEN_IN_PANEL:
+--- a/chrome/browser/ui/views/page_info/page_info_main_view.cc
++++ b/chrome/browser/ui/views/page_info/page_info_main_view.cc
+@@ -10,11 +10,15 @@
+ #include "base/i18n/message_formatter.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "build/build_config.h"
++#include "chrome/app/chrome_command_ids.h"
++#include "chrome/app/vector_icons/vector_icons.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/helium_noise/helium_noise_settings.h"
+ #include "chrome/browser/lookalikes/safety_tip_ui_helper.h"
+ #include "chrome/browser/page_info/page_info_features.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
++#include "chrome/browser/ui/browser_commands.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/page_info/about_this_site_icon.h"
+ #include "chrome/browser/ui/page_info/chrome_page_info_ui_delegate.h"
+@@ -38,6 +42,7 @@
+ #include "components/permissions/permission_util.h"
+ #include "components/strings/grit/components_branded_strings.h"
+ #include "components/strings/grit/components_strings.h"
++#include "components/tabs/public/tab_interface.h"
+ #include "components/vector_icons/vector_icons.h"
+ #include "content/public/browser/browser_task_traits.h"
+ #include "content/public/browser/browser_thread.h"
+@@ -203,6 +208,37 @@
+         views::style::STYLE_BODY_3_MEDIUM, kColorPageInfoForeground);
+     see_extensions_button_->SetSubtitleTextStyleAndColor(
+         views::style::STYLE_BODY_4, kColorPageInfoSubtitleForeground);
++  }
++
++  // Helm: this site's restyle panel (helm_site_filters.h).
++  if (content::WebContents* contents = ui_delegate_->GetWebContents();
++      contents && contents->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
++    RichHoverButton* restyle =
++        site_settings_view_->AddChildView(std::make_unique<RichHoverButton>(
++            base::BindRepeating(
++                [](PageInfoMainView* view) {
++                  content::WebContents* page =
++                      view->ui_delegate_->GetWebContents();
++                  tabs::TabInterface* tab =
++                      page ? tabs::TabInterface::MaybeGetFromContents(page)
++                           : nullptr;
++                  if (BrowserWindowInterface* browser =
++                          tab ? tab->GetBrowserWindowInterface() : nullptr) {
++                    chrome::ExecuteCommand(browser, IDC_HELM_RESTYLE_SITE);
++                  }
++                  if (view->GetWidget()) {
++                    view->GetWidget()->Close();
++                  }
++                },
++                this),
++            PageInfoViewFactory::GetImageModel(kBrushFilledIcon),
++            /*title_text=*/u"Restyle this site",
++            /*subtitle_text=*/u"Tint, font, text width and your own CSS",
++            PageInfoViewFactory::GetOpenSubpageIcon()));
++    restyle->SetTitleTextStyleAndColor(views::style::STYLE_BODY_3_MEDIUM,
++                                       kColorPageInfoForeground);
++    restyle->SetSubtitleTextStyleAndColor(views::style::STYLE_BODY_4,
++                                          kColorPageInfoSubtitleForeground);
+   }
+ 
+   int link_text_id = 0;
+--- a/chrome/browser/ui/webui/BUILD.gn
++++ b/chrome/browser/ui/webui/BUILD.gn
+@@ -45,6 +45,7 @@
+     ":net_export_ui",
+     ":helm_command",
+     ":helm_new_tab",
++    ":helm_restyle",
+     ":ntp_tiles_internals_ui",
+     ":onboarding",
+     ":signin_internals_ui",
+@@ -755,6 +756,38 @@
+   ]
+ }
+ 
++# Restyle this site's panel (chrome://helm-restyle.top-chrome).
++source_set("helm_restyle") {
++  sources = [
++    "helm_restyle/helm_restyle_handler.cc",
++    "helm_restyle/helm_restyle_ui.cc",
++  ]
++  public = [
++    "helm_restyle/helm_restyle_handler.h",
++    "helm_restyle/helm_restyle_ui.h",
++  ]
++  public_deps = [
++    "//base",
++    "//chrome/browser/ui/webui/top_chrome",
++    "//content/public/browser",
++    "//ui/shell_dialogs",
++  ]
++  deps = [
++    ":theme_source",
++    "//chrome/browser/profiles:profile",
++    "//chrome/browser/ui/browser_window",
++    "//components/favicon_base",
++    "//components/helium_services",
++    "//components/helm_pages",
++    "//components/prefs",
++    "//extensions/browser",
++    "//extensions/browser/api/storage",
++    "//extensions/common",
++    "//net",
++    "//url",
++  ]
++}
++
+ # Helm's new tab page (chrome://new-tab-page).
+ source_set("helm_new_tab") {
+   sources = [
+--- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
++++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
+@@ -49,6 +49,7 @@
+ #include "chrome/browser/ui/webui/omnibox_internals/omnibox_internals_ui.h"
+ #include "chrome/browser/ui/webui/helm_command/helm_command_ui.h"
+ #include "chrome/browser/ui/webui/helm_new_tab/helm_new_tab_ui.h"
++#include "chrome/browser/ui/webui/helm_restyle/helm_restyle_ui.h"
+ #include "chrome/browser/ui/webui/onboarding/onboarding_page_ui.h"
+ #include "chrome/browser/ui/webui/policy/policy_ui.h"
+ #include "chrome/browser/ui/webui/predictors/predictors_ui.h"
+@@ -411,6 +412,7 @@
+   map.AddWebUIConfig(std::make_unique<tabs::TabGroupHomeUIConfig>());
+   map.AddWebUIConfig(std::make_unique<TabSearchUIConfig>());
+   map.AddWebUIConfig(std::make_unique<HelmCommandUIConfig>());
++  map.AddWebUIConfig(std::make_unique<HelmRestyleUIConfig>());
+   map.AddWebUIConfig(std::make_unique<TabsFromOtherDevicesUIConfig>());
+   map.AddWebUIConfig(std::make_unique<TermsUIConfig>());
+   map.AddWebUIConfig(std::make_unique<UserEducationInternalsUIConfig>());
+--- a/chrome/browser/ui/views/BUILD.gn
++++ b/chrome/browser/ui/views/BUILD.gn
+@@ -1294,6 +1294,7 @@
+     ":chrome_views_delegate",
+     ":layout_provider",
+     "//chrome/browser/ui/views/helm:helm_command_bar",
++    "//chrome/browser/ui/views/helm_restyle",
+     "//chrome/browser/ui/views/helm:helm_keys",
+     "//build:branding_buildflags",
+     "//chrome/app:generated_resources",
+--- a/chrome/browser/ui/views/chrome_browser_main_extra_parts_views.cc
++++ b/chrome/browser/ui/views/chrome_browser_main_extra_parts_views.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/views/helm/helm_command_bar.h"
++#include "chrome/browser/ui/views/helm_restyle/helm_restyle_panel.h"
+ #include "chrome/browser/ui/views/toolbar/helm_toolbar_editor.h"
+ #include "chrome/browser/ui/views/chrome_browser_main_extra_parts_views.h"
+ 
+@@ -122,6 +123,8 @@
+ void ChromeBrowserMainExtraPartsViews::PreProfileInit() {
+   infobars::RegisterPreProfileInitInfoBars();
+   HelmCommandBar::RegisterHandler();
++  // Helm UI: Restyle this site's panel (helm_restyle_panel.h).
++  HelmRestylePanel::RegisterHandler();
+   // Helm UI: Customize Toolbar… on the real window (UI council track 7).
+   HelmToolbarEditor::RegisterHandler();
+   // Helm UI: the immersive first run's chrome reveal (helm_chrome_reveal.h).
+--- /dev/null
++++ b/chrome/browser/ui/webui/helm_restyle/helm_restyle_handler.cc
+@@ -0,0 +1,566 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/webui/helm_restyle/helm_restyle_handler.h"
++
++#include <memory>
++#include <set>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++#include "base/command_line.h"
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
++#include "base/functional/bind.h"
++#include "base/strings/string_split.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/thread_pool.h"
++#include "chrome/browser/download/download_prefs.h"
++#include "chrome/browser/helm_site_filters.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/select_file_policy/chrome_select_file_policy.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/webui/helm_restyle/helm_restyle_ui.h"
++#include "chrome/browser/ui/webui/webui_embedding_context.h"
++#include "chrome/common/chrome_isolated_world_ids.h"
++#include "components/helium_services/extension_ids.h"
++#include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
++#include "content/public/browser/font_list_async.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_ui.h"
++#include "extensions/browser/api/storage/storage_area_namespace.h"
++#include "extensions/browser/api/storage/storage_frontend.h"
++#include "extensions/browser/event_router.h"
++#include "extensions/browser/extension_event_histogram_value.h"
++#include "extensions/browser/extension_registry.h"
++#include "extensions/common/event_args.h"
++#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
++#include "ui/shell_dialogs/selected_file_info.h"
++#include "url/gurl.h"
++
++namespace {
++
++constexpr char kRestylePref[] = "helium.helm.restyle.sites";
++constexpr char kRestyleOnPref[] = "helium.helm.restyle.enabled";
++constexpr char kFiltersPref[] = "helium.helm.site_filters";
++// uBlock Origin keeps the filters you made (the picker's too) here, in its
++// chrome.storage.local.
++constexpr char kUserFiltersKey[] = "user-filters";
++// Export… and Import… files are small; anything bigger isn't one.
++constexpr size_t kMaxFile = 256 * 1024;
++#if !defined(OFFICIAL_BUILD)
++// Development only: Export… and Import… use this path instead of asking, so
++// tests never need the system file dialog.
++constexpr char kTestFileSwitch[] = "helm-restyle-file";
++#endif
++
++// Reads the page's main text colour and the background behind it, in
++// Chrome's own isolated world (the page can't see it). The text is the
++// colour with the most characters among the page's text blocks.
++constexpr char16_t kMeasureScript[] = uR"JS((() => {
++  const rgb = c => {
++    const m = /rgba?\(([^)]+)\)/.exec(c || '');
++    if (!m) return null;
++    const p = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number);
++    return {r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1};
++  };
++  const behind = el => {
++    for (let e = el; e; e = e.parentElement) {
++      const c = rgb(getComputedStyle(e).backgroundColor);
++      if (c && c.a > 0.5) return c;
++    }
++    return {r: 255, g: 255, b: 255, a: 1};
++  };
++  const weights = new Map();
++  const blocks = document.querySelectorAll(
++      'p, li, td, dd, blockquote, article, main, section, div, span');
++  let n = 0;
++  for (const el of blocks) {
++    if (++n > 1500) break;
++    let chars = 0;
++    for (const node of el.childNodes) {
++      if (node.nodeType === 3) chars += node.textContent.trim().length;
++    }
++    if (chars < 20 || !el.getClientRects().length) continue;
++    const c = rgb(getComputedStyle(el).color);
++    if (!c) continue;
++    const b = behind(el);
++    const key = [c.r, c.g, c.b, b.r, b.g, b.b].join(',');
++    const w = weights.get(key) || {text: c, bg: b, chars: 0};
++    w.chars += chars;
++    weights.set(key, w);
++  }
++  let best = null;
++  for (const w of weights.values()) {
++    if (!best || w.chars > best.chars) best = w;
++  }
++  if (!best && document.body) {
++    best = {text: rgb(getComputedStyle(document.body).color),
++            bg: behind(document.body)};
++  }
++  return best ? {text: [best.text.r, best.text.g, best.text.b],
++                 bg: [best.bg.r, best.bg.g, best.bg.b]} : null;
++})())JS";
++
++std::string HostOf(const GURL& url) {
++  return base::ToLowerASCII(url.host());
++}
++
++// Whether `key` is `host` or one of its parent domains: the panel only
++// ever saves the site it shows.
++bool KeyFits(std::string_view key, std::string_view host) {
++  return !key.empty() &&
++         (key == host || (host.size() > key.size() + 1 &&
++                          host.ends_with(key) &&
++                          host[host.size() - key.size() - 1] == '.'));
++}
++
++// The host page filters and dark pages are saved under (helm_site_filters).
++std::string FilterHost(const GURL& url) {
++  std::string host = HostOf(url);
++  if (host.starts_with("www.")) {
++    host = host.substr(4);
++  }
++  return host;
++}
++
++void SendToUBlock(Profile* profile, std::string command) {
++  auto args = base::MakeRefCounted<extensions::EventArgs>();
++  args->data.Append(std::move(command));
++  auto event = std::make_unique<extensions::Event>(
++      extensions::events::COMMANDS_ON_COMMAND, "commands.onCommand",
++      std::move(args), profile);
++  event->user_gesture = extensions::EventRouter::UserGestureState::kEnabled;
++  extensions::EventRouter::Get(profile)->DispatchEventToExtension(
++      helium::kUBlockOriginComponentId, std::move(event));
++}
++
++const extensions::Extension* UBlock(Profile* profile) {
++  return extensions::ExtensionRegistry::Get(profile)
++      ->enabled_extensions()
++      .GetByID(helium::kUBlockOriginComponentId);
++}
++
++}  // namespace
++
++HelmRestyleHandler::HelmRestyleHandler(HelmRestyleUI* ui) : ui_(ui) {}
++
++HelmRestyleHandler::~HelmRestyleHandler() {
++  if (dialog_) {
++    dialog_->ListenerDestroyed();
++  }
++}
++
++void HelmRestyleHandler::RegisterMessages() {
++  const struct {
++    const char* name;
++    void (HelmRestyleHandler::*method)(const base::ListValue&);
++  } kMessages[] = {
++      {"helmRestyleState", &HelmRestyleHandler::HandleState},
++      {"helmRestyleSave", &HelmRestyleHandler::HandleSave},
++      {"helmRestyleDark", &HelmRestyleHandler::HandleDark},
++      {"helmRestyleMeasure", &HelmRestyleHandler::HandleMeasure},
++      {"helmRestyleFonts", &HelmRestyleHandler::HandleFonts},
++      {"helmRestyleHidden", &HelmRestyleHandler::HandleHidden},
++      {"helmRestyleUnhide", &HelmRestyleHandler::HandleUnhide},
++      {"helmRestylePick", &HelmRestyleHandler::HandlePick},
++      {"helmRestyleExport", &HelmRestyleHandler::HandleExport},
++      {"helmRestyleImport", &HelmRestyleHandler::HandleImport},
++      {"helmRestyleShow", &HelmRestyleHandler::HandleShow},
++      {"helmRestyleClose", &HelmRestyleHandler::HandleClose},
++  };
++  for (const auto& message : kMessages) {
++    web_ui()->RegisterMessageCallback(
++        message.name, base::BindRepeating(message.method,
++                                          base::Unretained(this)));
++  }
++}
++
++BrowserWindowInterface* HelmRestyleHandler::GetBrowser() {
++  return webui::GetBrowserWindowInterface(web_ui()->GetWebContents());
++}
++
++content::WebContents* HelmRestyleHandler::GetPage() {
++  BrowserWindowInterface* browser = GetBrowser();
++  return browser ? browser->GetTabStripModel()->GetActiveWebContents()
++                 : nullptr;
++}
++
++Profile* HelmRestyleHandler::GetProfile() {
++  return Profile::FromWebUI(web_ui());
++}
++
++void HelmRestyleHandler::Answer(const std::string& callback_id,
++                                base::Value value) {
++  AllowJavascript();
++  ResolveJavascriptCallback(base::Value(callback_id), value);
++}
++
++void HelmRestyleHandler::HandleState(const base::ListValue& args) {
++  if (args.empty() || !args[0].is_string()) {
++    return;
++  }
++  content::WebContents* page = GetPage();
++  const GURL url = page ? page->GetLastCommittedURL() : GURL();
++  base::DictValue state;
++  if (!page || !url.SchemeIsHTTPOrHTTPS()) {
++    state.Set("error", "Open a website to restyle it.");
++    Answer(args[0].GetString(), base::Value(std::move(state)));
++    return;
++  }
++  PrefService* prefs = GetProfile()->GetPrefs();
++  const std::string host = HostOf(url);
++  std::string site = net::registry_controlled_domains::GetDomainAndRegistry(
++      url, net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
++  if (site.empty()) {
++    site = host;
++  }
++  std::string key;
++  HelmSiteFilters::RestyleFor(*prefs, url, &key);
++  const std::string filter_host = FilterHost(url);
++  const base::DictValue* filters =
++      prefs->GetDict(kFiltersPref).FindDict(filter_host);
++  state.Set("url", url.spec());
++  state.Set("host", host);
++  state.Set("site", site);
++  state.Set("key", key);
++  state.Set("sites", prefs->GetDict(kRestylePref).Clone());
++  state.Set("enabled", prefs->GetBoolean(kRestyleOnPref));
++  state.Set("filterHost", filter_host);
++  state.Set("filters", filters ? filters->Clone() : base::DictValue());
++  state.Set("dark", HelmSiteFilters::IsDarkPage(page, url));
++  state.Set("darkEverywhere", HelmSiteFilters::IsDarkEverywhere(page));
++  state.Set("ublock", UBlock(GetProfile()) != nullptr);
++  Answer(args[0].GetString(), base::Value(std::move(state)));
++}
++
++// [key, restyle or null, old key]: saves the restyle under `key`, moving it
++// from `old key` when the scope changed. Null or empty removes it.
++void HelmRestyleHandler::HandleSave(const base::ListValue& args) {
++  content::WebContents* page = GetPage();
++  if (args.size() < 3 || !args[0].is_string() || !args[2].is_string() ||
++      !page) {
++    return;
++  }
++  const std::string host = HostOf(page->GetLastCommittedURL());
++  const std::string& key = args[0].GetString();
++  const std::string& old_key = args[2].GetString();
++  if (!KeyFits(key, host) || (!old_key.empty() && !KeyFits(old_key, host))) {
++    return;
++  }
++  ScopedDictPrefUpdate update(GetProfile()->GetPrefs(), kRestylePref);
++  if (!old_key.empty() && old_key != key) {
++    update->Remove(old_key);
++  }
++  if (args[1].is_dict() && !args[1].GetDict().empty()) {
++    update->Set(key, args[1].GetDict().Clone());
++  } else {
++    update->Remove(key);
++  }
++}
++
++// [on]: this site's Dark page, as Settings > Page filters sets it.
++void HelmRestyleHandler::HandleDark(const base::ListValue& args) {
++  content::WebContents* page = GetPage();
++  if (args.empty() || !args[0].is_bool() || !page ||
++      !page->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
++    return;
++  }
++  const bool on = args[0].GetBool();
++  const std::string host = FilterHost(page->GetLastCommittedURL());
++  const bool everywhere = HelmSiteFilters::IsDarkEverywhere(page);
++  ScopedDictPrefUpdate update(GetProfile()->GetPrefs(), kFiltersPref);
++  base::DictValue site =
++      update->FindDict(host) ? update->FindDict(host)->Clone()
++                             : base::DictValue();
++  site.Remove("invert");
++  site.Set("dark", on && !everywhere);
++  site.Set("light", !on && everywhere);
++  bool any = false;
++  for (const auto [name, value] : site) {
++    any |= value.is_bool() && value.GetBool();
++  }
++  if (any) {
++    update->Set(host, std::move(site));
++  } else {
++    update->Remove(host);
++  }
++}
++
++void HelmRestyleHandler::HandleMeasure(const base::ListValue& args) {
++  content::WebContents* page = GetPage();
++  if (args.empty() || !args[0].is_string()) {
++    return;
++  }
++  if (!page) {
++    Answer(args[0].GetString(), base::Value());
++    return;
++  }
++  page->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
++      kMeasureScript,
++      base::BindOnce(
++          [](base::WeakPtr<HelmRestyleHandler> self, std::string callback_id,
++             base::Value result) {
++            if (self) {
++              self->Answer(callback_id, std::move(result));
++            }
++          },
++          weak_factory_.GetWeakPtr(), args[0].GetString()),
++      ISOLATED_WORLD_ID_CHROME_INTERNAL);
++}
++
++void HelmRestyleHandler::HandleFonts(const base::ListValue& args) {
++  if (args.empty() || !args[0].is_string()) {
++    return;
++  }
++  content::GetFontListAsync(base::BindOnce(
++      [](base::WeakPtr<HelmRestyleHandler> self, std::string callback_id,
++         base::ListValue fonts) {
++        if (!self) {
++          return;
++        }
++        base::ListValue names;
++        std::set<std::string> seen;
++        for (const base::Value& font : fonts) {
++          const base::ListValue* pair = font.GetIfList();
++          if (!pair || pair->empty() || !(*pair)[0].is_string()) {
++            continue;
++          }
++          const std::string& name = (*pair)[0].GetString();
++          // Hidden system fonts start with a dot.
++          if (name.empty() || name[0] == '.' || !seen.insert(name).second) {
++            continue;
++          }
++          names.Append(name);
++        }
++        self->Answer(callback_id, base::Value(std::move(names)));
++      },
++      weak_factory_.GetWeakPtr(), args[0].GetString()));
++}
++
++// The items uBlock Origin hides on this site: its own filters ("My
++// filters") whose element rule names this host or a parent of it.
++void HelmRestyleHandler::HandleHidden(const base::ListValue& args) {
++  if (args.empty() || !args[0].is_string()) {
++    return;
++  }
++  const std::string callback_id = args[0].GetString();
++  content::WebContents* page = GetPage();
++  const extensions::Extension* ublock = UBlock(GetProfile());
++  if (!page || !ublock) {
++    Answer(callback_id, base::Value(base::ListValue()));
++    return;
++  }
++  extensions::StorageFrontend::Get(GetProfile())
++      ->GetValues(
++          ublock, extensions::StorageAreaNamespace::kLocal,
++          std::vector<std::string>{kUserFiltersKey},
++          base::BindOnce(
++              [](base::WeakPtr<HelmRestyleHandler> self,
++                 std::string callback_id, std::string host,
++                 extensions::StorageFrontend::GetResult result) {
++                if (!self) {
++                  return;
++                }
++                base::ListValue items;
++                const std::string* text =
++                    result.data ? result.data->FindString(kUserFiltersKey)
++                                : nullptr;
++                for (std::string_view line : base::SplitStringPiece(
++                         text ? std::string_view(*text) : std::string_view(), "\n",
++                         base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
++                  if (line.starts_with('!')) {
++                    continue;
++                  }
++                  const size_t at = line.find("##");
++                  if (at == std::string_view::npos || at == 0) {
++                    continue;  // Not an element rule, or one for every site.
++                  }
++                  bool here = false;
++                  for (std::string_view domain : base::SplitStringPiece(
++                           line.substr(0, at), ",", base::TRIM_WHITESPACE,
++                           base::SPLIT_WANT_NONEMPTY)) {
++                    here |= !domain.starts_with('~') &&
++                            KeyFits(base::ToLowerASCII(domain), host);
++                  }
++                  if (here) {
++                    items.Append(base::DictValue()
++                                     .Set("line", line)
++                                     .Set("selector", line.substr(at + 2)));
++                  }
++                }
++                self->Answer(callback_id, base::Value(std::move(items)));
++              },
++              weak_factory_.GetWeakPtr(), callback_id,
++              HostOf(page->GetLastCommittedURL())));
++}
++
++// [lines]: uBlock Origin drops these lines from its filters, reloads its
++// lists and the page, so the items show again
++// (patches/helm/look/restyle-sites-ublock.patch).
++void HelmRestyleHandler::HandleUnhide(const base::ListValue& args) {
++  if (args.empty() || !args[0].is_list() || !UBlock(GetProfile())) {
++    return;
++  }
++  std::string command = "helm-unhide";
++  for (const base::Value& line : args[0].GetList()) {
++    if (line.is_string() && !line.GetString().empty() &&
++        line.GetString().find('\n') == std::string::npos) {
++      command += "\n" + line.GetString();
++    }
++  }
++  if (command.find('\n') != std::string::npos) {
++    SendToUBlock(GetProfile(), std::move(command));
++  }
++}
++
++// uBlock Origin's picker, in the page: what you pick is hidden for good.
++void HelmRestyleHandler::HandlePick(const base::ListValue& args) {
++  if (UBlock(GetProfile())) {
++    SendToUBlock(GetProfile(), "launch-element-picker");
++  }
++}
++
++// [callback, file name, JSON text, CSS text]: Save as .json (everything) or
++// .css (a comment with the settings, then your CSS).
++void HelmRestyleHandler::HandleExport(const base::ListValue& args) {
++  if (args.size() < 4 || !args[0].is_string() || !args[1].is_string() ||
++      !args[2].is_string() || !args[3].is_string() || dialog_) {
++    return;
++  }
++  file_callback_ = args[0].GetString();
++  file_export_ = true;
++  export_json_ = args[2].GetString();
++  export_css_ = args[3].GetString();
++  base::FilePath name =
++      base::FilePath::FromUTF8Unsafe(args[1].GetString()).BaseName();
++  if (name.empty()) {
++    name = base::FilePath(FILE_PATH_LITERAL("restyle.json"));
++  }
++#if !defined(OFFICIAL_BUILD)
++  const base::CommandLine& command_line =
++      *base::CommandLine::ForCurrentProcess();
++  if (command_line.HasSwitch(kTestFileSwitch)) {
++    OnFile(command_line.GetSwitchValuePath(kTestFileSwitch));
++    return;
++  }
++#endif
++  content::WebContents* page = GetPage();
++  if (!page) {
++    return;
++  }
++  ui::SelectFileDialog::FileTypeInfo types;
++  types.extensions = {{FILE_PATH_LITERAL("json")}, {FILE_PATH_LITERAL("css")}};
++  types.extension_description_overrides = {u"Restyle (JSON)", u"CSS"};
++  dialog_ = ui::SelectFileDialog::Create(
++      this, std::make_unique<ChromeSelectFilePolicy>(page));
++  dialog_->SelectFile(
++      ui::SelectFileDialog::SELECT_SAVEAS_FILE, u"Export restyle",
++      DownloadPrefs::FromBrowserContext(GetProfile())
++          ->DownloadPath()
++          .Append(name),
++      &types, 1, FILE_PATH_LITERAL("json"), page->GetTopLevelNativeWindow());
++}
++
++void HelmRestyleHandler::HandleImport(const base::ListValue& args) {
++  if (args.empty() || !args[0].is_string() || dialog_) {
++    return;
++  }
++  file_callback_ = args[0].GetString();
++  file_export_ = false;
++#if !defined(OFFICIAL_BUILD)
++  const base::CommandLine& command_line =
++      *base::CommandLine::ForCurrentProcess();
++  if (command_line.HasSwitch(kTestFileSwitch)) {
++    OnFile(command_line.GetSwitchValuePath(kTestFileSwitch));
++    return;
++  }
++#endif
++  content::WebContents* page = GetPage();
++  if (!page) {
++    return;
++  }
++  ui::SelectFileDialog::FileTypeInfo types;
++  types.extensions = {{FILE_PATH_LITERAL("json"), FILE_PATH_LITERAL("css")}};
++  types.extension_description_overrides = {u"Restyle (JSON or CSS)"};
++  dialog_ = ui::SelectFileDialog::Create(
++      this, std::make_unique<ChromeSelectFilePolicy>(page));
++  dialog_->SelectFile(ui::SelectFileDialog::SELECT_OPEN_FILE,
++                      u"Import restyle",
++                      DownloadPrefs::FromBrowserContext(GetProfile())
++                          ->DownloadPath(),
++                      &types, 1, FILE_PATH_LITERAL(""),
++                      page->GetTopLevelNativeWindow());
++}
++
++void HelmRestyleHandler::FileSelected(const ui::SelectedFileInfo& file,
++                                      int index) {
++  dialog_ = nullptr;
++  OnFile(file.path());
++}
++
++void HelmRestyleHandler::FileSelectionCanceled() {
++  dialog_ = nullptr;
++  Answer(file_callback_, base::Value(base::DictValue().Set("ok", false)));
++}
++
++void HelmRestyleHandler::OnFile(base::FilePath path) {
++  const std::string callback_id = file_callback_;
++  auto reply = base::BindOnce(
++      [](base::WeakPtr<HelmRestyleHandler> self, std::string callback_id,
++         base::DictValue result) {
++        if (self) {
++          self->Answer(callback_id, base::Value(std::move(result)));
++        }
++      },
++      weak_factory_.GetWeakPtr(), callback_id);
++  if (file_export_) {
++    const bool css = path.MatchesExtension(FILE_PATH_LITERAL(".css"));
++    std::string text = css ? export_css_ : export_json_;
++    base::ThreadPool::PostTaskAndReplyWithResult(
++        FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
++        base::BindOnce(
++            [](base::FilePath path, std::string text) {
++              const bool ok = base::WriteFile(path, text);
++              return base::DictValue()
++                  .Set("ok", ok)
++                  .Set("name", path.BaseName().AsUTF8Unsafe());
++            },
++            path, std::move(text)),
++        std::move(reply));
++    return;
++  }
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
++      base::BindOnce(
++          [](base::FilePath path) {
++            std::string text;
++            const bool ok =
++                base::ReadFileToStringWithMaxSize(path, &text, kMaxFile) &&
++                base::IsStringUTF8(text);
++            return base::DictValue()
++                .Set("ok", ok)
++                .Set("name", path.BaseName().AsUTF8Unsafe())
++                .Set("text", ok ? text : std::string());
++          },
++          path),
++      std::move(reply));
++}
++
++void HelmRestyleHandler::HandleShow(const base::ListValue& args) {
++  if (ui_->embedder()) {
++    ui_->embedder()->ShowUI();
++  }
++}
++
++void HelmRestyleHandler::HandleClose(const base::ListValue& args) {
++  if (ui_->embedder()) {
++    ui_->embedder()->CloseUI();
++  }
++}
+--- /dev/null
++++ b/chrome/browser/ui/webui/helm_restyle/helm_restyle_handler.h
+@@ -0,0 +1,78 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_WEBUI_HELM_RESTYLE_HELM_RESTYLE_HANDLER_H_
++#define CHROME_BROWSER_UI_WEBUI_HELM_RESTYLE_HELM_RESTYLE_HANDLER_H_
++
++#include <string>
++
++#include "base/memory/raw_ptr.h"
++#include "base/memory/scoped_refptr.h"
++#include "base/memory/weak_ptr.h"
++#include "base/values.h"
++#include "content/public/browser/web_ui_message_handler.h"
++#include "ui/shell_dialogs/select_file_dialog.h"
++
++class BrowserWindowInterface;
++class HelmRestyleUI;
++class Profile;
++
++namespace content {
++class WebContents;
++}  // namespace content
++
++// The restyle panel's line to the browser (webui/pages/restyle.js): the
++// active tab's site and its restyle, saving it (helium.helm.restyle.sites,
++// which every tab of the site follows at once), its Dark page switch, the
++// items uBlock Origin hides there, the page's own text and background
++// colours (for the contrast check), the installed fonts, and Export… and
++// Import… files.
++class HelmRestyleHandler : public content::WebUIMessageHandler,
++                           public ui::SelectFileDialog::Listener {
++ public:
++  explicit HelmRestyleHandler(HelmRestyleUI* ui);
++  HelmRestyleHandler(const HelmRestyleHandler&) = delete;
++  HelmRestyleHandler& operator=(const HelmRestyleHandler&) = delete;
++  ~HelmRestyleHandler() override;
++
++  // content::WebUIMessageHandler:
++  void RegisterMessages() override;
++
++  // ui::SelectFileDialog::Listener:
++  void FileSelected(const ui::SelectedFileInfo& file, int index) override;
++  void FileSelectionCanceled() override;
++
++ private:
++  void HandleState(const base::ListValue& args);
++  void HandleSave(const base::ListValue& args);
++  void HandleDark(const base::ListValue& args);
++  void HandleMeasure(const base::ListValue& args);
++  void HandleFonts(const base::ListValue& args);
++  void HandleHidden(const base::ListValue& args);
++  void HandleUnhide(const base::ListValue& args);
++  void HandlePick(const base::ListValue& args);
++  void HandleExport(const base::ListValue& args);
++  void HandleImport(const base::ListValue& args);
++  void HandleShow(const base::ListValue& args);
++  void HandleClose(const base::ListValue& args);
++
++  void OnFile(base::FilePath path);
++  void Answer(const std::string& callback_id, base::Value value);
++
++  BrowserWindowInterface* GetBrowser();
++  // The page being restyled: the window's active tab.
++  content::WebContents* GetPage();
++  Profile* GetProfile();
++
++  const raw_ptr<HelmRestyleUI> ui_;
++  scoped_refptr<ui::SelectFileDialog> dialog_;
++  // The open Export… or Import… dialog's request.
++  std::string file_callback_;
++  bool file_export_ = false;
++  std::string export_json_;
++  std::string export_css_;
++  base::WeakPtrFactory<HelmRestyleHandler> weak_factory_{this};
++};
++
++#endif  // CHROME_BROWSER_UI_WEBUI_HELM_RESTYLE_HELM_RESTYLE_HANDLER_H_
+--- /dev/null
++++ b/chrome/browser/ui/webui/helm_restyle/helm_restyle_ui.cc
+@@ -0,0 +1,51 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/webui/helm_restyle/helm_restyle_ui.h"
++
++#include <memory>
++
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/webui/favicon_source.h"
++#include "chrome/browser/ui/webui/helm_restyle/helm_restyle_handler.h"
++#include "chrome/browser/ui/webui/theme_source.h"
++#include "components/favicon_base/favicon_url_parser.h"
++#include "components/helm_pages/resources/grit/helm_pages_resources.h"
++#include "components/helm_pages/resources/grit/helm_pages_resources_map.h"
++#include "content/public/browser/url_data_source.h"
++#include "content/public/browser/web_ui.h"
++#include "content/public/browser/web_ui_data_source.h"
++#include "services/network/public/mojom/content_security_policy.mojom.h"
++
++HelmRestyleUI::HelmRestyleUI(content::WebUI* web_ui)
++    : TopChromeWebUIController(web_ui, /*enable_chrome_send=*/true) {
++  Profile* profile = Profile::FromWebUI(web_ui);
++  content::WebUIDataSource* source =
++      content::WebUIDataSource::CreateAndAdd(profile, kHelmRestyleHost);
++  source->AddResourcePaths(kHelmPagesResources);
++  source->SetDefaultResource(IDR_HELM_PAGES_RESTYLE_HTML);
++
++  using network::mojom::CSPDirectiveName;
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::ScriptSrc,
++                                        "script-src 'self';");
++  source->OverrideContentSecurityPolicy(
++      CSPDirectiveName::StyleSrc,
++      "style-src 'self' 'unsafe-inline' chrome://theme;");
++  source->OverrideContentSecurityPolicy(
++      CSPDirectiveName::ImgSrc, "img-src 'self' chrome://favicon2 data:;");
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::FontSrc,
++                                        "font-src 'self';");
++  source->DisableTrustedTypesCSP();
++
++  content::URLDataSource::Add(
++      profile, std::make_unique<FaviconSource>(
++                   profile, chrome::FaviconUrlFormat::kFavicon2));
++  content::URLDataSource::Add(profile, std::make_unique<ThemeSource>(profile));
++
++  web_ui->AddMessageHandler(std::make_unique<HelmRestyleHandler>(this));
++}
++
++HelmRestyleUI::~HelmRestyleUI() = default;
++
++WEB_UI_CONTROLLER_TYPE_IMPL(HelmRestyleUI)
+--- /dev/null
++++ b/chrome/browser/ui/webui/helm_restyle/helm_restyle_ui.h
+@@ -0,0 +1,44 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_WEBUI_HELM_RESTYLE_HELM_RESTYLE_UI_H_
++#define CHROME_BROWSER_UI_WEBUI_HELM_RESTYLE_HELM_RESTYLE_UI_H_
++
++#include <string_view>
++
++#include "chrome/browser/ui/webui/top_chrome/top_chrome_web_ui_controller.h"
++#include "chrome/browser/ui/webui/top_chrome/top_chrome_webui_config.h"
++#include "content/public/common/url_constants.h"
++
++inline constexpr char kHelmRestyleHost[] = "helm-restyle.top-chrome";
++inline constexpr char kHelmRestyleURL[] = "chrome://helm-restyle.top-chrome/";
++
++class HelmRestyleUI;
++
++// Restyle this site: the panel for the active tab's site
++// (webui/pages/restyle.js), shown in a bubble by HelmRestylePanel.
++class HelmRestyleUIConfig : public DefaultTopChromeWebUIConfig<HelmRestyleUI> {
++ public:
++  HelmRestyleUIConfig()
++      : DefaultTopChromeWebUIConfig(content::kChromeUIScheme,
++                                    kHelmRestyleHost) {}
++
++  // DefaultTopChromeWebUIConfig:
++  bool ShouldAutoResizeHost() override { return true; }
++};
++
++class HelmRestyleUI : public TopChromeWebUIController {
++ public:
++  explicit HelmRestyleUI(content::WebUI* web_ui);
++  HelmRestyleUI(const HelmRestyleUI&) = delete;
++  HelmRestyleUI& operator=(const HelmRestyleUI&) = delete;
++  ~HelmRestyleUI() override;
++
++  static constexpr std::string_view GetWebUIName() { return "HelmRestyle"; }
++
++ private:
++  WEB_UI_CONTROLLER_TYPE_DECL();
++};
++
++#endif  // CHROME_BROWSER_UI_WEBUI_HELM_RESTYLE_HELM_RESTYLE_UI_H_
+--- /dev/null
++++ b/chrome/browser/ui/views/helm_restyle/BUILD.gn
+@@ -0,0 +1,24 @@
++# Copyright 2026 Overboard
++# You can use, redistribute, and/or modify this source code under
++# the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++# Restyle this site: the panel's bubble (helm_restyle_panel.h).
++source_set("helm_restyle") {
++  sources = [
++    "helm_restyle_panel.cc",
++    "helm_restyle_panel.h",
++  ]
++  deps = [
++    "//base",
++    "//chrome/app:branded_strings",
++    "//chrome/app:generated_resources",
++    "//chrome/browser/ui/browser_window",
++    "//chrome/browser/ui/helm:helm_commands",
++    "//chrome/browser/ui/tabs:tab_strip",
++    "//chrome/browser/ui/webui:helm_restyle",
++    "//content/public/browser",
++    "//ui/base",
++    "//ui/views",
++    "//url",
++  ]
++}
+--- /dev/null
++++ b/chrome/browser/ui/views/helm_restyle/helm_restyle_panel.cc
+@@ -0,0 +1,89 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/views/helm_restyle/helm_restyle_panel.h"
++
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/helm/helm_commands.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/views/bubble/webui_bubble_dialog_view.h"
++#include "chrome/browser/ui/views/bubble/webui_bubble_manager.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/webui/helm_restyle/helm_restyle_ui.h"
++#include "chrome/grit/branded_strings.h"
++#include "content/public/browser/web_contents.h"
++#include "ui/base/class_property.h"
++#include "ui/views/bubble/bubble_border.h"
++#include "ui/views/bubble/bubble_dialog_delegate_view.h"
++#include "ui/views/controls/webview/webview.h"
++#include "ui/views/widget/widget.h"
++#include "url/gurl.h"
++
++DEFINE_UI_CLASS_PROPERTY_TYPE(HelmRestylePanel*)
++
++namespace {
++DEFINE_OWNED_UI_CLASS_PROPERTY_KEY(HelmRestylePanel, kHelmRestylePanelKey)
++
++// The panel's gap from the page's top right corner.
++constexpr int kInset = 12;
++}  // namespace
++
++HelmRestylePanel::HelmRestylePanel(BrowserView* browser_view)
++    : browser_view_(browser_view),
++      bubble_manager_(WebUIBubbleManager::Create<HelmRestyleUI>(
++          browser_view->browser(),
++          GURL(kHelmRestyleURL),
++          IDS_PRODUCT_NAME)) {}
++
++HelmRestylePanel::~HelmRestylePanel() = default;
++
++// static
++void HelmRestylePanel::RegisterHandler() {
++  helm::SetRestylePanelHandler(&HelmRestylePanel::Show);
++}
++
++// static
++bool HelmRestylePanel::Show(BrowserWindowInterface* browser) {
++  BrowserView* browser_view = BrowserView::GetBrowserViewForBrowser(browser);
++  if (!browser_view) {
++    return false;
++  }
++  HelmRestylePanel* panel = browser_view->GetProperty(kHelmRestylePanelKey);
++  if (!panel) {
++    panel = browser_view->SetProperty(
++        kHelmRestylePanelKey, std::make_unique<HelmRestylePanel>(browser_view));
++  }
++  return panel->ShowImpl();
++}
++
++bool HelmRestylePanel::ShowImpl() {
++  content::WebContents* page =
++      browser_view_->browser()->GetTabStripModel()->GetActiveWebContents();
++  if (!page || !page->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
++    return false;
++  }
++  // Open already: start again, so it shows the site you're on now.
++  if (bubble_manager_->GetBubbleWidget()) {
++    bubble_manager_->CloseBubble();
++  }
++  views::View* contents = browser_view_->contents_container();
++  const gfx::Rect area = contents && contents->GetVisible()
++                             ? contents->GetBoundsInScreen()
++                             : browser_view_->GetBoundsInScreen();
++  bubble_manager_->ShowBubble(
++      gfx::Rect(area.right() - kInset, area.y() + kInset, 0, 0),
++      views::BubbleBorder::TOP_RIGHT);
++  views::Widget* widget = bubble_manager_->GetBubbleWidget();
++  if (!widget) {
++    return false;
++  }
++  // Stay open while you scroll or click the page to see the change.
++  if (views::BubbleDialogDelegate* bubble =
++          widget->widget_delegate()
++              ? widget->widget_delegate()->AsBubbleDialogDelegate()
++              : nullptr) {
++    bubble->set_close_on_deactivate(false);
++  }
++  return true;
++}
+--- /dev/null
++++ b/chrome/browser/ui/views/helm_restyle/helm_restyle_panel.h
+@@ -0,0 +1,39 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_HELM_RESTYLE_HELM_RESTYLE_PANEL_H_
++#define CHROME_BROWSER_UI_VIEWS_HELM_RESTYLE_HELM_RESTYLE_PANEL_H_
++
++#include <memory>
++
++#include "base/memory/raw_ptr.h"
++
++class BrowserView;
++class BrowserWindowInterface;
++class WebUIBubbleManager;
++
++// Restyle this site (IDC_HELM_RESTYLE_SITE): a WebUI panel
++// (chrome://helm-restyle.top-chrome) floating at the top right of the page
++// it restyles. It stays open while you scroll or click the page, so you see
++// each change as you make it, and closes with Done, esc or a tab switch.
++// One per browser window, owned by its BrowserView.
++class HelmRestylePanel {
++ public:
++  explicit HelmRestylePanel(BrowserView* browser_view);
++  HelmRestylePanel(const HelmRestylePanel&) = delete;
++  HelmRestylePanel& operator=(const HelmRestylePanel&) = delete;
++  ~HelmRestylePanel();
++
++  // Registered with helm::SetRestylePanelHandler at startup.
++  static bool Show(BrowserWindowInterface* browser);
++  static void RegisterHandler();
++
++ private:
++  bool ShowImpl();
++
++  const raw_ptr<BrowserView> browser_view_;
++  std::unique_ptr<WebUIBubbleManager> bubble_manager_;
++};
++
++#endif  // CHROME_BROWSER_UI_VIEWS_HELM_RESTYLE_HELM_RESTYLE_PANEL_H_

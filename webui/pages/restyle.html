@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark light">
+<title>Restyle this site</title>
+<link rel="preload" href="fonts/Geist-Variable.subset.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="restyle.css">
+<link rel="modulepreload" href="restyle.js">
+<link rel="modulepreload" href="host.js">
+</head>
+<body>
+<main id="panel" aria-labelledby="title">
+  <header>
+    <h1 id="title">Restyle <span id="site"></span></h1>
+    <div class="scope" role="radiogroup" aria-label="Where it applies">
+      <button type="button" role="radio" id="scope-site"></button>
+      <button type="button" role="radio" id="scope-host"></button>
+    </div>
+    <p class="note" id="off" hidden>Restyles are off in Settings. Your changes are saved and show when you turn them back on.</p>
+  </header>
+
+  <section aria-labelledby="h-tint">
+    <h2 id="h-tint">Tint</h2>
+    <div class="swatches" id="swatches" role="radiogroup" aria-label="Tint colour"></div>
+    <label class="row slider" id="strength-row">
+      <span>Strength</span>
+      <input type="range" id="strength" min="10" max="100" step="1" aria-describedby="contrast">
+      <output id="strength-out"></output>
+    </label>
+    <p class="hint" id="contrast" aria-live="polite"></p>
+  </section>
+
+  <section aria-labelledby="h-text">
+    <h2 id="h-text">Text</h2>
+    <label class="row">
+      <span>Font</span>
+      <select id="font" aria-label="Font">
+        <option value="">Site's own</option>
+        <option value="system">System</option>
+        <option value="serif">Serif</option>
+        <option value="mono">Mono</option>
+        <optgroup label="Installed fonts" id="installed"></optgroup>
+      </select>
+    </label>
+    <div class="row">
+      <span id="size-label">Text size</span>
+      <div class="stepper" role="group" aria-labelledby="size-label">
+        <button type="button" id="smaller" aria-label="Smaller text">−</button>
+        <output id="size" aria-live="polite"></output>
+        <button type="button" id="larger" aria-label="Larger text">+</button>
+      </div>
+    </div>
+    <div class="row">
+      <span id="width-label">Text width</span>
+      <div class="segments" id="width" role="radiogroup" aria-labelledby="width-label"></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-page">
+    <h2 id="h-page">Page</h2>
+    <label class="row switch">
+      <span>Dark page<small id="dark-sub"></small></span>
+      <input type="checkbox" role="switch" id="dark">
+    </label>
+    <div class="row">
+      <span>Hidden items<small id="hidden-sub"></small></span>
+      <button type="button" class="quiet" id="pick">Hide an item…</button>
+    </div>
+    <ul class="hidden-list" id="hidden" aria-label="Hidden items"></ul>
+  </section>
+
+  <section aria-labelledby="h-css">
+    <details id="css-box">
+      <summary><h2 id="h-css">Your CSS</h2><small id="css-count"></small></summary>
+      <p class="warn" id="css-warn"></p>
+      <textarea id="css" spellcheck="false" autocomplete="off" aria-labelledby="h-css" aria-describedby="css-warn"
+        placeholder="article { line-height: 1.7; }"></textarea>
+    </details>
+  </section>
+
+  <footer>
+    <button type="button" class="quiet" id="export">Export…</button>
+    <button type="button" class="quiet" id="import">Import…</button>
+    <span class="status" id="status" role="status"></span>
+    <button type="button" id="reset">Reset</button>
+    <button type="button" class="primary" id="done">Done</button>
+  </footer>
+</main>
+
+<div id="preview" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="preview-title">
+  <h1 id="preview-title">Import <span id="preview-name"></span></h1>
+  <p id="preview-from"></p>
+  <ul id="preview-list"></ul>
+  <div class="actions">
+    <button type="button" id="preview-cancel">Cancel</button>
+    <button type="button" class="primary" id="preview-apply">Apply</button>
+  </div>
+</div>
+
+<p id="error" class="error" hidden></p>
+<script type="module" src="restyle.js"></script>
+</body>
+</html>
