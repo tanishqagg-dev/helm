@@ -1,0 +1,123 @@
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -771,6 +771,8 @@
+   'helium.helm.look.sidebar_width_full', 'helium.helm.look.tab_min_width',
+   'helium.helm.look.tab_max_width', 'helium.browser.zen_mode',
+   'browser.show_home_button',
++  // The Motion page's Moving glow row says when it's held still.
++  'helium.helm.look.ntp_glow',
+ ];
+ 
+ // The new tab page's Customise options (helium.helm.ntp.settings), shown in
+@@ -780,6 +782,7 @@
+ const NTP_DEFAULTS: Record<string, unknown> = {
+   bg: 'auto', mode: 'most', rows: 1, labels: true, logo: true, closed: false,
+   reading: false, layout: 'centred', dim: 25, blur: 0, folder: '',
++  cols: 'auto', size: 'medium',
+ };
+ const NTP_CHOICES = [
+   {key: 'bg', label: 'Background', hint: 'new tab background aurora paper',
+@@ -793,7 +796,17 @@
+              {value: 'mine', label: 'My shortcuts'},
+              {value: 'folder', label: 'Bookmarks'}, {value: 'hidden', label: 'Hidden'}]},
+   {key: 'rows', label: 'Rows of shortcuts', hint: 'new tab shortcuts rows',
+-   choices: [{value: '1', label: '1'}, {value: '2', label: '2'}]},
++   choices: [{value: '1', label: '1'}, {value: '2', label: '2'},
++             {value: '3', label: '3'}, {value: '0', label: 'All'}]},
++  {key: 'cols', label: 'Shortcuts in a row',
++   hint: 'new tab shortcuts columns speed dial',
++   choices: [{value: 'auto', label: 'Auto'}, {value: '4', label: '4'},
++             {value: '5', label: '5'}, {value: '6', label: '6'},
++             {value: '7', label: '7'}, {value: '8', label: '8'}]},
++  {key: 'size', label: 'Shortcut size',
++   hint: 'new tab shortcut tile size small large',
++   choices: [{value: 'small', label: 'Small'}, {value: 'medium', label: 'Medium'},
++             {value: 'large', label: 'Large'}]},
+ ];
+ const NTP_SHOWS = [
+   {key: 'labels', label: 'Shortcut names'},
+@@ -2522,7 +2535,8 @@
+      sub: 'Keep any site in the side panel. Add one from a page\'s ' +
+          'right-click menu or + at the top of the side panel. A panel ' +
+          'hidden for 10 minutes lets its page go and reloads when you ' +
+-         'show it. Give the first nine keys in Shortcuts.'},
++         'show it, unless it\'s set to Keep loaded or you\'ve typed ' +
++         'into it. Give the first nine keys in Shortcuts.'},
+     {pref: 'helium.browser.show_progress_bar', group: 'toolbar.toolbar',
+      label: 'Loading bar'},
+     {pref: 'helium.helm.look.address_in_tab', group: 'toolbar.address',
+@@ -2695,7 +2709,11 @@
+     const button = e.currentTarget as HTMLElement;
+     const key = button.dataset['key'] || '';
+     const value = button.dataset['value'] || '';
+-    this.setNtp_({[key]: key === 'rows' ? Number(value) : value});
++    this.setNtp_({
++      [key]: key === 'rows' || (key === 'cols' && value !== 'auto') ?
++          Number(value) :
++          value,
++    });
+     if (key === 'mode' && value === 'folder') {
+       void this.loadNtpFolders_();
+     }
+@@ -2991,11 +3009,30 @@
+   }
+ 
+   // The new tab page's glow drifts only with Full motion (glow.js).
++  protected glowHeld_(): boolean {
++    return this.motionLevel_() !== 0 || this.reduceMotion_;
++  }
++
+   protected glowNote_(): string {
+-    return this.motionLevel_() === 0 && !this.reduceMotion_ ?
+-        'The new tab page\'s drifting background, also in New tab page. ' +
+-            'Off, Automatic uses Plain.' :
+-        'Holds still while Motion is Subtle or Off, or Reduce motion is on.';
++    if (!this.glowHeld_()) {
++      return 'The new tab page\'s drifting background, also in New tab ' +
++          'page. Off, Automatic uses Plain.';
++    }
++    const why = this.reduceMotion_ ? 'Reduce motion is on in macOS' :
++        this.motionLevel_() === 1  ? 'Motion is Subtle' :
++                                     'Motion is Off';
++    return `Holds still now, because ${why}.`;
++  }
++
++  // What the switch means while the glow is held still: it's on, but only
++  // moves once motion allows. Empty when it moves, or when it's off.
++  protected glowState_(): string {
++    if (!this.glowHeld_() || !this.lookValues_['helium.helm.look.ntp_glow']) {
++      return '';
++    }
++    return this.reduceMotion_ && this.motionLevel_() === 0 ?
++        'On when Reduce motion is off' :
++        'On when Motion is Full';
+   }
+ 
+   protected isEffectOn_(bit: number): boolean {
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -383,6 +383,8 @@
+     <settings-toggle-button class="hr" pref-key="helium.helm.look.ntp_glow"
+         label="Moving glow on the new tab page"
+         sub-label="${this.glowNote_()}">
++      ${this.glowState_() ? html`
++        <span slot="more-actions" class="glow-state">${this.glowState_()}</span>` : ''}
+     </settings-toggle-button>` : ''}
+ 
+   ${g.after === 'siteFilters' ? html`
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.css
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.css
+@@ -204,6 +204,13 @@
+   color: var(--cr-secondary-text-color);
+ }
+ 
++/* Moving glow while Motion holds it still: what the switch means now. */
++.glow-state {
++  color: var(--cr-secondary-text-color);
++  margin-inline-end: 12px;
++  white-space: nowrap;
++}
++
+ /* The new tab page's bookmark folder. */
+ .look-row > .md-select {
+   flex: none;

@@ -1,0 +1,715 @@
+--- a/chrome/browser/resources/settings/appearance_page/helm_commands_card.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_commands_card.ts
+@@ -6,13 +6,17 @@
+ // which order (helium.helm.commands.sources), and your command chains
+ // (helium.helm.commands.chains). A chain runs its steps one after another
+ // as one command, IDC_HELM_CHAIN_1 + its slot (browser_command_controller.cc),
+-// so it can have keys in Shortcuts and a row in the command bar.
++// so it can have keys in Shortcuts and a row in the command bar. Every edit
++// is saved at once, except an address that isn't one: it waits in the field
++// with the reason until it's fixed. Run chain runs the saved chain once in
++// this window (AppearanceHandler::HelmRunChain) and shows each step's result.
+ 
+ import 'chrome://resources/cr_elements/cr_button/cr_button.js';
+ import 'chrome://resources/cr_elements/cr_icon_button/cr_icon_button.js';
+ import 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
+ 
+ import {PrefService} from '/shared/settings/prefs2/pref_service.js';
++import {sendWithPromise} from 'chrome://resources/js/cr.js';
+ import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+ 
+ import {BrowserShortcutsHandlerFactory, BrowserShortcutsHandlerRemote, BrowserShortcutsPageCallbackRouter} from '../browser_shortcuts.mojom-webui.js';
+@@ -73,6 +77,73 @@
+ }
+ 
+ export type StepKind = 'command'|'delay'|'url';
++
++// One step's result from Run chain (AppearanceHandler::HelmRunChainSteps).
++export interface StepResult {
++  ok: boolean;
++  reason?: string;
++}
++
++// The last Run chain: the chain's slot, and its results so far.
++export interface ChainRun {
++  slot: number;
++  running: boolean;
++  results: StepResult[];
++}
++
++// Where a chain is: unsaved (an address waits to be fixed), saved but empty
++// or with a step it can't run, or saved and ready to run and get keys.
++export interface ChainState {
++  ready: boolean;
++  error: boolean;
++  text: string;
++}
++
++const OPENABLE_SCHEMES =
++    ['http', 'https', 'chrome', 'about', 'file', 'helm', 'view-source'];
++
++// Why Helm can't open `text` as a step's address, or '' when it can. Like
++// the address bar, "example.com" and "127.0.0.1:8080/x" are fine without
++// http://.
++export function addressProblem(text: string): string {
++  const value = text.trim();
++  if (!value) {
++    return 'Add an address, like example.com.';
++  }
++  if (/\s/.test(value)) {
++    return 'An address can\'t have spaces.';
++  }
++  const host =
++      /^(localhost|[a-z0-9-]+(\.[a-z0-9-]+)+|\[[0-9a-f:.]+\])(:\d{1,5})?([/?#].*)?$/i;
++  if (host.test(value)) {
++    try {
++      new URL(`http://${value}`);
++      return '';
++    } catch {
++      return 'That isn\'t an address Helm can open.';
++    }
++  }
++  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(value);
++  if (scheme) {
++    const name = scheme[1].toLowerCase();
++    if (name === 'javascript') {
++      return 'A chain can\'t run javascript: addresses.';
++    }
++    if (!OPENABLE_SCHEMES.includes(name)) {
++      return `Helm can't open ${name}: addresses.`;
++    }
++    try {
++      const url = new URL(value);
++      if ((name === 'http' || name === 'https') && !url.hostname) {
++        return 'That address has no site in it.';
++      }
++      return '';
++    } catch {
++      return 'That isn\'t an address Helm can open.';
++    }
++  }
++  return 'That doesn\'t look like an address. Try example.com.';
++}
+ 
+ export class SettingsHelmCommandsCardElement extends CrLitElement {
+   static get is() {
+@@ -95,6 +166,8 @@
+       commands_: {type: Array},
+       editing_: {type: Number},
+       confirmDelete_: {type: Number},
++      urlDrafts_: {type: Object},
++      run_: {type: Object},
+     };
+   }
+ 
+@@ -106,6 +179,10 @@
+   // The slot of the chain being edited, or -1.
+   protected accessor editing_: number = -1;
+   protected accessor confirmDelete_: number = -1;
++  // Addresses typed into the chain being edited that aren't saved because
++  // Helm can't open them, by step index.
++  protected accessor urlDrafts_: Record<number, string> = {};
++  protected accessor run_: ChainRun|null = null;
+ 
+   private observers_: number[] = [];
+   private handler_: BrowserShortcutsHandlerRemote|null = null;
+@@ -235,6 +312,10 @@
+       return;
+     }
+     change(chain);
++    // A result no longer describes the chain you changed.
++    if (this.run_?.slot === slot && !this.run_.running) {
++      this.run_ = null;
++    }
+     this.saveChains_(chains);
+   }
+ 
+@@ -261,10 +342,12 @@
+     const slot = Number((e.currentTarget as HTMLElement).dataset['slot']);
+     this.editing_ = this.editing_ === slot ? -1 : slot;
+     this.confirmDelete_ = -1;
++    this.urlDrafts_ = {};
+   }
+ 
+   protected onDoneClick_() {
+     this.editing_ = -1;
++    this.urlDrafts_ = {};
+   }
+ 
+   protected onChainMoveClick_(e: Event) {
+@@ -333,6 +416,7 @@
+     const index = Number(target.dataset['index']);
+     const kind = target.value as StepKind;
+     const command = this.firstCommand_() ?? 0;
++    this.dropDraft_(index);
+     this.updateChain_(this.editing_, chain => {
+       chain.steps[index] = kind === 'command' ? {command} :
+           kind === 'delay'                     ? {delay: 500} :
+@@ -358,15 +442,39 @@
+     });
+   }
+ 
++  // An address is saved only once Helm can open it; until then it waits in
++  // the field with the reason (urlDrafts_).
+   protected onStepUrlChange_(e: Event) {
+-    const target = e.currentTarget as HTMLInputElement;
++    const target = e.currentTarget as HTMLTextAreaElement;
+     const index = Number(target.dataset['index']);
++    const value = target.value.trim();
++    if (addressProblem(value)) {
++      this.urlDrafts_ = {...this.urlDrafts_, [index]: value};
++      return;
++    }
++    this.dropDraft_(index);
+     this.updateChain_(this.editing_, chain => {
+       const step = chain.steps[index] as {url: string, here?: boolean};
+-      chain.steps[index] = {url: target.value.trim(), here: !!step.here};
++      chain.steps[index] = {url: value, here: !!step.here};
+     });
+   }
+ 
++  // Return in the address saves it, like a one-line field.
++  protected onStepUrlKeydown_(e: KeyboardEvent) {
++    if (e.key === 'Enter') {
++      e.preventDefault();
++      (e.currentTarget as HTMLTextAreaElement).blur();
++    }
++  }
++
++  private dropDraft_(index: number) {
++    if (index in this.urlDrafts_) {
++      const drafts = {...this.urlDrafts_};
++      delete drafts[index];
++      this.urlDrafts_ = drafts;
++    }
++  }
++
+   protected onStepWhereChange_(e: Event) {
+     const target = e.currentTarget as HTMLSelectElement;
+     const index = Number(target.dataset['index']);
+@@ -380,6 +488,7 @@
+     const target = e.currentTarget as HTMLElement;
+     const from = Number(target.dataset['index']);
+     const to = from + Number(target.dataset['by']);
++    this.urlDrafts_ = {};
+     this.updateChain_(this.editing_, chain => {
+       if (to < 0 || to >= chain.steps.length) {
+         return;
+@@ -391,9 +500,25 @@
+ 
+   protected onStepRemoveClick_(e: Event) {
+     const index = Number((e.currentTarget as HTMLElement).dataset['index']);
++    this.urlDrafts_ = {};
+     this.updateChain_(this.editing_, chain => {
+       chain.steps.splice(index, 1);
+     });
++  }
++
++  // Runs the saved chain once in this window and shows how each step went.
++  protected async onRunClick_() {
++    const chain = this.chains_.find(c => c.slot === this.editing_);
++    if (!chain || !this.chainState_(chain).ready || this.run_?.running) {
++      return;
++    }
++    const slot = chain.slot;
++    this.run_ = {slot, running: true, results: []};
++    const results =
++        await sendWithPromise<StepResult[]>('helmRunChain', chain.steps);
++    if (this.run_?.slot === slot) {
++      this.run_ = {slot, running: false, results: results || []};
++    }
+   }
+ 
+   protected onShortcutsClick_() {
+@@ -434,6 +559,116 @@
+     return 'url' in step && !!step.here;
+   }
+ 
++  // The address the field shows: what you typed if it isn't saved yet.
++  protected stepUrlText_(step: ChainStep, index: number): string {
++    return index in this.urlDrafts_ ? this.urlDrafts_[index] :
++                                      this.stepUrl_(step);
++  }
++
++  // Why step `index`'s address isn't saved, or ''.
++  protected stepUrlError_(index: number): string {
++    return index in this.urlDrafts_ ?
++        `Not saved. ${addressProblem(this.urlDrafts_[index])}` :
++        '';
++  }
++
++  protected chainState_(chain: Chain): ChainState {
++    const draft = Object.keys(this.urlDrafts_).map(Number).sort(
++        (a, b) => a - b)[0];
++    if (chain.slot === this.editing_ && draft !== undefined) {
++      return {
++        ready: false,
++        error: true,
++        text: `Not saved: step ${draft + 1}'s address needs fixing.`,
++      };
++    }
++    if (!chain.steps.length) {
++      return {
++        ready: false,
++        error: false,
++        text: 'Saved. Add a step to run it or give it keys.',
++      };
++    }
++    const unopenable = chain.steps.findIndex(
++        step => 'url' in step && !!addressProblem(step.url));
++    if (unopenable >= 0) {
++      return {
++        ready: false,
++        error: true,
++        text: `Saved, but step ${unopenable + 1} needs an address before ` +
++            'the chain can run.',
++      };
++    }
++    return {ready: true, error: false, text: 'Saved'};
++  }
++
++  protected stateClass_(chain: Chain): string {
++    const state = this.chainState_(chain);
++    return state.error ? 'state error' : state.ready ? 'state saved' : 'state';
++  }
++
++  // Step `index`'s result from the last Run chain, or ''.
++  protected stepResult_(chain: Chain, index: number): string {
++    const run = this.run_;
++    if (!run || run.slot !== chain.slot) {
++      return '';
++    }
++    const result = run.results[index];
++    if (!result) {
++      return run.running ? '' : 'Didn\'t run';
++    }
++    if (result.ok) {
++      return result.reason === 'new-tab' ?
++          'Done, in a new tab so Settings stays open' :
++          'Done';
++    }
++    const step = chain.steps[index];
++    switch (result.reason) {
++      case 'off':
++        return `Failed: ${
++            step && 'command' in step ? this.commandName_(step.command) :
++                                        'This command'} can't run in this ` +
++            'window right now';
++      case 'chain':
++        return 'Failed: a chain can\'t run another chain';
++      case 'address':
++        return 'Failed: Helm can\'t open that address';
++      case 'window':
++        return 'Failed: the window closed';
++      default:
++        return 'Failed: Helm doesn\'t know this step';
++    }
++  }
++
++  protected stepResultClass_(chain: Chain, index: number): string {
++    const result = this.run_?.slot === chain.slot ?
++        this.run_.results[index] :
++        undefined;
++    return result ? (result.ok ? 'result ok' : 'result failed') : 'result';
++  }
++
++  // One line under the steps after Run chain.
++  protected runSummary_(chain: Chain): string {
++    const run = this.run_;
++    if (!run || run.slot !== chain.slot) {
++      return '';
++    }
++    if (run.running) {
++      return 'Running…';
++    }
++    const failed = run.results.findIndex(r => !r.ok);
++    if (failed >= 0) {
++      const left = chain.steps.length - failed - 1;
++      return `Stopped at step ${failed + 1}.` +
++          (left > 0 ? ` ${left === 1 ? 'The step after it' :
++                                       `The ${left} steps after it`} ` +
++                   'didn\'t run.' :
++                      '');
++    }
++    return run.results.length === 1 ? 'Ran its one step.' :
++                                      `Ran all ${run.results.length} steps.`;
++  }
++
+   private commandName_(id: number): string {
+     return this.commands_.find(c => c.commandId === id)?.name ||
+         `Command ${id}`;
+@@ -455,6 +690,17 @@
+     return keys ? `${what}. Keys: ${keys}` : what;
+   }
+ 
++  // The line under a chain's editor about its keys.
++  protected keysNote_(chain: Chain): string {
++    const keys = this.chainKeys_(chain);
++    if (keys) {
++      return `Keys: ${keys}.`;
++    }
++    return this.chainState_(chain).ready ?
++        'No keys yet.' :
++        'You can give it keys once it\'s saved and every step can run.';
++  }
++
+   protected chainKeys_(chain: Chain): string {
+     const command =
+         this.commands_.find(c => c.commandId === CHAIN_FIRST_COMMAND + chain.slot);
+--- a/chrome/browser/resources/settings/appearance_page/helm_commands_card.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_commands_card.html.ts
+@@ -119,12 +119,15 @@
+                   <span>seconds</span>
+                 </span>` : ''}
+               ${this.stepKind_(step) === 'url' ? html`
+-                <span class="what">
+-                  <input class="text" type="text" placeholder="example.com"
++                <span class="what url-step">
++                  <textarea class="url" rows="1" placeholder="example.com"
+                       spellcheck="false" data-index="${index}"
+-                      .value="${this.stepUrl_(step)}"
++                      .value="${this.stepUrlText_(step, index)}"
+                       aria-label="Address for step ${index + 1}"
+-                      @change="${this.onStepUrlChange_}">
++                      aria-invalid="${this.stepUrlError_(index) ? 'true' : 'false'}"
++                      aria-describedby="step-note-${index}"
++                      @change="${this.onStepUrlChange_}"
++                      @keydown="${this.onStepUrlKeydown_}"></textarea>
+                   <select class="md-select" data-index="${index}"
+                       aria-label="Where step ${index + 1} opens it"
+                       @change="${this.onStepWhereChange_}">
+@@ -148,16 +151,30 @@
+                     @click="${this.onStepRemoveClick_}">
+                 </cr-icon-button>
+               </span>
++              ${this.stepUrlError_(index) || this.stepResult_(chain, index) ? html`
++                <span class="step-note" id="step-note-${index}">
++                  ${this.stepUrlError_(index) ? html`
++                    <span class="error">${this.stepUrlError_(index)}</span>` : ''}
++                  ${this.stepResult_(chain, index) ? html`
++                    <span class="${this.stepResultClass_(chain, index)}">${this.stepResult_(chain, index)}</span>` : ''}
++                </span>` : ''}
+             </li>`)}
+         </ol>
++        ${this.runSummary_(chain) ? html`
++          <p class="run-summary" role="status">${this.runSummary_(chain)}</p>` : ''}
+         <div class="editor-foot">
+           <cr-button @click="${this.onAddStepClick_}">Add step</cr-button>
+-          <span class="keys">${this.chainKeys_(chain) ?
+-              `Keys: ${this.chainKeys_(chain)}` : 'No keys yet.'}
+-            <button class="link" @click="${this.onShortcutsClick_}">Give it keys in Shortcuts</button>
+-          </span>
++          <cr-button ?disabled="${!this.chainState_(chain).ready || !!this.run_?.running}"
++              @click="${this.onRunClick_}">Run chain</cr-button>
++          <span class="${this.stateClass_(chain)}" role="status">${this.chainState_(chain).text}</span>
+           <cr-button class="action-button" @click="${this.onDoneClick_}">Done</cr-button>
+         </div>
++        <div class="keys">
++          ${this.chainState_(chain).ready ? html`
++            ${this.keysNote_(chain)}
++            <button class="link" @click="${this.onShortcutsClick_}">${this.chainKeys_(chain) ? 'Change them in Shortcuts' : 'Give it keys in Shortcuts'}</button>` : html`
++            ${this.keysNote_(chain)}`}
++        </div>
+       </div>` : ''}`)}
+ `}
+ <!--_html_template_end_-->`;
+--- a/chrome/browser/resources/settings/appearance_page/helm_commands_card.css
++++ b/chrome/browser/resources/settings/appearance_page/helm_commands_card.css
+@@ -93,9 +93,92 @@
+ .step {
+   align-items: center;
+   display: flex;
++  flex-wrap: wrap;
+   gap: 8px;
+ }
+ 
++/* An address step's field gets its own line under the step and wraps, so
++ * the whole address can be read. */
++.step .what.url-step {
++  align-items: flex-start;
++  box-sizing: border-box;
++  flex: 1 1 100%;
++  order: 1;
++  padding-inline-start: 24px;
++}
++
++.step .url-step select {
++  flex: none;
++}
++
++textarea.url {
++  background: var(--helm-control-bg, rgba(127, 127, 127, .12));
++  border: none;
++  border-radius: 5px;
++  box-shadow: var(--helm-control-edge, none);
++  box-sizing: border-box;
++  color: inherit;
++  field-sizing: content;
++  flex: 1 1 0;
++  font: inherit;
++  line-height: 16px;
++  min-height: 22px;
++  min-width: 0;
++  overflow-wrap: anywhere;
++  padding: 3px 6px;
++  resize: none;
++  width: 0;
++}
++
++textarea.url[aria-invalid='true'] {
++  box-shadow: 0 0 0 1px var(--cr-input-error-color, #d93025);
++}
++
++/* Under a step: why its address isn't saved, and how it went in Run chain. */
++.step-note {
++  display: flex;
++  order: 2;
++  flex-basis: 100%;
++  flex-direction: column;
++  gap: 2px;
++  padding-inline-start: 24px;
++}
++
++.step-note .error,
++.state.error {
++  color: var(--cr-input-error-color, #d93025);
++}
++
++.step-note .result {
++  color: var(--cr-secondary-text-color);
++}
++
++.step-note .result.ok {
++  color: var(--cr-primary-text-color);
++}
++
++.step-note .result.ok::before {
++  content: '✓ ';
++}
++
++.step-note .result.failed {
++  color: var(--cr-input-error-color, #d93025);
++  font-weight: 500;
++}
++
++.run-summary {
++  margin: 0;
++}
++
++.state {
++  color: var(--cr-secondary-text-color);
++  flex: 1;
++}
++
++.state.saved::before {
++  content: '✓ ';
++}
++
+ .step .number {
+   color: var(--cr-secondary-text-color);
+   min-width: 16px;
+@@ -124,8 +207,8 @@
+   gap: 12px;
+ }
+ 
+-.editor-foot .keys {
+-  flex: 1;
++.editor .keys {
++  font-size: inherit;
+ }
+ 
+ button.link {
+--- a/chrome/browser/ui/webui/settings/appearance_handler.h
++++ b/chrome/browser/ui/webui/settings/appearance_handler.h
+@@ -5,8 +5,11 @@
+ #ifndef CHROME_BROWSER_UI_WEBUI_SETTINGS_APPEARANCE_HANDLER_H_
+ #define CHROME_BROWSER_UI_WEBUI_SETTINGS_APPEARANCE_HANDLER_H_
+ 
++#include <string>
++
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
++#include "base/values.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/themes/theme_service.h"
+ #include "chrome/browser/ui/webui/settings/settings_page_ui_handler.h"
+@@ -42,6 +45,14 @@
+   void OpenCustomizeChrome(const base::ListValue& args);
+   // Helm: puts the window's toolbar into edit mode (helm_commands.h).
+   void HelmCustomizeToolbarOnWindow(const base::ListValue& args);
++  // Helm: Settings > Keyboard & commands > Run chain. Runs a command chain's
++  // steps once in this Settings tab's window and answers with each step's
++  // result, stopping at the first that fails.
++  void HelmRunChain(const base::ListValue& args);
++  void HelmRunChainSteps(std::string callback_id,
++                         base::ListValue steps,
++                         size_t next,
++                         base::ListValue results);
+   // Opens the Customize Chrome side panel to the toolbar section.
+   void OpenCustomizeChromeToolbarSection(const base::ListValue& args);
+   // Reset toolbar pinning to the default settings.
+--- a/chrome/browser/ui/webui/settings/appearance_handler.cc
++++ b/chrome/browser/ui/webui/settings/appearance_handler.cc
+@@ -4,8 +4,14 @@
+ 
+ #include "chrome/browser/ui/webui/settings/appearance_handler.h"
+ 
++#include <algorithm>
++#include <string>
++#include <string_view>
++#include <utility>
++
+ #include "base/check.h"
+ #include "base/functional/bind.h"
++#include "base/task/sequenced_task_runner.h"
+ #include "base/values.h"
+ #include "build/build_config.h"
+ #include "chrome/app/chrome_command_ids.h"
+@@ -21,11 +27,40 @@
+ #include "chrome/browser/ui/webui/settings/settings_element_ids.h"
+ #include "chrome/browser/ui/webui/settings/settings_utils.h"
+ #include "chrome/common/pref_names.h"
++#include "components/url_formatter/url_fixer.h"
++#include "content/public/browser/page_navigator.h"
++#include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_ui.h"
+ #include "ui/actions/actions.h"
++#include "ui/base/page_transition_types.h"
++#include "ui/base/window_open_disposition.h"
++#include "url/url_constants.h"
+ 
+ namespace settings {
+ 
++namespace {
++
++// IDC_HELM_CHAIN_1 to IDC_HELM_CHAIN_20, which a chain doesn't run.
++bool IsHelmChainCommand(int id) {
++  return id >= IDC_HELM_CHAIN_1 && id <= IDC_HELM_CHAIN_20;
++}
++
++// The longest a Run chain waits at one step, and the most steps, as
++// HelmRunChainSteps (browser_command_controller.cc).
++constexpr int kHelmChainMaxDelayMs = 60000;
++constexpr size_t kHelmChainMaxSteps = 50;
++
++base::DictValue StepResult(bool ok, std::string_view reason = {}) {
++  base::DictValue result;
++  result.Set("ok", ok);
++  if (!reason.empty()) {
++    result.Set("reason", reason);
++  }
++  return result;
++}
++
++}  // namespace
++
+ AppearanceHandler::AppearanceHandler(content::WebUI* webui)
+     : profile_(Profile::FromWebUI(webui)) {}
+ 
+@@ -64,6 +99,9 @@
+       base::BindRepeating(&AppearanceHandler::HelmCustomizeToolbarOnWindow,
+                           base::Unretained(this)));
+   web_ui()->RegisterMessageCallback(
++      "helmRunChain", base::BindRepeating(&AppearanceHandler::HelmRunChain,
++                                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
+       "resetPinnedToolbarActions",
+       base::BindRepeating(&AppearanceHandler::ResetPinnedToolbarActions,
+                           base::Unretained(this)));
+@@ -106,6 +144,96 @@
+   chrome::ExecuteCommand(browser, IDC_HELM_CUSTOMIZE_TOOLBAR);
+ }
+ 
++void AppearanceHandler::HelmRunChain(const base::ListValue& args) {
++  AllowJavascript();
++  if (args.size() < 2 || !args[0].is_string() || !args[1].is_list()) {
++    return;
++  }
++  HelmRunChainSteps(args[0].GetString(), args[1].GetList().Clone(), 0,
++                    base::ListValue());
++}
++
++// Like HelmRunChainSteps in browser_command_controller.cc, but it reports:
++// [{ok, reason}] for each step it tried. Reasons: "off" (the command can't
++// run in this window now), "chain" (a chain doesn't run chains), "address"
++// (not an address Helm can open), "window" (the window closed), "step" (not
++// a step it knows). An address that would open "in this tab" opens in a new
++// tab, so Settings stays: "new-tab".
++void AppearanceHandler::HelmRunChainSteps(std::string callback_id,
++                                          base::ListValue steps,
++                                          size_t next,
++                                          base::ListValue results) {
++  BrowserWindowInterface* const browser =
++      GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(
++          web_ui()->GetWebContents());
++  while (next < steps.size() && next < kHelmChainMaxSteps) {
++    const base::DictValue* step = steps[next++].GetIfDict();
++    if (!browser) {
++      results.Append(StepResult(false, "window"));
++      break;
++    }
++    if (!step) {
++      results.Append(StepResult(false, "step"));
++      break;
++    }
++    if (const std::optional<int> delay = step->FindInt("delay")) {
++      results.Append(StepResult(true));
++      if (*delay > 0) {
++        base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
++            FROM_HERE,
++            base::BindOnce(&AppearanceHandler::HelmRunChainSteps,
++                           weak_ptr_factory_.GetWeakPtr(),
++                           std::move(callback_id), std::move(steps), next,
++                           std::move(results)),
++            base::Milliseconds(std::min(*delay, kHelmChainMaxDelayMs)));
++        return;
++      }
++      continue;
++    }
++    if (const std::optional<int> command = step->FindInt("command")) {
++      if (IsHelmChainCommand(*command)) {
++        results.Append(StepResult(false, "chain"));
++        break;
++      }
++      if (!chrome::IsCommandEnabled(browser, *command)) {
++        results.Append(StepResult(false, "off"));
++        break;
++      }
++      // The command may close this tab, and this handler with it.
++      base::WeakPtr<AppearanceHandler> self = weak_ptr_factory_.GetWeakPtr();
++      chrome::ExecuteCommand(browser, *command);
++      if (!self) {
++        return;
++      }
++      results.Append(StepResult(true));
++      continue;
++    }
++    if (const std::string* address = step->FindString("url")) {
++      const GURL url = url_formatter::FixupURL(*address, std::string());
++      if (address->empty() || !url.is_valid() ||
++          url.SchemeIs(url::kJavaScriptScheme)) {
++        results.Append(StepResult(false, "address"));
++        break;
++      }
++      const bool here = step->FindBool("here").value_or(false);
++      browser->OpenURL(
++          content::OpenURLParams(url, content::Referrer(),
++                                 WindowOpenDisposition::kNewForegroundTab,
++                                 ui::PAGE_TRANSITION_AUTO_BOOKMARK,
++                                 /*is_renderer_initiated=*/false),
++          /*navigation_handle_callback=*/{});
++      results.Append(here ? StepResult(true, "new-tab") : StepResult(true));
++      continue;
++    }
++    results.Append(StepResult(false, "step"));
++    break;
++  }
++  if (IsJavascriptAllowed()) {
++    ResolveJavascriptCallback(base::Value(callback_id),
++                              base::Value(std::move(results)));
++  }
++}
++
+ void AppearanceHandler::OpenCustomizeChromeToolbarSection(
+     const base::ListValue& args) {
+   BrowserWindowInterface* browser =

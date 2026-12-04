@@ -1506,13 +1506,37 @@
    "name": "helium.helm.ntp.settings",
    "type": "dictionary",
    "default": "{}",
-   "values": "The Customise panel's choices: background, layout, shortcuts, rows, names, logo, sections, dim and blur",
+   "values": "Among the Customise choices: `layout` (\"centred\", \"leading\" or \"minimal\"), `logo`, and for the shortcuts `rows` (1, 2, 3, or 0 for all), `cols` (\"auto\" or 4 to 8) and `size` (\"small\", \"medium\" or \"large\")",
+   "scope": "profile",
+   "page": "pages/new-tab-layout.html",
+   "title": "New tab layout",
+   "settings_path": "helm://newtab",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.ntp.settings",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "The Customise panel's choices: background, layout, shortcuts, rows, columns, tile size, names, logo, sections, dim and blur",
    "scope": "profile",
    "page": "pages/new-tab-page.html",
    "title": "New tab page",
    "settings_path": "helm://newtab",
    "status": "shipped",
    "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.ntp.dials",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "Your shortcut groups, your own shortcuts and folders, and the most visited sites you hid. See [[new-tab-shortcuts]]",
+   "scope": "profile",
+   "page": "pages/new-tab-page.html",
+   "title": "New tab page",
+   "settings_path": "helm://newtab",
+   "status": "shipped",
+   "agents_can_set": false
   },
   {
    "name": "helium.helm.tabs.new_tab_position",
@@ -1561,6 +1585,30 @@
    "settings_path": "helm://settings/toolbarAndAddress",
    "status": "shipped",
    "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.ntp.settings",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "Among the Customise choices: `mode` (\"most\", \"mine\", \"folder\" or \"hidden\", for the first group), `folder`, `rows` (1, 2, 3, or 0 for all), `cols` (\"auto\" or 4 to 8), `size` (\"small\", \"medium\" or \"large\") and `labels`",
+   "scope": "profile",
+   "page": "pages/new-tab-shortcuts.html",
+   "title": "New tab shortcuts",
+   "settings_path": "helm://newtab",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.ntp.dials",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "Your shortcut groups: `groups` (each with `id`, `name`, `kind`, `folder` and `items`, where an item is a shortcut `{name, url}` or a folder `{id, name, items}`), `active` (the group shown) and `hidden` (most visited sites you hid)",
+   "scope": "profile",
+   "page": "pages/new-tab-shortcuts.html",
+   "title": "New tab shortcuts",
+   "settings_path": "helm://newtab",
+   "status": "shipped",
+   "agents_can_set": false
   },
   {
    "name": "profile.content_settings.enable_quiet_permission_ui.notifications",
@@ -2742,7 +2790,7 @@
    "name": "helium.helm.web_panels.list",
    "type": "list",
    "default": "[]",
-   "values": "Your panels in order, each {\"url\", \"title\", \"mobile\"}. mobile true asks for the site's mobile version",
+   "values": "Your panels in order, each {\"url\", \"title\", \"mobile\", \"keep\"}. mobile true asks for the site's mobile version. keep true is Keep loaded: the page stays while the panel is hidden",
    "scope": "profile",
    "page": "pages/web-panels.html",
    "title": "Web Panels",

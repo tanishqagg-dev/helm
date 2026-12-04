@@ -143,6 +143,18 @@ const titleOf = action => typeof action.title === 'function' ? action.title(stat
 // The shortcut a row shows: what Settings > Keyboard has now, or none.
 const keysOf = action => action.live ? action.keys
   : action.id in (state.bound || {}) ? state.bound[action.id].slice(0, 1) : action.keys
+// The top row for typed text says what Return does, naming the real engine
+// (Sol review 2, finding 7): Search Google for “helm test”.
+const searchTitle = (engine, text) => `Search ${engine} for \u201C${text}\u201D`
+// Where an open tab is, for its row: Switch to tab in Work, or in the window
+// whose front tab is “Inbox” (a window has no name of its own).
+function switchLabel(tab, other) {
+  const places = []
+  if (tab.space) places.push(tab.space)
+  const window = (tab.window || '').length > 32 ? `${tab.window.slice(0, 31).trim()}\u2026` : tab.window
+  if (other) places.push(window ? `window \u201C${window}\u201D` : 'another window')
+  return places.length ? `Switch to tab in ${places.join(', ')}` : 'Switch to tab'
+}
 
 // SO1 (UI council track 5): one source at a time. ">" lists only actions,
 // "@" only tabs (every window's) and "?" only searches what follows;
@@ -225,7 +237,7 @@ function groups() {
   if (only === 'search') {
     // A leading "?" is the omnibox's own "search this, even if it looks
     // like an address".
-    return q ? [['Search', [{ kind: 'go', text: `?${q}`, title: q, sub: `${state.engine} Search`, lead: ICON.search }]]] : []
+    return q ? [['Search', [{ kind: 'go', text: `?${q}`, title: searchTitle(state.engine, q), lead: ICON.search }]]] : []
   }
   // The new tab card keeps its own three groups: Go, this window's tabs and
   // actions.
@@ -243,14 +255,16 @@ function groups() {
     const m = /^(\S+)\s+(.+)$/.exec(q)
     const site = m && (state.aliases || []).find(a => a.keyword.toLowerCase() === m[1].toLowerCase())
     byId.go = [site
-      ? { kind: 'go', text: q, title: m[2], sub: `${site.name} Search`, lead: ICON.search }
+      ? { kind: 'go', text: q, title: searchTitle(site.name, m[2]), lead: ICON.search }
       : looksLikeUrl(q)
       ? { kind: 'go', text: q, title: q.replace(/^https?:\/\//, ''), sub: 'Open', lead: ICON.globe }
-      : { kind: 'go', text: q, title: q, sub: `${state.engine} Search`, lead: ICON.search }]
+      : { kind: 'go', text: q, title: searchTitle(state.engine, q), lead: ICON.search }]
   }
 
   const tabs = (has('tabs') || only === 'tabs' ? state.tabs : []).filter(tab => !tab.active)
-    .map(tab => ({ kind: 'tab', index: tab.index, title: tab.title || hostOf(tab.url) || tab.url, sub: hostOf(tab.url), url: tab.url,
+    .map(tab => ({ kind: 'tab', index: tab.index, title: tab.title || hostOf(tab.url) || tab.url, url: tab.url,
+      // The card's selected row says Switch to tab on its own (its hint).
+      sub: card() ? hostOf(tab.url) : [switchLabel(tab, false), hostOf(tab.url)].filter(Boolean).join(' \u00B7 '),
       points: score(q, tab.title || '', `${hostOf(tab.url)} ${hostOf(tab.url).split('.').join(' ')}`) }))
     .filter(tab => tab.points > 0)
     .sort((a, b) => b.points - a.points)
@@ -258,7 +272,7 @@ function groups() {
   // Other windows' tabs only for typed text, or with "@".
   const others = (q || only === 'tabs') && !card() && (has('windows') || only === 'tabs')
     ? (state.others || [])
-      .map(tab => pageRow('other', tab, { id: tab.id, sub: `Other window · ${hostOf(tab.url)}`, lead: ICON.windows, points: matchPage(q, tab) }))
+      .map(tab => pageRow('other', tab, { id: tab.id, sub: [switchLabel(tab, true), hostOf(tab.url)].filter(Boolean).join(' \u00B7 '), lead: ICON.windows, points: matchPage(q, tab) }))
       .filter(tab => tab.points > 0)
       .sort((a, b) => b.points - a.points)
       .slice(0, only === 'tabs' ? 12 : LIMIT.windows)

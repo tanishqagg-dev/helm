@@ -1,0 +1,310 @@
+--- a/chrome/browser/ui/views/tabs/groups/tab_group_editor_bubble_view.h
++++ b/chrome/browser/ui/views/tabs/groups/tab_group_editor_bubble_view.h
+@@ -166,6 +166,16 @@
+   bool CanMoveGroupToNewWindow();
+ 
+   void OnBubbleClose();
++
++  // Helm: with Spaces on, every group is a Space (helm_spaces_bar.h), and
++  // its editor speaks about Spaces: no group verbs, "Sites that open
++  // here…", and Delete Space… asks first, saying what happens to its tabs.
++  bool IsHelmSpace() const;
++  void BuildHelmSpaceItems();
++  void HelmSpaceSitesPressed();
++  void HelmDeleteSpacePressed();
++  void HelmCancelDeleteSpace();
++  void HelmConfirmDeleteSpace();
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+   void PreventCloseOnDeactivateForEmoji();
+--- a/chrome/browser/ui/views/tabs/groups/tab_group_editor_bubble_view.cc
++++ b/chrome/browser/ui/views/tabs/groups/tab_group_editor_bubble_view.cc
+@@ -20,7 +20,9 @@
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/user_metrics.h"
+ #include "base/metrics/user_metrics_action.h"
++#include "base/strings/string_number_conversions.h"
+ #include "base/strings/string_util.h"
++#include "base/task/single_thread_task_runner.h"
+ #include "chrome/app/chrome_command_ids.h"
+ #include "chrome/app/vector_icons/vector_icons.h"
+ #include "chrome/browser/collaboration/collaboration_service_factory.h"
+@@ -140,6 +142,12 @@
+ constexpr int kSeparatorPadding = 8;
+ // The width of the tab group editor bubble.
+ constexpr int kDialogWidth = 240;
++
++// Helm: the Space editor's own items (BuildHelmSpaceItems) and its delete
++// confirmation, by view ID.
++constexpr int kHelmSpaceSitesId = 40980;
++constexpr int kHelmSpaceDeleteId = 40981;
++constexpr int kHelmSpaceConfirmId = 40982;
+ 
+ int GetHorizontalSpacing() {
+   return ChromeLayoutProvider::Get()->GetDistanceMetric(
+@@ -626,10 +634,19 @@
+ 
+   if (IsEphemeralTabGroup()) {
+     AddChildView(BuildEphemeralGroupTitle());
++  } else if (IsHelmSpace()) {
++    // Helm: say what you're editing; the name field alone could be a folder.
++    std::unique_ptr<views::Label> title = BuildEphemeralGroupTitle();
++    title->SetText(u"Space");
++    AddChildView(std::move(title));
+   }
+ 
+   title_field_ = AddChildView(title_field ? std::move(title_field)
+                                           : BuildTitleField(title_at_opening_));
++  if (IsHelmSpace()) {
++    title_field_->SetPlaceholderText(u"Name this Space");
++    title_field_->GetViewAccessibility().SetName(u"Space name");
++  }
+   color_selector_ = AddChildView(BuildColorPicker());
+   // Helm: a Space's icon, its colour dot or an emoji (helm_spaces_bar.h).
+   if (!IsEphemeralTabGroup()) {
+@@ -644,6 +661,12 @@
+   }
+   AddChildView(BuildSeparator());
+ 
++  if (IsHelmSpace()) {
++    BuildHelmSpaceItems();
++    UpdateMenuContentsVisibility();
++    return;
++  }
++
+   if (!CanSaveGroups()) {
+     simple_menu_items_.push_back(AddChildView(BuildNewTabInGroupButton()));
+     if (base::FeatureList::IsEnabled(tabs::kTabGroupHome)) {
+@@ -1184,8 +1207,160 @@
+   if (widget) {
+     widget->Close();
+   }
++}
++
++bool TabGroupEditorBubbleView::IsHelmSpace() const {
++  const TabStripModel* const model = browser_->GetTabStripModel();
++  return !model->IsEphemeralTabGroup(group_) &&
++         HelmSpacesBar::IsOn(browser_->GetProfile()->GetPrefs(), model) &&
++         model->group_model() && model->group_model()->ContainsTabGroup(group_);
+ }
+ 
++void TabGroupEditorBubbleView::BuildHelmSpaceItems() {
++  std::unique_ptr<views::LabelButton> new_tab = BuildNewTabInGroupButton();
++  new_tab->SetText(u"New tab in this Space");
++  simple_menu_items_.push_back(AddChildView(std::move(new_tab)));
++  simple_menu_items_.push_back(AddChildView(CreateMenuItem(
++      kHelmSpaceSitesId, u"Sites that open here\u2026",
++      base::BindRepeating(&TabGroupEditorBubbleView::HelmSpaceSitesPressed,
++                          base::Unretained(this)),
++      ui::ImageModel::FromVectorIcon(vector_icons::kLinkIcon,
++                                     ui::kColorMenuIcon, kDefaultIconSize))));
++  std::unique_ptr<views::LabelButton> move = BuildMoveGroupToNewWindowButton();
++  move->SetText(u"Move to new window");
++  simple_menu_items_.push_back(AddChildView(std::move(move)));
++  AddChildView(BuildSeparator());
++  simple_menu_items_.push_back(AddChildView(CreateMenuItem(
++      kHelmSpaceDeleteId, u"Delete Space\u2026",
++      base::BindRepeating(&TabGroupEditorBubbleView::HelmDeleteSpacePressed,
++                          base::Unretained(this)),
++      ui::ImageModel::FromVectorIcon(features::IsRoundedIconsEnabled()
++                                         ? kDeleteIcon
++                                         : kTrashCanRefreshOldIcon,
++                                     ui::kColorMenuIcon, kDefaultIconSize))));
++}
++
++void TabGroupEditorBubbleView::HelmSpaceSitesPressed() {
++  // The sites editor belongs to the Space control (HelmSpacesBar); open it
++  // once this bubble has gone.
++  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++      FROM_HERE, base::BindOnce(
++                     [](base::WeakPtr<BrowserWindowInterface> browser,
++                        tab_groups::TabGroupId group) {
++                       if (browser) {
++                         HelmSpacesBar::EditSitesFor(browser.get(), group);
++                       }
++                     },
++                     browser_->GetWeakPtr(), group_));
++  if (GetWidget()) {
++    GetWidget()->Close();
++  }
++}
++
++void TabGroupEditorBubbleView::HelmDeleteSpacePressed() {
++  const TabStripModel* const model = browser_->GetTabStripModel();
++  const TabGroup* const group = model->group_model()->GetTabGroup(group_);
++  const int tabs = static_cast<int>(group->ListTabs().length());
++  // Named as the Space control names it: its title, or "Space 2" by place.
++  std::u16string title = GetGroupTitle();
++  if (title.empty()) {
++    const std::vector<tab_groups::TabGroupId> order =
++        HelmSpacesBar::SpacesInOrder(model);
++    const auto place = std::ranges::find(order, group_);
++    title = u"Space " + base::NumberToString16(
++                            static_cast<int>(place - order.begin()) + 1);
++  }
++  const std::u16string name = u"\u201C" + title + u"\u201D";
++  std::u16string what =
++      tabs == 1 ? u"Its tab closes. You can find it again in History."
++                : u"Its " + base::NumberToString16(tabs) +
++                      u" tabs close. You can find them again in History.";
++  if (tabs >= model->count()) {
++    what += u" The window stays open with a new tab.";
++  }
++
++  // Asked in place of the menu; Cancel brings the menu back.
++  for (views::View* child : children()) {
++    child->SetVisible(false);
++  }
++  const gfx::Insets insets = GetControlInsets();
++  auto confirm = std::make_unique<views::View>();
++  confirm->SetID(kHelmSpaceConfirmId);
++  confirm
++      ->SetLayoutManager(std::make_unique<views::BoxLayout>(
++          views::BoxLayout::Orientation::kVertical, insets,
++          GetVerticalSpacing()))
++      ->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStart);
++  auto heading = std::make_unique<views::Label>(
++      u"Delete " + name + u"?", views::style::CONTEXT_LABEL,
++      views::style::STYLE_HEADLINE_5);
++  heading->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++  heading->SetMultiLine(true);
++  heading->SizeToFit(kDialogWidth - insets.width());
++  confirm->AddChildView(std::move(heading));
++  auto body = std::make_unique<views::Label>(what, views::style::CONTEXT_LABEL,
++                                             views::style::STYLE_BODY_3);
++  body->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++  body->SetMultiLine(true);
++  body->SizeToFit(kDialogWidth - insets.width());
++  confirm->AddChildView(std::move(body));
++  auto buttons = std::make_unique<views::View>();
++  buttons->SetLayoutManager(std::make_unique<views::BoxLayout>(
++      views::BoxLayout::Orientation::kHorizontal, gfx::Insets(),
++      ChromeLayoutProvider::Get()->GetDistanceMetric(
++          views::DISTANCE_RELATED_BUTTON_HORIZONTAL)));
++  buttons->AddChildView(std::make_unique<views::MdTextButton>(
++      base::BindRepeating(&TabGroupEditorBubbleView::HelmCancelDeleteSpace,
++                          base::Unretained(this)),
++      l10n_util::GetStringUTF16(IDS_CANCEL)));
++  auto remove = std::make_unique<views::MdTextButton>(
++      base::BindRepeating(&TabGroupEditorBubbleView::HelmConfirmDeleteSpace,
++                          base::Unretained(this)),
++      u"Delete Space");
++  remove->SetStyle(ui::ButtonStyle::kProminent);
++  views::MdTextButton* const remove_button =
++      buttons->AddChildView(std::move(remove));
++  confirm->AddChildView(std::move(buttons));
++  AddChildView(std::move(confirm));
++  SizeToContents();
++  remove_button->RequestFocus();
++}
++
++void TabGroupEditorBubbleView::HelmCancelDeleteSpace() {
++  if (views::View* confirm = GetViewByID(kHelmSpaceConfirmId)) {
++    RemoveChildViewT(confirm);
++  }
++  for (views::View* child : children()) {
++    child->SetVisible(true);
++  }
++  UpdateMenuContentsVisibility();
++  SizeToContents();
++  if (title_field_) {
++    title_field_->RequestFocus();
++  }
++}
++
++void TabGroupEditorBubbleView::HelmConfirmDeleteSpace() {
++  base::WeakPtr<views::Widget> widget = GetWidget()->GetWeakPtr();
++  // Close the tabs first (the window stays: CloseAllTabsInGroup opens a tab
++  // when nothing else is left), then forget the saved group so it doesn't
++  // linger under Tab groups.
++  tab_groups::TabGroupSyncService* const service =
++      tab_groups::TabGroupSyncServiceFactory::GetForProfile(
++          browser_->GetProfile());
++  const std::optional<tab_groups::SavedTabGroup> saved =
++      service ? service->GetGroup(group_) : std::nullopt;
++  TabStripModel* const model = browser_->GetTabStripModel();
++  model->CloseAllTabsInGroup(group_);
++  if (saved && !saved->is_shared_tab_group() &&
++      !model->group_model()->ContainsTabGroup(group_)) {
++    service->RemoveGroup(saved->saved_guid());
++  }
++  if (widget) {
++    widget->Close();
++  }
++}
++
+ void TabGroupEditorBubbleView::LeaveGroupPressed() {
+   shared_tab_group_metrics::RecordTabGroupEditorBubbleAction(
+       shared_tab_group_metrics::TabGroupEditorBubbleAction::kLeaveGroup);
+--- a/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h
++++ b/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h
+@@ -67,6 +67,10 @@
+   static std::unique_ptr<views::View> CreateIconPicker(
+       BrowserWindowInterface* browser,
+       const tab_groups::TabGroupId& group);
++  // "Sites that open here…" for `group`, from the Space editor: the window's
++  // Space control opens it. False when the window has none.
++  static bool EditSitesFor(BrowserWindowInterface* browser,
++                           const tab_groups::TabGroupId& group);
+ 
+   // The widths it can take, widest first: the name, the dots and "+"; the
+   // name alone; the colour and the chevron. The toolbar gives it one of
+--- a/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.cc
++++ b/chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/ui/views/tabs/vertical/helm_spaces_bar.h"
+ 
+ #include <algorithm>
++#include <map>
+ #include <memory>
+ #include <string>
+ #include <utility>
+@@ -616,12 +617,21 @@
+     }
+   }
+   return nullptr;
++}
++
++// Each window's Space control, for the Space editor's "Sites that open
++// here…" (EditSitesFor).
++std::map<BrowserWindowInterface*, HelmSpacesBar*>& SpacesBars() {
++  static base::NoDestructor<std::map<BrowserWindowInterface*, HelmSpacesBar*>>
++      bars;
++  return *bars;
+ }
+ 
+ }  // namespace
+ 
+ HelmSpacesBar::HelmSpacesBar(BrowserWindowInterface* browser)
+     : browser_(browser) {
++  SpacesBars()[browser] = this;
+   GetViewAccessibility().SetRole(ax::mojom::Role::kGroup);
+   GetViewAccessibility().SetName(u"Spaces");
+ 
+@@ -655,9 +665,25 @@
+   Rebuild();
+ }
+ 
+-HelmSpacesBar::~HelmSpacesBar() = default;
++HelmSpacesBar::~HelmSpacesBar() {
++  auto it = SpacesBars().find(browser_);
++  if (it != SpacesBars().end() && it->second == this) {
++    SpacesBars().erase(it);
++  }
++}
+ 
+ // static
++bool HelmSpacesBar::EditSitesFor(BrowserWindowInterface* browser,
++                                 const tab_groups::TabGroupId& group) {
++  auto it = SpacesBars().find(browser);
++  if (it == SpacesBars().end()) {
++    return false;
++  }
++  it->second->EditSites(group);
++  return true;
++}
++
++// static
+ bool HelmSpacesBar::IsOn(const PrefService* prefs,
+                          const TabStripModel* model) {
+   if (!FocusingOn()) {

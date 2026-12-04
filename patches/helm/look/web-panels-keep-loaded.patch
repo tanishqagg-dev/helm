@@ -1,0 +1,342 @@
+--- a/chrome/browser/ui/views/side_panel/helm/helm_web_panels.h
++++ b/chrome/browser/ui/views/side_panel/helm/helm_web_panels.h
+@@ -21,13 +21,16 @@
+ // Web Panels (Vivaldi audit, gap 10): any site kept in the side panel.
+ //
+ // helium.helm.web_panels.list holds the panels in order, each a dictionary
+-// {url, title, mobile}. Every normal window registers one side panel entry
+-// per panel. An entry is keyed like an extension's (kExtension, with a
++// {url, title, mobile, keep}. Every normal window registers one side panel
++// entry per panel. An entry is keyed like an extension's (kExtension, with a
+ // "helm-web-panel:" id), so it needs no new SidePanelEntryId and the header
+ // can show its icon and title from its action item. A panel's page is made
+ // the first time it shows, stays alive while you switch tabs and panels, and
+ // is dropped after it has been hidden for 10 minutes; showing it again
+-// reloads it. helium.helm.web_panels.enabled off removes them all.
++// reloads it. It isn't dropped when "keep" is true (Keep loaded) or when
++// you've typed into the page and not sent it, as far as Chromium can tell
++// (the signal that also protects background tabs from discarding).
++// helium.helm.web_panels.enabled off removes them all.
+ inline constexpr char kWebPanelsListPref[] = "helium.helm.web_panels.list";
+ inline constexpr char kWebPanelsEnabledPref[] =
+     "helium.helm.web_panels.enabled";
+--- a/chrome/browser/ui/views/side_panel/helm/helm_web_panels.cc
++++ b/chrome/browser/ui/views/side_panel/helm/helm_web_panels.cc
+@@ -16,9 +16,11 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
+ #include "base/callback_list.h"
++#include "base/command_line.h"
+ #include "base/no_destructor.h"
+ #include "base/observer_list.h"
+ #include "base/scoped_observation.h"
++#include "base/strings/string_number_conversions.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/task/cancelable_task_tracker.h"
+@@ -48,6 +50,8 @@
+ #include "components/favicon/core/favicon_service.h"
+ #include "components/favicon_base/favicon_types.h"
+ #include "components/keyed_service/core/service_access_type.h"
++#include "components/performance_manager/public/graph/page_node.h"
++#include "components/performance_manager/public/performance_manager.h"
+ #include "components/prefs/pref_change_registrar.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/prefs/scoped_user_pref_update.h"
+@@ -106,6 +110,22 @@
+ // page left open costs tens of MB).
+ constexpr base::TimeDelta kDiscardAfter = base::Minutes(10);
+ 
++// Tests can shorten the wait: --helm-web-panel-discard-seconds=5 (not in
++// official builds).
++base::TimeDelta DiscardAfter() {
++#if !defined(OFFICIAL_BUILD)
++  int seconds = 0;
++  if (base::StringToInt(
++          base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
++              "helm-web-panel-discard-seconds"),
++          &seconds) &&
++      seconds > 0) {
++    return base::Seconds(seconds);
++  }
++#endif
++  return kDiscardAfter;
++}
++
+ // In Mobile, the page never gets wider than a large phone.
+ constexpr int kMobileMaxWidth = 430;
+ 
+@@ -208,12 +228,14 @@
+            BrowserWindowInterface* browser,
+            std::string url,
+            std::u16string title,
+-           bool mobile)
++           bool mobile,
++           bool keep)
+       : owner_(owner),
+         browser_(browser),
+         url_(std::move(url)),
+         title_(std::move(title)),
+-        mobile_(mobile) {}
++        mobile_(mobile),
++        keep_(keep) {}
+   WebPanel(const WebPanel&) = delete;
+   WebPanel& operator=(const WebPanel&) = delete;
+   ~WebPanel() override { DropContents(); }
+@@ -221,6 +243,8 @@
+   const std::string& url() const { return url_; }
+   SidePanelEntryKey key() const { return KeyFor(url_); }
+   bool mobile() const { return mobile_; }
++  // "Keep loaded": never dropped while hidden.
++  bool keep() const { return keep_; }
+   WebPanels* owner() { return owner_; }
+ 
+   // The name it was added with, or its site.
+@@ -241,9 +265,13 @@
+             GURL(url_), gfx::kFaviconSize, gfx::kFaviconSize)));
+   }
+ 
+-  // Settings changed the name or Mobile.
+-  void Update(std::u16string title, bool mobile) {
++  // Settings changed the name, Mobile or Keep loaded.
++  void Update(std::u16string title, bool mobile, bool keep) {
+     title_ = std::move(title);
++    keep_ = keep;
++    if (keep_) {
++      discard_timer_.Stop();
++    }
+     if (mobile == mobile_) {
+       return;
+     }
+@@ -323,8 +351,8 @@
+   // SidePanelEntryObserver:
+   void OnEntryShown(SidePanelEntry* entry) override { discard_timer_.Stop(); }
+   void OnEntryHidden(SidePanelEntry* entry) override {
+-    if (contents_) {
+-      discard_timer_.Start(FROM_HERE, kDiscardAfter,
++    if (contents_ && !keep_) {
++      discard_timer_.Start(FROM_HERE, DiscardAfter(),
+                            base::BindOnce(&WebPanel::Discard,
+                                           base::Unretained(this)));
+     }
+@@ -447,9 +475,15 @@
+   }
+ 
+   // Hidden for kDiscardAfter: drop the page. Showing the panel again loads
+-  // where it was.
++  // where it was. A panel set to Keep loaded, or whose page has input you
++  // haven't sent (HasUnsavedInput), stays.
+   void Discard();
+ 
++  // Whether you've typed into the page's forms or edited its text, the same
++  // signal that stops Chromium discarding a background tab
++  // (DiscardEligibilityPolicy: kFormInteractions, kUserEdits).
++  bool HasUnsavedInput() const;
++
+   void DropContents() {
+     discard_timer_.Stop();
+     if (!contents_) {
+@@ -471,6 +505,7 @@
+   const std::string url_;
+   std::u16string title_;
+   bool mobile_;
++  bool keep_;
+   GURL last_url_;
+   std::unique_ptr<content::WebContents> contents_;
+   // The side panel owns the view; this forgets it when it goes.
+@@ -572,14 +607,15 @@
+     });
+   }
+ 
+-  void SetMobile(const std::string& url, bool mobile) {
++  // Sets the panel's "mobile" or "keep".
++  void SetFlag(const std::string& url, const char* key, bool value) {
+     ScopedListPrefUpdate update(browser_->GetProfile()->GetPrefs(),
+                                 kWebPanelsListPref);
+     for (base::Value& item : *update) {
+       base::DictValue* dict = item.GetIfDict();
+       const std::string* item_url = dict ? dict->FindString("url") : nullptr;
+       if (item_url && *item_url == url) {
+-        dict->Set("mobile", mobile);
++        dict->Set(key, value);
+       }
+     }
+   }
+@@ -610,17 +646,18 @@
+         std::u16string title16 =
+             title ? base::UTF8ToUTF16(*title) : std::u16string();
+         const bool mobile = dict->FindBool("mobile").value_or(true);
++        const bool keep = dict->FindBool("keep").value_or(false);
+         auto kept = std::ranges::find_if(old, [&](const auto& panel) {
+           return panel && panel->url() == *url;
+         });
+         if (kept != old.end()) {
+-          (*kept)->Update(std::move(title16), mobile);
++          (*kept)->Update(std::move(title16), mobile, keep);
+           panels_.push_back(std::move(*kept));
+           SetActionText(panels_.back().get());
+           continue;
+         }
+         panels_.push_back(std::make_unique<WebPanel>(
+-            this, browser_, *url, std::move(title16), mobile));
++            this, browser_, *url, std::move(title16), mobile, keep));
+         Register(panels_.back().get());
+       }
+     }
+@@ -739,6 +776,9 @@
+       ui && ui->IsSidePanelEntryShowing(key())) {
+     return;
+   }
++  if (keep_ || HasUnsavedInput()) {
++    return;
++  }
+   last_url_ = contents_->GetLastCommittedURL();
+   // The side panel keeps the last view it showed; let it go with the page.
+   if (SidePanelRegistry* registry = SidePanelRegistry::From(browser_)) {
+@@ -749,6 +789,16 @@
+   DropContents();
+ }
+ 
++bool WebPanel::HasUnsavedInput() const {
++  if (!contents_) {
++    return false;
++  }
++  base::WeakPtr<performance_manager::PageNode> page =
++      performance_manager::PerformanceManager::GetPrimaryPageNodeForWebContents(
++          contents_.get());
++  return page && (page->HadFormInteraction() || page->HadUserEdits());
++}
++
+ void WebPanel::OnFaviconUpdated(favicon::FaviconDriver* favicon_driver,
+                                 NotificationIconType notification_icon_type,
+                                 const GURL& icon_url,
+@@ -775,7 +825,7 @@
+ class WebPanelMenu : public ui::SimpleMenuModel,
+                      public ui::SimpleMenuModel::Delegate {
+  public:
+-  enum Command { kBack = 1, kReload, kMobile, kOpenInTab, kRemove };
++  enum Command { kBack = 1, kReload, kMobile, kKeep, kOpenInTab, kRemove };
+ 
+   explicit WebPanelMenu(base::WeakPtr<WebPanel> panel)
+       : ui::SimpleMenuModel(this), panel_(std::move(panel)) {
+@@ -783,6 +833,7 @@
+     AddItem(kReload, u"Reload");
+     AddSeparator(ui::NORMAL_SEPARATOR);
+     AddCheckItem(kMobile, u"Mobile site");
++    AddCheckItem(kKeep, u"Keep loaded");
+     AddSeparator(ui::NORMAL_SEPARATOR);
+     AddItem(kOpenInTab, u"Open in new tab");
+     AddItem(kRemove, u"Remove panel");
+@@ -790,7 +841,12 @@
+ 
+   // ui::SimpleMenuModel::Delegate:
+   bool IsCommandIdChecked(int command_id) const override {
+-    return command_id == kMobile && panel_ && panel_->mobile();
++    if (!panel_) {
++      return false;
++    }
++    return command_id == kMobile ? panel_->mobile()
++           : command_id == kKeep ? panel_->keep()
++                                 : false;
+   }
+   bool IsCommandIdEnabled(int command_id) const override {
+     if (!panel_) {
+@@ -813,27 +869,30 @@
+         panel_->OpenInTab();
+         break;
+       case kMobile:
++      case kKeep:
+       case kRemove: {
+-        // Both rewrite the list, which can close the side panel and with it
++        // They rewrite the list, which can close the side panel and with it
+         // the menu that's calling; do it once the menu is done.
+         base::WeakPtr<WebPanels> owner = panel_->owner()->GetWeakPtr();
+         const std::string url = panel_->url();
+-        const bool mobile = !panel_->mobile();
++        const bool value =
++            command_id == kKeep ? !panel_->keep() : !panel_->mobile();
+         base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+             FROM_HERE,
+             base::BindOnce(
+                 [](base::WeakPtr<WebPanels> owner, std::string url,
+-                   bool remove, bool mobile) {
++                   int command_id, bool value) {
+                   if (!owner) {
+                     return;
+                   }
+-                  if (remove) {
++                  if (command_id == kRemove) {
+                     owner->Remove(url);
+                   } else {
+-                    owner->SetMobile(url, mobile);
++                    owner->SetFlag(url, command_id == kKeep ? "keep" : "mobile",
++                                   value);
+                   }
+                 },
+-                owner, url, command_id == kRemove, mobile));
++                owner, url, command_id, value));
+         break;
+       }
+     }
+--- a/chrome/browser/resources/settings/appearance_page/helm_web_panels_card.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_web_panels_card.ts
+@@ -5,7 +5,8 @@
+ // Settings > Sidebar & tabs > Web Panels: the sites kept in the side panel
+ // (helium.helm.web_panels.list, views/side_panel/helm/helm_web_panels.h),
+ // in the order the side panel's header shows them. Each can be moved,
+-// removed, or switched between its mobile and desktop site.
++// removed, switched between its mobile and desktop site, or kept loaded
++// while hidden.
+ 
+ import 'chrome://resources/cr_elements/cr_button/cr_button.js';
+ import 'chrome://resources/cr_elements/cr_icon_button/cr_icon_button.js';
+@@ -25,6 +26,8 @@
+   url: string;
+   title: string;
+   mobile: boolean;
++  // Keep loaded: never let the page go while the panel is hidden.
++  keep: boolean;
+ }
+ 
+ export class SettingsHelmWebPanelsCardElement extends CrLitElement {
+@@ -82,6 +85,7 @@
+                    url: p.url,
+                    title: typeof p.title === 'string' ? p.title : '',
+                    mobile: p.mobile !== false,
++                   keep: p.keep === true,
+                  }));
+   }
+ 
+@@ -129,6 +133,17 @@
+     this.save_(panels);
+   }
+ 
++  protected onKeepChange_(e: Event) {
++    const index = Number((e.currentTarget as HTMLElement).dataset['index']);
++    const panels = structuredClone(this.panels_);
++    const panel = panels[index];
++    if (!panel) {
++      return;
++    }
++    panel.keep = !panel.keep;
++    this.save_(panels);
++  }
++
+   protected onRemoveClick_(e: Event) {
+     const index = Number((e.currentTarget as HTMLElement).dataset['index']);
+     this.save_(this.panels_.filter((_, i) => i !== index));
+--- a/chrome/browser/resources/settings/appearance_page/helm_web_panels_card.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_web_panels_card.html.ts
+@@ -27,6 +27,12 @@
+             aria-label="Mobile site for ${this.name_(panel)}"
+             @change="${this.onMobileChange_}">
+         </cr-toggle>
++        <span class="mobile">Keep loaded</span>
++        <cr-toggle data-index="${i}" ?checked="${panel.keep}"
++            aria-label="Keep ${this.name_(panel)} loaded"
++            title="Don't let the page go when the panel has been hidden for 10 minutes"
++            @change="${this.onKeepChange_}">
++        </cr-toggle>
+         <cr-icon-button class="icon-expand-less" data-index="${i}" data-by="-1"
+             ?disabled="${i === 0}" title="Move up"
+             aria-label="Move ${this.name_(panel)} up"

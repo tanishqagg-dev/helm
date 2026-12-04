@@ -1,7 +1,7 @@
 ---
 title: Spaces
 kind: setting
-synonyms: space icon, space emoji, pin to space, move tab to space, rename space, space colour, spaces, arc spaces, workspaces, separate sets of tabs, work and personal tabs, switch space, space dots, space name, reorder spaces, pinned folders, new folder, rename folder, move folder, spaces after restart, spaces and logins, profiles of tabs, tab workspaces, ctrl 1
+synonyms: delete space, remove space, close space, space editor, space icon, space emoji, pin to space, move tab to space, rename space, space colour, spaces, arc spaces, workspaces, separate sets of tabs, work and personal tabs, switch space, space dots, space name, reorder spaces, pinned folders, new folder, rename folder, move folder, spaces after restart, spaces and logins, profiles of tabs, tab workspaces, ctrl 1
 origin: helm
 status: shipped
 path: helm://settings/sidebarAndTabs
@@ -18,6 +18,7 @@ source: patches/helm/ui/track6-spaces-folders.patch
 source: patches/helm/ntp/start-page-from-a-bookmarks-folder.patch
 source: patches/helm/tabs/quick-window-space-pins-and-overview.patch
 source: patches/helm/tabs/presets-turn-spaces-off.patch
+source: patches/helm/tabs/space-editor-speaks-spaces.patch
 source: patches/helm/tabs/spaces-in-top-bar-and-folders.patch
 source: patches/helm/tabs/spaces-named-switcher.patch
 source: patches/helm/tabs/spaces-editable-folders.patch
@@ -48,6 +49,15 @@ The window takes the space's colour as you switch.
 ## Rename, recolour or reorder a space
 
 Click the space's name, then choose **Rename or recolour Personal…** to type a name and pick a colour. Right-clicking the name or a dot does the same. **Move Personal up** and **Move Personal down** change the order of the spaces, their dots and their <kbd>⌃</kbd> numbers.
+
+The editor that opens is headed **Space**. Under the name, colours and icons it has:
+
+- **New tab in this Space**.
+- **Sites that open here…** (see below).
+- **Move to new window**, when the window has tabs outside this space.
+- **Delete Space…**, which asks first and says what happens: the space's tabs close, and their pages stay in History. If those are all the window's tabs, the window stays open with a new tab.
+
+With Spaces off, the same editor is Chromium's tab group editor, with its group commands.
 
 ## Give a space an icon
 

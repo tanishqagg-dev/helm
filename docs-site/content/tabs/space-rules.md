@@ -19,7 +19,7 @@ Choose sites that always open in one Space, like Arc's Air Traffic Control. Put 
 ## Steps
 
 1. Go to the Space the sites should open in.
-2. Click the Space's name at the top of the sidebar, then **Sites that open here…**.
+2. Click the Space's name at the top of the sidebar, then **Sites that open here…**. It's also in the Space editor (right-click the name or the Space's dot).
 3. Type one site per line, such as `github.com` or `google.com/maps`.
 4. Click **Save**.
 

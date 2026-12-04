@@ -1,0 +1,96 @@
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -10,6 +10,7 @@
+ #include <iterator>
+ #include <string_view>
+ #include <utility>
++#include <vector>
+ 
+ #include "base/functional/bind.h"
+ #include "base/strings/string_number_conversions.h"
+@@ -259,11 +260,53 @@
+     chrome::NewTab(browser, NewTabTypes::kNewTabCommand);
+   }
+ }
++
++namespace {
+ 
++// The Space a tab is in, by name, when Spaces is on (a Space is a tab
++// group), or "". An unnamed Space is "Space 2", by its place, as the Space
++// control names it (HelmSpacesBar).
++std::u16string SpaceNameOf(const TabStripModel* model,
++                           int index,
++                           bool spaces) {
++  if (!spaces || !model->group_model()) {
++    return std::u16string();
++  }
++  const std::optional<tab_groups::TabGroupId> group =
++      model->GetTabGroupForTab(index);
++  if (!group || !model->group_model()->ContainsTabGroup(*group) ||
++      model->IsEphemeralTabGroup(*group)) {
++    return std::u16string();
++  }
++  const std::u16string& title =
++      model->group_model()->GetTabGroup(*group)->visual_data()->title();
++  if (!title.empty()) {
++    return title;
++  }
++  std::vector<tab_groups::TabGroupId> order;
++  for (int i = 0; i < model->count(); ++i) {
++    const std::optional<tab_groups::TabGroupId> other =
++        model->GetTabGroupForTab(i);
++    if (other && !std::ranges::contains(order, *other) &&
++        !model->IsEphemeralTabGroup(*other)) {
++      order.push_back(*other);
++    }
++  }
++  const auto place = std::ranges::find(order, *group);
++  return u"Space " +
++         base::NumberToString16(static_cast<int>(place - order.begin()) + 1);
++}
++
++}  // namespace
++
+ void HelmCommandHandler::HandleState(const base::ListValue& args) {
+   AllowJavascript();
+   base::DictValue state;
+   Profile* profile = GetProfile();
++  // ⌘E's tab rows say which Space and window a tab is in (Switch to tab in
++  // Work).
++  const bool spaces =
++      profile->GetPrefs()->GetBoolean("helium.helm.spaces.enabled");
+ 
+   base::ListValue tabs;
+   // "newtab" when ⌘T or New Tab opened the bar as the new tab card.
+@@ -279,7 +322,8 @@
+                       .Set("index", i)
+                       .Set("title", contents->GetTitle())
+                       .Set("url", contents->GetVisibleURL().spec())
+-                      .Set("active", i == model->active_index()));
++                      .Set("active", i == model->active_index())
++                      .Set("space", SpaceNameOf(model, i, spaces)));
+     }
+   }
+   state.Set("tabs", std::move(tabs));
+@@ -292,13 +336,20 @@
+           return true;
+         }
+         TabStripModel* model = browser->GetTabStripModel();
++        // A window has no name of its own; its front tab's title is what
++        // the Window menu shows for it.
++        content::WebContents* front = model->GetActiveWebContents();
++        const std::u16string window =
++            front ? front->GetTitle() : std::u16string();
+         for (int i = 0; i < model->count() && others.size() < 200; ++i) {
+           content::WebContents* contents = model->GetWebContentsAt(i);
+           others.Append(
+               base::DictValue()
+                   .Set("id", model->GetTabAtIndex(i)->GetHandle().raw_value())
+                   .Set("title", contents->GetTitle())
+-                  .Set("url", contents->GetVisibleURL().spec()));
++                  .Set("url", contents->GetVisibleURL().spec())
++                  .Set("space", SpaceNameOf(model, i, spaces))
++                  .Set("window", window));
+         }
+         return true;
+       });

@@ -19,6 +19,7 @@ source: patches/helm/ntp/ntp-council-track2.patch
 source: patches/helm/ntp/start-page-from-a-bookmarks-folder.patch
 source: patches/helm/ntp/speed-dial-groups.patch
 source: patches/helm/settings/new-tab-page-options.patch
+source: patches/helm/settings/look-page-glow-panels-new-tab.patch
 ---
 
 The site tiles under the search box. They show your most visited sites, a list you make yourself, a bookmarks folder, or nothing. You can have as many rows as you like, pick the number of columns and the tile size, sort shortcuts into folders, and keep several groups, such as Work and Reading, each with its own tiles.
@@ -86,10 +87,10 @@ With **Most visited**, the **⋯** button has **Don't show on this page**. The n
 ## Or in Settings
 
 1. Press <kbd>⌘,</kbd> to open **Settings**, then click **New tab page** in the sidebar.
-2. Next to **Shortcuts**, pick **Most visited**, **My shortcuts**, **Bookmarks** or **Hidden**, and set **Rows of shortcuts** to **1** or **2**. Under **Show**, tick or untick **Shortcut names**. With groups, these are the first group's.
+2. Next to **Shortcuts**, pick **Most visited**, **My shortcuts**, **Bookmarks** or **Hidden**, set **Rows of shortcuts** to **1**, **2**, **3** or **All**, **Shortcuts in a row** to **Auto** or **4** to **8**, and **Shortcut size** to **Small**, **Medium** or **Large**. Under **Show**, tick or untick **Shortcut names**. With groups, these are the first group's.
 3. With **Bookmarks**, **Choose bookmark folder** shows right under it. Pick a folder, or **Automatic: Favourites, or the bookmarks bar**.
 
-Columns, tile size, more rows, groups, folders and your own shortcuts are set on the page itself: **Your photo and shortcut tiles** at the bottom of Settings opens its **Customise** panel.
+Groups, folders and your own shortcuts are set on the page itself: **Your photo and shortcut tiles** at the bottom of Settings opens its **Customise** panel.
 
 ## Good to know
 

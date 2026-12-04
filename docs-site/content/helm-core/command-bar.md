@@ -24,6 +24,7 @@ source: patches/helm/command/quick-command-sources.patch
 source: patches/helm/settings/command-bar-and-chains-settings.patch
 source: webui/pages/calc.js
 source: webui/pages/settings-index.js
+source: patches/helm/command/command-bar-says-what-return-does.patch
 ---
 
 Press ⌘E in any Helm window to open the command bar near the top of the window. One box opens addresses, searches the web, finds tabs in every window, bookmarks, history, closed tabs and Settings pages, does sums, and runs Helm's commands and your [[command-chains]].
@@ -42,9 +43,9 @@ Each kind of result is a source, shown under its own heading:
 | Source | Shows |
 |---|---|
 | **Calculator** | The answer to a sum, such as 84 for `12*7`. It knows <kbd>+</kbd> <kbd>-</kbd> <kbd>*</kbd> <kbd>/</kbd> <kbd>^</kbd>, × and ÷ and brackets. <kbd>⏎</kbd> copies the answer. |
-| **Go** | What you typed, read the way the address bar reads it. An address opens; anything else searches with your default search engine. |
-| **Tabs** | The tabs in this window that match. <kbd>⏎</kbd> switches to the tab. |
-| **Other windows** | Matching tabs in your other windows. <kbd>⏎</kbd> brings that window forward on the tab. |
+| **Go** | What you typed, read the way the address bar reads it. An address opens; anything else searches with your default search engine, and the row says so, such as **Search Google for “helm test”**. |
+| **Tabs** | The tabs in this window that match, each marked **Switch to tab**, with its Space's name when Spaces are on (**Switch to tab in Work**). <kbd>⏎</kbd> switches to the tab. |
+| **Other windows** | Matching tabs in your other windows, marked with the window they're in, named after its front tab (**Switch to tab in window “Inbox”**). <kbd>⏎</kbd> brings that window forward on the tab. |
 | **Actions** | Helm's actions, Chromium's commands, your presets and your command chains. With nothing typed, the bar lists **Suggested** actions. |
 | **Bookmarks** | Bookmarks whose name or address match. |
 | **History** | Pages you visited that match. They show a moment after you stop typing, so the first results never wait for them. |
@@ -96,7 +97,7 @@ The bar also lists every command from **Settings** > **Keyboard & commands** > *
 
 ### Search one site
 
-Type a site-search keyword, a space and your words, such as `bing.com cats`, and the first row names the site it will search. The keywords are the ones in **Settings** > **Search engine**. See [[site-search-shortcuts]].
+Type a site-search keyword, a space and your words, such as `bing.com cats`, and the first row names the site it will search: **Search Bing for “cats”**. The keywords are the ones in **Settings** > **Search engine**. See [[site-search-shortcuts]].
 
 ## Good to know
 
