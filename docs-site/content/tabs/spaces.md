@@ -18,6 +18,7 @@ source: patches/helm/ui/track6-spaces-folders.patch
 source: patches/helm/ntp/start-page-from-a-bookmarks-folder.patch
 source: patches/helm/tabs/quick-window-space-pins-and-overview.patch
 source: patches/helm/tabs/presets-turn-spaces-off.patch
+source: patches/helm/tabs/closed-spaces-reopen-whole.patch
 source: patches/helm/tabs/space-editor-speaks-spaces.patch
 source: patches/helm/tabs/spaces-in-top-bar-and-folders.patch
 source: patches/helm/tabs/spaces-named-switcher.patch
@@ -55,7 +56,7 @@ The editor that opens is headed **Space**. Under the name, colours and icons it 
 - **New tab in this Space**.
 - **Sites that open here…** (see below).
 - **Move to new window**, when the window has tabs outside this space.
-- **Delete Space…**, which asks first and says what happens: the space's tabs close, and their pages stay in History. If those are all the window's tabs, the window stays open with a new tab.
+- **Delete Space…**, which asks first and says what happens: the space's tabs close, and <kbd>⌘⇧T</kbd> brings them back. If those are all the window's tabs, the window stays open with a new tab.
 
 With Spaces off, the same editor is Chromium's tab group editor, with its group commands.
 
@@ -90,6 +91,8 @@ Right-click the tab and choose **Move to space**, then a space, or **New space**
 - New tabs open in the space you're in.
 - Going to a tab in another space, with <kbd>⌃Tab</kbd>, the <kbd>⌘T</kbd> search card or the command bar, switches to that space.
 - A space opens at the tab you used last there, after a restart too.
+- A space you closed (**Close space**, <kbd>⌃⌘W</kbd> or **Delete Space…**) comes back with <kbd>⌘⇧T</kbd>, or from **History** > **Recently Closed**: every tab in its place with its back and forward history, under its name, colour and icon, with its pinned pages and sites. Helm switches to it, and the space you were in stays as it was. Reopening one of its tabs from **Recently Closed** brings the space back with that tab, and the rest join it if you reopen them too.
+- Closing a space's last tab keeps the space, with a new tab in it.
 - Each space keeps an ID of its own, so after a crash, choosing **Restore** in **Restore pages?** doesn't bring a space back twice, even if you imported from Arc again in between. Importing from Arc again finds the spaces it brought before and adds only what's missing.
 - Your spaces come back after you quit and reopen Helm, with their pinned pages, folders (open or closed) and tabs. Turning Spaces on sets **Settings** > **On startup** to **Continue where you left off**, unless you've already chosen something else there. With another choice, Helm starts without your spaces' tabs.
 - Spaces share your profile's sign-ins, cookies and history: a site you're signed in to in one space is signed in in all of them. For separate sign-ins, use a separate profile.

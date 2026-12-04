@@ -1,0 +1,332 @@
+--- a/chrome/browser/ui/helm/helm_space_pins.h
++++ b/chrome/browser/ui/helm/helm_space_pins.h
+@@ -40,7 +40,27 @@
+ inline bool& Dragging() {
+   static bool dragging = false;
+   return dragging;
++}
++
++// Whether a closed tab group (a Space) is being reopened: ⇧⌘T, History's
++// Recently closed, or a saved group. Chromium adds its tabs on their own and
++// only then groups them (TabGroupSyncDelegateDesktop, tab restore), so
++// meanwhile a new tab doesn't join the Space you're in or start one, and
++// Space rules don't move it.
++inline int& ReopeningGroupDepth() {
++  static int depth = 0;
++  return depth;
++}
++inline bool ReopeningGroup() {
++  return ReopeningGroupDepth() > 0;
+ }
++class ScopedReopeningGroup {
++ public:
++  ScopedReopeningGroup() { ++ReopeningGroupDepth(); }
++  ~ScopedReopeningGroup() { --ReopeningGroupDepth(); }
++  ScopedReopeningGroup(const ScopedReopeningGroup&) = delete;
++  ScopedReopeningGroup& operator=(const ScopedReopeningGroup&) = delete;
++};
+ 
+ // A pinned page's URL, or null for a folder or anything else.
+ inline const std::string* UrlOf(const base::Value& entry) {
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -1916,9 +1916,10 @@
+   }
+ 
+   // Helm (Spaces): a new tab with no group of its own joins the space you're
+-  // in: ⌘T, links opened from a page and tabs extensions create.
++  // in: ⌘T, links opened from a page and tabs extensions create. Not a
++  // closed Space's tabs coming back: they're grouped once they're all in.
+   if (!group.has_value() && !(add_types & ADD_PINNED) && group_model_ &&
+-      HelmSpacesOn(profile_)) {
++      !helm::space_pins::ReopeningGroup() && HelmSpacesOn(profile_)) {
+     group = GetFocusedGroup();
+   }
+ 
+@@ -1973,9 +1974,10 @@
+ 
+   // Helm (Spaces): outside any space (a new window, or the last space just
+   // closed), the tab starts one, with every other tab outside a space.
++  // Not while a closed Space reopens: its tabs become that Space.
+   if (group_model_ && !tab_ptr->IsPinned() && !tab_ptr->GetGroup() &&
+       !GetFocusedGroup() && delegate_->IsNormalWindow() &&
+-      HelmSpacesOn(profile_)) {
++      !helm::space_pins::ReopeningGroup() && HelmSpacesOn(profile_)) {
+     std::vector<int> loose;
+     for (int i = IndexOfFirstNonPinnedTab(); i < count(); ++i) {
+       if (!GetTabGroupForTab(i).has_value()) {
+--- a/chrome/browser/ui/tabs/saved_tab_groups/tab_group_sync_delegate_desktop.cc
++++ b/chrome/browser/ui/tabs/saved_tab_groups/tab_group_sync_delegate_desktop.cc
+@@ -12,6 +12,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
++#include "chrome/browser/ui/helm/helm_space_pins.h"
+ #include "chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_model_listener.h"
+ #include "chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_utils.h"
+ #include "chrome/browser/ui/tabs/saved_tab_groups/tab_group_action_context_desktop.h"
+@@ -185,9 +186,17 @@
+         TabGroupFocusExitReason::kGroupCreated);
+   }
+ 
+-  // Open the tabs in the saved group.
++  // Open the tabs in the saved group. Helm: with Spaces on, a new tab joins
++  // the Space you're in (or starts one), which would leave none of these to
++  // group; they stay loose until they're grouped below.
++  helm::space_pins::ScopedReopeningGroup reopening;
+   std::map<tabs::TabInterface*, base::Uuid> tab_guid_mapping =
+       OpenTabsAndMapToUuids(browser, group.value());
++  // Only tabs outside any group are grouped (AddOpenedTabsToGroup), and a
++  // group needs at least one.
++  std::erase_if(tab_guid_mapping, [](const auto& entry) {
++    return entry.first->GetGroup().has_value();
++  });
+ 
+   if (tab_guid_mapping.empty()) {
+     // If no tabs were opened, do nothing.
+--- a/chrome/browser/ui/browser_live_tab_context.cc
++++ b/chrome/browser/ui/browser_live_tab_context.cc
+@@ -11,6 +11,8 @@
+ #include <utility>
+ 
+ #include "base/check_deref.h"
++#include "base/containers/flat_map.h"
++#include "base/feature_list.h"
+ #include "base/token.h"
+ #include "base/uuid.h"
+ #include "base/values.h"
+@@ -32,6 +34,7 @@
+ #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
++#include "chrome/browser/ui/helm/helm_space_pins.h"
+ #include "chrome/browser/ui/tabs/helium_pins_tab_controller.h"
+ #include "chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_utils.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+@@ -40,6 +43,7 @@
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/window_metadata/window_metadata_controller.h"
+ #include "chrome/browser/web_applications/web_app_helpers.h"
++#include "components/prefs/pref_service.h"
+ #include "components/saved_tab_groups/public/features.h"
+ #include "components/saved_tab_groups/public/saved_tab_group.h"
+ #include "components/saved_tab_groups/public/tab_group_sync_service.h"
+@@ -88,6 +92,17 @@
+   return apps::IsInstalledApp(profile, app_id);
+ }
+ 
++// Helm: whether Spaces (tab groups shown one at a time in focus mode) is on,
++// as TabStripModel decides it.
++bool HelmSpacesOn(Profile& profile) {
++  const PrefService::Preference* pref =
++      profile.IsOffTheRecord()
++          ? nullptr
++          : profile.GetPrefs()->FindPreference("helium.helm.spaces.enabled");
++  return pref && pref->GetValue()->GetIfBool().value_or(false) &&
++         base::FeatureList::IsEnabled(features::kTabGroupsFocusing);
++}
++
+ sessions::LiveTabContext* GetLiveTabContext(BrowserWindowInterface* browser) {
+   return browser && !browser->IsDeleteScheduled()
+              ? BrowserLiveTabContext::From(browser)
+@@ -391,6 +406,23 @@
+     group_id = std::nullopt;
+   }
+   std::optional<base::Uuid> saved_group_id = tab.saved_group_id;
++  // Helm (Spaces): a closed Space comes back from what was closed (every
++  // tab, in order, with its history and the group's own ID, so the Space's
++  // ID, icon, sites and pinned pages stay with it), not from its saved
++  // group: that reopens only the pages' addresses, and a page that opens
++  // elsewhere (Settings has a window of its own) wouldn't come back. Its
++  // saved group goes; the reopened group is saved anew below.
++  if (group_id.has_value() && saved_group_id.has_value() &&
++      HelmSpacesOn(*profile_)) {
++    const std::optional<tab_groups::SavedTabGroup> closed =
++        tab_group_service->GetGroup(saved_group_id.value());
++    if (closed && !closed->local_group_id().has_value() &&
++        !closed->is_shared_tab_group() &&
++        tab_strip_model_->group_model() &&
++        !tab_strip_model_->group_model()->ContainsTabGroup(*group_id)) {
++      tab_group_service->RemoveGroup(saved_group_id.value());
++    }
++  }
+   content::WebContents* web_contents = nullptr;
+   const chrome::RestoredTabLoadPolicy load_policy =
+       (original_session_type == sessions::tab_restore::Type::WINDOW &&
+@@ -406,6 +438,15 @@
+       group_id.has_value() && saved_group_id.has_value() &&
+       !tab_group_service->GetGroup(saved_group_id.value()).has_value();
+   if (is_normal_tab || is_grouped_tab_unsaved || group_deleted_from_model) {
++    // Helm: a tab whose group is gone goes in loose and is then grouped;
++    // meanwhile it must not join the Space you're in.
++    std::optional<helm::space_pins::ScopedReopeningGroup> reopening;
++    if (group_id.has_value()) {
++      reopening.emplace();
++    }
++    const bool group_was_open =
++        group_id.has_value() && tab_strip_model_->group_model() &&
++        tab_strip_model_->group_model()->ContainsTabGroup(*group_id);
+     // Add the tab to the browser.
+     web_contents = chrome::AddRestoredTab(
+         browser, tab.navigations, tab_index, tab.normalized_navigation_index(),
+@@ -426,6 +467,25 @@
+           tab_groups::SavedTabGroupUtils::CreateSavedTabGroupFromLocalId(
+               tab.group.value()));
+     }
++
++    // Helm (Spaces): the Space reopened under its own name and colour, even
++    // if the new group was saved before they were set.
++    if (!group_was_open && group_id.has_value() &&
++        tab.group_visual_data.has_value() && HelmSpacesOn(*profile_) &&
++        tab_strip_model_->group_model() &&
++        tab_strip_model_->group_model()->ContainsTabGroup(*group_id)) {
++      SetVisualDataForGroup(*group_id, *tab.group_visual_data);
++    }
++
++    // Reopening a closed Space shows it, as reopening a tab shows the tab;
++    // the Space you were in stays as it was.
++    if (group_id.has_value() && is_restoring_group_or_window &&
++        original_session_type == sessions::tab_restore::Type::GROUP &&
++        HelmSpacesOn(*profile_) && tab_strip_model_->group_model() &&
++        tab_strip_model_->group_model()->ContainsTabGroup(*group_id) &&
++        tab_strip_model_->GetFocusedGroup() != group_id) {
++      tab_strip_model_->EnterFocusMode(*group_id);
++    }
+   } else {
+     // Saved groups intentionally bypass deferred restoration and reopen eagerly
+     // as a batch from the sync model.
+@@ -453,6 +513,23 @@
+       group_id = tab_groups::SavedTabGroupUtils::OpenSavedTabGroup(
+           browser, saved_group_id.value(),
+           tab_groups::OpeningSource::kOpenedFromTabRestore);
++      // Helm (Spaces): the group came back with a new token, and a Space's
++      // ID (so its icon and sites) and Pinned section are keyed by token.
++      if (group_id.has_value() && tab.group.has_value() &&
++          *group_id != *tab.group) {
++        helm::space_pins::FollowNewTokens(
++            profile_->GetPrefs(),
++            base::flat_map<tab_groups::TabGroupId, tab_groups::TabGroupId>(
++                {{*tab.group, *group_id}}));
++      }
++      // Reopening a closed Space shows it, as reopening a tab shows the tab;
++      // the Space you were in stays as it was.
++      if (group_id.has_value() && is_restoring_group_or_window &&
++          original_session_type == sessions::tab_restore::Type::GROUP &&
++          HelmSpacesOn(*profile_) &&
++          tab_strip_model_->group_model()->ContainsTabGroup(*group_id)) {
++        tab_strip_model_->EnterFocusMode(*group_id);
++      }
+     }
+ 
+     if (is_restoring_group_or_window) {
+--- a/components/sessions/core/tab_restore_service_helper.cc
++++ b/components/sessions/core/tab_restore_service_helper.cc
+@@ -1190,7 +1190,12 @@
+               }
+             }
+ 
+-            for (size_t i = 0; i < group.tabs.size(); ++i) {
++            // Helm: the reopened group can have fewer tabs than were closed
++            // (a page that opens elsewhere, such as Settings in its own
++            // window), so only the tabs it has are mapped.
++            for (size_t i = 0;
++                 i < group.tabs.size() && i < local_group_live_tabs.size();
++                 ++i) {
+               restored_tab_map[group.tabs[i]->id] = local_group_live_tabs[i];
+             }
+           }
+--- a/chrome/browser/ui/helm/helm_spaces.cc
++++ b/chrome/browser/ui/helm/helm_spaces.cc
+@@ -232,6 +232,11 @@
+       /*extra_data=*/{}, /*from_session_restore=*/false,
+       /*is_active_browser=*/std::nullopt,
+       chrome::RestoredTabLoadPolicy::kDeferUntilActivation);
++}
++
++// A pinned page AddPinUnloaded brought back that hasn't been opened since.
++bool IsPinStandIn(content::WebContents* contents) {
++  return contents->GetLastActiveTime() == base::Time::UnixEpoch();
+ }
+ 
+ // The space's pinned pages lead it, in pin order (folders' pages where the
+@@ -262,6 +267,42 @@
+     pins.push_back({GURL(*page.FindString("url")),
+                     title ? std::make_optional(*title) : std::nullopt});
+   });
++  // A pinned page that came back for the Space while its own tab was
++  // closed, then its tab came back too (Recently closed, ⇧⌘T): the stand-in,
++  // never opened, goes, and the tab with its history stays.
++  {
++    const gfx::Range range = groups->GetTabGroup(space)->ListTabs();
++    std::vector<content::WebContents*> extra;
++    for (const Pin& pin : pins) {
++      content::WebContents* stand_in = nullptr;
++      bool real = false;
++      for (uint32_t i = range.start(); i < range.end(); ++i) {
++        tabs::TabInterface* const tab = model->GetTabAtIndex(static_cast<int>(i));
++        if (!pin.url.is_valid() || PageOf(tab) != pin.url) {
++          continue;
++        }
++        if (!IsPinStandIn(tab->GetContents())) {
++          real = true;
++        } else if (!stand_in) {
++          stand_in = tab->GetContents();
++        } else {
++          extra.push_back(tab->GetContents());
++        }
++      }
++      if (real && stand_in) {
++        extra.push_back(stand_in);
++      }
++    }
++    for (content::WebContents* contents : extra) {
++      const int index = model->GetIndexOfWebContents(contents);
++      if (index != TabStripModel::kNoTab && model->count() > 1) {
++        model->CloseWebContentsAt(index, TabCloseTypes::CLOSE_NONE);
++      }
++    }
++    if (!groups->ContainsTabGroup(space)) {
++      return;
++    }
++  }
+   int place = 0;
+   for (const Pin& pin : pins) {
+     const GURL& url = pin.url;
+@@ -311,7 +352,11 @@
+       TabStripModel* tab_strip_model,
+       const TabStripModelChange& change,
+       const TabStripSelectionChange& selection) override {
+-    if (change.type() == TabStripModelChange::kMoved && SpacesOn(profile_)) {
++    // A tab that came back to a Space (Recently closed, ⇧⌘T) may be one of
++    // its pinned pages.
++    if ((change.type() == TabStripModelChange::kMoved ||
++         change.type() == TabStripModelChange::kInserted) &&
++        SpacesOn(profile_)) {
+       Post(/*restore=*/false);
+     }
+     if (selection.active_tab_changed() && SpacesOn(profile_)) {
+@@ -1028,7 +1073,9 @@
+ }  // namespace
+ 
+ bool RouteToSpace(content::NavigationHandle* handle) {
+-  if (g_opening_in_space || !handle->IsInPrimaryMainFrame()) {
++  // A reopened Space's pages stay in it.
++  if (g_opening_in_space || space_pins::ReopeningGroup() ||
++      !handle->IsInPrimaryMainFrame()) {
+     return false;
+   }
+   const GURL& url = handle->GetURL();
+--- a/chrome/browser/ui/views/tabs/groups/tab_group_editor_bubble_view.cc
++++ b/chrome/browser/ui/views/tabs/groups/tab_group_editor_bubble_view.cc
+@@ -1272,9 +1272,9 @@
+   }
+   const std::u16string name = u"\u201C" + title + u"\u201D";
+   std::u16string what =
+-      tabs == 1 ? u"Its tab closes. You can find it again in History."
++      tabs == 1 ? u"Its tab closes. \u21E7\u2318T brings it back."
+                 : u"Its " + base::NumberToString16(tabs) +
+-                      u" tabs close. You can find them again in History.";
++                      u" tabs close. \u21E7\u2318T brings them back.";
+   if (tabs >= model->count()) {
+     what += u" The window stays open with a new tab.";
+   }

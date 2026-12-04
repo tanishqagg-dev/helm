@@ -1,7 +1,7 @@
 ---
 title: Reopen a closed tab
 kind: task
-synonyms: undo close tab, restore tab, restore closed tab, bring back a tab, closed tab by mistake, cmd shift t, command shift t, reopen window, restore window, reopen tab group, recently closed tabs
+synonyms: undo close tab, reopen closed space, restore space, restore tab, restore closed tab, bring back a tab, closed tab by mistake, cmd shift t, command shift t, reopen window, restore window, reopen tab group, recently closed tabs
 origin: chromium
 status: shipped
 related: keyboard-shortcuts, menu-bar, switch-tabs
@@ -15,6 +15,7 @@ source: chrome/browser/ui/cocoa/history_menu_bridge.mm:64
 source: chrome/browser/ui/cocoa/history_menu_bridge.mm:367
 source: chrome/browser/app_controller_mac.mm:1804
 source: patches/helm/memory/reopened-windows-load-few-tabs.patch
+source: patches/helm/tabs/closed-spaces-reopen-whole.patch
 ---
 
 Press ⌘⇧T to bring back the tab you closed last. Press it again to keep going back through what you closed.
@@ -34,6 +35,8 @@ Press ⌘⇧T to bring back the tab you closed last. Press it again to keep goin
 ## Good to know
 
 - <kbd>⌘⇧T</kbd> reopens whatever you closed most recently. If that was a whole window or a tab group, the whole window or group comes back.
+- With [[spaces|Spaces]] on, a closed space comes back whole, as the space it was, and Helm switches to it.
+- A tab group that held a Settings tab comes back without it when Spaces is off: Settings reopens in its own window.
 - It works even after you've closed every window.
 - A reopened window loads only 2 or 3 of its tabs in the background. The others show their title and icon, and load when you click them.
 - It doesn't work in Incognito windows. Helm keeps no list of closed Incognito tabs, so **Reopen Closed Tab** is greyed out there.
