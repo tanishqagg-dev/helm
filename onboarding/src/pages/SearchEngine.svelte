@@ -1,8 +1,16 @@
 <script lang="ts">
-    import { IconSearch } from "@imput/helium-prism";
+    import { IconSearch, Toggle } from "@imput/helium-prism";
     import { s } from "../lib/strings";
+    import { substituteLocalizedString } from "../lib/i18n";
     import { scrollFades } from "../lib/scroll";
-    import { getKeyword, searchEngines, setDefaultEngine } from "../lib/browser";
+    import {
+        getKeyword,
+        hasSettingsPrefs,
+        helmApplyPrefs,
+        helmReadPrefs,
+        searchEngines,
+        setDefaultEngine,
+    } from "../lib/browser";
     import { currentPage } from "../lib/onboarding-flow";
     import { searchEngineIcons } from "../lib/nonfree-icons";
     import { pointOf, react } from "../lib/stage";
@@ -19,6 +27,28 @@
     const visible = $derived($currentPage === "SearchEngine");
 
     const searchDescs: Record<string, string> = s.searchEngines;
+
+    // Suggestions as you type: the same pref as Settings' switch
+    // (search.suggest_enabled), read each time the step shows so the two
+    // agree. Nothing is suggested before Welcome is passed, whatever this
+    // says (chrome_autocomplete_provider_client.cc). Hidden on a browser
+    // without helmReadPrefs.
+    const SUGGEST = "search.suggest_enabled";
+    let suggest = $state<boolean | undefined>(undefined);
+    $effect(() => {
+        if (!visible || !hasSettingsPrefs()) return;
+        helmReadPrefs([SUGGEST]).then(
+            prefs => (suggest = typeof prefs[SUGGEST] === "boolean"
+                ? prefs[SUGGEST] as boolean : undefined),
+            err => console.warn("helm: could not read suggestions pref", err),
+        );
+    });
+    const setSuggest = (on: boolean) => {
+        suggest = on;
+        helmApplyPrefs({ [SUGGEST]: on }).catch(err =>
+            console.warn("helm: could not save suggestions pref", err));
+    };
+    const engineName = $derived($searchEngines.find(e => e.default)?.name ?? "");
     const iconPath = (engine: string) => searchEngineIcons[engine.toLowerCase()] ?? "";
 
     // Arrow keys move through the list and pick, like native radios.
@@ -57,6 +87,18 @@
                 {/each}
             </div>
         </div>
+        {#if suggest !== undefined && engineName}
+            <div class="suggest">
+                <Toggle
+                    name={s.search.suggest}
+                    desc={substituteLocalizedString(
+                        suggest ? s.search.suggestOnDesc : s.search.suggestOffDesc,
+                        { engine: engineName })}
+                    checked={suggest}
+                    onchange={setSuggest}
+                />
+            </div>
+        {/if}
     </div>
 </div>
 
@@ -68,6 +110,26 @@
 
     .list {
         --pad-top: 6px;
+    }
+
+    .suggest {
+        flex: none;
+        padding: 10px 28px 18px;
+
+        & :global(.toggle-button.card) {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 12px 16px;
+            border-radius: 16px;
+        }
+
+        & :global(.toggle-button h4) {
+            font-size: 15px;
+        }
+
+        & :global(.toggle-button p) {
+            font-size: 13.5px;
+        }
     }
 
     .options {

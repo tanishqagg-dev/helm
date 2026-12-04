@@ -60,9 +60,10 @@ helm_webui_sources() {
 # Helm: the three AdGuard annoyance lists Helm turns on in uBlock
 # (patches/helm/ublock) ship inside uBlock, like its default lists, so a new
 # profile's uBlock is ready in about a second instead of waiting ~10 s to
-# download them (and holding pages back meanwhile). uBlock still updates them
-# from filters.adtidy.org. A failed download only means the first run fetches
-# them, as before.
+# download them (and holding pages back meanwhile). The bundled copy is their
+# only source in the bundled assets.json: fresh copies come only through Helm
+# services' proxy (its own assets.json), never straight from filters.adtidy.org.
+# A failed download here leaves a list empty until services update it.
 helm_ublock_lists() {
   local dest="$_src_dir/third_party/ublock/assets/thirdparties/filters.adtidy.org" n
   mkdir -p "$dest" || return
@@ -70,7 +71,7 @@ helm_ublock_lists() {
     curl -fsSL --retry 3 --max-time 120 -o "$dest/$n.txt.part" \
       "https://filters.adtidy.org/extension/ublock/filters/$n.txt" &&
       mv "$dest/$n.txt.part" "$dest/$n.txt" ||
-      { rm -f "$dest/$n.txt.part"; echo "helm: couldn't bundle AdGuard list $n; uBlock will fetch it"; }
+      { rm -f "$dest/$n.txt.part"; echo "helm: couldn't bundle AdGuard list $n; it stays empty until Helm services update it"; }
   done
   return 0
 }

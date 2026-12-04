@@ -115,6 +115,17 @@ export const helmGetSignInSources = () => send<SignInSource[]>("helmGetSignInSou
 export const helmImportSignIns = (id: string) =>
     send<SignInImportResult>("helmImportSignIns", id);
 
+// ---- Prefs Settings shows ---------------------------------------------
+
+// Version 3 adds helmReadPrefs, so setup can show a switch Settings also has
+// (search.suggest_enabled) and write it with Settings' own allowlist.
+export const hasSettingsPrefs = () => getInteger("helmSetupApi") >= 3;
+/** {name: value} for each name Settings allows; others are left out. */
+export const helmReadPrefs = (names: string[]) =>
+    send<Record<string, unknown>>("helmReadPrefs", names);
+export const helmApplyPrefs = (prefs: Record<string, unknown>) =>
+    send<{ applied: number; rejected: string[] }>("helmApplyPreset", prefs);
+
 // Pick your look writes its prefs with setPref (prefs.ts); since the
 // owner's rework it sends no helmApplyPreset. Your AI (helmGetAIStatus,
 // helmConnectAI) and the bangs demo (helmResolveBang) left first run with the

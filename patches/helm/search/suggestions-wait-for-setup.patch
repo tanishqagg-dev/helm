@@ -1,0 +1,160 @@
+--- a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
++++ b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+@@ -64,6 +64,7 @@
+ #include "components/application_locale_storage/application_locale_storage.h"
+ #include "components/bookmarks/browser/bookmark_model.h"
+ #include "components/contextual_tasks/public/features.h"
++#include "components/helium_services/pref_names.h"
+ #include "components/history/core/browser/history_service.h"
+ #include "components/history/core/browser/top_sites.h"
+ #include "components/history/core/common/pref_names.h"
+@@ -552,7 +553,13 @@
+                ->essential_search_manager()
+                ->ShouldDisableSearchSuggest());
+ #else
+-  return profile_->GetPrefs()->GetBoolean(prefs::kSearchSuggestEnabled);
++  // Helm: suggestions send what you type to the search engine, so none go
++  // before setup's Welcome step is passed (either button there sets
++  // user_consented) or setup is done. Settings' switch applies after that.
++  const PrefService* prefs = profile_->GetPrefs();
++  return prefs->GetBoolean(prefs::kSearchSuggestEnabled) &&
++         (prefs->GetBoolean(prefs::kHeliumServicesConsented) ||
++          prefs->GetBoolean(prefs::kHeliumDidOnboarding));
+ #endif
+ }
+ 
+--- a/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
++++ b/chrome/browser/ui/webui/helm_new_tab/helm_new_tab_handler.cc
+@@ -42,6 +42,7 @@
+ #include "chrome/common/pref_names.h"
+ #include "components/favicon/content/content_favicon_driver.h"
+ #include "components/favicon/core/favicon_service.h"
++#include "components/helium_services/pref_names.h"
+ #include "components/history/core/browser/history_service.h"
+ #include "components/history/core/browser/top_sites.h"
+ #include "components/keyed_service/core/service_access_type.h"
+@@ -584,8 +585,13 @@
+   std::u16string text = base::UTF8ToUTF16(
+       args.size() > 1 && args[1].is_string() ? args[1].GetString() : "");
+   // Settings > "Improve searches and browsing" turns suggestions off here too.
++  // Like the address bar, nothing goes before setup's Welcome step is passed
++  // (chrome_autocomplete_provider_client.cc).
++  const PrefService* prefs = profile_->GetPrefs();
+   if (!engine || text.empty() ||
+-      !profile_->GetPrefs()->GetBoolean(prefs::kSearchSuggestEnabled) ||
++      !prefs->GetBoolean(prefs::kSearchSuggestEnabled) ||
++      !(prefs->GetBoolean(prefs::kHeliumServicesConsented) ||
++        prefs->GetBoolean(prefs::kHeliumDidOnboarding)) ||
+       !engine->suggestions_url_ref().SupportsReplacement(
+           template_url_service_->search_terms_data())) {
+     ResolveJavascriptCallback(base::Value(callback_id), base::Value());
+--- a/chrome/browser/navigation_predictor/search_engine_preconnector.cc
++++ b/chrome/browser/navigation_predictor/search_engine_preconnector.cc
+@@ -26,6 +26,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/search_engines/template_url_service_factory.h"
+ #include "chrome/common/pref_names.h"
++#include "components/helium_services/pref_names.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/search_engines/template_url_service.h"
+ #include "content/public/browser/browser_context.h"
+@@ -141,6 +142,17 @@
+ }
+ #endif
+ 
++// Helm: the search engine's suggestions switch, and only once setup's Welcome
++// step is passed (chrome_autocomplete_provider_client.cc). Before that, Helm
++// doesn't even open a connection to the engine.
++bool SuggestionsAllowed(content::BrowserContext* browser_context) {
++  const PrefService* prefs =
++      Profile::FromBrowserContext(browser_context)->GetPrefs();
++  return prefs->GetBoolean(prefs::kSearchSuggestEnabled) &&
++         (prefs->GetBoolean(prefs::kHeliumServicesConsented) ||
++          prefs->GetBoolean(prefs::kHeliumDidOnboarding));
++}
++
+ }  // namespace
+ 
+ namespace features {
+@@ -307,10 +319,7 @@
+       // at creation time: a later change of these settings doesn't destroy
+       // an existing prewarmer.
+       if (!base::FeatureList::IsEnabled(features::kPreconnectToSearch) ||
+-          !Profile::FromBrowserContext(browser_context_)
+-               ->GetPrefs()
+-               ->GetBoolean(prefs::kSearchSuggestEnabled) ||
+-          !IsPreconnectEnabled()) {
++          !SuggestionsAllowed(browser_context_) || !IsPreconnectEnabled()) {
+         return;
+       }
+       break;
+@@ -377,9 +386,7 @@
+   }
+ 
+   // Don't preconnect unless the user allows search suggestions.
+-  if (!Profile::FromBrowserContext(browser_context_)
+-           ->GetPrefs()
+-           ->GetBoolean(prefs::kSearchSuggestEnabled)) {
++  if (!SuggestionsAllowed(browser_context_)) {
+     return;
+   }
+ 
+--- a/chrome/browser/ui/webui/onboarding/helm_setup_handler.h
++++ b/chrome/browser/ui/webui/onboarding/helm_setup_handler.h
+@@ -33,8 +33,9 @@
+  public:
+   // Load-time `helmSetupApi`: bump it when the contract changes. 2: the Arc
+   // preview names Arc's profiles and the Helm destination, and helmImportArc
+-  // can run again without duplicating anything.
+-  static constexpr int kApiVersion = 2;
++  // can run again without duplicating anything. 3: helmReadPrefs, so the
++  // Search engine step can show Settings' suggestions switch.
++  static constexpr int kApiVersion = 3;
+ 
+   explicit HelmSetupHandler(Profile* profile);
+   HelmSetupHandler(const HelmSetupHandler&) = delete;
+@@ -67,6 +68,7 @@
+   void HandleGetSignInSources(const base::ListValue& args);
+   void HandleImportSignIns(const base::ListValue& args);
+   void HandleApplyPreset(const base::ListValue& args);
++  void HandleReadPrefs(const base::ListValue& args);
+   void HandleGetAIStatus(const base::ListValue& args);
+   void HandleConnectAI(const base::ListValue& args);
+   void HandleDisconnectAI(const base::ListValue& args);
+--- a/chrome/browser/ui/webui/onboarding/helm_setup_handler.cc
++++ b/chrome/browser/ui/webui/onboarding/helm_setup_handler.cc
+@@ -322,6 +322,7 @@
+   add("helmGetSignInSources", &HelmSetupHandler::HandleGetSignInSources);
+   add("helmImportSignIns", &HelmSetupHandler::HandleImportSignIns);
+   add("helmApplyPreset", &HelmSetupHandler::HandleApplyPreset);
++  add("helmReadPrefs", &HelmSetupHandler::HandleReadPrefs);
+   add("helmGetAIStatus", &HelmSetupHandler::HandleGetAIStatus);
+   add("helmConnectAI", &HelmSetupHandler::HandleConnectAI);
+   add("helmDisconnectAI", &HelmSetupHandler::HandleDisconnectAI);
+@@ -504,6 +505,26 @@
+                           .Set("rejected", std::move(rejected))));
+ }
+ 
++// Reads prefs Settings can show, such as search.suggest_enabled for the
++// Search engine step's switch: {name: value} for each name Settings allows.
++void HelmSetupHandler::HandleReadPrefs(const base::ListValue& args) {
++  base::DictValue values;
++  if (args.size() > 1 && args[1].is_list()) {
++    extensions::PrefsUtil prefs_util(profile_);
++    for (const base::Value& name : args[1].GetList()) {
++      if (!name.is_string()) {
++        continue;
++      }
++      std::optional<extensions::api::settings_private::PrefObject> pref =
++          prefs_util.GetPref(name.GetString());
++      if (pref && pref->value) {
++        values.Set(name.GetString(), pref->value->Clone());
++      }
++    }
++  }
++  Resolve(args[0].GetString(), base::Value(std::move(values)));
++}
++
+ // Your AI --------------------------------------------------------------------
+ 
+ base::OnceCallback<void(base::DictValue)> HelmSetupHandler::ResolveDict(

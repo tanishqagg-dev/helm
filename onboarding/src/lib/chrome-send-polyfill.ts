@@ -215,6 +215,11 @@ const signInSources: SignInSource[] = [
     { id: 'si-safari', browser: 'Safari', profile: '', asksPassword: false },
 ];
 
+// Settings prefs setup reads and writes (helmReadPrefs, helmApplyPreset).
+const settingsPrefs: Record<string, unknown> = {
+    'search.suggest_enabled': true,
+};
+
 const track9 = (msg: string, params: any[]): boolean => {
     const id: string = params[0];
     switch (msg) {
@@ -240,6 +245,18 @@ const track9 = (msg: string, params: any[]): boolean => {
             ? { error: 'denied' }
             : source?.browser === 'Safari' ? { error: 'unsupported' }
             : { imported: 312, skipped: 4 }, 900);
+        return true;
+    }
+    case 'helmReadPrefs': {
+        const names: string[] = params[1] ?? [];
+        reply(id, Object.fromEntries(names.filter(n => n in settingsPrefs)
+            .map(n => [n, settingsPrefs[n]])));
+        return true;
+    }
+    case 'helmApplyPreset': {
+        const prefs: Record<string, unknown> = params[1] ?? {};
+        Object.assign(settingsPrefs, prefs);
+        reply(id, { applied: Object.keys(prefs).length, rejected: [] });
         return true;
     }
     case 'helmTypedAhead':

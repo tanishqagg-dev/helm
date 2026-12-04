@@ -1,0 +1,124 @@
+--- a/third_party/ublock/assets/assets.json
++++ b/third_party/ublock/assets/assets.json
+@@ -382,10 +382,7 @@
+ 		"off": true,
+ 		"title": "AdGuard – Popup Overlays",
+ 		"tags": "annoyances",
+-		"contentURL": [
+-			"https://filters.adtidy.org/extension/ublock/filters/19.txt",
+-			"assets/thirdparties/filters.adtidy.org/19.txt"
+-		],
++		"contentURL": "assets/thirdparties/filters.adtidy.org/19.txt",
+ 		"supportURL": "https://github.com/AdguardTeam/AdguardFilters#adguard-filters"
+ 	},
+ 	"adguard-mobile-app-banners": {
+@@ -395,10 +392,7 @@
+ 		"off": true,
+ 		"title": "AdGuard – Mobile App Banners",
+ 		"tags": "annoyances mobile",
+-		"contentURL": [
+-			"https://filters.adtidy.org/extension/ublock/filters/20.txt",
+-			"assets/thirdparties/filters.adtidy.org/20.txt"
+-		],
++		"contentURL": "assets/thirdparties/filters.adtidy.org/20.txt",
+ 		"supportURL": "https://github.com/AdguardTeam/AdguardFilters#adguard-filters"
+ 	},
+ 	"adguard-other-annoyances": {
+@@ -408,10 +402,7 @@
+ 		"off": true,
+ 		"title": "AdGuard – Other Annoyances",
+ 		"tags": "annoyances",
+-		"contentURL": [
+-			"https://filters.adtidy.org/extension/ublock/filters/21.txt",
+-			"assets/thirdparties/filters.adtidy.org/21.txt"
+-		],
++		"contentURL": "assets/thirdparties/filters.adtidy.org/21.txt",
+ 		"supportURL": "https://github.com/AdguardTeam/AdguardFilters#adguard-filters"
+ 	},
+ 	"adguard-widgets": {
+--- a/third_party/ublock/js/storage.js
++++ b/third_party/ublock/js/storage.js
+@@ -786,6 +786,22 @@
+ };
+ 
+ /******************************************************************************/
++
++// Helm: true when loading this list reads the copy in the package or goes to
++// Helm services (the assets.json they serve), never straight to the list's
++// authors. uBlock falls back to the bundled assets.json, whose regional lists
++// are direct, when the services server can't be reached.
++µb.helmFetchesOnlyViaServices = function(list) {
++    const servicesOrigin = typeof this.assetsBootstrapLocation === 'string'
++        ? `${new URL(this.assetsBootstrapLocation).origin}/`
++        : undefined;
++    const urls = [ list.contentURL, list.cdnURLs ].flat();
++    return urls.every(url =>
++        typeof url !== 'string' ||
++        /^[a-z-]+:\/\//.test(url) === false ||
++        servicesOrigin !== undefined && url.startsWith(servicesOrigin)
++    );
++};
+ 
+ µb.autoSelectRegionalFilterLists = function(lists) {
+     const selectedListKeys = [ this.userFiltersPath ];
+@@ -798,6 +814,14 @@
+             continue;
+         }
+         if ( this.listMatchesEnvironment(list) ) {
++            // Helm: a list for your language has no bundled copy, so turning
++            // it on fetches it. Without Helm services (off, or setup not past
++            // Welcome yet) that would be a direct request to its authors that
++            // nobody agreed to. start.js turns it on once services are on and
++            // their proxy serves it.
++            if ( typeof list.lang === 'string' && !this.helmFetchesOnlyViaServices(list) ) {
++                continue;
++            }
+             selectedListKeys.push(key);
+             list.off = false;
+         }
+@@ -1791,7 +1815,9 @@
+         if ( details.entry.content === 'filters' ) {
+             if (
+                 details.entry.off === true &&
+-                this.listMatchesEnvironment(details.entry)
++                this.listMatchesEnvironment(details.entry) &&
++                // Helm: same rule as autoSelectRegionalFilterLists.
++                this.helmFetchesOnlyViaServices(details.entry)
+             ) {
+                 this.saveSelectedFilterLists([ details.assetKey ], true);
+             }
+--- a/third_party/ublock/js/start.js
++++ b/third_party/ublock/js/start.js
+@@ -467,6 +467,32 @@
+             ubolog(`Helm annoyance lists on ${Date.now()-vAPI.T0} ms after launch`);
+         }, 60000);
+     });
++
++    // Helm: the list for your language, which storage.js leaves off until
++    // Helm services are on. Then it comes through the services proxy. If the
++    // services server couldn't be reached (uBlock then uses the bundled
++    // assets.json, whose regional lists are direct), try again next launch.
++    // Once only: a list you turn off later stays off.
++    if ( µb.assetsBootstrapLocation ) {
++        vAPI.storage.get('helmRegionalOn').then(async bin => {
++            if ( bin instanceof Object && bin.helmRegionalOn ) { return; }
++            const lists = await io.metadata();
++            const toSelect = Object.keys(lists).filter(key => {
++                const list = lists[key];
++                return list.content === 'filters' && list.off === true &&
++                    typeof list.lang === 'string' &&
++                    µb.listMatchesEnvironment(list);
++            });
++            if ( toSelect.some(key => !µb.helmFetchesOnlyViaServices(lists[key])) ) {
++                return;
++            }
++            vAPI.storage.set({ helmRegionalOn: true });
++            if ( toSelect.length === 0 ) { return; }
++            µb.applyFilterListSelection({ toSelect, merge: true });
++            await µb.loadFilterLists();
++            ubolog(`Helm language lists on: ${toSelect.join(', ')}`);
++        });
++    }
+ 
+     // https://github.com/chrisaljoudi/uBlock/issues/184
+     //   Check for updates not too far in the future.

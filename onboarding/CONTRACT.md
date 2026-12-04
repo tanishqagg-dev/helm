@@ -805,3 +805,29 @@ The card's tint went from 0.16 to 0.26. Dense rows (profiles, receipt, Arc
 spaces, look choices, search engines) sit on `--row-fill`, a darker, steadier
 `rgb(8 8 12 / 0.4)`. Lists no longer fade their text at the edges: a hairline
 with a soft shadow marks an edge with more beyond it.
+
+## Privacy pass (2026-12-04)
+
+### Search suggestions
+
+Address bar and new tab suggestions send what the user types to the search
+engine, so the browser sends none until setup's Welcome step is passed
+(`helium.services.user_consented`, set by either button there) or setup is
+done (`helium.completed_onboarding`). The check is in
+`ChromeAutocompleteProviderClient::SearchSuggestEnabled`, the new tab
+handler's suggest request and the search engine preconnector.
+
+The Search engine step shows a switch under the list, "Suggestions as you
+type", with "Sends what you type in the address bar to <engine>, before you
+press Return." (off: "Off. <engine> gets only what you search for."). It is
+Settings' own pref, `search.suggest_enabled`, default on, read with
+**`helmReadPrefs(names)`** each time the step shows and written with
+`helmApplyPreset({"search.suggest_enabled": bool})`, both through Settings'
+allowlist. `helmSetupApi` is 3; with less, the switch is hidden.
+
+### Pick your look
+
+The compact switch's name follows the tabs: "Toolbar in the sidebar" with
+tabs in the sidebar, "Tabs and address in one row" with tabs on top
+(`look.compactSidebarName`, `look.compactTopName`). The descriptions are
+unchanged.

@@ -84,7 +84,7 @@ To switch to Chrome's, Safari's or Arc's keys in one step, see [[shortcut-sets]]
 ⌃⏎ | Add www. and .com to what you typed, then go | -
 ⇧⌦ | Remove a suggestion from the address bar list | - | Highlight the suggestion first. On a laptop, press <kbd>⇧ fn ⌫</kbd>.
 esc | Close the address bar suggestions | - | Press it again to put the page's address back.
-⌘V | Search with an image you copied | Edit > Paste | Helm only. Paste into the address bar when the clipboard holds an image and no text. Uses your search engine's image search, or Google Lens. See [[image-search-google-lens]].
+⌘V | Search with an image you copied | Edit > Paste | Helm only. Paste into the address bar when the clipboard holds an image and no text. Uses your search engine's image search, or Google Lens, after you click **Search** in the box that asks first. See [[image-search-google-lens]].
 ⌘⇧C | Copy the page's URL | - | Helium only. Edit > Copy URL does the same. Turn off **⇧⌘C copies the page address** in Settings > Keyboard & commands > Keyboard shortcuts.
 ```
 

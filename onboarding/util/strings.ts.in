@@ -84,7 +84,7 @@ const DEV_BOOLEANS: Record<string, boolean> = import.meta.env.DEV ? {
 } : {};
 const DEV_INTEGERS: Record<string, number> = import.meta.env.DEV ? {
     // Track 9's messages (CONTRACT.md). Add ?noapi to try every fallback.
-    ...(devFlags?.has("noapi") ? {} : { helmSetupApi: 1 }),
+    ...(devFlags?.has("noapi") ? {} : { helmSetupApi: 3 }),
 } : {};
 export const getBoolean = (key: string): boolean => {
     if (import.meta.env.DEV) {

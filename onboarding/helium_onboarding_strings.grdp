@@ -430,13 +430,16 @@
 <message name="IDS_HELIUM_ONBOARDING_LOOK_TABS_TOP_DESC" desc="Under the Top choice.">
   Tabs in a row along the top
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT" desc="Switch for a more compact window. What it does depends on where the tabs are; the line under it says.">
-  Compact
+<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT_SIDEBAR_NAME" desc="Switch for the compact layout when the tabs are in the sidebar: the toolbar (address field and buttons) moves into the sidebar.">
+  Toolbar in the sidebar
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT_TOP_DESC" desc="Under the Compact switch when the tabs are along the top.">
+<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT_TOP_NAME" desc="Switch for the compact layout when the tabs are along the top: the tabs and the address field share one row.">
+  Tabs and address in one row
+</message>
+<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT_TOP_DESC" desc="Under the compact layout switch when the tabs are along the top.">
   Tabs and the address field share one row.
 </message>
-<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT_SIDEBAR_DESC" desc="Under the Compact switch when the tabs are in the sidebar.">
+<message name="IDS_HELIUM_ONBOARDING_LOOK_COMPACT_SIDEBAR_DESC" desc="Under the compact layout switch when the tabs are in the sidebar.">
   The toolbar moves into the sidebar, so pages get the full height.
 </message>
 <message name="IDS_HELIUM_ONBOARDING_LOOK_NEW_TAB_TITLE" desc="Heading of the choice of the new tab page's background.">
@@ -481,6 +484,15 @@
 </message>
 <message name="IDS_HELIUM_ONBOARDING_SEARCH_SUBTITLE" desc="Subtitle for the onboarding screen for selecting a default search engine.">
   Sorted by privacy, most private first. You can change it later in Settings.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_SEARCH_SUGGEST" desc="Switch on the search engine step. On, the search engine suggests searches while the user types in the address bar, which means it receives what they type. Same setting as in Settings.">
+  Suggestions as you type
+</message>
+<message name="IDS_HELIUM_ONBOARDING_SEARCH_SUGGEST_ON_DESC" desc="Under the Suggestions as you type switch when it's on. ENGINE is the chosen search engine, such as Google.">
+  Sends what you type in the address bar to <ph name="ENGINE">$1<ex>Google</ex></ph>, before you press Return.
+</message>
+<message name="IDS_HELIUM_ONBOARDING_SEARCH_SUGGEST_OFF_DESC" desc="Under the Suggestions as you type switch when it's off. ENGINE is the chosen search engine, such as Google.">
+  Off. <ph name="ENGINE">$1<ex>Google</ex></ph> gets only what you search for.
 </message>
 <message name="IDS_HELIUM_ONBOARDING_SEARCH_SELECTED" desc="Shown on the search engine the user has chosen, so the choice is said in words and not only by colour.">
   Selected

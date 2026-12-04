@@ -1,0 +1,114 @@
+--- a/chrome/browser/ui/views/omnibox/omnibox_view_views.h
++++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.h
+@@ -280,7 +280,8 @@
+   // necessary.
+   void OnOmniboxPaste();
+   void OnOmniboxPasteComplete(std::u16string text);
+-  // Helm: an image on the clipboard (and no text) searches with Google Lens.
++  // Helm: an image on the clipboard (and no text) offers a search with Google
++  // Lens. Nothing uploads until the user picks Search in the bubble.
+   void OnOmniboxPasteImage(const std::vector<uint8_t>& png);
+ 
+   void HandleCutOrCopyAdjustments(ui::ClipboardBuffer clipboard_buffer,
+--- a/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
+@@ -89,6 +89,8 @@
+ #include "components/prefs/pref_service.h"
+ #include "components/search/search.h"
+ #include "components/search_engines/search_engines_switches.h"
++#include "components/search_engines/template_url.h"
++#include "components/search_engines/template_url_service.h"
+ #include "components/security_state/core/security_state.h"
+ #include "components/send_tab_to_self/metrics_util.h"
+ #include "components/strings/grit/components_strings.h"
+@@ -125,6 +127,7 @@
+ #include "ui/base/ime/virtual_keyboard_controller.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/base/models/dialog_model.h"
+ #include "ui/base/models/image_model.h"
+ #include "ui/base/ui_base_features.h"
+ #include "ui/base/window_open_disposition.h"
+@@ -142,6 +145,7 @@
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/animation/ink_drop.h"
+ #include "ui/views/border.h"
++#include "ui/views/bubble/bubble_dialog_model_host.h"
+ #include "ui/views/button_drag_utils.h"
+ #include "ui/views/controls/focus_ring.h"
+ #include "ui/views/controls/textfield/textfield.h"
+@@ -1092,16 +1096,67 @@
+     return;
+   }
+   content::WebContents* web_contents = location_bar_view_->GetWebContents();
+-  CoreTabHelper* core_tab_helper =
+-      web_contents ? CoreTabHelper::FromWebContents(web_contents) : nullptr;
+   gfx::Image image = gfx::Image::CreateFrom1xPNGBytes(png);
+-  if (!core_tab_helper || image.IsEmpty()) {
++  if (!web_contents || !CoreTabHelper::FromWebContents(web_contents) ||
++      image.IsEmpty()) {
+     return;
+   }
+-  // Put the address back and hand focus to the page the results load in.
+-  RevertAll();
+-  web_contents->Focus();
+-  core_tab_helper->SearchPastedImage(image);
++
++  // Helm: nothing uploads until the user says so. A screenshot pasted by
++  // habit would otherwise go straight to Google. Which service gets it
++  // follows CoreTabHelper::SearchPastedImage: the default engine's image
++  // search if it has one, else Google Lens.
++  std::u16string service = u"Google Lens";
++  std::u16string owner = u"Google";
++  if (TemplateURLService* turls = TemplateURLServiceFactory::GetForProfile(
++          location_bar_view_->GetProfile())) {
++    const SearchTermsData& data = turls->search_terms_data();
++    const TemplateURL* engine = turls->GetDefaultSearchProvider();
++    if (engine && !engine->image_url().empty() &&
++        engine->image_url_ref().IsValid(data) &&
++        !GURL(engine->image_url()).DomainIs("google.com")) {
++      service = owner = engine->short_name();
++    }
++  }
++
++  auto search = base::BindOnce(
++      [](base::WeakPtr<OmniboxViewViews> view,
++         base::WeakPtr<content::WebContents> contents, gfx::Image image) {
++        CoreTabHelper* helper =
++            contents ? CoreTabHelper::FromWebContents(contents.get())
++                     : nullptr;
++        if (!helper) {
++          return;
++        }
++        // Put the address back and hand focus to the page the results load
++        // in.
++        if (view) {
++          view->RevertAll();
++        }
++        contents->Focus();
++        helper->SearchPastedImage(image);
++      },
++      weak_factory_.GetWeakPtr(), web_contents->GetWeakPtr(), image);
++
++  auto dialog_model =
++      ui::DialogModel::Builder()
++          .SetInternalName("HelmPastedImageSearchBubble")
++          .SetTitle(u"Search this image with " + service + u"?")
++          .AddParagraph(ui::DialogModelLabel(u"Helm uploads the image to " +
++                                             owner + u"."))
++          .AddOkButton(std::move(search),
++                       ui::DialogModel::Button::Params().SetLabel(u"Search"))
++          .AddCancelButton(base::DoNothing())
++          .Build();
++  auto bubble = std::make_unique<views::BubbleDialogModelHost>(
++      std::move(dialog_model), location_bar_view_,
++      views::BubbleBorder::TOP_LEFT);
++  // It stays while you switch apps: only Search, Cancel or esc answer it.
++  bubble->set_close_on_deactivate(false);
++  // Fire and forget: the widget owns the bubble and closes on either button.
++  views::BubbleDialogDelegate::CreateBubbleDeprecated(
++      std::move(bubble), views::Widget::InitParams::NATIVE_WIDGET_OWNS_WIDGET)
++      ->Show();
+ }
+ 
+ bool OmniboxViewViews::HandleEarlyTabActions(const ui::KeyEvent& event) {

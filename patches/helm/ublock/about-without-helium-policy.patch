@@ -1,0 +1,13 @@
+--- a/third_party/ublock/about.html
++++ b/third_party/ublock/about.html
+@@ -17,7 +17,9 @@
+     <div id="aboutNameVer" class="li"></div>
+     <div class="li">Helium fork:</div>
+     <div class="liul">
+-        <div class="li"><a href="https://helium.computer/privacy" data-i18n="aboutPrivacyPolicy"></a></div>
++        <!-- Helm: no privacy policy link here. Helium's policy covers Helium,
++             not Helm, and Helm has none published yet.
++             TODO(owner): link Helm's privacy policy once it has a URL. -->
+         <div class="li"><a href="https://github.com/imputnet/uBlock" data-i18n="aboutCode"></a></div>
+     </div>
+     <div class="li">Upstream:</div>

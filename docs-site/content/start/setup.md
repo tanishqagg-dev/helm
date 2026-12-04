@@ -1,12 +1,12 @@
 ---
 title: First-run setup
 kind: feature
-synonyms: setup, onboarding, welcome screen, first launch, first run, getting started, bring your cargo, cast off, start browsing, import and customize, import from arc, arc spaces, arc profiles, arc shutting down, sign-ins from chrome, stay signed in, import cookies, import receipt, skip setup, default browser prompt
+synonyms: setup, onboarding, welcome screen, first launch, first run, getting started, bring your cargo, cast off, start browsing, import and customize, import from arc, arc spaces, arc profiles, arc shutting down, sign-ins from chrome, stay signed in, import cookies, import receipt, skip setup, default browser prompt, suggestions as you type, toolbar in the sidebar, tabs and address in one row
 origin: helm
 status: shipped
 default: Shown the first time Helm opens
 pref: helium.helm.setup.arc_imported | boolean | false | true once setup has brought Arc's spaces in
-related: helium-services, import-data, spaces, default-browser, default-search-engine, let-ai-agents-control-helm
+related: helium-services, import-data, spaces, default-browser, default-search-engine, search-suggestions, let-ai-agents-control-helm
 order: 0
 source: onboarding/helium_onboarding_strings.grdp
 source: onboarding/src/lib/onboarding-flow.ts
@@ -14,6 +14,8 @@ source: onboarding/src/components/ServicesConsent.svelte
 source: onboarding/src/components/helm/ArcRescue.svelte
 source: onboarding/src/components/helm/CargoReceipt.svelte
 source: onboarding/src/pages/Finish.svelte
+source: onboarding/src/pages/SearchEngine.svelte
+source: onboarding/src/pages/HelmLook.svelte
 source: onboarding/src/lib/progress.ts
 source: patches/helm/importer/arc-sidebar-reader.patch
 source: patches/helm/importer/sign-ins-from-other-browsers.patch
@@ -32,8 +34,8 @@ The first time you open Helm, setup asks two or three things and gets out of the
 |---|---|
 | **Welcome aboard** | The **Allow Helm services** switch, then two buttons. **Start browsing** goes straight to the last step. **Import and customize** goes through the steps below. |
 | **Bring your cargo** | Optional. Brings bookmarks, history and extensions from another browser, your Arc spaces, and your sign-ins if you want them. **Skip** moves on. |
-| **Pick your look** | Tabs in a sidebar or along the top, Compact or not, and the new tab's background. |
-| **Search engine** | Picks the search engine for the address bar and the new tab. |
+| **Pick your look** | Tabs in a sidebar or along the top, the compact layout or not, and the new tab's background. |
+| **Search engine** | Picks the search engine for the address bar and the new tab, and whether it suggests searches as you type. |
 | **Ready to cast off?** | What you chose, and your search engine with **Change**. **Cast off** opens your first new tab. |
 
 Setup doesn't ask about the default browser. After setup, the first time you open a website, Helm asks with a bar at the top of the page: **Set as default** or **Don't ask me again**. See [[default-browser]].
@@ -48,6 +50,8 @@ Setup doesn't ask about the default browser. After setup, the first time you ope
 ## Helm services
 
 **Allow Helm services** sits above both Welcome buttons, so you see it before you go on. It covers extension downloads, the !bangs list, uBlock Origin's filter lists and Helm's own updates. Turn it off and Helm stops updating itself, so you'd download new versions yourself. **Details** shows a switch for each service. Nothing connects until you continue, and both buttons keep the switches as you left them. See [[helium-services]].
+
+The search engine doesn't hear from Helm before you continue either: address bar suggestions start only once you've pressed one of the Welcome buttons. See [[search-suggestions]].
 
 ## Bring your cargo
 
@@ -83,13 +87,15 @@ After an import, **Bring sign-ins** next to a browser keeps you logged in to the
 
 ## Pick your look
 
-- **Tabs**: **Sidebar** or **Top**. **Compact** moves the toolbar into the sidebar, or puts the tabs and the address field in one row on top. The drawing shows the toolbar move.
+- **Tabs**: **Sidebar** or **Top**. Under them, one switch for the compact layout. Its name follows the tabs: **Toolbar in the sidebar** moves the toolbar into the sidebar, and **Tabs and address in one row** puts the tabs and the address field in one row on top. The drawing shows the toolbar move.
 - **New tab**: **Aurora**, **Plain** or **Paper**. A small **Preview only** picture next to the choices shows your real new tab with that background.
 - After an Arc import, setup suggests the sidebar and turns Spaces on. With tabs on top, Spaces are off: each imported space shows as a tab group, and its pinned tabs come back when you turn Spaces on.
 
 ## Search engine
 
 Engines are listed by privacy, most private first. The one you pick says **Selected**. See [[default-search-engine]].
+
+Under the list, **Suggestions as you type** is on. Its line says what it does: it sends what you type in the address bar to your engine before you press <kbd>⏎</kbd>. Turn it off and the engine gets only what you search for. It's the same setting as **Suggestions from the search engine** in Settings. See [[search-suggestions]].
 
 ## Good to know
 

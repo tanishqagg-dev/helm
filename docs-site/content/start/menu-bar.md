@@ -73,7 +73,7 @@ The menus are **Helm**, **File**, **Edit**, **View**, **Tabs**, **History**, **B
 | **Cut** | <kbd>⌘X</kbd> | |
 | **Copy** | <kbd>⌘C</kbd> | |
 | **Copy URL** | | Helium only. Copies the page's address. <kbd>⌘⇧C</kbd> does the same by default. |
-| **Paste** | <kbd>⌘V</kbd> | Helm only. In the address bar, pasting an image searches with it. See [[image-search-google-lens]]. |
+| **Paste** | <kbd>⌘V</kbd> | Helm only. In the address bar, pasting an image offers to search with it; nothing uploads until you click **Search**. See [[image-search-google-lens]]. |
 | **Paste and Match Style** | <kbd>⌘⇧V</kbd> | Hold ⌥ and it shows <kbd>⌘⌥⇧V</kbd>. |
 | **Delete** | | |
 | **Select All** | <kbd>⌘A</kbd> | |

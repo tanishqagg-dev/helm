@@ -146,7 +146,7 @@
                 <div class="compact">
                     <Toggle
                         class={{ pending: !shown }}
-                        name={s.look.compact}
+                        name={$tabs === "sidebar" ? s.look.compactSidebarName : s.look.compactTopName}
                         desc={$tabs === "sidebar" ? s.look.compactSidebarDesc : s.look.compactTopDesc}
                         checked={$compact}
                         disabled={!$prefsLoaded}
