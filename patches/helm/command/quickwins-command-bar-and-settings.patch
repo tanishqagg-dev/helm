@@ -1,0 +1,282 @@
+--- a/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
++++ b/chrome/browser/ui/webui/helm_command/helm_command_handler.cc
+@@ -18,6 +18,8 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/autocomplete/autocomplete_classifier_factory.h"
++#include "chrome/browser/helm_site_filters.h"
++#include "chrome/browser/helm_tab_names.h"
+ #include "chrome/browser/bookmarks/bookmark_model_factory.h"
+ #include "chrome/browser/history/history_service_factory.h"
+ #include "chrome/browser/sessions/tab_restore_service_factory.h"
+@@ -47,6 +49,7 @@
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+ #include "chrome/browser/ui/webui/helm_command/helm_command_ui.h"
+ #include "chrome/browser/ui/helm/helm_webkit_player.h"
+ #include "chrome/browser/ui/webui/helm_command/helm_screenshot.h"
+@@ -318,9 +321,13 @@
+     TabStripModel* model = browser->GetTabStripModel();
+     for (int i = 0; i < model->count(); ++i) {
+       content::WebContents* contents = model->GetWebContentsAt(i);
++      // A tab you named shows its name, with the page's title as well.
++      const std::u16string name = helm::TabNameOf(model->GetTabAtIndex(i));
+       tabs.Append(base::DictValue()
+                       .Set("index", i)
+-                      .Set("title", contents->GetTitle())
++                      .Set("title", name.empty() ? contents->GetTitle() : name)
++                      .Set("page", name.empty() ? std::u16string()
++                                                : contents->GetTitle())
+                       .Set("url", contents->GetVisibleURL().spec())
+                       .Set("active", i == model->active_index())
+                       .Set("space", SpaceNameOf(model, i, spaces))
+@@ -347,10 +354,14 @@
+             front ? front->GetTitle() : std::u16string();
+         for (int i = 0; i < model->count() && others.size() < 200; ++i) {
+           content::WebContents* contents = model->GetWebContentsAt(i);
++          const std::u16string name =
++              helm::TabNameOf(model->GetTabAtIndex(i));
+           others.Append(
+               base::DictValue()
+                   .Set("id", model->GetTabAtIndex(i)->GetHandle().raw_value())
+-                  .Set("title", contents->GetTitle())
++                  .Set("title", name.empty() ? contents->GetTitle() : name)
++                  .Set("page", name.empty() ? std::u16string()
++                                            : contents->GetTitle())
+                   .Set("url", contents->GetVisibleURL().spec())
+                   .Set("space", SpaceNameOf(model, i, spaces))
+                   .Set("window", window)
+@@ -502,7 +513,28 @@
+               prefs->GetDict("helium.helm.site_filters").FindDict(host)) {
+         state.Set("filters", filters->Clone());
+       }
++      // Whether the page is dark now (Dark pages, helm_site_filters.h).
++      state.Set("dark",
++                HelmSiteFilters::IsDarkPage(
++                    browser->GetTabStripModel()->GetActiveWebContents(), url));
+     }
++    // Rename this tab (helm_tab_names.h): in the sidebar, where its title
++    // can be typed over.
++    TabStripModel* const tab_model = browser->GetTabStripModel();
++    const auto* vertical =
++        tabs::VerticalTabStripStateController::From(browser);
++    state.Set("canRename",
++              tab_model->GetActiveTab() && vertical &&
++                  vertical->ShouldDisplayVerticalTabs());
++    state.Set("named", tab_model->GetActiveTab() &&
++                           !helm::TabNameOf(tab_model->GetActiveTab()).empty());
++    // Sleep this tab, when it can.
++    state.Set("canSleep",
++              tab_model->active_index() != TabStripModel::kNoTab &&
++                  tab_model->IsContextMenuCommandEnabled(
++                      tab_model->active_index(),
++                      static_cast<TabStripModel::ContextMenuCommand>(
++                          helm::kSleepTabCommand)));
+     // SO3: the folders "Group tabs by site" would make, as its preview.
+     base::ListValue site_groups;
+     for (const auto& [site, handles] :
+@@ -814,16 +846,36 @@
+     if (base::StartsWith(host, "www.")) {
+       host = host.substr(4);
+     }
++    content::WebContents* const page =
++        browser->GetTabStripModel()->GetActiveWebContents();
++    const bool was_dark = HelmSiteFilters::IsDarkPage(page, url);
+     ScopedDictPrefUpdate update(prefs, "helium.helm.site_filters");
+     const std::string kind = action.substr(7);
+     if (kind == "clear") {
+       update->Remove(host);
++    } else if (kind == "dark") {
++      // Dark pages flip for this site: its own "dark" or "light" only when
++      // Settings' choice for every site says otherwise.
++      const bool everywhere = HelmSiteFilters::IsDarkEverywhere(page);
++      base::DictValue* site = update->EnsureDict(host);
++      site->Remove("dark");
++      site->Remove("invert");
++      site->Remove("light");
++      if (!was_dark && !everywhere) {
++        site->Set("dark", true);
++      } else if (was_dark && everywhere) {
++        site->Set("light", true);
++      }
+     } else {
+       base::DictValue* site = update->EnsureDict(host);
+       site->Set(kind, !site->FindBool(kind).value_or(false));
+-      if (!site->FindBool("grayscale").value_or(false) &&
+-          !site->FindBool("invert").value_or(false) &&
+-          !site->FindBool("contrast").value_or(false)) {
++    }
++    if (const base::DictValue* site = update->FindDict(host)) {
++      bool any = false;
++      for (const auto [key, value] : *site) {
++        any = any || value.GetIfBool().value_or(false);
++      }
++      if (!any) {
+         update->Remove(host);
+       }
+     }
+@@ -831,6 +883,38 @@
+     reply(true, "", true);
+     return;
+   }
++  // Rename this tab, or give it back its page's title (helm_tab_names.h).
++  if (action == "rename" || action == "rename:reset") {
++    tabs::TabInterface* const tab = browser->GetTabStripModel()->GetActiveTab();
++    if (!tab) {
++      reply(false, "There's no tab to rename.", false);
++      return;
++    }
++    Close();
++    if (action == "rename") {
++      helm::RequestTabRename(tab);
++    } else {
++      helm::SetTabName(tab, std::u16string_view());
++    }
++    reply(true, "", true);
++    return;
++  }
++  // Sleep this tab (helm_tab_names.h): another tab comes to the front and
++  // this one unloads until you go back to it.
++  if (action == "sleep") {
++    TabStripModel* const model = browser->GetTabStripModel();
++    const auto command = static_cast<TabStripModel::ContextMenuCommand>(
++        helm::kSleepTabCommand);
++    if (model->active_index() == TabStripModel::kNoTab ||
++        !model->IsContextMenuCommandEnabled(model->active_index(), command)) {
++      reply(false, "This tab can't sleep.", false);
++      return;
++    }
++    Close();
++    model->ExecuteContextMenuCommand(model->active_index(), command);
++    reply(true, "", true);
++    return;
++  }
+   if (action == "compact") {
+     prefs->SetBoolean(kCompactPref, !prefs->GetBoolean(kCompactPref));
+     reply(true, "", true);
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.ts
+@@ -884,9 +884,13 @@
+     'look'|'sidebar'|'toolbar'|'motion'|'newtab'|'keyboard'|'content';
+ 
+ export const SITE_FILTERS_PREF = 'helium.helm.site_filters';
++// Dark page turns on Blink's dark mode for the site, and Never dark keeps
++// it as it is when Dark pages is on for every site (helm_site_filters.h).
++// The old Invert colours ("invert") counts as Dark page.
+ export const SITE_FILTER_KINDS = [
+   {kind: 'grayscale', label: 'Grayscale'},
+-  {kind: 'invert', label: 'Invert colours'},
++  {kind: 'dark', label: 'Dark page'},
++  {kind: 'light', label: 'Never dark'},
+   {kind: 'contrast', label: 'More contrast'},
+ ];
+ 
+@@ -1763,6 +1767,35 @@
+   }
+ 
+   protected lookRows_: LookRow[] = [
++    {
++      pref: 'helium.helm.tabs.preview_click',
++      group: 'sidebar.behaviour',
++      label: 'Preview a link with a click',
++      sub: 'Hold the key as you click a link to open it in Preview Link. ' +
++          'Off, ⇧-click opens a new window and ⌥-click downloads the link',
++      hint: 'preview link shift option alt click modifier peek popup',
++      fallback: 1,
++      choices: [
++        {value: 1, label: '⇧-click'},
++        {value: 2, label: '⌥-click'},
++        {value: 0, label: 'Off'},
++      ],
++    },
++    {
++      pref: 'helium.helm.dark_pages',
++      group: 'content.filters',
++      label: 'Dark pages',
++      sub: 'A page without a dark look of its own turns dark; a site with ' +
++          'one shows its own. Photos stay as they are. Add single sites ' +
++          'below with Dark page or Never dark',
++      hint: 'dark mode night theme black force dark invert colours',
++      fallback: 0,
++      choices: [
++        {value: 0, label: 'Sites you choose'},
++        {value: 2, label: 'When Helm is dark'},
++        {value: 1, label: 'Every site'},
++      ],
++    },
+     {
+       pref: 'helium.browser.layout',
+       group: 'sidebar.layout',
+@@ -2193,7 +2226,8 @@
+   }
+ 
+   protected isSiteFilterOn_(host: string, kind: string): boolean {
+-    return this.siteFilters_[host]?.[kind] === true;
++    const site = this.siteFilters_[host];
++    return site?.[kind] === true || (kind === 'dark' && site?.['invert'] === true);
+   }
+ 
+   protected onSiteFilterChange_(e: Event) {
+@@ -2202,6 +2236,14 @@
+     const kind = box.dataset['kind'] || '';
+     const sites = {...this.siteFilters_};
+     const site = {...(sites[host] || {}), [kind]: box.checked};
++    // Dark page and Never dark can't both be on; Dark page replaces the
++    // old Invert colours.
++    if (kind === 'dark' || kind === 'light') {
++      delete site['invert'];
++      if (box.checked) {
++        site[kind === 'dark' ? 'light' : 'dark'] = false;
++      }
++    }
+     if (Object.values(site).some(on => on)) {
+       sites[host] = site;
+     } else {
+@@ -2288,7 +2330,13 @@
+       return;
+     }
+     const sites = {...this.siteFilters_};
+-    sites[host] = {...(sites[host] || {}), [this.newFilterKind_]: true};
++    const kind = this.newFilterKind_;
++    const site = {...(sites[host] || {}), [kind]: true};
++    if (kind === 'dark' || kind === 'light') {
++      delete site['invert'];
++      site[kind === 'dark' ? 'light' : 'dark'] = false;
++    }
++    sites[host] = site;
+     this.set_(SITE_FILTERS_PREF, sites);
+     this.newFilterSite_ = '';
+   }
+@@ -2517,6 +2565,10 @@
+      label: 'Open links from other apps in a quick window',
+      sub: 'A small window of its own. File > Open in Main Window moves ' +
+          'the page into a tab'},
++    {pref: 'helium.helm.tabs.quick_window_on_top', group: 'sidebar.behaviour',
++     label: 'Keep quick windows on top',
++     sub: 'Over other apps\' windows too. Each quick window has Keep on ' +
++         'top in its toolbar'},
+     {pref: 'helium.helm.tabs.peek_offsite', group: 'sidebar.behaviour',
+      label: 'Preview other sites from pinned tabs',
+      sub: 'A link to another site opens in Preview Link; the pinned ' +
+--- a/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/helm_look_page.html.ts
+@@ -394,7 +394,7 @@
+ 
+   ${g.after === 'siteFilters' ? html`
+     ${!this.siteFilterHosts_().length ? html`
+-      <div class="look-row"><div class="look-label"><span search-hint="grayscale invert contrast filter site dark">No sites yet</span><small>Add a site below. On a site you can also press ⌘E and choose Grayscale, Invert colours or More contrast. Helm remembers it for that site.</small></div></div>` : ''}
++      <div class="look-row"><div class="look-label"><span search-hint="grayscale invert contrast filter site dark page mode">No sites yet</span><small>Add a site below. On a site you can also press ⌘E and choose Grayscale, Dark page or More contrast. Helm remembers it for that site.</small></div></div>` : ''}
+     ${this.siteFilterHosts_().map(host => html`
+       <div class="look-row">
+         <div class="look-label">${host}</div>
+@@ -412,7 +412,7 @@
+         </span>
+       </div>`)}
+     <div class="look-row">
+-      <div class="look-label"><span search-hint="add site page filter grayscale invert contrast">Add a site</span></div>
++      <div class="look-label"><span search-hint="add site page filter grayscale invert dark contrast">Add a site</span></div>
+       <span class="site-filters">
+         <input class="text" type="text" placeholder="example.com"
+             aria-label="Site" spellcheck="false" .value="${this.newFilterSite_}"

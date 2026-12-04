@@ -1,0 +1,1520 @@
+--- /dev/null
++++ b/chrome/browser/helm_link_preview.h
+@@ -0,0 +1,89 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_HELM_LINK_PREVIEW_H_
++#define CHROME_BROWSER_HELM_LINK_PREVIEW_H_
++
++#include <optional>
++
++#include "base/time/time.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "content/public/browser/web_contents_user_data.h"
++#include "ui/base/window_open_disposition.h"
++#include "ui/gfx/geometry/rect.h"
++
++class GURL;
++
++namespace content {
++struct OpenURLParams;
++}  // namespace content
++
++namespace url {
++class Origin;
++}  // namespace url
++
++namespace helm {
++
++// Preview a link with a click (helium.helm.tabs.preview_click): 1, the
++// default, is ⇧-click; 2 is ⌥-click; 0 is off, and then ⇧-click opens a new
++// window and ⌥-click downloads, as in Chrome.
++inline constexpr char kPreviewClickPref[] = "helium.helm.tabs.preview_click";
++
++// Preview Link's window for a link in `source`: 80% of its window, centred
++// over it. Empty when `source` isn't a tab in a normal window.
++gfx::Rect LinkPreviewBounds(content::WebContents* source);
++
++// A ⇧-click on a link reaches the browser as a new window (Blink's
++// NavigationPolicyFromEvent). With ⇧-click previews on, a trusted
++// renderer-initiated one from a tab returns the preview window's bounds.
++std::optional<gfx::Rect> PreviewBoundsForNewWindow(
++    content::WebContents* source,
++    const content::OpenURLParams& params);
++
++// The same for a ⇧-click that Blink sends as a new window of its own
++// (WebContentsDelegate::AddNewContents), as it does for links.
++std::optional<gfx::Rect> PreviewBoundsForNewContents(
++    content::WebContents* source,
++    const GURL& url,
++    WindowOpenDisposition disposition,
++    bool user_gesture);
++
++// An ⌥-click on a link reaches the browser as a download of the link.
++// Returns true, and opens the link in Preview Link instead, when ⌥-click
++// previews are on and the last press in `contents` was a plain ⌥-click.
++bool MaybePreviewAltClickDownload(content::WebContents* contents,
++                                  const GURL& url,
++                                  const std::optional<url::Origin>& initiator);
++
++// Remembers the modifiers of each tab's last mouse press, for the ⌥-click
++// check above (a download doesn't say which keys started it). Attached to
++// every WebContents.
++class LinkClickTracker
++    : public content::WebContentsObserver,
++      public content::WebContentsUserData<LinkClickTracker> {
++ public:
++  LinkClickTracker(const LinkClickTracker&) = delete;
++  LinkClickTracker& operator=(const LinkClickTracker&) = delete;
++  ~LinkClickTracker() override;
++
++  // Whether the last press was a left-button ⌥-click without other keys,
++  // in the last few seconds. Clears it, so one press previews once.
++  bool TakeRecentAltClick();
++
++  // content::WebContentsObserver:
++  void DidGetUserInteraction(const blink::WebInputEvent& event) override;
++
++ private:
++  friend class content::WebContentsUserData<LinkClickTracker>;
++  explicit LinkClickTracker(content::WebContents* contents);
++
++  bool alt_click_ = false;
++  base::TimeTicks pressed_;
++
++  WEB_CONTENTS_USER_DATA_KEY_DECL();
++};
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_HELM_LINK_PREVIEW_H_
+--- /dev/null
++++ b/chrome/browser/helm_link_preview.cc
+@@ -0,0 +1,171 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/helm_link_preview.h"
++
++#include "base/functional/bind.h"
++#include "base/location.h"
++#include "base/memory/weak_ptr.h"
++#include "base/task/single_thread_task_runner.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/navigator/browser_navigator.h"
++#include "chrome/browser/ui/navigator/browser_navigator_params.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "components/prefs/pref_service.h"
++#include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/page_navigator.h"
++#include "content/public/browser/web_contents.h"
++#include "third_party/blink/public/common/input/web_input_event.h"
++#include "third_party/blink/public/common/input/web_mouse_event.h"
++#include "ui/base/base_window.h"
++#include "ui/base/page_transition_types.h"
++#include "ui/base/window_open_disposition.h"
++#include "url/gurl.h"
++#include "url/origin.h"
++
++namespace helm {
++
++namespace {
++
++constexpr int kPreviewOff = 0;
++constexpr int kPreviewShift = 1;
++constexpr int kPreviewAlt = 2;
++
++// A press this old no longer explains a download.
++constexpr base::TimeDelta kClickWindow = base::Seconds(3);
++
++int PreviewKeyFor(content::WebContents* contents) {
++  Profile* profile =
++      contents ? Profile::FromBrowserContext(contents->GetBrowserContext())
++               : nullptr;
++  const PrefService::Preference* pref =
++      profile ? profile->GetPrefs()->FindPreference(kPreviewClickPref)
++              : nullptr;
++  return pref ? pref->GetValue()->GetIfInt().value_or(kPreviewShift)
++              : kPreviewOff;
++}
++
++void OpenPreview(base::WeakPtr<content::WebContents> source,
++                 const GURL& url,
++                 const std::optional<url::Origin>& initiator) {
++  if (!source) {
++    return;
++  }
++  const gfx::Rect bounds = LinkPreviewBounds(source.get());
++  if (bounds.IsEmpty()) {
++    return;
++  }
++  NavigateParams nav(Profile::FromBrowserContext(source->GetBrowserContext()),
++                     url, ui::PAGE_TRANSITION_LINK);
++  nav.disposition = WindowOpenDisposition::kNewPopup;
++  nav.initiator_origin = initiator;
++  nav.source_contents = source.get();
++  nav.window_features.bounds = bounds;
++  nav.window_features.has_x = nav.window_features.has_y = true;
++  nav.window_features.has_width = nav.window_features.has_height = true;
++  Navigate(&nav);
++}
++
++}  // namespace
++
++gfx::Rect LinkPreviewBounds(content::WebContents* source) {
++  tabs::TabInterface* const tab =
++      source ? tabs::TabInterface::MaybeGetFromContents(source) : nullptr;
++  BrowserWindowInterface* const browser =
++      tab ? tab->GetBrowserWindowInterface() : nullptr;
++  if (!browser || browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
++      !browser->GetWindow()) {
++    return gfx::Rect();
++  }
++  gfx::Rect bounds = browser->GetWindow()->GetBounds();
++  bounds.ClampToCenteredSize(
++      gfx::Size(bounds.width() * 4 / 5, bounds.height() * 4 / 5));
++  return bounds;
++}
++
++std::optional<gfx::Rect> PreviewBoundsForNewWindow(
++    content::WebContents* source,
++    const content::OpenURLParams& params) {
++  if (!source || params.disposition != WindowOpenDisposition::kNewWindow ||
++      !params.is_renderer_initiated || !params.user_gesture ||
++      params.triggering_event_info ==
++          blink::mojom::TriggeringEventInfo::kFromUntrustedEvent ||
++      !params.url.SchemeIsHTTPOrHTTPS() ||
++      PreviewKeyFor(source) != kPreviewShift) {
++    return std::nullopt;
++  }
++  const gfx::Rect bounds = LinkPreviewBounds(source);
++  if (bounds.IsEmpty()) {
++    return std::nullopt;
++  }
++  return bounds;
++}
++
++std::optional<gfx::Rect> PreviewBoundsForNewContents(
++    content::WebContents* source,
++    const GURL& url,
++    WindowOpenDisposition disposition,
++    bool user_gesture) {
++  if (!source || disposition != WindowOpenDisposition::kNewWindow ||
++      !user_gesture || !url.SchemeIsHTTPOrHTTPS() ||
++      PreviewKeyFor(source) != kPreviewShift) {
++    return std::nullopt;
++  }
++  const gfx::Rect bounds = LinkPreviewBounds(source);
++  if (bounds.IsEmpty()) {
++    return std::nullopt;
++  }
++  return bounds;
++}
++
++bool MaybePreviewAltClickDownload(content::WebContents* contents,
++                                  const GURL& url,
++                                  const std::optional<url::Origin>& initiator) {
++  if (!contents || !url.SchemeIsHTTPOrHTTPS() ||
++      PreviewKeyFor(contents) != kPreviewAlt ||
++      LinkPreviewBounds(contents).IsEmpty()) {
++    return false;
++  }
++  LinkClickTracker* const tracker = LinkClickTracker::FromWebContents(contents);
++  if (!tracker || !tracker->TakeRecentAltClick()) {
++    return false;
++  }
++  // After the download check returns, so the download is dropped first.
++  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++      FROM_HERE,
++      base::BindOnce(&OpenPreview, contents->GetWeakPtr(), url, initiator));
++  return true;
++}
++
++LinkClickTracker::LinkClickTracker(content::WebContents* contents)
++    : content::WebContentsObserver(contents),
++      content::WebContentsUserData<LinkClickTracker>(*contents) {}
++
++LinkClickTracker::~LinkClickTracker() = default;
++
++bool LinkClickTracker::TakeRecentAltClick() {
++  const bool recent =
++      alt_click_ && base::TimeTicks::Now() - pressed_ < kClickWindow;
++  alt_click_ = false;
++  return recent;
++}
++
++void LinkClickTracker::DidGetUserInteraction(
++    const blink::WebInputEvent& event) {
++  if (event.GetType() != blink::WebInputEvent::Type::kMouseDown) {
++    return;
++  }
++  constexpr int kKeys =
++      blink::WebInputEvent::kShiftKey | blink::WebInputEvent::kControlKey |
++      blink::WebInputEvent::kAltKey | blink::WebInputEvent::kMetaKey;
++  const auto& mouse = static_cast<const blink::WebMouseEvent&>(event);
++  alt_click_ = mouse.button == blink::WebPointerProperties::Button::kLeft &&
++               (event.GetModifiers() & kKeys) ==
++                   blink::WebInputEvent::kAltKey;
++  pressed_ = base::TimeTicks::Now();
++}
++
++WEB_CONTENTS_USER_DATA_KEY_IMPL(LinkClickTracker);
++
++}  // namespace helm
+--- /dev/null
++++ b/chrome/browser/helm_tab_names.h
+@@ -0,0 +1,65 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_HELM_TAB_NAMES_H_
++#define CHROME_BROWSER_HELM_TAB_NAMES_H_
++
++#include <map>
++#include <optional>
++#include <string>
++#include <string_view>
++
++namespace content {
++class WebContents;
++}  // namespace content
++
++namespace tabs {
++class TabInterface;
++}  // namespace tabs
++
++// Names you give a tab or a pin (Rename… in the tab menu, or a double-click
++// on its title in the sidebar). The name shows instead of the page's title
++// in the sidebar, hover cards, the Window menu and ⌘E; the page's title is
++// still there as the second line. "Reset name" takes it away.
++//  - A page pinned in a Space keeps its name in that Space's Pinned
++//    section ("name" in its helium.helm.spaces.pins entry), so it survives
++//    relaunches and the pin's tab closing.
++//  - Any other tab keeps it for its life, and in the saved session (the
++//    tab's "helm.name" extra data), so restoring windows brings it back.
++namespace helm {
++
++inline constexpr char kTabNameKey[] = "helm.name";
++
++// Tab menu items outside the shared tabs::TabContextMenuCommand enum
++// (changing it rebuilds most of the browser). TabStripModel handles them
++// before its switch; they never reach the browser-command mapping.
++inline constexpr int kRenameTabCommand = 0x4d00;
++inline constexpr int kResetTabNameCommand = 0x4d01;
++inline constexpr int kSleepTabCommand = 0x4d02;
++
++// The name given to `tab` or its pin, or "" for the page's own title.
++std::u16string TabNameOf(const tabs::TabInterface* tab);
++
++// Names `tab` (or its pin); an empty or blank name resets it. The sidebar
++// and other title readers update.
++void SetTabName(tabs::TabInterface* tab, std::u16string_view name);
++
++// Session restore: gives a restored tab the name saved with it.
++void RestoreTabName(content::WebContents* contents,
++                    const std::map<std::string, std::string>& extra_data);
++
++// The name to save with `contents` in the session, if it has one of its own.
++std::optional<std::string> TabNameForSession(content::WebContents* contents);
++
++// Rename… in the tab menu and ⌘E: the sidebar row starts editing its title,
++// through the handler the sidebar sets; failing that, the next time the row
++// hears from the tab (TakeTabRenameRequest).
++void RequestTabRename(tabs::TabInterface* tab);
++bool TakeTabRenameRequest(const tabs::TabInterface* tab);
++using TabRenameHandler = bool (*)(tabs::TabInterface* tab);
++void SetTabRenameHandler(TabRenameHandler handler);
++
++}  // namespace helm
++
++#endif  // CHROME_BROWSER_HELM_TAB_NAMES_H_
+--- /dev/null
++++ b/chrome/browser/helm_tab_names.cc
+@@ -0,0 +1,251 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/helm_tab_names.h"
++
++#include <memory>
++#include <utility>
++
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/supports_user_data.h"
++#include "base/values.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/sessions/session_service.h"
++#include "chrome/browser/sessions/session_service_factory.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/helm/helm_space_pins.h"
++#include "chrome/browser/ui/tab_ui_helper.h"
++#include "chrome/browser/ui/tabs/tab_change_type.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
++#include "components/sessions/content/session_tab_helper.h"
++#include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/web_contents.h"
++#include "url/gurl.h"
++
++namespace helm {
++
++namespace {
++
++constexpr char kUserDataKey[] = "helm_tab_name";
++// The longest name kept; the sidebar elides long ones anyway.
++constexpr size_t kMaxLength = 200;
++
++struct TabNameData : public base::SupportsUserData::Data {
++  std::u16string name;
++  bool rename_requested = false;
++};
++
++TabNameData* DataOf(content::WebContents* contents, bool create) {
++  if (!contents) {
++    return nullptr;
++  }
++  auto* data = static_cast<TabNameData*>(contents->GetUserData(kUserDataKey));
++  if (!data && create) {
++    auto owned = std::make_unique<TabNameData>();
++    data = owned.get();
++    contents->SetUserData(kUserDataKey, std::move(owned));
++  }
++  return data;
++}
++
++GURL PageOf(content::WebContents* contents) {
++  return contents->GetLastCommittedURL().is_valid()
++             ? contents->GetLastCommittedURL()
++             : contents->GetVisibleURL();
++}
++
++PrefService* PrefsOf(content::WebContents* contents) {
++  Profile* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
++  return profile && !profile->IsOffTheRecord() ? profile->GetPrefs() : nullptr;
++}
++
++// The key of the Space whose Pinned section holds `tab`'s page, or "".
++std::string PinSpaceOf(const tabs::TabInterface* tab, PrefService* prefs) {
++  if (!prefs || !prefs->FindPreference(space_pins::kPref) ||
++      !prefs->GetBoolean("helium.helm.spaces.enabled")) {
++    return std::string();
++  }
++  const std::optional<tab_groups::TabGroupId> group = tab->GetGroup();
++  if (!group) {
++    return std::string();
++  }
++  const std::string token = group->token().ToString();
++  return space_pins::Contains(prefs->GetDict(space_pins::kPref).FindList(token),
++                              PageOf(tab->GetContents()))
++             ? token
++             : std::string();
++}
++
++// Calls `visit(base::DictValue& page)` for each pinned page in `list`,
++// folders included.
++template <typename Visit>
++void ForEachPinMutable(base::ListValue& list, const Visit& visit) {
++  for (base::Value& entry : list) {
++    if (base::ListValue* children = space_pins::ChildrenOf(entry)) {
++      ForEachPinMutable(*children, visit);
++    } else if (space_pins::UrlOf(entry)) {
++      visit(entry.GetDict());
++    }
++  }
++}
++
++void Refresh(tabs::TabInterface* tab) {
++  if (TabUIHelper* helper = TabUIHelper::From(tab)) {
++    // Tells the tab's views (TabDataObserver) its title changed.
++    helper->TitleWasSet(nullptr);
++  }
++  if (BrowserWindowInterface* browser = tab->GetBrowserWindowInterface()) {
++    browser->GetTabStripModel()->UpdateWebContentsState(tab->GetContents(),
++                                                        TabChangeType::kAll);
++  }
++}
++
++}  // namespace
++
++std::u16string TabNameOf(const tabs::TabInterface* tab) {
++  content::WebContents* const contents = tab ? tab->GetContents() : nullptr;
++  if (!contents) {
++    return std::u16string();
++  }
++  if (const TabNameData* data = DataOf(contents, /*create=*/false);
++      data && !data->name.empty()) {
++    return data->name;
++  }
++  // A pin's name, from its Space's Pinned section. Only named pins cost a
++  // URL comparison.
++  PrefService* const prefs = PrefsOf(contents);
++  const std::optional<tab_groups::TabGroupId> group = tab->GetGroup();
++  if (!group || !prefs || !prefs->FindPreference(space_pins::kPref) ||
++      !prefs->GetBoolean("helium.helm.spaces.enabled")) {
++    return std::u16string();
++  }
++  const base::ListValue* const list =
++      prefs->GetDict(space_pins::kPref).FindList(group->token().ToString());
++  if (!list) {
++    return std::u16string();
++  }
++  std::u16string name;
++  std::optional<GURL> page;
++  space_pins::ForEachPin(*list, [&](const base::DictValue& pin) {
++    const std::string* pin_name = pin.FindString("name");
++    if (!name.empty() || !pin_name || pin_name->empty()) {
++      return;
++    }
++    if (!page) {
++      page = PageOf(contents);
++    }
++    if (GURL(*pin.FindString("url")) == *page) {
++      name = base::UTF8ToUTF16(*pin_name);
++    }
++  });
++  return name;
++}
++
++void SetTabName(tabs::TabInterface* tab, std::u16string_view name) {
++  content::WebContents* const contents = tab ? tab->GetContents() : nullptr;
++  if (!contents) {
++    return;
++  }
++  std::u16string clean(base::TrimWhitespace(name, base::TRIM_ALL));
++  if (clean.size() > kMaxLength) {
++    clean.resize(kMaxLength);
++  }
++  // Typing the page's own title back is the same as no name.
++  if (clean == contents->GetTitle()) {
++    clean.clear();
++  }
++  PrefService* const prefs = PrefsOf(contents);
++  const std::string space = PinSpaceOf(tab, prefs);
++  if (!space.empty()) {
++    const GURL page = PageOf(contents);
++    ScopedDictPrefUpdate update(prefs, space_pins::kPref);
++    if (base::ListValue* list = update->FindList(space)) {
++      ForEachPinMutable(*list, [&](base::DictValue& pin) {
++        const std::string* url = pin.FindString("url");
++        if (!url || GURL(*url) != page) {
++          return;
++        }
++        if (clean.empty()) {
++          pin.Remove("name");
++        } else {
++          pin.Set("name", base::UTF16ToUTF8(clean));
++        }
++      });
++    }
++  }
++  // The tab's own name: kept for an unpinned tab, cleared for a pin (whose
++  // name is its pin's).
++  const std::u16string own = space.empty() ? clean : std::u16string();
++  TabNameData* const data = DataOf(contents, /*create=*/!own.empty());
++  const bool had_own = data && !data->name.empty();
++  if (data) {
++    data->name = own;
++  }
++  if (had_own || !own.empty()) {
++    Profile* profile =
++        Profile::FromBrowserContext(contents->GetBrowserContext());
++    SessionService* session =
++        profile ? SessionServiceFactory::GetForProfile(profile) : nullptr;
++    const SessionID window_id =
++        sessions::SessionTabHelper::IdForWindowContainingTab(contents);
++    const SessionID tab_id = sessions::SessionTabHelper::IdForTab(contents);
++    if (session && window_id.is_valid() && tab_id.is_valid()) {
++      session->AddTabExtraData(window_id, tab_id, kTabNameKey,
++                               base::UTF16ToUTF8(own));
++    }
++  }
++  Refresh(tab);
++}
++
++void RestoreTabName(content::WebContents* contents,
++                    const std::map<std::string, std::string>& extra_data) {
++  const auto it = extra_data.find(kTabNameKey);
++  if (it == extra_data.end() || it->second.empty()) {
++    return;
++  }
++  DataOf(contents, /*create=*/true)->name = base::UTF8ToUTF16(it->second);
++}
++
++std::optional<std::string> TabNameForSession(content::WebContents* contents) {
++  const TabNameData* data = DataOf(contents, /*create=*/false);
++  if (!data || data->name.empty()) {
++    return std::nullopt;
++  }
++  return base::UTF16ToUTF8(data->name);
++}
++
++static TabRenameHandler& RenameHandler() {
++  static TabRenameHandler handler = nullptr;
++  return handler;
++}
++
++void SetTabRenameHandler(TabRenameHandler handler) {
++  RenameHandler() = handler;
++}
++
++void RequestTabRename(tabs::TabInterface* tab) {
++  if (!tab || !tab->GetContents()) {
++    return;
++  }
++  if (RenameHandler() && RenameHandler()(tab)) {
++    return;
++  }
++  DataOf(tab->GetContents(), /*create=*/true)->rename_requested = true;
++  Refresh(tab);
++}
++
++bool TakeTabRenameRequest(const tabs::TabInterface* tab) {
++  TabNameData* data =
++      DataOf(tab ? tab->GetContents() : nullptr, /*create=*/false);
++  if (!data || !data->rename_requested) {
++    return false;
++  }
++  data->rename_requested = false;
++  return true;
++}
++
++}  // namespace helm
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1060,6 +1060,10 @@
+     "universal_web_contents_observers.cc",
+     "helm_site_filters.cc",
+     "helm_site_filters.h",
++    "helm_link_preview.cc",
++    "helm_link_preview.h",
++    "helm_tab_names.cc",
++    "helm_tab_names.h",
+   ]
+ 
+   configs += [ "//build/config:precompiled_headers" ]
+--- a/chrome/browser/universal_web_contents_observers.cc
++++ b/chrome/browser/universal_web_contents_observers.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "chrome/browser/universal_web_contents_observers.h"
+ 
++#include "chrome/browser/helm_link_preview.h"
+ #include "chrome/browser/helm_site_filters.h"
+ 
+ #include "components/performance_manager/embedder/performance_manager_registry.h"
+@@ -41,4 +42,6 @@
+ 
+   // Helm: per-site page filters (helium.helm.site_filters).
+   HelmSiteFilters::MaybeCreateForWebContents(web_contents);
++  // Helm: which keys the last click held, for ⌥-click previews.
++  helm::LinkClickTracker::CreateForWebContents(web_contents);
+ }
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -43,6 +43,7 @@
+ #include "chrome/browser/ui/exclusive_access/keyboard_lock_controller.h"
+ #include "chrome/browser/ui/exclusive_access/pointer_lock_controller.h"
+ #include "chrome/browser/ui/location_bar/location_bar.h"
++#include "chrome/browser/helm_link_preview.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+ #include "chrome/browser/ui/tab_dialogs.h"
+@@ -605,6 +606,16 @@
+   NavigateParams nav_params(&*browser_, params.url, params.transition);
+   nav_params.FillNavigateParamsFromOpenURLParams(params);
+   nav_params.source_contents = source;
++  // Helm: a ⇧-click on a link opens it in Preview Link, over this window
++  // (helium.helm.tabs.preview_click).
++  if (const std::optional<gfx::Rect> preview =
++          helm::PreviewBoundsForNewWindow(source, params)) {
++    nav_params.disposition = WindowOpenDisposition::kNewPopup;
++    nav_params.window_features.bounds = *preview;
++    nav_params.window_features.has_x = nav_params.window_features.has_y = true;
++    nav_params.window_features.has_width =
++        nav_params.window_features.has_height = true;
++  }
+   nav_params.tabstrip_add_types = AddTabTypes::ADD_NONE;
+   if (params.user_gesture) {
+     nav_params.window_action = NavigateParams::WindowAction::kShowWindow;
+@@ -725,6 +736,16 @@
+   // Helm (UI council track 6, G8): with Arc's peek on, a link a pinned tab
+   // opens on another site goes to Preview Link instead of a foreground tab.
+   blink::mojom::WindowFeatures features = window_features;
++  // Helm: a ⇧-click on a link (a new window, from Blink) opens it in Preview
++  // Link over this window (helium.helm.tabs.preview_click).
++  if (const std::optional<gfx::Rect> preview =
++          helm::PreviewBoundsForNewContents(source, target_url, disposition,
++                                            user_gesture)) {
++    disposition = WindowOpenDisposition::kNewPopup;
++    features.bounds = *preview;
++    features.has_x = features.has_y = true;
++    features.has_width = features.has_height = true;
++  }
+   if (source && user_gesture &&
+       disposition == WindowOpenDisposition::kNewForegroundTab &&
+       helium_pins::PeeksOffSiteFromPins(source)) {
+--- a/chrome/browser/download/chrome_download_manager_delegate.cc
++++ b/chrome/browser/download/chrome_download_manager_delegate.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/download/chrome_download_manager_delegate.h"
+ 
++#include "chrome/browser/helm_link_preview.h"
++
+ #include <algorithm>
+ #include <memory>
+ #include <optional>
+@@ -2517,6 +2519,16 @@
+ #endif
+   content::WebContents* web_contents = web_contents_getter.Run();
+   if (!web_contents) {
++    OnCheckDownloadAllowedFailed(std::move(check_download_allowed_cb));
++    return;
++  }
++
++  // Helm: an ⌥-click on a link (which Blink sends as a download) opens it in
++  // Preview Link instead, before anything is fetched
++  // (helium.helm.tabs.preview_click).
++  if (content_initiated && mime_type.empty() && !page_transition.has_value() &&
++      helm::MaybePreviewAltClickDownload(web_contents, url,
++                                         request_initiator)) {
+     OnCheckDownloadAllowedFailed(std::move(check_download_allowed_cb));
+     return;
+   }
+--- a/chrome/browser/app_controller_mac.mm
++++ b/chrome/browser/app_controller_mac.mm
+@@ -146,6 +146,7 @@
+ #include "net/base/apple/url_conversions.h"
+ #include "net/base/filename_util.h"
+ #include "ui/base/base_window.h"
++#include "ui/base/ui_base_types.h"
+ #import "ui/base/cocoa/nsmenu_additions.h"
+ #import "ui/base/cocoa/nsmenuitem_additions.h"
+ #include "ui/base/l10n/l10n_util.h"
+@@ -2757,6 +2758,14 @@
+   Navigate(&nav);
+   if (nav.browser) {
+     helm::MarkQuickWindow(nav.browser->GetSessionID().id());
++    // Keep on top, if you chose it for quick windows (the pin in a quick
++    // window's toolbar remembers it).
++    if (profile->GetPrefs()->GetBoolean(
++            "helium.helm.tabs.quick_window_on_top") &&
++        nav.browser->GetWindow()) {
++      nav.browser->GetWindow()->SetZOrderLevel(
++          ui::ZOrderLevel::kFloatingWindow);
++    }
+   }
+ }
+ 
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -199,6 +199,9 @@
+ #include "ui/gfx/paint_vector_icon.h"
+ #include "ui/gfx/scoped_canvas.h"
+ #include "ui/menus/simple_menu_model.h"
++#include "ui/accessibility/ax_enums.mojom.h"
++#include "ui/base/base_window.h"
++#include "ui/base/ui_base_types.h"
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/actions/action_view_controller.h"
+ #include "ui/views/background.h"
+@@ -282,6 +285,58 @@
+ };
+ 
+ BEGIN_METADATA(HelmShareButton)
++END_METADATA
++
++// Helm: Keep on top, next to Open in Helm in a quick window's toolbar
++// (track 6, G3). Floats the window over other apps' windows, and new quick
++// windows start that way too (helium.helm.tabs.quick_window_on_top).
++class HelmKeepOnTopButton : public views::MdTextButton {
++  METADATA_HEADER(HelmKeepOnTopButton, views::MdTextButton)
++
++ public:
++  explicit HelmKeepOnTopButton(BrowserWindowInterface* browser)
++      : views::MdTextButton(
++            base::BindRepeating(&HelmKeepOnTopButton::Toggle,
++                                base::Unretained(this)),
++            u"Keep on top"),
++        browser_(browser) {
++    SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, 6, 0, 0));
++    SetVisible(false);
++    Refresh();
++  }
++
++  // Says whether the window is on top now.
++  void Refresh() {
++    const ui::BaseWindow* window = browser_->GetWindow();
++    const bool on = window && window->GetZOrderLevel() ==
++                                  ui::ZOrderLevel::kFloatingWindow;
++    SetStyle(on ? ui::ButtonStyle::kTonal : ui::ButtonStyle::kText);
++    SetText(on ? u"On top" : u"Keep on top");
++    SetTooltipText(on ? u"Let other windows cover this one"
++                      : u"Keep this window over other windows");
++    GetViewAccessibility().SetCheckedState(
++        on ? ax::mojom::CheckedState::kTrue : ax::mojom::CheckedState::kFalse);
++  }
++
++ private:
++  void Toggle() {
++    ui::BaseWindow* window = browser_->GetWindow();
++    if (!window) {
++      return;
++    }
++    const bool on =
++        window->GetZOrderLevel() != ui::ZOrderLevel::kFloatingWindow;
++    window->SetZOrderLevel(on ? ui::ZOrderLevel::kFloatingWindow
++                              : ui::ZOrderLevel::kNormal);
++    browser_->GetProfile()->GetPrefs()->SetBoolean(
++        "helium.helm.tabs.quick_window_on_top", on);
++    Refresh();
++  }
++
++  const raw_ptr<BrowserWindowInterface> browser_;
++};
++
++BEGIN_METADATA(HelmKeepOnTopButton)
+ END_METADATA
+ 
+ }  // namespace
+@@ -959,6 +1014,7 @@
+     open_in_main->SetProperty(views::kMarginsKey,
+                               gfx::Insets::TLBR(0, 6, 0, 6));
+     open_in_main->SetVisible(false);
++    AddChildView(std::make_unique<HelmKeepOnTopButton>(browser_.get()));
+     helm_open_in_main_ = AddChildView(std::move(open_in_main));
+     SetBackground(views::CreateSolidBackground(kColorLocationBarBackground));
+     SetLayoutManager(std::make_unique<views::FlexLayout>())
+@@ -1995,8 +2051,14 @@
+   }
+   SetHelmScrolled(HelmTabScrolled(tab), /*animate=*/false);
+   if (helm_open_in_main_) {
+-    helm_open_in_main_->SetVisible(
+-        helm::IsQuickWindow(browser_->GetSessionID().id()));
++    const bool quick = helm::IsQuickWindow(browser_->GetSessionID().id());
++    helm_open_in_main_->SetVisible(quick);
++    for (views::View* child : children()) {
++      if (auto* keep = views::AsViewClass<HelmKeepOnTopButton>(child)) {
++        keep->SetVisible(quick);
++        keep->Refresh();
++      }
++    }
+   }
+ 
+   if (custom_tab_bar_) {
+--- a/chrome/browser/ui/tab_ui_helper.cc
++++ b/chrome/browser/ui/tab_ui_helper.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/tab_ui_helper.h"
+ 
++#include "chrome/browser/helm_tab_names.h"
++
+ #include <optional>
+ 
+ #include "base/byte_size.h"
+@@ -127,6 +129,10 @@
+ }
+ 
+ std::u16string TabUIHelper::GetTitle() const {
++  // Helm: the name you gave the tab or its pin (helm_tab_names.h).
++  if (std::u16string name = helm::TabNameOf(&tab()); !name.empty()) {
++    return name;
++  }
+   if (auto* tab_features = tab().GetTabFeatures()) {
+     const tab_groups::SavedTabGroupWebContentsListener* wc_listener =
+         tab_features->saved_tab_group_web_contents_listener();
+--- a/chrome/browser/ui/browser_tabrestore.cc
++++ b/chrome/browser/ui/browser_tabrestore.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/browser_tabrestore.h"
++
++#include "chrome/browser/helm_tab_names.h"
+ 
+ #include <map>
+ #include <memory>
+@@ -95,6 +97,8 @@
+       web_contents.get(), extra_data);
+   helium_pins::HeliumPinsTabController::StashRestoredState(web_contents.get(),
+                                                            extra_data);
++  // Helm: the name you gave the tab (helm_tab_names.h).
++  helm::RestoreTabName(web_contents.get(), extra_data);
+ 
+   std::vector<std::unique_ptr<NavigationEntry>> entries =
+       ContentSerializedNavigationBuilder::ToNavigationEntries(
+--- a/chrome/browser/sessions/session_service_base.cc
++++ b/chrome/browser/sessions/session_service_base.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/sessions/session_service_base.h"
++
++#include "chrome/browser/helm_tab_names.h"
+ 
+ #include <stddef.h>
+ 
+@@ -669,6 +671,14 @@
+     command_storage_manager()->AppendRebuildCommand(
+         sessions::CreateSetTabIndexInWindowCommand(session_id,
+                                                    index_in_window));
++  }
++
++  // Helm: the name you gave the tab (helm_tab_names.h), which is extra data
++  // too.
++  if (const std::optional<std::string> name = helm::TabNameForSession(tab)) {
++    command_storage_manager()->AppendRebuildCommand(
++        sessions::CreateAddTabExtraDataCommand(session_id, helm::kTabNameKey,
++                                               *name));
+   }
+ 
+   if (is_pinned) {
+--- a/chrome/browser/ui/tabs/tab_menu_model.cc
++++ b/chrome/browser/ui/tabs/tab_menu_model.cc
+@@ -25,6 +25,7 @@
+ #include "chrome/browser/glic/resources/grit/glic_browser_resources.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "base/values.h"
++#include "chrome/browser/helm_tab_names.h"
+ #include "chrome/browser/ui/helm/helm_space_pins.h"
+ #include "chrome/browser/ui/helm/helm_pin_folder_menu.h"
+ #include "components/prefs/pref_service.h"
+@@ -355,7 +356,7 @@
+       {"close_others",
+        {TabStripModel::CommandCloseOtherTabs,
+         TabStripModel::CommandCloseTabsToRight}},
+-      {"discard", {TabStripModel::CommandDiscard}},
++      {"discard", {TabStripModel::CommandDiscard, helm::kSleepTabCommand}},
+       {"pinned_url",
+        {TabStripModel::CommandReturnToPinnedUrl,
+         TabStripModel::CommandUseCurrentUrlAsPinnedUrl}},
+@@ -423,6 +424,15 @@
+                                             : IDS_TAB_CXMENU_NEWTABTORIGHT);
+   }
+   SetElementIdentifierAt(GetItemCount() - 1, kAddNewTabAdjacentMenuItem);
++
++  // Helm: your own name for a tab or a pin, in the sidebar
++  // (helm_tab_names.h).
++  if (showing_vertical_tabs && num_tabs == 1) {
++    AddItem(helm::kRenameTabCommand, u"Rename\u2026");
++    if (!helm::TabNameOf(tab_strip_->GetTabAtIndex(index)).empty()) {
++      AddItem(helm::kResetTabNameCommand, u"Reset name");
++    }
++  }
+ 
+   if (!tab_strip_->GetSplitForTab(index).has_value()) {
+     if (tab_strip_->GetActiveTab()->IsSplit()) {
+@@ -824,10 +834,13 @@
+ #endif
+ 
+   AddSeparator(ui::NORMAL_SEPARATOR);
+-  AddItemWithStringId(TabStripModel::CommandDiscard,
+-                      tab_strip_->IsTabInForeground(index)
+-                          ? IDS_TAB_CXMENU_HIBERNATE_OTHER_TABS
+-                          : IDS_TAB_CXMENU_HIBERNATE);
++  // Helm: Sleep tab unloads this tab (or the selected ones) now, as Memory
++  // Saver does, pins too; it loads again when you go back to it. On the tab
++  // you're on, Sleep other tabs is Chromium's Hibernate other tabs.
++  AddItem(helm::kSleepTabCommand, num_tabs > 1 ? u"Sleep tabs" : u"Sleep tab");
++  if (tab_strip_->IsTabInForeground(index)) {
++    AddItem(TabStripModel::CommandDiscard, u"Sleep other tabs");
++  }
+ 
+   // Separator Close Tab items
+   AddSeparator(ui::NORMAL_SEPARATOR);
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ 
++#include "chrome/browser/helm_tab_names.h"
++
+ #include <algorithm>
+ #include <cstddef>
+ #include <cstdint>
+@@ -17,6 +19,8 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "base/supports_user_data.h"
++#include "base/task/single_thread_task_runner.h"
+ #include "base/check.h"
+ #include "base/check_op.h"
+ #include "base/command_line.h"
+@@ -55,6 +59,9 @@
+ #include "chrome/browser/reading_list/reading_list_model_factory.h"
+ #include "chrome/browser/resource_coordinator/lifecycle_unit_state.mojom.h"
+ #include "chrome/browser/resource_coordinator/tab_helper.h"
++#include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"
++#include "chrome/browser/resource_coordinator/tab_lifecycle_unit_source.h"
++#include "content/public/browser/visibility.h"
+ #include "chrome/browser/send_tab_to_self/send_tab_to_self_util.h"
+ #include "chrome/browser/ui/bookmarks/bookmark_utils.h"
+ #include "chrome/browser/ui/browser_command_controller.h"
+@@ -256,8 +263,79 @@
+   }
+ 
+   return page_node;
++}
++
++// Helm: Sleep tab (helm_tab_names.h). A tab can go to sleep when it holds a
++// page that's loaded and not asleep already. Unlike Memory Saver, a pin can
++// too: you asked. The tab you're on can, unless it's the only one or half of
++// a split; another tab comes to the front first.
++bool HelmCanSleep(const TabStripModel* model, int index) {
++  content::WebContents* const contents = model->GetWebContentsAt(index);
++  if (!contents || contents->WasDiscarded() || contents->IsCrashed() ||
++      !resource_coordinator::TabLifecycleUnitSource::
++          GetTabLifecycleUnitExternal(contents)) {
++    return false;
++  }
++  const GURL& url = contents->GetLastCommittedURL();
++  if (!url.SchemeIsHTTPOrHTTPS() && !url.SchemeIs(content::kChromeUIScheme) &&
++      !url.SchemeIsFile()) {
++    return false;
++  }
++  if (index == model->active_index()) {
++    return model->count() > 1 && !model->GetTabAtIndex(index)->IsSplit();
++  }
++  return true;
+ }
+ 
++// A tab Sleep tab unloaded loads again as soon as it's in front, even
++// before its page is shown (Chromium otherwise waits for the page to become
++// visible, which a tab switched to under the ⌘E card can miss).
++constexpr char kHelmSleepWakerKey[] = "helm_sleep_waker";
++struct HelmSleepWaker : public base::SupportsUserData::Data {
++  base::CallbackListSubscription subscription;
++};
++
++void HelmWakeWhenActivated(tabs::TabInterface* tab) {
++  auto waker = std::make_unique<HelmSleepWaker>();
++  waker->subscription = tab->RegisterDidActivate(
++      base::BindRepeating([](tabs::TabInterface* tab) {
++        content::WebContents* const contents = tab->GetContents();
++        if (contents->WasDiscarded() ||
++            contents->GetController().NeedsReload()) {
++          contents->GetController().SetNeedsReload();
++          contents->GetController().LoadIfNecessary();
++        }
++        contents->RemoveUserData(kHelmSleepWakerKey);
++      }));
++  tab->GetContents()->SetUserData(kHelmSleepWakerKey, std::move(waker));
++}
++
++// Puts the tab to sleep once its page is hidden: discarding a page that's
++// still on screen (the tab you were just on, while the switch finishes)
++// would leave it blank when you come back, because it only reloads when it's
++// shown again. Gives up after a second if the page stays on screen.
++void HelmSleepWhenHidden(tabs::TabHandle handle, int tries) {
++  tabs::TabInterface* const tab = handle.Get();
++  if (!tab || tab->IsActivated() || !tab->GetContents() ||
++      tab->GetContents()->WasDiscarded()) {
++    return;
++  }
++  if (tab->GetContents()->GetVisibility() == content::Visibility::VISIBLE) {
++    if (tries > 0) {
++      base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
++          FROM_HERE, base::BindOnce(&HelmSleepWhenHidden, handle, tries - 1),
++          base::Milliseconds(100));
++    }
++    return;
++  }
++  if (auto* unit = resource_coordinator::TabLifecycleUnitSource::
++          GetTabLifecycleUnitExternal(tab->GetContents())) {
++    if (unit->DiscardTab(::mojom::LifecycleUnitDiscardReason::EXTERNAL)) {
++      HelmWakeWhenActivated(tab);
++    }
++  }
++}
++
+ // Helm: when each tab was last brought to the front, for Make Helm yours >
+ // After closing a tab, go to > Last used. Kept on the WebContents because
+ // Chromium's own last-active time is also the creation time of tabs opened in
+@@ -2909,6 +2987,20 @@
+   // sense since this context menu must target a tab.
+   if (!ContainsIndex(context_index)) {
+     return false;
++  }
++
++  // Helm: tab menu items outside the shared enum (helm_tab_names.h).
++  switch (static_cast<int>(command_id)) {
++    case helm::kRenameTabCommand:
++      return true;
++    case helm::kResetTabNameCommand:
++      return !helm::TabNameOf(GetTabAtIndex(context_index)).empty();
++    case helm::kSleepTabCommand:
++      return std::ranges::any_of(
++          GetIndicesForCommand(context_index),
++          [this](int index) { return HelmCanSleep(this, index); });
++    default:
++      break;
+   }
+   tabs::TabHandle context_tab = GetTabAtIndex(context_index)->GetHandle();
+ 
+@@ -3106,6 +3198,45 @@
+     return;
+   }
+   tabs::TabHandle context_tab = GetTabAtIndex(context_index)->GetHandle();
++  // Helm: tab menu items outside the shared enum (helm_tab_names.h).
++  switch (static_cast<int>(command_id)) {
++    case helm::kRenameTabCommand:
++      helm::RequestTabRename(context_tab.Get());
++      return;
++    case helm::kResetTabNameCommand:
++      helm::SetTabName(context_tab.Get(), std::u16string_view());
++      return;
++    case helm::kSleepTabCommand: {
++      std::vector<tabs::TabHandle> sleepers;
++      for (int index : GetIndicesForCommand(context_index)) {
++        if (HelmCanSleep(this, index)) {
++          sleepers.push_back(GetTabAtIndex(index)->GetHandle());
++        }
++      }
++      // The tab you're on first hands the front to the tab closing it would
++      // show (DetermineNewSelectedIndex answers as if it were gone).
++      if (tabs::TabInterface* active = GetActiveTab();
++          active && std::ranges::contains(sleepers, active->GetHandle())) {
++        const int active_index = GetIndexOfTab(active);
++        std::optional<int> next = DetermineNewSelectedIndex(active);
++        if (!next) {
++          return;
++        }
++        if (*next >= active_index) {
++          ++*next;
++        }
++        if (ContainsIndex(*next)) {
++          ActivateTabAt(*next);
++        }
++      }
++      for (const tabs::TabHandle& handle : sleepers) {
++        HelmSleepWhenHidden(handle, /*tries=*/10);
++      }
++      return;
++    }
++    default:
++      break;
++  }
+   switch (command_id) {
+     case CommandNewTabToRight: {
+       base::UmaHistogramCounts1000(
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -3,6 +3,10 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/views/tabs/common/tab_view.h"
++
++#include "chrome/browser/helm_tab_names.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "third_party/skia/include/core/SkBitmap.h"
+ #include "ui/base/models/image_model.h"
+ #include "ui/gfx/image/image.h"
+@@ -14,7 +18,9 @@
+ #include <optional>
+ #include <string>
+ 
++#include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
++#include "base/task/single_thread_task_runner.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/user_metrics.h"
+ #include "base/metrics/user_metrics_action.h"
+@@ -99,6 +105,9 @@
+ #include "ui/accessibility/ax_enums.mojom-shared.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/base/interaction/element_identifier.h"
++#include "ui/base/models/dialog_model.h"
++#include "ui/base/models/dialog_model_field.h"
+ #include "ui/base/models/list_selection_model.h"
+ #include "ui/base/theme_provider.h"
+ #include "ui/compositor/clip_recorder.h"
+@@ -113,17 +122,23 @@
+ #include "ui/gfx/geometry/size.h"
+ #include "ui/gfx/geometry/skia_conversions.h"
+ #include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/bubble/bubble_border.h"
++#include "ui/views/bubble/bubble_dialog_delegate_view.h"
++#include "ui/views/bubble/bubble_dialog_model_host.h"
+ #include "ui/views/background.h"
+ #include "ui/views/border.h"
+ #include "ui/views/controls/button/button.h"
+ #include "ui/views/controls/focus_ring.h"
+ #include "ui/views/controls/highlight_path_generator.h"
+ #include "ui/views/controls/label.h"
++#include "ui/views/controls/textfield/textfield.h"
++#include "ui/views/controls/textfield/textfield_controller.h"
+ #include "ui/views/layout/delegating_layout_manager.h"
+ #include "ui/views/layout/layout_types.h"
+ #include "ui/views/layout/proposed_layout.h"
+ #include "ui/views/view.h"
+ #include "ui/views/view_class_properties.h"
++#include "ui/views/view_tracker.h"
+ #include "ui/views/view_utils.h"
+ 
+ namespace {
+@@ -170,7 +185,199 @@
+     return std::make_unique<TabViewVerticalLayout>();
+   }
+   return std::make_unique<TabViewHorizontalLayout>();
++}
++
++// Helm: renaming a tab in the sidebar (helm_tab_names.h). The field sits over
++// the row's title. Return keeps the name, Escape keeps the old one, and
++// clicking away keeps what you typed; an empty name goes back to the page's
++// title.
++class HelmTabNameField : public views::Textfield,
++                         public views::TextfieldController {
++  METADATA_HEADER(HelmTabNameField, views::Textfield)
++
++ public:
++  HelmTabNameField() {
++    set_controller(this);
++    GetViewAccessibility().SetName(u"Tab name");
++    SetProperty(views::kViewIgnoredByLayoutKey, true);
++    // The sidebar can be translucent (as for the row's label).
++    GetRenderText()->set_subpixel_rendering_suppressed(true);
++    SetVisible(false);
++  }
++
++  void Start(tabs::TabHandle tab,
++             const std::u16string& name,
++             const gfx::FontList& font) {
++    tab_ = tab;
++    editing_ = true;
++    SetFontList(font);
++    SetText(name);
++    SetVisible(true);
++    SelectAll(/*reversed=*/false);
++    RequestFocus();
++  }
++
++  bool editing() const { return editing_; }
++
++  // views::TextfieldController:
++  bool HandleKeyEvent(views::Textfield* sender,
++                      const ui::KeyEvent& event) override {
++    if (event.type() != ui::EventType::kKeyPressed) {
++      return false;
++    }
++    if (event.key_code() == ui::VKEY_RETURN) {
++      Done(/*keep=*/true);
++      return true;
++    }
++    if (event.key_code() == ui::VKEY_ESCAPE) {
++      Done(/*keep=*/false);
++      return true;
++    }
++    return false;
++  }
++
++  // views::Textfield:
++  void OnBlur() override {
++    views::Textfield::OnBlur();
++    Done(/*keep=*/true);
++  }
++
++ private:
++  void Done(bool keep) {
++    if (!editing_) {
++      return;
++    }
++    editing_ = false;
++    const std::u16string text(GetText());
++    SetVisible(false);
++    if (keep && tab_.Get()) {
++      helm::SetTabName(tab_.Get(), text);
++    }
++  }
++
++  tabs::TabHandle tab_;
++  bool editing_ = false;
++};
++
++BEGIN_METADATA(HelmTabNameField)
++END_METADATA
++
++DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kHelmTabNameBubbleFieldId);
++
++// Starts renaming the tab `row` shows: in place over its title, or in a
++// small bubble for a favourite tile, which has no title to type over.
++void HelmStartTabRename(views::View* row,
++                        views::Label* title,
++                        bool tile,
++                        tabs::TabHandle handle) {
++  tabs::TabInterface* const tab = handle.Get();
++  if (!tab || !row->GetWidget()) {
++    return;
++  }
++  std::u16string name = helm::TabNameOf(tab);
++  if (name.empty()) {
++    name = tab->GetContents()->GetTitle();
++  }
++  if (tile || !title->GetVisible() || title->bounds().width() < 40) {
++    auto delegate = std::make_unique<ui::DialogModelDelegate>();
++    ui::DialogModelDelegate* const model_delegate = delegate.get();
++    auto model =
++        ui::DialogModel::Builder(std::move(delegate))
++            .SetTitle(u"Rename")
++            .AddTextfield(
++                kHelmTabNameBubbleFieldId, std::u16string(), name,
++                ui::DialogModelTextfield::Params().SetAccessibleName(
++                    u"Tab name"))
++            .AddOkButton(base::BindOnce(
++                             [](ui::DialogModelDelegate* delegate,
++                                tabs::TabHandle handle) {
++                               if (tabs::TabInterface* tab = handle.Get()) {
++                                 helm::SetTabName(
++                                     tab, delegate->dialog_model()
++                                              ->GetTextfieldByUniqueId(
++                                                  kHelmTabNameBubbleFieldId)
++                                              ->text());
++                               }
++                             },
++                             model_delegate, handle),
++                         ui::DialogModel::Button::Params().SetLabel(u"Save"))
++            .AddCancelButton(base::DoNothing())
++            .SetInitiallyFocusedField(kHelmTabNameBubbleFieldId)
++            .Build();
++    auto bubble = std::make_unique<views::BubbleDialogModelHost>(
++        std::move(model), row, views::BubbleBorder::LEFT_TOP);
++    views::BubbleDialogDelegate::CreateBubbleDeprecated(
++        std::move(bubble), views::Widget::InitParams::NATIVE_WIDGET_OWNS_WIDGET)
++        ->Show();
++    return;
++  }
++  HelmTabNameField* field = nullptr;
++  for (views::View* child : row->children()) {
++    field = field ? field : views::AsViewClass<HelmTabNameField>(child);
++  }
++  if (!field) {
++    field = row->AddChildView(std::make_unique<HelmTabNameField>());
++  }
++  gfx::Rect bounds = title->bounds();
++  bounds.Inset(gfx::Insets::VH(0, -4));
++  bounds.set_y(3);
++  bounds.set_height(std::max(0, row->height() - 6));
++  field->SetBoundsRect(bounds);
++  field->Start(handle, name, title->font_list());
+ }
++
++// Rename… (tab menu, ⌘E): finds the tab's row in its window's sidebar and
++// starts renaming there (helm::SetTabRenameHandler).
++bool HelmRenameFromSidebar(tabs::TabInterface* tab) {
++  BrowserWindowInterface* const browser = tab->GetBrowserWindowInterface();
++  BrowserView* const browser_view =
++      browser ? BrowserView::GetBrowserViewForBrowser(browser) : nullptr;
++  if (!browser_view || !browser_view->GetWidget()) {
++    return false;
++  }
++  views::View* row = nullptr;
++  std::vector<views::View*> pending = {browser_view->GetWidget()->GetRootView()};
++  while (!pending.empty() && !row) {
++    views::View* const view = pending.back();
++    pending.pop_back();
++    if (auto* tab_view = views::AsViewClass<TabView>(view);
++        tab_view && tab_view->GetTabInterface() == tab &&
++        tab_view->IsDrawn()) {
++      row = tab_view;
++    }
++    for (views::View* child : view->children()) {
++      pending.push_back(child);
++    }
++  }
++  views::Label* title = nullptr;
++  for (views::View* child : row ? row->children() : views::View::Views()) {
++    if (child->GetProperty(views::kElementIdentifierKey) ==
++        kVerticalTabTitleElementId) {
++      title = views::AsViewClass<views::Label>(child);
++    }
++  }
++  if (!title) {
++    return false;
++  }
++  // After the menu or ⌘E has handed focus back.
++  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++      FROM_HERE,
++      base::BindOnce(
++          [](std::unique_ptr<views::ViewTracker> row_tracker,
++             std::unique_ptr<views::ViewTracker> title_tracker, bool tile,
++             tabs::TabHandle handle) {
++            if (row_tracker->view() && title_tracker->view()) {
++              HelmStartTabRename(
++                  row_tracker->view(),
++                  views::AsViewClass<views::Label>(title_tracker->view()), tile,
++                  handle);
++            }
++          },
++          std::make_unique<views::ViewTracker>(row),
++          std::make_unique<views::ViewTracker>(title), tab->IsPinned(),
++          tab->GetHandle()));
++  return true;
++}
+ }  // namespace
+ 
+ class TabStyleViewDelegateImpl : public TabStyleViewDelegate {
+@@ -364,6 +571,8 @@
+                                   this,
+                                   kGlowHoverAnimationDuration)
+                             : nullptr) {
++  // Helm: Rename… finds the row through this (helm_tab_names.h).
++  helm::SetTabRenameHandler(&HelmRenameFromSidebar);
+   tabs::TabInterface* tab = const_cast<tabs::TabInterface*>(GetTabInterface());
+   BrowserWindowInterface* browser_window = tab->GetBrowserWindowInterface();
+ 
+@@ -636,6 +845,17 @@
+     }
+   }
+   LayoutSuperclass<views::View>(this);
++  // Helm: a rename in progress stays over the title.
++  for (views::View* child : children()) {
++    if (auto* field = views::AsViewClass<HelmTabNameField>(child);
++        field && field->editing()) {
++      gfx::Rect bounds = title_->bounds();
++      bounds.Inset(gfx::Insets::VH(0, -4));
++      bounds.set_y(3);
++      bounds.set_height(std::max(0, height() - 6));
++      field->SetBoundsRect(bounds);
++    }
++  }
+   if (helm_wake_) {
+     helm_wake_->SetBoundsRect(GetLocalBounds());
+     helm_wake_->SetCornerRadius(
+@@ -738,6 +958,18 @@
+ bool TabView::OnMousePressed(const ui::MouseEvent& event) {
+   CHECK(collection_node_);
+ 
++  // Helm: a double-click on a sidebar row's title renames the tab
++  // (helm_tab_names.h).
++  if (event.IsOnlyLeftMouseButton() && event.GetClickCount() == 2 &&
++      orientation_ == TabStripOrientation::kVertical && !pinned_ &&
++      title_->GetVisible() && event.x() >= title_->x() &&
++      event.x() < title_->bounds().right() && GetTabInterface()) {
++    HelmStartTabRename(this, title_, /*tile=*/false,
++                       const_cast<tabs::TabInterface*>(GetTabInterface())
++                           ->GetHandle());
++    return true;
++  }
++
+   auto* controller = collection_node_->GetController();
+   shift_pressed_on_mouse_down_ = event.IsShiftDown();
+   RecordMousePressedInTab();
+@@ -792,6 +1024,15 @@
+ 
+ void TabView::OnMouseReleased(const ui::MouseEvent& event) {
+   CHECK(collection_node_);
++
++  // Helm: the release of the double-click that started a rename leaves the
++  // name field focused.
++  for (views::View* child : children()) {
++    if (auto* field = views::AsViewClass<HelmTabNameField>(child);
++        field && field->editing()) {
++      return;
++    }
++  }
+ 
+   auto* controller = collection_node_->GetController();
+   base::WeakPtr<TabView> self = weak_ptr_factory_.GetWeakPtr();
+@@ -1658,6 +1899,25 @@
+             : std::u16string());
+   }
+   SetHoverCardDataFrom(HelmHoverCardData());
++  // Helm: a renamed tab's card still says what the page is
++  // (helm_tab_names.h), and Rename… from the tab menu starts here.
++  if (tab && !helm::TabNameOf(tab).empty()) {
++    ShowHoverCardPageTitle(tab->GetContents()->GetTitle());
++  }
++  if (tab && helm::TakeTabRenameRequest(tab)) {
++    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE,
++        base::BindOnce(
++            [](base::WeakPtr<TabView> view, views::Label* title, bool tile,
++               tabs::TabHandle handle) {
++              if (view) {
++                HelmStartTabRename(view.get(), title, tile, handle);
++              }
++            },
++            weak_ptr_factory_.GetWeakPtr(), base::Unretained(title_.get()),
++            pinned_,
++            tab->GetHandle()));
++  }
+ }
+ 
+ void TabView::SetDataForTesting(const tabs::TabData& data) {
+@@ -1700,6 +1960,10 @@
+   if (!contents) {
+     return std::nullopt;
+   }
++  // A name you gave the tab stays put while it loads (helm_tab_names.h).
++  if (!helm::TabNameOf(tab).empty()) {
++    return std::nullopt;
++  }
+   content::NavigationController& controller = contents->GetController();
+   // The entry whose title the tab shows (as in
+   // WebContentsImpl::GetNavigationEntryForTitle): the committed page's, or
+@@ -2065,6 +2329,10 @@
+ 
+ void TabView::RefreshHelmHoverCardData() {
+   SetHoverCardDataFrom(HelmHoverCardData());
++  if (const tabs::TabInterface* tab = GetTabInterface();
++      tab && !helm::TabNameOf(tab).empty()) {
++    ShowHoverCardPageTitle(tab->GetContents()->GetTitle());
++  }
+   if (!pinned_ || !parent()) {
+     return;
+   }
+--- a/chrome/browser/ui/views/tabs/hovercard/hover_card_anchor_target.h
++++ b/chrome/browser/ui/views/tabs/hovercard/hover_card_anchor_target.h
+@@ -5,6 +5,7 @@
+ #ifndef CHROME_BROWSER_UI_VIEWS_TABS_HOVERCARD_HOVER_CARD_ANCHOR_TARGET_H_
+ #define CHROME_BROWSER_UI_VIEWS_TABS_HOVERCARD_HOVER_CARD_ANCHOR_TARGET_H_
+ 
++#include <string>
+ #include <variant>
+ 
+ #include "base/memory/raw_ptr.h"
+@@ -90,6 +91,10 @@
+   // Z17).
+   void ShowHoverCardAddress(const GURL& url);
+ 
++  // Helm: a renamed tab's card keeps the page's own title on its second
++  // line, before the site (helm_tab_names.h).
++  void ShowHoverCardPageTitle(const std::u16string& page_title);
++
+  private:
+   raw_ptr<views::View> view_ = nullptr;
+   CardData hover_card_data_;
+--- a/chrome/browser/ui/views/tabs/hovercard/hover_card_anchor_target.cc
++++ b/chrome/browser/ui/views/tabs/hovercard/hover_card_anchor_target.cc
+@@ -183,6 +183,20 @@
+   card_data->domain_data.elide = gfx::ELIDE_MIDDLE;
+ }
+ 
++void HoverCardAnchorTarget::ShowHoverCardPageTitle(
++    const std::u16string& page_title) {
++  auto* card_data = std::get_if<TabCardData>(&hover_card_data_);
++  if (!card_data || page_title.empty()) {
++    return;
++  }
++  card_data->domain_data.text =
++      card_data->domain_data.text.empty()
++          ? page_title
++          : page_title + u" \u00B7 " + card_data->domain_data.text;
++  card_data->domain_data.elide = gfx::ELIDE_TAIL;
++  card_data->domain_data.is_domain_url = false;
++}
++
+ views::View* HoverCardAnchorTarget::GetView() {
+   return view_;
+ }

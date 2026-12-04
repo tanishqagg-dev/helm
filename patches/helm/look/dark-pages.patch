@@ -1,0 +1,332 @@
+--- a/chrome/browser/helm_site_filters.h
++++ b/chrome/browser/helm_site_filters.h
+@@ -9,28 +9,60 @@
+ #include "content/public/browser/web_contents_observer.h"
+ #include "content/public/browser/web_contents_user_data.h"
+ 
+-// Per-site page filters (UI council track 5, V16): grayscale, inverted
+-// colours and more contrast for the sites listed in helium.helm.site_filters
+-// ({host: {"grayscale", "invert", "contrast"}}). The filter goes on the page's
+-// root element as soon as it exists, and follows changes to the pref.
++class GURL;
++
++namespace blink::web_pref {
++struct WebPreferences;
++}  // namespace blink::web_pref
++
++// Per-site page filters (UI council track 5, V16): grayscale, dark pages and
++// more contrast for the sites listed in helium.helm.site_filters
++// ({host: {"grayscale", "dark", "light", "contrast"}}). Grayscale and more
++// contrast go on the page's root element as soon as it exists, and follow
++// changes to the pref.
++//
++// Dark pages use Blink's own dark mode for web content (the WebPreferences
++// force_dark_mode_enabled switch, with a dark preferred colour scheme), not
++// a filter: images stay as they are, and a site with its own dark theme
++// (color-scheme: dark) shows that instead. helium.helm.dark_pages turns it
++// on for every site (1) or every site while Helm is dark (2); a site's
++// "dark" turns it on there, and "light" keeps that site as it is. ("invert",
++// the old colour-inverting filter, counts as "dark".) Off, the page's
++// WebPreferences are Chromium's own, so a site without dark pages costs
++// nothing.
+ class HelmSiteFilters : public content::WebContentsObserver,
+                         public content::WebContentsUserData<HelmSiteFilters> {
+  public:
+   // Attaches to every WebContents of a profile that has the pref.
+   static void MaybeCreateForWebContents(content::WebContents* contents);
+ 
++  // Whether `contents` shows `url` as a dark page.
++  static bool IsDarkPage(content::WebContents* contents, const GURL& url);
++  // Whether Settings makes every site dark in `contents` now, before any
++  // site's own choice.
++  static bool IsDarkEverywhere(content::WebContents* contents);
++
++  // Sets `prefs` up for the page `contents` shows: dark, or as Chromium had
++  // them. Called from ChromeContentBrowserClient when it computes them.
++  // Returns whether anything changed.
++  static bool OverrideWebPreferences(content::WebContents* contents,
++                                     blink::web_pref::WebPreferences* prefs);
++
+   HelmSiteFilters(const HelmSiteFilters&) = delete;
+   HelmSiteFilters& operator=(const HelmSiteFilters&) = delete;
+   ~HelmSiteFilters() override;
+ 
+   // content::WebContentsObserver:
+   void PrimaryMainDocumentElementAvailable() override;
++  void ReadyToCommitNavigation(content::NavigationHandle* handle) override;
+ 
+  private:
+   friend class content::WebContentsUserData<HelmSiteFilters>;
+   explicit HelmSiteFilters(content::WebContents* contents);
+ 
+   void Apply();
++  // Dark pages turned on or off for this page: recompute its preferences.
++  void ApplyDark();
+ 
+   PrefChangeRegistrar registrar_;
+   // Whether this page has a filter on it now, so clearing it is needed.
+--- a/chrome/browser/helm_site_filters.cc
++++ b/chrome/browser/helm_site_filters.cc
+@@ -12,20 +12,26 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/values.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/common/pref_names.h"
+ #include "chrome/common/chrome_isolated_world_ids.h"
+ #include "components/prefs/pref_service.h"
++#include "content/public/browser/navigation_handle.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/web_contents.h"
++#include "third_party/blink/public/common/web_preferences/web_preferences.h"
++#include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom-shared.h"
++#include "ui/color/color_provider_key.h"
+ #include "url/gurl.h"
+ 
+ namespace {
+ 
+ constexpr char kFiltersPref[] = "helium.helm.site_filters";
++constexpr char kDarkPagesPref[] = "helium.helm.dark_pages";
+ 
+-// The CSS filter for `url`'s site, or empty.
+-std::string FilterFor(const PrefService& prefs, const GURL& url) {
++// `url`'s site's filters, or null.
++const base::DictValue* SiteFor(const PrefService& prefs, const GURL& url) {
+   if (!url.SchemeIsHTTPOrHTTPS()) {
+-    return std::string();
++    return nullptr;
+   }
+   const base::DictValue& sites = prefs.GetDict(kFiltersPref);
+   std::string host = base::ToLowerASCII(url.host());
+@@ -33,6 +39,12 @@
+   if (!site && base::StartsWith(host, "www.")) {
+     site = sites.FindDict(host.substr(4));
+   }
++  return site;
++}
++
++// The CSS filter for `url`'s site, or empty. (Dark pages aren't a filter.)
++std::string FilterFor(const PrefService& prefs, const GURL& url) {
++  const base::DictValue* site = SiteFor(prefs, url);
+   if (!site) {
+     return std::string();
+   }
+@@ -40,16 +52,29 @@
+   if (site->FindBool("grayscale").value_or(false)) {
+     parts.push_back("grayscale(1)");
+   }
+-  if (site->FindBool("invert").value_or(false)) {
+-    // Inverted, then turned back round the colour wheel so hues stay put.
+-    parts.push_back("invert(1) hue-rotate(180deg)");
+-  }
+   if (site->FindBool("contrast").value_or(false)) {
+     parts.push_back("contrast(1.35)");
+   }
+   return base::JoinString(parts, " ");
+ }
+ 
++// Chromium's own "force dark" switch for every page, which dark pages
++// leave alone.
++bool ForcedDarkEverywhere(content::WebContents* contents) {
++  Profile* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
++  return profile &&
++         profile->GetPrefs()->GetBoolean(prefs::kWebKitForceDarkModeEnabled);
++}
++
++PrefService* PrefsOf(content::WebContents* contents) {
++  Profile* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
++  PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
++  return prefs && prefs->FindPreference(kFiltersPref) &&
++                 prefs->FindPreference(kDarkPagesPref)
++             ? prefs
++             : nullptr;
++}
++
+ }  // namespace
+ 
+ // static
+@@ -62,13 +87,83 @@
+   CreateForWebContents(contents);
+ }
+ 
++// static
++bool HelmSiteFilters::IsDarkPage(content::WebContents* contents,
++                                 const GURL& url) {
++  if (!contents || !url.SchemeIsHTTPOrHTTPS()) {
++    return false;
++  }
++  const PrefService* prefs = PrefsOf(contents);
++  if (!prefs) {
++    return false;
++  }
++  if (const base::DictValue* site = SiteFor(*prefs, url)) {
++    if (site->FindBool("dark").value_or(false) ||
++        site->FindBool("invert").value_or(false)) {
++      return true;
++    }
++    if (site->FindBool("light").value_or(false)) {
++      return false;
++    }
++  }
++  return IsDarkEverywhere(contents);
++}
++
++// static
++bool HelmSiteFilters::IsDarkEverywhere(content::WebContents* contents) {
++  const PrefService* prefs = contents ? PrefsOf(contents) : nullptr;
++  switch (prefs ? prefs->GetInteger(kDarkPagesPref) : 0) {
++    case 1:
++      return true;
++    case 2:
++      return contents->GetColorMode() == ui::ColorProviderKey::ColorMode::kDark;
++    default:
++      return false;
++  }
++}
++
++// static
++bool HelmSiteFilters::OverrideWebPreferences(
++    content::WebContents* contents,
++    blink::web_pref::WebPreferences* prefs) {
++  if (!contents || !prefs) {
++    return false;
++  }
++  if (!IsDarkPage(contents, contents->GetLastCommittedURL())) {
++    // Back from a dark page: off again, unless Chromium's own switch is on.
++    if (!prefs->force_dark_mode_enabled || ForcedDarkEverywhere(contents)) {
++      return false;
++    }
++    prefs->force_dark_mode_enabled = false;
++    return true;
++  }
++  // Blink darkens what the page didn't make dark itself; a page that
++  // supports a dark colour scheme shows its own.
++  const bool changed =
++      !prefs->force_dark_mode_enabled ||
++      prefs->preferred_color_scheme != blink::mojom::PreferredColorScheme::kDark;
++  prefs->force_dark_mode_enabled = true;
++  prefs->preferred_color_scheme = blink::mojom::PreferredColorScheme::kDark;
++  return changed;
++}
++
+ HelmSiteFilters::HelmSiteFilters(content::WebContents* contents)
+     : content::WebContentsObserver(contents),
+       content::WebContentsUserData<HelmSiteFilters>(*contents) {
+   registrar_.Init(
+       Profile::FromBrowserContext(contents->GetBrowserContext())->GetPrefs());
+-  registrar_.Add(kFiltersPref, base::BindRepeating(&HelmSiteFilters::Apply,
+-                                                   base::Unretained(this)));
++  registrar_.Add(kFiltersPref,
++                 base::BindRepeating(
++                     [](HelmSiteFilters* self) {
++                       self->Apply();
++                       self->ApplyDark();
++                     },
++                     base::Unretained(this)));
++  if (registrar_.prefs()->FindPreference(kDarkPagesPref)) {
++    registrar_.Add(kDarkPagesPref, base::BindRepeating(
++                                       &HelmSiteFilters::ApplyDark,
++                                       base::Unretained(this)));
++  }
+ }
+ 
+ HelmSiteFilters::~HelmSiteFilters() = default;
+@@ -78,6 +173,42 @@
+   Apply();
+ }
+ 
++void HelmSiteFilters::ReadyToCommitNavigation(
++    content::NavigationHandle* handle) {
++  if (!handle->IsInPrimaryMainFrame() || handle->IsSameDocument()) {
++    return;
++  }
++  // Tell the page whether it's dark before it commits, so it never shows
++  // the other way first. (The preferences are recomputed for the new page
++  // once it's committed, with the same result.)
++  const bool dark = IsDarkPage(web_contents(), handle->GetURL()) ||
++                    ForcedDarkEverywhere(web_contents());
++  const blink::web_pref::WebPreferences& now =
++      web_contents()->GetOrCreateWebPreferences();
++  if (now.force_dark_mode_enabled == dark) {
++    return;
++  }
++  blink::web_pref::WebPreferences prefs = now;
++  prefs.force_dark_mode_enabled = dark;
++  prefs.preferred_color_scheme =
++      dark || web_contents()->GetColorMode() ==
++                  ui::ColorProviderKey::ColorMode::kDark
++          ? blink::mojom::PreferredColorScheme::kDark
++          : blink::mojom::PreferredColorScheme::kLight;
++  web_contents()->SetWebPreferences(prefs);
++}
++
++void HelmSiteFilters::ApplyDark() {
++  // Only a page whose answer changed does any work.
++  const bool dark =
++      IsDarkPage(web_contents(), web_contents()->GetLastCommittedURL()) ||
++      ForcedDarkEverywhere(web_contents());
++  if (dark !=
++      web_contents()->GetOrCreateWebPreferences().force_dark_mode_enabled) {
++    web_contents()->NotifyPreferencesChanged();
++  }
++}
++
+ void HelmSiteFilters::Apply() {
+   const PrefService& prefs = *Profile::FromBrowserContext(
+                                   web_contents()->GetBrowserContext())
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -111,6 +111,7 @@
+ #include "chrome/browser/headless/headless_mode_util.h"
+ #include "chrome/browser/helium_noise/helium_noise_settings.h"
+ #include "chrome/browser/hid/chrome_hid_delegate.h"
++#include "chrome/browser/helm_site_filters.h"
+ #include "chrome/browser/history/history_service_factory.h"
+ #include "chrome/browser/interstitials/enterprise_util.h"
+ #include "chrome/browser/language_detection/language_detection_model_service_factory.h"
+@@ -5102,6 +5103,10 @@
+ 
+   web_prefs->is_xslt_deprecation_banner_suppressed =
+       prefs->GetBoolean(prefs::kXSLTDeprecationBannerSuppressed);
++
++  // Helm: dark pages, on every site or the ones you choose
++  // (helm_site_filters.h).
++  HelmSiteFilters::OverrideWebPreferences(web_contents, web_prefs);
+ }
+ 
+ bool ChromeContentBrowserClientParts::OverrideWebPreferencesAfterNavigation(
+@@ -5213,6 +5218,10 @@
+   }
+ #endif
+ 
++  // Helm: dark pages follow the page you're on (helm_site_filters.h).
++  prefs_changed |=
++      HelmSiteFilters::OverrideWebPreferences(web_contents, web_prefs);
++
+   return prefs_changed;
+ }
+ 
+@@ -5223,14 +5232,20 @@
+   const WebPreferences& prefs = web_contents.GetOrCreateWebPreferences();
+   Profile* profile = GetProfileForWebPreferences(&web_contents);
+   const PrefService& pref_service = *profile->GetPrefs();
++  auto color_scheme =
++      GetPreferredColorScheme(prefs, main_frame_site.GetSecurityPrincipal(),
++                              &web_contents, *profile);
++  // Helm: a dark page asks for a dark colour scheme (helm_site_filters.h).
++  if (HelmSiteFilters::IsDarkPage(&web_contents,
++                                  web_contents.GetLastCommittedURL())) {
++    std::get<0>(color_scheme) = blink::mojom::PreferredColorScheme::kDark;
++  }
+   return GetPreferredContrast(pref_service) != prefs.preferred_contrast ||
+          GetForcedColorsForWebContent(&web_contents, pref_service) !=
+              std::tie(prefs.in_forced_colors,
+                       prefs.is_forced_colors_disabled) ||
+-         GetPreferredColorScheme(prefs, main_frame_site.GetSecurityPrincipal(),
+-                                 &web_contents, *profile) !=
+-             std::tie(prefs.preferred_color_scheme,
+-                      prefs.preferred_root_scrollbar_color_scheme) ||
++         color_scheme != std::tie(prefs.preferred_color_scheme,
++                                  prefs.preferred_root_scrollbar_color_scheme) ||
+          GetRootScrollbarThemeColor(&web_contents) !=
+              prefs.root_scrollbar_theme_color;
+ }

@@ -14,7 +14,7 @@ source: components/performance_manager/user_tuning/prefs.cc:43
 source: patches/helm/ui/track6-address-in-tab.patch
 ---
 
-Tabs that [[memory-saver|Memory Saver]] has put to sleep show their icon in grey, so you can tell which tabs will load again when you click them.
+Tabs that [[memory-saver|Memory Saver]] or **Sleep tab** have put to sleep show their icon in grey, so you can tell which tabs will load again when you click them.
 
 ## Steps
 

@@ -25,6 +25,7 @@ source: patches/helm/settings/command-bar-and-chains-settings.patch
 source: webui/pages/calc.js
 source: webui/pages/settings-index.js
 source: patches/helm/command/command-bar-says-what-return-does.patch
+source: patches/helm/command/quickwins-command-bar-and-settings.patch
 ---
 
 Press ⌘E in any Helm window to open the command bar near the top of the window. One box opens addresses, searches the web, finds tabs in every window, bookmarks, history, closed tabs and Settings pages, does sums, and runs Helm's commands and your [[command-chains]].
@@ -44,7 +45,7 @@ Each kind of result is a source, shown under its own heading:
 |---|---|
 | **Calculator** | The answer to a sum, such as 84 for `12*7`. It knows <kbd>+</kbd> <kbd>-</kbd> <kbd>*</kbd> <kbd>/</kbd> <kbd>^</kbd>, × and ÷ and brackets. <kbd>⏎</kbd> copies the answer. |
 | **Go** | What you typed, read the way the address bar reads it. An address opens; anything else searches with your default search engine, and the row says so, such as **Search Google for “helm test”**. |
-| **Tabs** | The tabs in this window that match, each marked **Switch to tab**, with its Space's name when Spaces are on (**Switch to tab in Work**). <kbd>⏎</kbd> switches to the tab. |
+| **Tabs** | The tabs in this window that match, each marked **Switch to tab**, with its Space's name when Spaces are on (**Switch to tab in Work**). A tab you renamed shows your name, with the page's title after it, and either finds it. <kbd>⏎</kbd> switches to the tab. |
 | **Other windows** | Matching tabs in your other windows, marked with the window they're in, named after its front tab (**Switch to tab in window “Inbox”**). <kbd>⏎</kbd> brings that window forward on the tab. |
 | **Actions** | Helm's actions, Chromium's commands, your presets and your command chains. With nothing typed, the bar lists **Suggested** actions. |
 | **Bookmarks** | Bookmarks whose name or address match. |
@@ -91,6 +92,9 @@ The line under the field says which one is on, such as "Actions only · delete >
 | **Agent panel** | Shows or hides the [[agent-panel]] (<kbd>⌘J</kbd>). |
 | **Open in Apple's player** | Opens the page in a window built on Apple's WebKit, the engine Safari uses. See [[apples-player]]. |
 | **Group tabs by site** | Puts loose tabs into a folder per site. See [[group-tabs-by-site]]. |
+| **Rename this tab** | Lets you type a name over the tab's title in the sidebar. **Reset this tab's name** brings back the page's title. See [[rename-tabs]]. |
+| **Sleep this tab** | Unloads the tab you're on and brings another to the front. It loads again when you go back to it. See [[memory-saver]]. |
+| **Dark page for** site | Turns the site you're on dark, or back (**Turn off dark page on** site). See [[page-filters]]. |
 | **Toolbar in the sidebar** or **Toolbar above the page** | Moves the toolbar into the sidebar, or back above the page. Only with tabs in the sidebar. See [[compact-sidebar]]. |
 | **Make Helm yours** | Opens **Look** in Settings. See [[customize-helm]]. |
 | **App icon:** name | Switches the app icon. See [[app-icon]]. |

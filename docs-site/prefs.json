@@ -483,6 +483,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.keys.bindings",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "Your single keys, two-step keys and double taps, by command id",
+   "scope": "profile",
+   "page": "pages/change-keyboard-shortcuts.html",
+   "title": "Change keyboard shortcuts",
+   "settings_path": "helm://settings/keyboard/shortcuts",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
    "name": "helium.browser.layout",
    "type": "integer",
    "default": "2",
@@ -913,6 +925,18 @@
    "settings_path": "helm://settings/security",
    "status": "shipped",
    "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.keys.bindings",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "Your single keys, two-step keys and double taps, by command id. A double tap is \"Double+Shift\", \"Double+Meta\", \"Double+Alt\" or \"Double+Control\"",
+   "scope": "profile",
+   "page": "pages/double-tap-keys.html",
+   "title": "Double-tap a modifier key",
+   "settings_path": "helm://settings/keyboard/shortcuts",
+   "status": "shipped",
+   "agents_can_set": false
   },
   {
    "name": "download.default_directory",
@@ -1491,6 +1515,102 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.input.gestures.enabled",
+   "type": "boolean",
+   "default": "false",
+   "values": "Mouse gestures on or off.",
+   "scope": "profile",
+   "page": "pages/mouse-gestures.html",
+   "title": "Mouse gestures",
+   "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.input.gestures.button",
+   "type": "string",
+   "default": "right",
+   "values": "What you draw with: \"right\" (the right button) or \"alt_left\" (\u2325 and the left button).",
+   "scope": "profile",
+   "page": "pages/mouse-gestures.html",
+   "title": "Mouse gestures",
+   "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.input.gestures.min_stroke",
+   "type": "integer",
+   "default": "30",
+   "values": "How far, in points, you move before a stroke counts. Settings offers 20, 30 and 50; Helm reads 10 to 200.",
+   "scope": "profile",
+   "page": "pages/mouse-gestures.html",
+   "title": "Mouse gestures",
+   "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.input.gestures.trail",
+   "type": "boolean",
+   "default": "true",
+   "values": "Show a line where you draw and the name of the command it will run.",
+   "scope": "profile",
+   "page": "pages/mouse-gestures.html",
+   "title": "Mouse gestures",
+   "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.input.gestures.map",
+   "type": "dictionary",
+   "default": "{\"L\": 33000, \"R\": 33001, \"DR\": 34015, \"UD\": 33002, \"DU\": 34027, \"U\": 34014, \"LU\": 34028}",
+   "values": "Each shape and its command id. A shape is its strokes in order: U, D, L and R, such as \"DR\" for down, then right.",
+   "scope": "profile",
+   "page": "pages/mouse-gestures.html",
+   "title": "Mouse gestures",
+   "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.input.rocker.enabled",
+   "type": "boolean",
+   "default": "false",
+   "values": "Rocker gestures on or off.",
+   "scope": "profile",
+   "page": "pages/mouse-gestures.html",
+   "title": "Mouse gestures",
+   "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.input.rocker.hold_right",
+   "type": "integer",
+   "default": "33001",
+   "values": "The command for holding right and clicking left. 33001 is Forward.",
+   "scope": "profile",
+   "page": "pages/mouse-gestures.html",
+   "title": "Mouse gestures",
+   "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.input.rocker.hold_left",
+   "type": "integer",
+   "default": "33000",
+   "values": "The command for holding left and clicking right. 33000 is Back.",
+   "scope": "profile",
+   "page": "pages/mouse-gestures.html",
+   "title": "Mouse gestures",
+   "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
    "name": "helium.helm.look.ntp_glow",
    "type": "boolean",
    "default": "true",
@@ -1674,10 +1794,22 @@
    "name": "helium.helm.site_filters",
    "type": "dictionary",
    "default": "{}",
-   "values": "Sites and their filters, as {host: {grayscale, invert, contrast}} booleans",
+   "values": "Sites and their filters, as {host: {grayscale, dark, light, contrast}} booleans. light keeps a site as it is when dark pages are on for every site; invert, the old filter, counts as dark",
    "scope": "profile",
    "page": "pages/page-filters.html",
-   "title": "Page filters",
+   "title": "Page filters and dark pages",
+   "settings_path": "helm://settings/websiteContent",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.dark_pages",
+   "type": "integer",
+   "default": "0",
+   "values": "0 = only sites you choose, 1 = every site, 2 = every site while Helm is dark",
+   "scope": "profile",
+   "page": "pages/page-filters.html",
+   "title": "Page filters and dark pages",
    "settings_path": "helm://settings/websiteContent",
    "status": "shipped",
    "agents_can_set": true
@@ -1839,6 +1971,18 @@
    "agents_can_set": true
   },
   {
+   "name": "helium.helm.tabs.preview_click",
+   "type": "integer",
+   "default": "1",
+   "values": "0 = off (\u21e7-click opens a new window, \u2325-click downloads), 1 = \u21e7-click previews, 2 = \u2325-click previews",
+   "scope": "profile",
+   "page": "pages/preview-link.html",
+   "title": "Preview a link",
+   "settings_path": "helm://settings/sidebarAndTabs",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
    "name": "helium.browser.show_avatar_button",
    "type": "boolean",
    "default": "true",
@@ -1879,6 +2023,18 @@
    "type": "boolean",
    "default": "false",
    "values": "true opens links from other apps in a quick window while Helm has a window open",
+   "scope": "profile",
+   "page": "pages/quick-window.html",
+   "title": "Quick window for links from other apps",
+   "settings_path": "helm://settings/sidebarAndTabs",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.tabs.quick_window_on_top",
+   "type": "boolean",
+   "default": "false",
+   "values": "true keeps new quick windows over other apps' windows",
    "scope": "profile",
    "page": "pages/quick-window.html",
    "title": "Quick window for links from other apps",
@@ -2173,6 +2329,42 @@
    "settings_path": "helm://settings/appearance",
    "status": "shipped",
    "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.keys.single_key",
+   "type": "boolean",
+   "default": "false",
+   "values": "Single-key shortcuts, on or off",
+   "scope": "profile",
+   "page": "pages/single-key-shortcuts.html",
+   "title": "Single-key shortcuts",
+   "settings_path": "helm://settings/keyboard/shortcuts",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
+   "name": "helium.helm.keys.bindings",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "Your single keys, two-step keys and double taps, by command id, such as {\"34014\": [\"KeyJ\"]}",
+   "scope": "profile",
+   "page": "pages/single-key-shortcuts.html",
+   "title": "Single-key shortcuts",
+   "settings_path": "helm://settings/keyboard/shortcuts",
+   "status": "shipped",
+   "agents_can_set": false
+  },
+  {
+   "name": "helium.helm.keys.page_first",
+   "type": "list",
+   "default": "[]",
+   "values": "Sites that get keys before Helm, each {\"site\", \"keys\"}. A key is stored like \"Meta+KeyE\"; \"single\" means every single key and every two-step key that starts with one",
+   "scope": "profile",
+   "page": "pages/site-keys.html",
+   "title": "Let a site use Helm's keys",
+   "settings_path": "helm://settings/keyboard/shortcuts",
+   "status": "shipped",
+   "agents_can_set": false
   },
   {
    "name": "profile.content_settings.enable_quiet_permission_ui.geolocation",
@@ -2701,6 +2893,66 @@
    "settings_path": "helm://settings/toolbarAndAddress",
    "status": "shipped",
    "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.input.buttons",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "A command id for \"middle\", \"cmd_middle\", \"shift_middle\", \"back\" or \"forward\". A button with no entry does what it always did.",
+   "scope": "profile",
+   "page": "pages/trackpad-and-mouse.html",
+   "title": "Mouse buttons and trackpad swipes",
+   "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.input.swipe.page",
+   "type": "string",
+   "default": "history",
+   "values": "Two-finger swipes on the page: \"history\" (back and forward), \"tabs\", \"spaces\" or \"off\".",
+   "scope": "profile",
+   "page": "pages/trackpad-and-mouse.html",
+   "title": "Mouse buttons and trackpad swipes",
+   "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.input.swipe.sidebar",
+   "type": "string",
+   "default": "spaces",
+   "values": "Two-finger swipes on the sidebar: \"spaces\", \"tabs\" or \"off\".",
+   "scope": "profile",
+   "page": "pages/trackpad-and-mouse.html",
+   "title": "Mouse buttons and trackpad swipes",
+   "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.input.swipe.three",
+   "type": "string",
+   "default": "history",
+   "values": "Three-finger swipes anywhere in the window: \"history\", \"tabs\", \"spaces\" or \"off\".",
+   "scope": "profile",
+   "page": "pages/trackpad-and-mouse.html",
+   "title": "Mouse buttons and trackpad swipes",
+   "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "helium.helm.keys.bindings",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "Your single keys, two-step keys and double taps, by command id. A two-step key is its two keys with a space between, such as \"KeyG KeyT\" or \"Meta+KeyK Meta+KeyS\"",
+   "scope": "profile",
+   "page": "pages/two-step-keys.html",
+   "title": "Two-step keys",
+   "settings_path": "helm://settings/keyboard/shortcuts",
+   "status": "shipped",
+   "agents_can_set": false
   },
   {
    "name": "helium.helm.look.ui_size",

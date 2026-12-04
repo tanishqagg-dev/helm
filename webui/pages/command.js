@@ -58,6 +58,7 @@ const ICON = {
   chart: I('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
   calc: I('<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M8.5 7.5h7M9 12h.01M12 12h.01M15 12h.01M9 15.5h.01M12 15.5h.01M15 15.5h.01"/>'),
   chain: I('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
+  moon: I('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>'),
   windows: I('<rect x="7" y="3" width="14" height="12" rx="2.5"/><path d="M17 15v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2h2"/>')
 }
 
@@ -100,10 +101,17 @@ const ACTIONS = [
   { id: 'group:site', title: 'Group tabs by site', words: 'folders folder organise organize tidy sort sites',
     sub: s => (s.siteGroups || []).map(g => `${g.site} (${g.count})`).join(' · '), icon: 'sidebar',
     when: s => !s.spaces && (s.siteGroups || []).length > 0 },
+  // Your own name for the tab, typed over its title in the sidebar.
+  { id: 'rename', title: 'Rename this tab', words: 'name title label tab nickname', icon: 'sidebar', when: s => !!s.canRename },
+  { id: 'rename:reset', title: 'Reset this tab\'s name', words: 'rename name title original page', icon: 'undo', when: s => !!s.named },
+  // Unloads the tab now; it loads again when you go back to it.
+  { id: 'sleep', title: 'Sleep this tab', words: 'unload discard hibernate suspend snooze memory free up', icon: 'moon', when: s => !!s.canSleep },
   { id: 'group:undo', title: 'Undo grouping by site', words: 'folders ungroup', icon: 'undo', when: s => !!s.groupUndo },
   // Page filters for the site you're on (V16), saved per site.
   { id: 'filter:grayscale', title: s => s.filters?.grayscale ? `Stop grayscale on ${s.site}` : `Grayscale ${s.site}`, words: 'filter black white colour color gray grey', icon: 'palette', when: s => !!s.site },
-  { id: 'filter:invert', title: s => s.filters?.invert ? `Stop inverting ${s.site}` : `Invert ${s.site}'s colours`, words: 'filter dark mode invert night', icon: 'palette', when: s => !!s.site },
+  // Dark pages: Blink's own dark mode for this site, on or off whatever
+  // Settings says for every site.
+  { id: 'filter:dark', title: s => s.dark ? `Turn off dark page on ${s.site}` : `Dark page for ${s.site}`, words: 'filter dark mode night theme black invert', icon: 'moon', when: s => !!s.site },
   { id: 'filter:contrast', title: s => s.filters?.contrast ? `Normal contrast on ${s.site}` : `More contrast on ${s.site}`, words: 'filter contrast readable', icon: 'palette', when: s => !!s.site },
   { id: 'filter:clear', title: s => `Clear ${s.site}'s filters`, words: 'filter reset', icon: 'palette', when: s => !!s.site && !!s.filters },
   ...['glow', 'midnight', 'paper', 'ember', 'ocean', 'mono'].map(name => ({
@@ -270,7 +278,7 @@ const isExact = (q, row) => !!q && !!row && ((row.title || '').toLowerCase() ===
 
 const pageRow = (kind, page, extra = {}) => ({
   kind, url: page.url, title: page.title || hostOf(page.url) || page.url, sub: hostOf(page.url), ...extra })
-const matchPage = (q, page) => score(q, page.title || '', `${hostOf(page.url)} ${hostOf(page.url).split('.').join(' ')} ${page.url}`)
+const matchPage = (q, page) => score(q, page.title || '', `${page.page || ''} ${hostOf(page.url)} ${hostOf(page.url).split('.').join(' ')} ${page.url}`)
 
 function groups() {
   let q = input.value.trim()
@@ -313,15 +321,16 @@ function groups() {
   const tabs = pool.filter(tab => tab.here)
     .map(tab => ({ kind: 'tab', index: tab.index, title: tab.title || hostOf(tab.url) || tab.url, url: tab.url,
       // The card's selected row says Switch to tab on its own (its hint).
-      sub: card() ? [copiesOf(tab), tab.site].filter(Boolean).join(' \u00B7 ')
-        : [switchLabel(tab, false), copiesOf(tab), tab.site].filter(Boolean).join(' \u00B7 '),
-      points: isExact(q, tab) ? 100 : score(q, tab.title || '', `${hostOf(tab.url)} ${hostOf(tab.url).split('.').join(' ')}`) }))
+      // A tab you renamed keeps its page's title next to its name.
+      sub: card() ? [tab.page, copiesOf(tab), tab.site].filter(Boolean).join(' \u00B7 ')
+        : [tab.page, switchLabel(tab, false), copiesOf(tab), tab.site].filter(Boolean).join(' \u00B7 '),
+      points: isExact(q, tab) ? 100 : score(q, tab.title || '', `${tab.page || ''} ${hostOf(tab.url)} ${hostOf(tab.url).split('.').join(' ')}`) }))
     .filter(tab => tab.points > 0)
     .sort((a, b) => b.points - a.points)
     .slice(0, only === 'tabs' ? 12 : q ? LIMIT.tabs : 4)
   const others = withOthers
     ? pool.filter(tab => !tab.here)
-      .map(tab => pageRow('other', tab, { id: tab.id, sub: [switchLabel(tab, true), copiesOf(tab), tab.site].filter(Boolean).join(' \u00B7 '), lead: ICON.windows, points: matchPage(q, tab) }))
+      .map(tab => pageRow('other', tab, { id: tab.id, sub: [tab.page, switchLabel(tab, true), copiesOf(tab), tab.site].filter(Boolean).join(' \u00B7 '), lead: ICON.windows, points: matchPage(q, tab) }))
       .filter(tab => tab.points > 0)
       .sort((a, b) => b.points - a.points)
       .slice(0, only === 'tabs' ? 12 : LIMIT.windows)

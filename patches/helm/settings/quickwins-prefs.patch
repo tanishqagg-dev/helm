@@ -1,0 +1,32 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -347,6 +347,14 @@
+   // Quick windows (track 6, G3): links from other apps open in a small
+   // window of their own while Helm is open.
+   registry->RegisterBooleanPref("helium.helm.tabs.quick_window", false);
++  // Whether quick windows float over other windows (their Keep on top).
++  registry->RegisterBooleanPref("helium.helm.tabs.quick_window_on_top", false);
++  // Preview a link with a click: 1 is ⇧-click, 2 is ⌥-click, 0 is off
++  // (helm_link_preview.h).
++  registry->RegisterIntegerPref("helium.helm.tabs.preview_click", 1);
++  // Dark pages (helm_site_filters.h): 0 only on the sites you choose, 1 on
++  // every site, 2 on every site while Helm is dark.
++  registry->RegisterIntegerPref("helium.helm.dark_pages", 0);
+   // G4 (UI council track 6): with tabs in one row (Compact), the address
+   // field sits in the active tab's place, Safari's compact tab bar.
+   registry->RegisterBooleanPref("helium.helm.look.address_in_tab", false);
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -314,6 +314,12 @@
+         "helm.webkit_player.block_trackers"}) {
+     (*s_allowlist)[key] = settings_api::PrefType::kBoolean;
+   }
++  // Link previews, quick windows on top and dark pages.
++  (*s_allowlist)["helium.helm.tabs.preview_click"] =
++      settings_api::PrefType::kNumber;
++  (*s_allowlist)["helium.helm.tabs.quick_window_on_top"] =
++      settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.helm.dark_pages"] = settings_api::PrefType::kNumber;
+   for (const char* key :
+        {"helium.helm.look.custom_colors", "helium.helm.site_filters",
+         "helium.helm.ntp.settings", "helium.helm.spaces.pins",

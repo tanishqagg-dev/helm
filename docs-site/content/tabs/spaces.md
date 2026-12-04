@@ -10,7 +10,7 @@ default: Off
 helm: Like Arc's Spaces: each folder becomes its own set of tabs, and you switch between them.
 pref: helium.helm.spaces.enabled | boolean | false | true turns your folders into spaces
 pref: helium.helm.spaces.icons | dictionary | {} | Each Space's emoji by its Space ID; a Space without one shows its colour dot
-related: space-rules, tab-groups, vertical-tabs, open-sites-in-a-profile, archive-unused-tabs, clear-todays-tabs
+related: space-rules, rename-tabs, tab-groups, vertical-tabs, open-sites-in-a-profile, archive-unused-tabs, clear-todays-tabs
 order: 6
 source: patches/helm/tabs/peek-from-pins-and-spaces-switch.patch
 source: patches/helm/tabs/spaces-model.patch
@@ -73,6 +73,8 @@ Click the space's name, then **Sites that open here…**, to choose sites whose 
 ## Pin pages to a space
 
 Right-click a tab and choose **Pin to this space**. Pinned pages stay at the top of the space, above a thin line. Close one and it comes back the next time you switch to that space. **Unpin from this space** takes it off. You can also drag a tab above the line to pin it, or a pinned page below the line to unpin it.
+
+Double-click a pinned page's title, or right-click it and choose **Rename…**, to give it your own name. The name stays with the pin in that space, after it closes and after you quit Helm. See [[rename-tabs]].
 
 ## Folders in a space
 
