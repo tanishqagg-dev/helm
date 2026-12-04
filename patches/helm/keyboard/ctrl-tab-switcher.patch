@@ -1,0 +1,1262 @@
+--- /dev/null
++++ b/chrome/browser/ui/views/helm/helm_tab_switcher.h
+@@ -0,0 +1,57 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_HELM_HELM_TAB_SWITCHER_H_
++#define CHROME_BROWSER_UI_VIEWS_HELM_HELM_TAB_SWITCHER_H_
++
++#include "ui/gfx/native_ui_types.h"
++
++class BrowserView;
++
++namespace ui {
++class Accelerator;
++}
++
++// Helm's ⌃Tab switcher (Settings > Keyboard & commands > Shortcuts, "⌃Tab
++// shows a tab switcher", helium.helm.keys.tab_switcher).
++//
++// ⌃Tab and ⇧⌃Tab (or other keys you added to Next tab and Previous tab)
++// pick the next or previous tab without switching yet.
++// Let go of the key's modifier within 150 ms and Helm switches to it with
++// nothing on screen. Keep holding it and a strip of the tabs, with page
++// pictures, shows over the window: each further Tab moves on, ⇧Tab moves
++// back, letting go switches, Esc cancels and a click on a tab goes there.
++//
++// The tabs are those in the current Space (with its pinned tabs), or every
++// Space's (helium.helm.keys.tab_switcher_all_spaces), in the order you last
++// used them or in tab order (helium.browser.mru_tab_cycling).
++//
++// Pictures come from ThumbnailTabHelper, as in Show All Tabs, and only for
++// tabs that are loaded: a sleeping or unloaded tab shows its icon. They're
++// asked for only once the strip shows, and let go when it closes.
++namespace helm_tab_switcher {
++
++// A key down in a browser window. True if the switcher used it. `hardware`
++// is true for a real key from the Mac event monitor (helm_keys_mac.mm),
++// whose modifiers can be checked against the keyboard, and then
++// `platform_command` is the command the menu would run for it (or 0);
++// false for keys that only reach BrowserView::PreHandleKeyboardEvent.
++bool OnKeyDown(BrowserView* browser_view,
++               const ui::Accelerator& accelerator,
++               int platform_command,
++               bool hardware);
++
++// The modifiers held now (ui::EF_* flags) changed. Letting go of the
++// switcher key's modifier switches to the chosen tab.
++void OnModifiersChanged(int modifiers);
++
++// A mouse button went down in `window`. Anywhere but the strip closes it.
++void OnMousePressed(gfx::NativeWindow window);
++
++// The switcher is choosing a tab now (with or without its strip showing).
++bool IsActive();
++
++}  // namespace helm_tab_switcher
++
++#endif  // CHROME_BROWSER_UI_VIEWS_HELM_HELM_TAB_SWITCHER_H_
+--- /dev/null
++++ b/chrome/browser/ui/views/helm/helm_tab_switcher.cc
+@@ -0,0 +1,981 @@
++// Copyright 2026 Overboard
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/ui/views/helm/helm_tab_switcher.h"
++
++#include <algorithm>
++#include <memory>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++#include "base/functional/bind.h"
++#include "base/memory/raw_ptr.h"
++#include "base/memory/weak_ptr.h"
++#include "base/no_destructor.h"
++#include "base/scoped_observation.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/time/time.h"
++#include "base/timer/timer.h"
++#include "build/build_config.h"
++#include "chrome/app/chrome_command_ids.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_prefs.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_serialization.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_service.h"
++#include "chrome/browser/ui/browser_shortcuts/browser_shortcut_service_factory.h"
++#include "chrome/browser/ui/browser_shortcuts/helm_key_actions.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/tab_ui_helper.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/tabs/tab_strip_user_gesture_details.h"
++#include "chrome/browser/ui/tabs/tab_utils.h"
++#include "chrome/browser/ui/thumbnails/thumbnail_image.h"
++#include "chrome/browser/ui/thumbnails/thumbnail_tab_helper.h"
++#include "chrome/browser/ui/views/animations/helm_motion.h"
++#include "chrome/browser/ui/views/animations/helm_system.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/helm/helm_keys.h"
++#include "chrome/common/pref_names.h"
++#include "components/prefs/pref_service.h"
++#include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/web_contents.h"
++#include "skia/ext/image_operations.h"
++#include "third_party/skia/include/core/SkPathBuilder.h"
++#include "third_party/skia/include/core/SkRRect.h"
++#include "ui/accessibility/ax_enums.mojom.h"
++#include "ui/base/accelerators/accelerator.h"
++#include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/color/color_id.h"
++#include "ui/color/color_provider.h"
++#include "ui/compositor/layer.h"
++#include "ui/compositor/layer_animator.h"
++#include "ui/events/event_constants.h"
++#include "ui/events/keycodes/keyboard_codes.h"
++#include "ui/gfx/animation/animation_delegate.h"
++#include "ui/gfx/animation/linear_animation.h"
++#include "ui/gfx/animation/tween.h"
++#include "ui/gfx/canvas.h"
++#include "ui/gfx/font.h"
++#include "ui/gfx/geometry/insets.h"
++#include "ui/gfx/geometry/rect.h"
++#include "ui/gfx/geometry/rect_f.h"
++#include "ui/gfx/geometry/skia_conversions.h"
++#include "ui/gfx/geometry/transform.h"
++#include "ui/gfx/image/image_skia.h"
++#include "ui/gfx/image/image_skia_operations.h"
++#include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/animation/animation_builder.h"
++#include "ui/views/controls/button/button.h"
++#include "ui/views/layout/helm_corner_style.h"
++#include "ui/views/style/typography.h"
++#include "ui/views/style/typography_provider.h"
++#include "ui/views/view.h"
++#include "ui/views/widget/widget.h"
++#include "ui/views/widget/widget_observer.h"
++#include "url/gurl.h"
++
++namespace helm_tab_switcher {
++
++#if BUILDFLAG(IS_MAC)
++// helm_keys_mac.mm: the modifiers held on the keyboard now (ui::EF_* flags).
++int KeyboardModifiersForMac();
++#endif
++
++namespace {
++
++// A quick ⌃Tab never shows the strip: it waits this long for you to let go.
++constexpr base::TimeDelta kHoldBeforeShowing = base::Milliseconds(150);
++// Modifiers that can be held; ⇧ only turns Tab around.
++constexpr int kHoldModifiers =
++    ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN | ui::EF_COMMAND_DOWN;
++
++constexpr int kThumbWidth = 200;
++constexpr int kThumbHeight = 125;
++constexpr int kTitleHeight = 30;
++constexpr int kGap = 14;
++constexpr int kPadding = 18;
++// The selection ring sits this far outside its card.
++constexpr int kRingOutset = 5;
++// Cards scroll inside the strip this far from its edge, so a card half
++// scrolled out is cut off inside the padding, with room for the ring.
++constexpr int kTrackInset = kPadding - kRingOutset - 2;
++constexpr int kMaxCards = 8;
++// The strip keeps at least this much of the window on each side.
++constexpr int kWindowMargin = 40;
++
++constexpr base::TimeDelta kFadeIn = base::Milliseconds(140);
++constexpr base::TimeDelta kFadeOut = base::Milliseconds(120);
++constexpr base::TimeDelta kRingMove = base::Milliseconds(170);
++constexpr base::TimeDelta kRingFade = base::Milliseconds(120);
++
++// A tab that isn't loaded: Memory Saver put it to sleep, or a restored tab
++// that hasn't loaded yet. It gets no page picture, so it isn't woken.
++bool IsSleeping(content::WebContents* contents) {
++  return contents->WasDiscarded() || IsRestoredTabPendingLoad(contents);
++}
++
++int CardRadius() {
++  return views::HelmCornerRadius(10, 7, 3);
++}
++
++// Fades a whole widget, so Liquid Glass behind it fades too. AppKit's
++// alphaValue animator jumps straight to the end on child windows, so this
++// steps the opacity itself.
++class OpacityFade : public gfx::AnimationDelegate {
++ public:
++  // Fades out and closes `widget`, then deletes itself.
++  static void FadeOutAndClose(views::Widget* widget, float from) {
++    new OpacityFade(widget, from, 0.f, kFadeOut, /*close_at_end=*/true,
++                    /*owns_self=*/true);
++  }
++
++  OpacityFade(views::Widget* widget,
++              float from,
++              float to,
++              base::TimeDelta duration,
++              bool close_at_end,
++              bool owns_self)
++      : widget_(widget->GetWeakPtr()),
++        from_(from),
++        to_(to),
++        value_(from),
++        close_at_end_(close_at_end),
++        owns_self_(owns_self),
++        animation_(duration, gfx::LinearAnimation::kDefaultFrameRate, this) {
++    widget->SetOpacity(from);
++    animation_.Start();
++  }
++  OpacityFade(const OpacityFade&) = delete;
++  OpacityFade& operator=(const OpacityFade&) = delete;
++  ~OpacityFade() override = default;
++
++  float value() const { return value_; }
++
++  // gfx::AnimationDelegate:
++  void AnimationProgressed(const gfx::Animation* animation) override {
++    // In: MOTION.md's outQuint. Out: its exit curve, slow to start, so the
++    // strip doesn't seem to vanish in one frame.
++    const double t = animation->GetCurrentValue();
++    const double eased =
++        to_ > from_ ? helm_motion::OutQuint(t)
++                    : gfx::Tween::CalculateValue(helm_motion::kExitTween, t);
++    value_ = from_ + (to_ - from_) * eased;
++    if (widget_) {
++      widget_->SetOpacity(value_);
++    }
++  }
++  void AnimationEnded(const gfx::Animation* animation) override {
++    value_ = to_;
++    if (widget_) {
++      widget_->SetOpacity(to_);
++      if (close_at_end_) {
++        widget_->Close();
++      }
++    }
++    if (owns_self_) {
++      base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE,
++                                                                 this);
++    }
++  }
++
++ private:
++  base::WeakPtr<views::Widget> widget_;
++  const float from_;
++  const float to_;
++  float value_;
++  const bool close_at_end_;
++  const bool owns_self_;
++  gfx::LinearAnimation animation_;
++};
++
++// One tab: its page picture (or its icon and address on a plain plate),
++// and under it the tab's icon and title.
++class SwitcherCard : public views::Button {
++  METADATA_HEADER(SwitcherCard, views::Button)
++
++ public:
++  SwitcherCard(PressedCallback callback, tabs::TabInterface* tab)
++      : views::Button(std::move(callback)) {
++    // ⌃ is down while you click, which macOS makes a right click.
++    SetTriggerableEventFlags(ui::EF_LEFT_MOUSE_BUTTON |
++                             ui::EF_RIGHT_MOUSE_BUTTON);
++    SetFocusBehavior(FocusBehavior::NEVER);
++    content::WebContents* const contents = tab->GetContents();
++    TabUIHelper* const helper = TabUIHelper::From(tab);
++    title_ = helper ? std::u16string(helper->GetTitle()) : contents->GetTitle();
++    const GURL url = contents->GetLastCommittedURL().is_valid()
++                         ? contents->GetLastCommittedURL()
++                         : contents->GetVisibleURL();
++    std::string_view host = url.host();
++    if (host.starts_with("www.")) {
++      host.remove_prefix(4);
++    }
++    host_ = base::UTF8ToUTF16(host);
++    if (title_.empty()) {
++      title_ = host_;
++    }
++    if (helper) {
++      favicon_ = helper->GetFavicon();
++    }
++    GetViewAccessibility().SetRole(ax::mojom::Role::kListBoxOption);
++    GetViewAccessibility().SetName(title_);
++    SetTooltipText(title_);
++    if (IsSleeping(contents)) {
++      return;
++    }
++    if (ThumbnailTabHelper* thumbnails = ThumbnailTabHelper::From(tab)) {
++      if (scoped_refptr<ThumbnailImage> image = thumbnails->thumbnail()) {
++        subscription_ = image->Subscribe();
++        subscription_->SetSizeHint(gfx::Size(kThumbWidth, kThumbHeight));
++        subscription_->SetUncompressedImageCallback(base::BindRepeating(
++            &SwitcherCard::SetThumbnail, base::Unretained(this)));
++        image->RequestThumbnailImage();
++      }
++    }
++  }
++  SwitcherCard(const SwitcherCard&) = delete;
++  SwitcherCard& operator=(const SwitcherCard&) = delete;
++  ~SwitcherCard() override = default;
++
++  void SetSelected(bool selected) {
++    if (selected_ != selected) {
++      selected_ = selected;
++      GetViewAccessibility().SetIsSelected(selected);
++      SchedulePaint();
++    }
++  }
++
++  // Stops asking for page pictures (the strip is closing).
++  void DropThumbnail() { subscription_.reset(); }
++
++  gfx::Size CalculatePreferredSize(
++      const views::SizeBounds& available_size) const override {
++    return gfx::Size(kThumbWidth, kThumbHeight + kTitleHeight);
++  }
++
++  void PaintButtonContents(gfx::Canvas* canvas) override {
++    const ui::ColorProvider* const colors = GetColorProvider();
++    if (!colors) {
++      return;
++    }
++    const float radius = CardRadius();
++    const gfx::RectF thumb(0, 0, width(), kThumbHeight);
++    cc::PaintFlags plate;
++    plate.setAntiAlias(true);
++    plate.setColor(SkColorSetA(SK_ColorWHITE, 0x17));
++    canvas->DrawRoundRect(thumb, radius, plate);
++
++    if (!thumbnail_.isNull()) {
++      // Fill the plate, keeping the top of the page.
++      const float scale =
++          std::max(thumb.width() / std::max(1, thumbnail_.width()),
++                   thumb.height() / std::max(1, thumbnail_.height()));
++      const int draw_width = thumbnail_.width() * scale;
++      const int draw_height = thumbnail_.height() * scale;
++      canvas->Save();
++      canvas->ClipPath(SkPathBuilder()
++                           .addRRect(SkRRect::MakeRectXY(
++                               gfx::RectFToSkRect(thumb), radius, radius))
++                           .detach(),
++                       true);
++      canvas->DrawImageInt(thumbnail_, 0, 0, thumbnail_.width(),
++                           thumbnail_.height(), (width() - draw_width) / 2, 0,
++                           draw_width, draw_height, true);
++      canvas->Restore();
++    } else {
++      // No picture (sleeping, or not taken yet): the icon and the site.
++      const int icon_y = (kThumbHeight - 32) / 2 - (host_.empty() ? 0 : 10);
++      if (!favicon_.IsEmpty()) {
++        canvas->DrawImageInt(
++            gfx::ImageSkiaOperations::CreateResizedImage(
++                favicon_.Rasterize(colors), skia::ImageOperations::RESIZE_BEST,
++                gfx::Size(32, 32)),
++            (width() - 32) / 2, icon_y);
++      }
++      if (!host_.empty()) {
++        canvas->DrawStringRectWithFlags(
++            host_,
++            views::TypographyProvider::Get().GetFont(
++                views::style::CONTEXT_LABEL, views::style::STYLE_SECONDARY),
++            SkColorSetA(SK_ColorWHITE, 0x99),
++            gfx::Rect(10, icon_y + 40, width() - 20, 18),
++            gfx::Canvas::TEXT_ALIGN_CENTER |
++                gfx::Canvas::NO_SUBPIXEL_RENDERING);
++      }
++    }
++
++    if (!selected_ && GetState() == STATE_HOVERED) {
++      cc::PaintFlags hover;
++      hover.setAntiAlias(true);
++      hover.setStyle(cc::PaintFlags::kStroke_Style);
++      hover.setStrokeWidth(1.5f);
++      hover.setColor(SkColorSetA(SK_ColorWHITE, 0x66));
++      gfx::RectF ring = thumb;
++      ring.Inset(0.75f);
++      canvas->DrawRoundRect(ring, radius, hover);
++    }
++
++    // The tab's icon and title.
++    const int row_y = kThumbHeight + 8;
++    int text_x = 2;
++    if (!favicon_.IsEmpty()) {
++      canvas->DrawImageInt(
++          gfx::ImageSkiaOperations::CreateResizedImage(
++              favicon_.Rasterize(colors), skia::ImageOperations::RESIZE_BEST,
++              gfx::Size(16, 16)),
++          2, row_y + 1);
++      text_x = 24;
++    }
++    gfx::FontList font = views::TypographyProvider::Get().GetFont(
++        views::style::CONTEXT_LABEL, views::style::STYLE_PRIMARY);
++    if (selected_) {
++      font = font.DeriveWithWeight(gfx::Font::Weight::MEDIUM);
++    }
++    canvas->DrawStringRectWithFlags(
++        title_, font,
++        selected_ ? SK_ColorWHITE : SkColorSetA(SK_ColorWHITE, 0xB8),
++        gfx::Rect(text_x, row_y, width() - text_x - 2, 18),
++        gfx::Canvas::NO_SUBPIXEL_RENDERING);
++  }
++
++ private:
++  void SetThumbnail(gfx::ImageSkia image) {
++    thumbnail_ = std::move(image);
++    SchedulePaint();
++  }
++
++  std::u16string title_;
++  std::u16string host_;
++  ui::ImageModel favicon_;
++  gfx::ImageSkia thumbnail_;
++  std::unique_ptr<ThumbnailImage::Subscription> subscription_;
++  bool selected_ = false;
++};
++
++BEGIN_METADATA(SwitcherCard)
++END_METADATA
++
++// The accent ring around the chosen card. On its own layer so it can slide
++// from card to card.
++class SelectionRing : public views::View {
++  METADATA_HEADER(SelectionRing, views::View)
++
++ public:
++  SelectionRing() {
++    SetCanProcessEventsWithinSubtree(false);
++    SetPaintToLayer();
++    layer()->SetFillsBoundsOpaquely(false);
++  }
++  SelectionRing(const SelectionRing&) = delete;
++  SelectionRing& operator=(const SelectionRing&) = delete;
++  ~SelectionRing() override = default;
++
++  void OnPaint(gfx::Canvas* canvas) override {
++    const ui::ColorProvider* const colors = GetColorProvider();
++    if (!colors) {
++      return;
++    }
++    cc::PaintFlags ring;
++    ring.setAntiAlias(true);
++    ring.setStyle(cc::PaintFlags::kStroke_Style);
++    ring.setStrokeWidth(2.5f);
++    ring.setColor(colors->GetColor(ui::kColorFocusableBorderFocused));
++    gfx::RectF bounds(GetLocalBounds());
++    bounds.Inset(1.25f);
++    canvas->DrawRoundRect(bounds, CardRadius() + kRingOutset - 1.25f, ring);
++  }
++};
++
++BEGIN_METADATA(SelectionRing)
++END_METADATA
++
++// The cards, in a row that scrolls to keep the chosen one in view.
++class CardTrack : public views::View {
++  METADATA_HEADER(CardTrack, views::View)
++
++ public:
++  CardTrack() = default;
++  CardTrack(const CardTrack&) = delete;
++  CardTrack& operator=(const CardTrack&) = delete;
++  ~CardTrack() override = default;
++};
++
++BEGIN_METADATA(CardTrack)
++END_METADATA
++
++// The strip: a rounded plate (or Liquid Glass) over the window's middle.
++class StripView : public views::View {
++  METADATA_HEADER(StripView, views::View)
++
++ public:
++  StripView(const std::vector<tabs::TabInterface*>& tabs,
++            base::RepeatingCallback<void(size_t)> on_pick) {
++    GetViewAccessibility().SetRole(ax::mojom::Role::kListBox);
++    GetViewAccessibility().SetName(u"Tabs");
++    track_ = AddChildView(std::make_unique<CardTrack>());
++    for (size_t i = 0; i < tabs.size(); ++i) {
++      cards_.push_back(track_->AddChildView(std::make_unique<SwitcherCard>(
++          base::BindRepeating(on_pick, i), tabs[i])));
++    }
++    ring_ = track_->AddChildView(std::make_unique<SelectionRing>());
++  }
++  StripView(const StripView&) = delete;
++  StripView& operator=(const StripView&) = delete;
++  ~StripView() override = default;
++
++  void set_glass(bool glass) { glass_ = glass; }
++
++  void Select(size_t index, bool animate) {
++    if (index >= cards_.size()) {
++      return;
++    }
++    if (selected_ < cards_.size()) {
++      cards_[selected_]->SetSelected(false);
++    }
++    const gfx::Rect old_ring = ring_->bounds();
++    const int old_offset = offset_;
++    selected_ = index;
++    cards_[selected_]->SetSelected(true);
++    LayoutCards();
++    if (!animate || old_ring.IsEmpty() || !helm_motion::ShouldAnimate()) {
++      return;
++    }
++    ui::Layer* const layer = ring_->layer();
++    if (helm_motion::ShouldTravel() && old_offset == offset_) {
++      // Full motion: the ring slides from where it is now.
++      const float from_x =
++          old_ring.x() + layer->transform().To2dTranslation().x();
++      layer->GetAnimator()->AbortAllAnimations();
++      gfx::Transform start;
++      start.Translate(from_x - ring_->x(), 0);
++      layer->SetTransform(start);
++      views::AnimationBuilder().Once().SetDuration(kRingMove).SetTransform(
++          layer, gfx::Transform(), helm_motion::kSpringTween);
++      return;
++    }
++    // Subtle (or the row scrolled): the ring fades in where it lands.
++    layer->GetAnimator()->AbortAllAnimations();
++    layer->SetTransform(gfx::Transform());
++    layer->SetOpacity(0.3f);
++    views::AnimationBuilder().Once().SetDuration(kRingFade).SetOpacity(
++        layer, 1.f, gfx::Tween::EASE_OUT);
++  }
++
++  void DropThumbnails() {
++    for (SwitcherCard* card : cards_) {
++      card->DropThumbnail();
++    }
++  }
++
++  // views::View:
++  void Layout(PassKey) override {
++    gfx::Rect track = GetLocalBounds();
++    track.Inset(gfx::Insets::VH(0, kTrackInset));
++    track_->SetBoundsRect(track);
++    LayoutCards();
++  }
++
++  void OnPaintBackground(gfx::Canvas* canvas) override {
++    if (glass_) {
++      return;
++    }
++    const float radius = views::HelmCornerRadius(18, 12, 4);
++    gfx::RectF bounds(GetLocalBounds());
++    cc::PaintFlags fill;
++    fill.setAntiAlias(true);
++    fill.setColor(SkColorSetRGB(0x1F, 0x1F, 0x22));
++    canvas->DrawRoundRect(bounds, radius, fill);
++    cc::PaintFlags edge;
++    edge.setAntiAlias(true);
++    edge.setStyle(cc::PaintFlags::kStroke_Style);
++    edge.setStrokeWidth(1.f);
++    edge.setColor(SkColorSetA(SK_ColorWHITE, 0x26));
++    bounds.Inset(0.5f);
++    canvas->DrawRoundRect(bounds, radius - 0.5f, edge);
++  }
++
++ private:
++  void LayoutCards() {
++    if (selected_ >= cards_.size() || width() == 0) {
++      return;
++    }
++    // Scroll just enough to show the chosen card whole.
++    const int step = kThumbWidth + kGap;
++    const int first_x = kPadding - kTrackInset;
++    const int last_right = track_->width() - first_x;
++    const int left = first_x + static_cast<int>(selected_) * step - offset_;
++    if (left < first_x) {
++      offset_ -= first_x - left;
++    } else if (left + kThumbWidth > last_right) {
++      offset_ += left + kThumbWidth - last_right;
++    }
++    for (size_t i = 0; i < cards_.size(); ++i) {
++      cards_[i]->SetBounds(first_x + static_cast<int>(i) * step - offset_,
++                           kPadding, kThumbWidth, kThumbHeight + kTitleHeight);
++    }
++    gfx::Rect ring(cards_[selected_]->x(), kPadding, kThumbWidth, kThumbHeight);
++    ring.Outset(kRingOutset);
++    ring_->SetBoundsRect(ring);
++  }
++
++  raw_ptr<CardTrack> track_ = nullptr;
++  std::vector<raw_ptr<SwitcherCard>> cards_;
++  raw_ptr<SelectionRing> ring_ = nullptr;
++  size_t selected_ = SIZE_MAX;
++  int offset_ = 0;
++  bool glass_ = false;
++};
++
++BEGIN_METADATA(StripView)
++END_METADATA
++
++// The tabs to offer, in the order they're shown, and where the current tab
++// is among them.
++struct TabList {
++  std::vector<tabs::TabInterface*> tabs;
++  size_t current = 0;
++};
++
++TabList CollectTabs(BrowserWindowInterface* browser) {
++  TabStripModel* const model = browser->GetTabStripModel();
++  PrefService* const pref_service = browser->GetProfile()->GetPrefs();
++  // With Spaces on, the current Space (its pinned tabs and its tabs) unless
++  // you asked for every Space.
++  const std::optional<tab_groups::TabGroupId> space =
++      pref_service->GetBoolean(
++          browser_shortcuts::prefs::kHelmTabSwitcherAllSpaces)
++          ? std::nullopt
++          : model->GetFocusedGroup();
++  TabList list;
++  tabs::TabInterface* const active = model->GetActiveTab();
++  for (int i = 0; i < model->count(); ++i) {
++    if (space && !model->IsTabPinned(i) &&
++        model->GetTabGroupForTab(i) != space) {
++      continue;
++    }
++    list.tabs.push_back(model->GetTabAtIndex(i));
++  }
++  if (pref_service->GetBoolean(prefs::kTabCyclingMRU)) {
++    std::stable_sort(list.tabs.begin(), list.tabs.end(),
++                     [active](tabs::TabInterface* a, tabs::TabInterface* b) {
++                       if (a == active || b == active) {
++                         return a == active && b != active;
++                       }
++                       return a->GetContents()->GetLastActiveTimeTicks() >
++                              b->GetContents()->GetLastActiveTimeTicks();
++                     });
++  }
++  const auto it = std::ranges::find(list.tabs, active);
++  list.current = it == list.tabs.end() ? 0 : it - list.tabs.begin();
++  return list;
++}
++
++// Which way a switcher key goes: +1 for next, -1 for previous, 0 for a key
++// that isn't one. Switcher keys are ⌃Tab and ⇧⌃Tab (Select next tab and
++// Select previous tab, IDC_CYCLE_*) or the keys you gave them, and keys you
++// added to Next tab and Previous tab. Those two commands' built-in keys
++// (⌥⌘→, ⇧⌘], ⌃PgDn and the rest) still step one tab at once.
++// `platform_command` is the command the Mac menu would run for a real key.
++int DirectionOfKey(BrowserView* browser_view,
++                   const ui::Accelerator& accelerator,
++                   int platform_command,
++                   bool hardware) {
++  if (platform_command == IDC_CYCLE_TO_NEXT_TAB) {
++    return 1;
++  }
++  if (platform_command == IDC_CYCLE_TO_PREV_TAB) {
++    return -1;
++  }
++  const ui::Accelerator plain(accelerator.key_code(), accelerator.modifiers());
++  browser_shortcuts::BrowserShortcutService* const service =
++      browser_shortcuts::BrowserShortcutServiceFactory::GetForProfile(
++          browser_view->browser()->GetProfile());
++  if (const std::optional<int> command =
++          service ? service->FindCommandForAccelerator(
++                        browser_shortcuts::AcceleratorToString(plain))
++                  : std::nullopt) {
++    switch (*command) {
++      case IDC_CYCLE_TO_NEXT_TAB:
++        return 1;
++      case IDC_CYCLE_TO_PREV_TAB:
++        return -1;
++      case IDC_SELECT_NEXT_TAB:
++        return service->HasDefaultAccelerator(*command, plain) ? 0 : 1;
++      case IDC_SELECT_PREVIOUS_TAB:
++        return service->HasDefaultAccelerator(*command, plain) ? 0 : -1;
++      default:
++        return 0;
++    }
++  }
++  // Keys that didn't come from the keyboard (so no menu to ask): the
++  // window's own keys for the two commands.
++  if (!hardware) {
++    ui::Accelerator cycle;
++    if (browser_view->GetAccelerator(IDC_CYCLE_TO_NEXT_TAB, &cycle) &&
++        cycle == plain) {
++      return 1;
++    }
++    if (browser_view->GetAccelerator(IDC_CYCLE_TO_PREV_TAB, &cycle) &&
++        cycle == plain) {
++      return -1;
++    }
++  }
++  return 0;
++}
++
++// One ⌃Tab, from the first press until you let go.
++class Session : public views::WidgetObserver {
++ public:
++  Session(BrowserView* browser_view,
++          const TabList& list,
++          int direction,
++          int hold,
++          ui::KeyboardCode key,
++          bool hardware)
++      : browser_view_(browser_view),
++        hold_(hold),
++        key_(key),
++        hardware_(hardware) {
++    for (tabs::TabInterface* tab : list.tabs) {
++      tabs_.push_back(tab->GetHandle());
++    }
++    selected_ = list.current;
++    observation_.Observe(browser_view->GetWidget());
++    Step(direction);
++  }
++  Session(const Session&) = delete;
++  Session& operator=(const Session&) = delete;
++  ~Session() override { CloseStrip(); }
++
++  BrowserView* browser_view() const { return browser_view_; }
++  int hold() const { return hold_; }
++  ui::KeyboardCode key() const { return key_; }
++  bool hardware() const { return hardware_; }
++
++  void StartTimer(base::OnceClosure on_held) {
++    timer_.Start(FROM_HERE, kHoldBeforeShowing, std::move(on_held));
++  }
++
++  // The chosen tab, if it's still open in this window.
++  tabs::TabInterface* Chosen() const {
++    tabs::TabInterface* const tab =
++        selected_ < tabs_.size() ? tabs_[selected_].Get() : nullptr;
++    return tab && tab->GetBrowserWindowInterface() == browser_view_->browser()
++               ? tab
++               : nullptr;
++  }
++
++  // Moves the choice by `delta`, past any tab that closed meanwhile.
++  void Step(int delta) {
++    const int count = static_cast<int>(tabs_.size());
++    if (count == 0 || delta == 0) {
++      return;
++    }
++    int index = static_cast<int>(selected_);
++    for (int tries = 0; tries < count; ++tries) {
++      index = ((index + delta) % count + count) % count;
++      if (tabs_[index].Get()) {
++        break;
++      }
++    }
++    selected_ = index;
++    if (strip_) {
++      strip_->Select(selected_, /*animate=*/true);
++    }
++  }
++
++  bool strip_shown() const { return !!strip_widget_; }
++
++  void ShowStrip() {
++    if (strip_widget_ || !browser_view_->GetWidget()) {
++      return;
++    }
++    std::vector<tabs::TabInterface*> tabs;
++    std::vector<size_t> kept;
++    for (size_t i = 0; i < tabs_.size(); ++i) {
++      if (tabs::TabInterface* tab = tabs_[i].Get()) {
++        tabs.push_back(tab);
++        kept.push_back(i);
++      }
++    }
++    if (tabs.size() < 2) {
++      return;
++    }
++    // Tabs that closed since the first press drop out.
++    std::vector<tabs::TabHandle> handles;
++    size_t selected = 0;
++    for (size_t i = 0; i < kept.size(); ++i) {
++      handles.push_back(tabs_[kept[i]]);
++      if (kept[i] == selected_) {
++        selected = i;
++      }
++    }
++    tabs_ = std::move(handles);
++    selected_ = selected;
++
++    const gfx::Rect window = browser_view_->GetBoundsInScreen();
++    const int room = window.width() - 2 * kWindowMargin - 2 * kPadding + kGap;
++    const int fit = std::clamp(room / (kThumbWidth + kGap), 1, kMaxCards);
++    const int shown = std::min(static_cast<int>(tabs.size()), fit);
++    const gfx::Size size(
++        2 * kPadding + shown * kThumbWidth + (shown - 1) * kGap,
++        2 * kPadding + kThumbHeight + kTitleHeight);
++
++    views::Widget::InitParams params(
++        views::Widget::InitParams::NATIVE_WIDGET_OWNS_WIDGET,
++        views::Widget::InitParams::TYPE_POPUP);
++    params.parent = browser_view_->GetWidget()->GetNativeView();
++    params.activatable = views::Widget::InitParams::Activatable::kNo;
++    params.opacity = views::Widget::InitParams::WindowOpacity::kTranslucent;
++    params.shadow_type = views::Widget::InitParams::ShadowType::kNone;
++    params.name = "HelmTabSwitcher";
++    params.bounds = gfx::Rect(window.CenterPoint().x() - size.width() / 2,
++                              window.CenterPoint().y() - size.height() / 2,
++                              size.width(), size.height());
++    auto* const widget = new views::Widget();
++    widget->Init(std::move(params));
++    auto strip = std::make_unique<StripView>(
++        tabs, base::BindRepeating(&Session::OnCardPressed, tabs_));
++    strip_ = strip.get();
++    widget->SetContentsView(std::move(strip));
++    strip_widget_ = widget->GetWeakPtr();
++    strip_->set_glass(helm_system::UpdateGlassBackground(
++        widget, gfx::Rect(size), views::HelmCornerRadius(18, 12, 4),
++        /*dark=*/true));
++    strip_->Select(selected_, /*animate=*/false);
++    if (helm_motion::ShouldAnimate()) {
++      fade_in_ = std::make_unique<OpacityFade>(widget, 0.f, 1.f, kFadeIn,
++                                               /*close_at_end=*/false,
++                                               /*owns_self=*/false);
++    }
++    widget->ShowInactive();
++  }
++
++  // Closes the strip (fading unless Motion is Off) and lets go of its
++  // pictures now.
++  void CloseStrip() {
++    views::Widget* const widget = strip_widget_.get();
++    strip_widget_.reset();
++    if (!widget) {
++      return;
++    }
++    const float from = fade_in_ ? fade_in_->value() : 1.f;
++    fade_in_.reset();
++    if (strip_) {
++      strip_->DropThumbnails();
++      strip_->SetCanProcessEventsWithinSubtree(false);
++      strip_ = nullptr;
++    }
++    if (helm_motion::ShouldAnimate() && widget->IsVisible()) {
++      OpacityFade::FadeOutAndClose(widget, from);
++    } else {
++      widget->Close();
++    }
++  }
++
++  bool IsStripWindow(gfx::NativeWindow window) const {
++    return strip_widget_ && window &&
++           strip_widget_->GetNativeWindow() == window;
++  }
++
++  // views::WidgetObserver, for the browser window:
++  void OnWidgetActivationChanged(views::Widget* widget, bool active) override;
++  void OnWidgetDestroying(views::Widget* widget) override;
++
++ private:
++  // Not through the session: a click can deactivate the window first,
++  // which ends it.
++  static void OnCardPressed(const std::vector<tabs::TabHandle>& tabs,
++                            size_t index);
++
++  const raw_ptr<BrowserView> browser_view_;
++  std::vector<tabs::TabHandle> tabs_;
++  size_t selected_ = 0;
++  const int hold_;
++  const ui::KeyboardCode key_;
++  const bool hardware_;
++  base::OneShotTimer timer_;
++  base::WeakPtr<views::Widget> strip_widget_;
++  raw_ptr<StripView> strip_ = nullptr;
++  std::unique_ptr<OpacityFade> fade_in_;
++  base::ScopedObservation<views::Widget, views::WidgetObserver> observation_{
++      this};
++};
++
++void ActivateTab(tabs::TabInterface* tab) {
++  TabStripModel* const model =
++      tab->GetBrowserWindowInterface()->GetTabStripModel();
++  const int index = model->GetIndexOfTab(tab);
++  if (index != TabStripModel::kNoTab && index != model->active_index()) {
++    model->ActivateTabAt(
++        index, TabStripUserGestureDetails(
++                   TabStripUserGestureDetails::GestureType::kKeyboard));
++  }
++}
++
++std::unique_ptr<Session>& TheSession() {
++  static base::NoDestructor<std::unique_ptr<Session>> session;
++  return *session;
++}
++
++// Ends the switcher, going to the chosen tab if `go`.
++void End(bool go) {
++  std::unique_ptr<Session> session = std::move(TheSession());
++  if (!session) {
++    return;
++  }
++  tabs::TabInterface* const tab = go ? session->Chosen() : nullptr;
++  session.reset();
++  if (tab) {
++    ActivateTab(tab);
++  }
++}
++
++void OnHeld() {
++  Session* const session = TheSession().get();
++  if (!session) {
++    return;
++  }
++#if BUILDFLAG(IS_MAC)
++  // A real key: if you let go and the window missed it, switch now.
++  if (session->hardware() &&
++      (KeyboardModifiersForMac() & session->hold()) != session->hold()) {
++    End(/*go=*/true);
++    return;
++  }
++#endif
++  session->ShowStrip();
++}
++
++void Session::OnWidgetActivationChanged(views::Widget* widget, bool active) {
++  if (!active) {
++    // Another app or window came forward.
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE, base::BindOnce(&End, /*go=*/false));
++  }
++}
++
++void Session::OnWidgetDestroying(views::Widget* widget) {
++  observation_.Reset();
++  End(/*go=*/false);
++}
++
++// static
++void Session::OnCardPressed(const std::vector<tabs::TabHandle>& tabs,
++                            size_t index) {
++  End(/*go=*/false);
++  if (tabs::TabInterface* tab =
++          index < tabs.size() ? tabs[index].Get() : nullptr) {
++    ActivateTab(tab);
++  }
++}
++
++bool Enabled(BrowserView* browser_view) {
++  return browser_view->browser()->GetType() ==
++             BrowserWindowInterface::Type::TYPE_NORMAL &&
++         browser_view->browser()->GetProfile()->GetPrefs()->GetBoolean(
++             browser_shortcuts::prefs::kHelmTabSwitcher);
++}
++
++}  // namespace
++
++bool OnKeyDown(BrowserView* browser_view,
++               const ui::Accelerator& accelerator,
++               int platform_command,
++               bool hardware) {
++  Session* const session = TheSession().get();
++  const ui::KeyboardCode key = accelerator.key_code();
++  if (session) {
++    if (session->browser_view() != browser_view) {
++      End(/*go=*/false);
++      return false;
++    }
++    switch (key) {
++      case ui::VKEY_SHIFT:
++      case ui::VKEY_CONTROL:
++      case ui::VKEY_MENU:
++      case ui::VKEY_COMMAND:
++      case ui::VKEY_RWIN:
++        return false;
++      case ui::VKEY_ESCAPE:
++        End(/*go=*/false);
++        return true;
++      case ui::VKEY_RETURN:
++        End(/*go=*/true);
++        return true;
++      case ui::VKEY_LEFT:
++      case ui::VKEY_UP:
++        session->Step(-1);
++        return true;
++      case ui::VKEY_RIGHT:
++      case ui::VKEY_DOWN:
++        session->Step(1);
++        return true;
++      default:
++        break;
++    }
++    // Your Select next tab and Select previous tab keys move it; so does
++    // the key that opened it, with ⇧ going back.
++    int direction =
++        DirectionOfKey(browser_view, accelerator, platform_command, hardware);
++    if (!direction && key == session->key() &&
++        (accelerator.modifiers() & session->hold()) == session->hold()) {
++      direction = (accelerator.modifiers() & ui::EF_SHIFT_DOWN) ? -1 : 1;
++    }
++    if (direction) {
++      session->Step(direction);
++      return true;
++    }
++    // Any other key closes it and carries on as usual.
++    End(/*go=*/false);
++    return false;
++  }
++
++  if (!browser_view || !Enabled(browser_view) ||
++      browser_shortcuts::IsKeyCaptureActive()) {
++    return false;
++  }
++  const int direction =
++      DirectionOfKey(browser_view, accelerator, platform_command, hardware);
++  // A key with nothing to hold (a single key) just switches, as before.
++  const int hold = accelerator.modifiers() & kHoldModifiers;
++  if (!direction || !hold ||
++      helm_keys::PageGetsKeyFirst(browser_view, accelerator)) {
++    return false;
++  }
++  const TabList list = CollectTabs(browser_view->browser());
++  if (list.tabs.size() < 2) {
++    return false;
++  }
++  TheSession() = std::make_unique<Session>(browser_view, list, direction, hold,
++                                           key, hardware);
++  TheSession()->StartTimer(base::BindOnce(&OnHeld));
++  return true;
++}
++
++void OnModifiersChanged(int modifiers) {
++  Session* const session = TheSession().get();
++  if (session && (modifiers & session->hold()) != session->hold()) {
++    End(/*go=*/true);
++  }
++}
++
++void OnMousePressed(gfx::NativeWindow window) {
++  Session* const session = TheSession().get();
++  if (session && !session->IsStripWindow(window)) {
++    End(/*go=*/false);
++  }
++}
++
++bool IsActive() {
++  return !!TheSession();
++}
++
++}  // namespace helm_tab_switcher
+--- a/chrome/browser/ui/views/helm/BUILD.gn
++++ b/chrome/browser/ui/views/helm/BUILD.gn
+@@ -24,11 +24,13 @@
+ }
+ 
+ # Helm's key router (single keys, two-step keys, sites that get keys first,
+-# double taps) and the keyboard shortcuts overlay.
++# double taps), the keyboard shortcuts overlay and ⌃Tab's tab switcher.
+ source_set("helm_keys") {
+   sources = [
+     "helm_keys.cc",
+     "helm_keys.h",
++    "helm_tab_switcher.cc",
++    "helm_tab_switcher.h",
+   ]
+   if (is_mac) {
+     sources += [ "helm_keys_mac.mm" ]
+@@ -39,13 +41,18 @@
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/ui/browser_shortcuts",
+     "//chrome/browser/ui/browser_window",
++    "//chrome/browser/ui/tabs:tab_strip",
++    "//chrome/browser/ui/views/animations",
+     "//components/input",
++    "//components/prefs",
++    "//components/tabs:public",
+     "//content/public/browser",
+     "//extensions/browser",
+     "//extensions/common",
+     "//ui/base",
+     "//ui/content_accelerators",
+     "//ui/events",
++    "//ui/gfx",
+     "//ui/views",
+     "//url",
+   ]
+--- a/chrome/browser/ui/views/helm/helm_keys.cc
++++ b/chrome/browser/ui/views/helm/helm_keys.cc
+@@ -32,6 +32,7 @@
+ #include "chrome/browser/ui/chrome_pages.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/helm/helm_tab_switcher.h"
+ #include "components/helm_core/extension_ids.h"
+ #include "components/input/native_web_keyboard_event.h"
+ #include "content/public/browser/render_widget_host_view.h"
+@@ -105,6 +106,29 @@
+   }
+ }
+ 
++// The ui::EF_* flag a modifier key sets.
++int ModifierFlag(ui::KeyboardCode key) {
++  switch (key) {
++    case ui::VKEY_SHIFT:
++    case ui::VKEY_LSHIFT:
++    case ui::VKEY_RSHIFT:
++      return ui::EF_SHIFT_DOWN;
++    case ui::VKEY_CONTROL:
++    case ui::VKEY_LCONTROL:
++    case ui::VKEY_RCONTROL:
++      return ui::EF_CONTROL_DOWN;
++    case ui::VKEY_MENU:
++    case ui::VKEY_LMENU:
++    case ui::VKEY_RMENU:
++      return ui::EF_ALT_DOWN;
++    case ui::VKEY_LWIN:
++    case ui::VKEY_RWIN:
++      return ui::EF_COMMAND_DOWN;
++    default:
++      return 0;
++  }
++}
++
+ content::WebContents* FrontContents(BrowserView* browser_view) {
+   return browser_view->browser()->GetTabStripModel()->GetActiveWebContents();
+ }
+@@ -550,6 +574,27 @@
+ std::optional<content::KeyboardEventProcessingResult> PreHandleKey(
+     BrowserView* browser_view,
+     const input::NativeWebKeyboardEvent& event) {
++  // ⌃Tab's tab switcher (helm_tab_switcher.h). Real keys reach it first
++  // through the Mac event monitor; this is for keys that only come this
++  // way, and for letting go of the modifier.
++  if (event.GetType() == blink::WebInputEvent::Type::kKeyUp ||
++      event.GetType() == blink::WebInputEvent::Type::kRawKeyDown) {
++    const ui::Accelerator accelerator =
++        ui::GetAcceleratorFromNativeWebKeyboardEvent(event);
++    if (event.GetType() == blink::WebInputEvent::Type::kKeyUp) {
++      if (helm_tab_switcher::IsActive() &&
++          IsModifierKey(accelerator.key_code())) {
++        helm_tab_switcher::OnModifiersChanged(
++            accelerator.modifiers() & ~ModifierFlag(accelerator.key_code()));
++      }
++      return std::nullopt;
++    }
++    if (helm_tab_switcher::OnKeyDown(browser_view, accelerator,
++                                     /*platform_command=*/0,
++                                     /*hardware=*/false)) {
++      return content::KeyboardEventProcessingResult::HANDLED;
++    }
++  }
+   if (event.GetType() != blink::WebInputEvent::Type::kRawKeyDown) {
+     return std::nullopt;
+   }
+--- a/chrome/browser/ui/views/helm/helm_keys_mac.mm
++++ b/chrome/browser/ui/views/helm/helm_keys_mac.mm
+@@ -17,8 +17,10 @@
+ #include "chrome/browser/ui/browser_shortcuts/browser_shortcut_service_factory.h"
+ #include "chrome/browser/ui/browser_shortcuts/helm_key_actions.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/helm/helm_tab_switcher.h"
+ #include "components/input/native_web_keyboard_event.h"
+ #include "ui/content_accelerators/accelerator_util.h"
++#include "ui/events/cocoa/cocoa_event_utils.h"
+ #include "ui/events/keycodes/keyboard_codes.h"
+ #include "ui/gfx/native_ui_types.h"
+ 
+@@ -173,6 +175,49 @@
+   state.last_tap = 0;
+ }
+ 
++// ---- ⌃Tab's tab switcher (helm_tab_switcher.h) ----
++//
++// Real keys go to the switcher before anything else sees them: ⌃Tab is a
++// menu key, so the menu would otherwise switch tabs at once. Returns nil
++// for a key the switcher used.
++NSEvent* SwitcherEvent(NSEvent* event) {
++  switch (event.type) {
++    case NSEventTypeKeyDown: {
++      // Plain typing never starts it.
++      const bool active = helm_tab_switcher::IsActive();
++      if (!active && !(event.modifierFlags &
++                       (NSEventModifierFlagControl | NSEventModifierFlagOption |
++                        NSEventModifierFlagCommand))) {
++        return event;
++      }
++      BrowserView* browser_view = BrowserViewForWindow(event.window);
++      if (!browser_view && !active) {
++        return event;
++      }
++      input::NativeWebKeyboardEvent key_event(
++          (base::apple::OwnedNSEvent(event)));
++      return helm_tab_switcher::OnKeyDown(
++                 browser_view,
++                 ui::GetAcceleratorFromNativeWebKeyboardEvent(key_event),
++                 CommandForKeyEvent(event).chrome_command,
++                 /*hardware=*/true)
++                 ? nil
++                 : event;
++    }
++    case NSEventTypeFlagsChanged:
++      if (helm_tab_switcher::IsActive()) {
++        helm_tab_switcher::OnModifiersChanged(
++            ui::EventFlagsFromModifiers(event.modifierFlags));
++      }
++      return event;
++    default:
++      if (helm_tab_switcher::IsActive()) {
++        helm_tab_switcher::OnMousePressed(gfx::NativeWindow(event.window));
++      }
++      return event;
++  }
++}
++
+ }  // namespace
+ 
+ void InstallMacHooks() {
+@@ -187,6 +232,23 @@
+                                      OnEvent(event);
+                                      return event;
+                                    }];
++  [NSEvent
++      addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged |
++                                           NSEventMaskKeyDown |
++                                           NSEventMaskLeftMouseDown |
++                                           NSEventMaskRightMouseDown |
++                                           NSEventMaskOtherMouseDown
++                                   handler:^NSEvent*(NSEvent* event) {
++                                     return SwitcherEvent(event);
++                                   }];
+ }
+ 
+ }  // namespace helm_keys
++
++namespace helm_tab_switcher {
++
++int KeyboardModifiersForMac() {
++  return ui::EventFlagsFromModifiers(NSEvent.modifierFlags);
++}
++
++}  // namespace helm_tab_switcher
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_prefs.h
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_prefs.h
+@@ -21,6 +21,11 @@
+ inline constexpr char kHelmSingleKeys[] = "helium.helm.keys.single_key";
+ // Helm: sites that get keys before Helm, as [{"site", "keys": [...]}].
+ inline constexpr char kHelmPageFirst[] = "helium.helm.keys.page_first";
++// Helm: ⌃Tab shows a tab switcher while you hold ⌃ (helm_tab_switcher.h).
++inline constexpr char kHelmTabSwitcher[] = "helium.helm.keys.tab_switcher";
++// Helm: the switcher lists every Space's tabs, not only the current Space's.
++inline constexpr char kHelmTabSwitcherAllSpaces[] =
++    "helium.helm.keys.tab_switcher_all_spaces";
+ 
+ void RegisterProfilePrefs(PrefRegistrySimple* registry);
+ 
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_prefs.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_prefs.cc
+@@ -15,6 +15,10 @@
+   registry->RegisterDictionaryPref("helium.helm.keys.bindings");
+   registry->RegisterBooleanPref("helium.helm.keys.single_key", false);
+   registry->RegisterListPref("helium.helm.keys.page_first");
++  // Helm: kHelmTabSwitcher and kHelmTabSwitcherAllSpaces.
++  registry->RegisterBooleanPref("helium.helm.keys.tab_switcher", true);
++  registry->RegisterBooleanPref("helium.helm.keys.tab_switcher_all_spaces",
++                                false);
+ }
+ 
+ }  // namespace browser_shortcuts::prefs

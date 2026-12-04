@@ -1,0 +1,219 @@
+--- a/chrome/browser/ui/webui/settings/browser_shortcuts_handler.cc
++++ b/chrome/browser/ui/webui/settings/browser_shortcuts_handler.cc
+@@ -20,6 +20,7 @@
+ #include "chrome/browser/ui/browser_shortcuts/browser_shortcut_serialization.h"
+ #include "chrome/browser/ui/browser_shortcuts/helm_key_actions.h"
+ #include "chrome/browser/ui/views/helm/helm_keys.h"
++#include "chrome/common/pref_names.h"
+ #include "components/prefs/pref_service.h"
+ #include "ui/base/accelerators/command.h"
+ #include "ui/events/event_constants.h"
+@@ -28,6 +29,10 @@
+ 
+ namespace {
+ 
++// Helm: Spaces on (browser_ui_prefs.cc); the tab switcher's Spaces choice
++// only shows then.
++constexpr char kSpacesPref[] = "helium.helm.spaces.enabled";
++
+ mojom::BrowserShortcutAssignmentResult ToMojomResult(
+     browser_shortcuts::AssignmentResult result) {
+   switch (result) {
+@@ -141,8 +146,12 @@
+       registry_observation_.Observe(registry);
+     }
+     key_settings_registrar_.Init(profile->GetPrefs());
+-    for (const char* pref : {browser_shortcuts::prefs::kHelmSingleKeys,
+-                             browser_shortcuts::prefs::kHelmPageFirst}) {
++    for (const char* pref :
++         {browser_shortcuts::prefs::kHelmSingleKeys,
++          browser_shortcuts::prefs::kHelmPageFirst,
++          browser_shortcuts::prefs::kHelmTabSwitcher,
++          browser_shortcuts::prefs::kHelmTabSwitcherAllSpaces,
++          ::prefs::kTabCyclingMRU, kSpacesPref}) {
+       key_settings_registrar_.Add(
+           pref, base::BindRepeating(
+                     [](BrowserShortcutsHandler* handler) {
+@@ -383,6 +392,16 @@
+   base::DictValue settings;
+   settings.Set("single_key",
+                prefs->GetBoolean(browser_shortcuts::prefs::kHelmSingleKeys));
++  // ⌃Tab's tab switcher: on, its order (shared with Sidebar & tabs' "⌃Tab
++  // goes to the tab you used last") and which Spaces' tabs it lists.
++  settings.Set("tab_switcher",
++               prefs->GetBoolean(browser_shortcuts::prefs::kHelmTabSwitcher));
++  settings.Set("tab_switcher_recent",
++               prefs->GetBoolean(::prefs::kTabCyclingMRU));
++  settings.Set(
++      "tab_switcher_all_spaces",
++      prefs->GetBoolean(browser_shortcuts::prefs::kHelmTabSwitcherAllSpaces));
++  settings.Set("spaces", prefs->GetBoolean(kSpacesPref));
+   settings.Set("bindings",
+                prefs->GetDict(browser_shortcuts::prefs::kHelmKeyBindings)
+                    .Clone());
+@@ -430,6 +449,16 @@
+   if (std::optional<bool> single = dict.FindBool("single_key")) {
+     prefs->SetBoolean(browser_shortcuts::prefs::kHelmSingleKeys, *single);
+   }
++  if (std::optional<bool> on = dict.FindBool("tab_switcher")) {
++    prefs->SetBoolean(browser_shortcuts::prefs::kHelmTabSwitcher, *on);
++  }
++  if (std::optional<bool> recent = dict.FindBool("tab_switcher_recent")) {
++    prefs->SetBoolean(::prefs::kTabCyclingMRU, *recent);
++  }
++  if (std::optional<bool> all = dict.FindBool("tab_switcher_all_spaces")) {
++    prefs->SetBoolean(browser_shortcuts::prefs::kHelmTabSwitcherAllSpaces,
++                      *all);
++  }
+   if (const base::DictValue* bindings = dict.FindDict("bindings")) {
+     // Only well-formed keys of the kinds this pref holds.
+     base::DictValue clean;
+--- a/chrome/browser/resources/settings/system_page/browser_shortcuts_page.ts
++++ b/chrome/browser/resources/settings/system_page/browser_shortcuts_page.ts
+@@ -203,6 +203,22 @@
+         value: '',
+       },
+       singleKeys_: {
++        type: Boolean,
++        value: false,
++      },
++      tabSwitcher_: {
++        type: Boolean,
++        value: true,
++      },
++      tabSwitcherRecent_: {
++        type: Boolean,
++        value: false,
++      },
++      tabSwitcherAllSpaces_: {
++        type: Boolean,
++        value: false,
++      },
++      spaces_: {
+         type: Boolean,
+         value: false,
+       },
+@@ -268,6 +284,10 @@
+   declare private canKeepBoth_: boolean;
+   declare private captureHint_: string;
+   declare private singleKeys_: boolean;
++  declare private tabSwitcher_: boolean;
++  declare private tabSwitcherRecent_: boolean;
++  declare private tabSwitcherAllSpaces_: boolean;
++  declare private spaces_: boolean;
+   declare private siteKeys_: SiteKeys[];
+   declare private extensionCommands_: HelmExtensionCommand[];
+   declare private filteredExtensionCommands_: HelmExtensionCommand[];
+@@ -632,6 +652,10 @@
+       single_key?: boolean,
+       page_first?: Array<{site?: string, keys?: string[]}>,
+       display?: Record<string, string>,
++      tab_switcher?: boolean,
++      tab_switcher_recent?: boolean,
++      tab_switcher_all_spaces?: boolean,
++      spaces?: boolean,
+     } = {};
+     try {
+       settings = JSON.parse(json);
+@@ -639,6 +663,10 @@
+       return;
+     }
+     this.singleKeys_ = !!settings.single_key;
++    this.tabSwitcher_ = settings.tab_switcher !== false;
++    this.tabSwitcherRecent_ = !!settings.tab_switcher_recent;
++    this.tabSwitcherAllSpaces_ = !!settings.tab_switcher_all_spaces;
++    this.spaces_ = !!settings.spaces;
+     const display = settings.display || {};
+     this.siteKeys_ = (settings.page_first || [])
+                          .filter(entry => entry.site && entry.keys)
+@@ -653,8 +681,28 @@
+     const checked = (e.target as HTMLInputElement).checked;
+     void this.handler_.setKeySettingsJson(
+         JSON.stringify({single_key: checked}));
++  }
++
++  // ---- ⌃Tab's tab switcher ----
++
++  private onTabSwitcherChange_(e: Event) {
++    const checked = (e.target as HTMLInputElement).checked;
++    void this.handler_.setKeySettingsJson(
++        JSON.stringify({tab_switcher: checked}));
++  }
++
++  private onTabSwitcherOrderChange_(e: Event) {
++    const value = (e.target as HTMLSelectElement).value;
++    void this.handler_.setKeySettingsJson(
++        JSON.stringify({tab_switcher_recent: value === 'recent'}));
+   }
+ 
++  private onTabSwitcherSpacesChange_(e: Event) {
++    const value = (e.target as HTMLSelectElement).value;
++    void this.handler_.setKeySettingsJson(
++        JSON.stringify({tab_switcher_all_spaces: value === 'all'}));
++  }
++
+   private writeSites_(sites: SiteKeys[]) {
+     void this.handler_.setKeySettingsJson(JSON.stringify({
+       page_first: sites.map(
+--- a/chrome/browser/resources/settings/system_page/browser_shortcuts_page.html
++++ b/chrome/browser/resources/settings/system_page/browser_shortcuts_page.html
+@@ -279,6 +279,59 @@
+     </cr-toggle>
+   </div>
+ 
++  <div id="tabSwitcherRow" class="cr-row">
++    <div class="flex cr-padded-text">
++      <div>⌃Tab shows a tab switcher</div>
++      <div class="secondary">
++        Keep holding ⌃ after ⌃Tab to see your tabs with page previews. Press
++        Tab to move on, ⇧Tab to go back, and let go to switch. A quick ⌃Tab
++        still switches straight away. Keys you add to Next tab or Previous
++        tab below open it the same way.
++      </div>
++    </div>
++    <cr-toggle checked="[[tabSwitcher_]]"
++        aria-label="⌃Tab shows a tab switcher"
++        on-change="onTabSwitcherChange_">
++    </cr-toggle>
++  </div>
++  <template is="dom-if" if="[[tabSwitcher_]]">
++    <div id="tabSwitcherOrderRow" class="cr-row">
++      <div class="flex cr-padded-text">
++        <div>Switcher order</div>
++        <div class="secondary">
++          Also changes Sidebar &amp; tabs &gt; ⌃Tab goes to the tab you used
++          last
++        </div>
++      </div>
++      <select class="md-select" aria-label="Switcher order"
++          on-change="onTabSwitcherOrderChange_">
++        <option value="recent" selected="[[tabSwitcherRecent_]]">
++          Last used first
++        </option>
++        <option value="list" selected="[[!tabSwitcherRecent_]]">
++          Tab order
++        </option>
++      </select>
++    </div>
++    <template is="dom-if" if="[[spaces_]]">
++      <div id="tabSwitcherSpacesRow" class="cr-row">
++        <div class="flex cr-padded-text">
++          <div>Switcher shows tabs from</div>
++          <div class="secondary">Pinned tabs always show</div>
++        </div>
++        <select class="md-select" aria-label="Switcher shows tabs from"
++            on-change="onTabSwitcherSpacesChange_">
++          <option value="space" selected="[[!tabSwitcherAllSpaces_]]">
++            This Space
++          </option>
++          <option value="all" selected="[[tabSwitcherAllSpaces_]]">
++            Every Space
++          </option>
++        </select>
++      </div>
++    </template>
++  </template>
++
+   <div class="cr-row section-head">
+     <div class="flex cr-padded-text">
+       <div class="section-title">Sites that get keys first</div>
