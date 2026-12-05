@@ -12,7 +12,7 @@ pref: translate_allowlists | dictionary | {} | Always translate: source language
 pref: translate_blocked_languages | list | ["en"] | Never offer to translate these languages. Starts with the language Helm's menus use
 pref: translate_site_blocklist_with_time | dictionary | {} | Sites never offered translation, each with the time it was added
 pref: translate_recent_target | string | "" | The language you last translated into
-related: website-languages, right-click-menus
+related: website-languages, right-click-menus, command-bar
 order: 41
 source: chrome/browser/translate/helm_apple_translation_mac.mm
 source: chrome/browser/translate/helm_translate_helper.swift
@@ -33,7 +33,7 @@ Translate a page or a selection into your language. Translation happens on this 
 2. Click the icon.
 3. Click your language, for example **English**. The text on screen changes first, then the rest of the page.
 
-You can also right-click the page and choose **Translate to English**.
+You can also right-click the page and choose **Translate to English**, or press <kbd>⌘E</kbd> and run **Translate page**.
 
 ## Show the original
 

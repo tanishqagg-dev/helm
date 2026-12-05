@@ -1,0 +1,28 @@
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
+@@ -423,6 +423,8 @@
+       return HelmLabel(u"Undo closing other unpinned tabs");
+     case IDC_HELM_RESTYLE_SITE:
+       return HelmLabel(u"Restyle this site");
++    case IDC_SHOW_TRANSLATE:
++      return HelmLabel(u"Translate page");
+     case IDC_HELM_SPACE_1:
+     case IDC_HELM_SPACE_2:
+     case IDC_HELM_SPACE_3:
+@@ -538,7 +540,7 @@
+         IDC_HELM_TAB_OVERVIEW, IDC_READING_LIST_MENU_SHOW_UI,
+         IDC_SHOW_BOOKMARK_SIDE_PANEL, IDC_HELM_AI_MODE,
+         IDC_HELM_KEYBOARD_SHORTCUTS, IDC_HELM_LET_SITE_USE_KEY,
+-        IDC_HELM_RESTYLE_SITE}) {
++        IDC_HELM_RESTYLE_SITE, IDC_SHOW_TRANSLATE}) {
+     commands.push_back(command_id);
+   }
+   // Helm: Add as a web panel, and the first nine panels you have.
+@@ -629,6 +631,7 @@
+     case IDC_FOCUS_SEARCH:
+     case IDC_OPEN_FILE:
+     case IDC_HELM_RESTYLE_SITE:
++    case IDC_SHOW_TRANSLATE:
+       return u"Pages and the address bar";
+     case IDC_FIND:
+     case IDC_FIND_NEXT:
