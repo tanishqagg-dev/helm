@@ -1,0 +1,38 @@
+--- a/components/translate/core/browser/resources/helium_translate.js
++++ b/components/translate/core/browser/resources/helium_translate.js
+@@ -835,15 +835,32 @@
+         return null;
+       }
+ 
+-      // Text near the viewport goes first, the rest in page order.
++      // Text on screen goes first, then text within a screen of it, then the
++      // rest in page order. (Helm: on-device translation does a few sentences
++      // a second, so the text being read can't wait for the screen above it.)
++      const visible = [];
+       const near = [];
+       const rest = [];
++      const onScreen = new Map();
+       for (const piece of pending) {
+         const element = elementOf(piece.segment);
+-        (element && isNearViewport(element) ? near : rest).push(piece);
++        // The title shows in the tab, so it goes with the visible text.
++        if (element && element.localName === 'title') {
++          visible.push(piece);
++          continue;
++        }
++        if (!element || !isNearViewport(element)) {
++          rest.push(piece);
++          continue;
++        }
++        if (!onScreen.has(element)) {
++          const rect = element.getBoundingClientRect();
++          onScreen.set(element, rect.bottom > 0 && rect.top < window.innerHeight);
++        }
++        (onScreen.get(element) ? visible : near).push(piece);
+       }
+ 
+-      pending = near.concat(rest);
++      pending = visible.concat(near, rest);
+       const pieces = [];
+       let length = 0;
+       while (pending.length && pieces.length < MAX_PIECES_PER_REQUEST) {

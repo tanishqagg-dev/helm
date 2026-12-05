@@ -1,0 +1,47 @@
+--- a/chrome/browser/translate/chrome_translate_client.cc
++++ b/chrome/browser/translate/chrome_translate_client.cc
+@@ -432,6 +432,13 @@
+     return false;
+   }
+ 
++  // Helm: offer translation quietly. A page in another language only shows
++  // the address bar icon; the bubble opens when the user asks for it.
++  if (step == translate::TRANSLATE_STEP_BEFORE_TRANSLATE &&
++      !triggered_from_menu) {
++    return true;
++  }
++
+   ShowTranslateBubbleResult result = ShowBubble(
+       step, source_language, target_language, error_type, triggered_from_menu);
+   if (result != ShowTranslateBubbleResult::kSuccess &&
+--- a/chrome/browser/ui/page_action/page_action_properties_provider.cc
++++ b/chrome/browser/ui/page_action/page_action_properties_provider.cc
+@@ -74,6 +74,9 @@
+         kActionShowTranslate,
+         {
+             .histogram_name = "Translate",
++            // Helm: the address bar hides page actions at rest, but this icon
++            // is how a page in another language is offered for translation.
++            .exempt_from_omnibox_suppression = true,
+             .type = PageActionIconType::kTranslate,
+             .element_identifier = kTranslatePageActionElementId,
+         },
+@@ -356,7 +359,7 @@
+ constexpr bool CheckIgnoreFlagUsage() {
+   for (const auto& [action_id, properties] : kPageActionProperties) {
+     if (properties.exempt_from_omnibox_suppression &&
+-        action_id != kActionAiMode) {
++        action_id != kActionAiMode && action_id != kActionShowTranslate) {
+       return false;
+     }
+   }
+@@ -367,7 +370,8 @@
+ // should avoid using this property unless there is a strong reason.
+ static_assert(
+     CheckIgnoreFlagUsage(),
+-    "ignore_should_hide_page_actions should only be used by kActionAiMode");
++    "ignore_should_hide_page_actions should only be used by kActionAiMode "
++    "and, in Helm, kActionShowTranslate");
+ 
+ constexpr bool CheckNoUserInteractionDefaultPriority() {
+   for (const auto& [action_id, properties] : kPageActionProperties) {

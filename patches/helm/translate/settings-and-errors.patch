@@ -1,0 +1,151 @@
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -1586,6 +1586,16 @@
+           : IDS_SETTINGS_LANGUAGES_OFFER_TO_ENABLE_TRANSLATE_SUBLABEL);
+   html_source->AddBoolean("enableHeliumTranslate",
+                           translate::HasTranslationProvider());
++  // Helm: say where translation happens. Set here, not in the .grd, so the
++  // product name substitution can't touch it.
++  if (const translate::TranslationProvider* provider =
++          translate::GetTranslationProvider();
++      provider && provider->IsOnDevice()) {
++    html_source->AddString(
++        "offerToEnableTranslateSublabel",
++        u"Offers to translate pages that aren't in your languages. "
++        u"Translation happens on this Mac, and page text never leaves it.");
++  }
+ #endif  // !BUILDFLAG(IS_CHROMEOS)
+ #if BUILDFLAG(IS_CHROMEOS)
+   html_source->AddString("osSettingsLanguagesPageUrl",
+--- a/chrome/browser/ui/views/translate/translate_bubble_view.cc
++++ b/chrome/browser/ui/views/translate/translate_bubble_view.cc
+@@ -16,13 +16,18 @@
+ #include "base/i18n/string_compare.h"
+ #include "base/memory/singleton.h"
+ #include "base/metrics/field_trial_params.h"
++#include "base/strings/strcat.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "build/branding_buildflags.h"
+ #include "build/build_config.h"
+ #include "chrome/app/vector_icons/vector_icons.h"
++#include "chrome/browser/browser_process.h"
+ #include "chrome/browser/platform_util.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/translate/chrome_translate_client.h"
++#if BUILDFLAG(IS_MAC)
++#include "chrome/browser/translate/helm_apple_translation_mac.h"
++#endif
+ #include "chrome/browser/translate/translate_service.h"
+ #include "chrome/browser/ui/actions/chrome_action_id.h"
+ #include "chrome/browser/ui/browser_actions.h"
+@@ -153,6 +158,82 @@
+   return;
+ }
+ 
++#if BUILDFLAG(IS_MAC)
++// Helm: a page whose language isn't downloaded for on-device translation says
++// so, and Try again becomes a way to download it in System Settings.
++constexpr int kHelmMissingLanguageDetailId = 0x48656c6d;
++
++views::Label* FindErrorMessageLabel(views::View* view) {
++  if (view->GetProperty(views::kElementIdentifierKey) ==
++      TranslateBubbleView::kErrorMessage) {
++    return views::AsViewClass<views::Label>(view);
++  }
++  for (views::View* child : view->children()) {
++    if (views::Label* label = FindErrorMessageLabel(child)) {
++      return label;
++    }
++  }
++  return nullptr;
++}
++
++void UpdateHelmMissingLanguageError(views::View* error_view,
++                                    views::View* try_again_button,
++                                    translate::TranslateErrors error_type,
++                                    TranslateBubbleModel* model) {
++  if (!error_view) {
++    return;
++  }
++  const std::string missing = helm_translate::LastMissingLanguage();
++  const bool is_missing =
++      error_type == translate::TranslateErrors::UNSUPPORTED_LANGUAGE &&
++      !missing.empty();
++  const std::u16string language = l10n_util::GetDisplayNameForLocale(
++      missing, g_browser_process->GetApplicationLocale(), true);
++
++  if (views::Label* title = FindErrorMessageLabel(error_view)) {
++    title->SetText(
++        is_missing
++            ? base::StrCat({language, u" isn't downloaded"})
++            : l10n_util::GetStringUTF16(
++                  IDS_TRANSLATE_BUBBLE_COULD_NOT_TRANSLATE_TITLE));
++  }
++
++  views::View* detail = error_view->GetViewByID(kHelmMissingLanguageDetailId);
++  if (is_missing && !detail) {
++    auto label = std::make_unique<views::Label>(
++        std::u16string(), views::style::CONTEXT_DIALOG_BODY_TEXT,
++        views::style::STYLE_SECONDARY);
++    label->SetID(kHelmMissingLanguageDetailId);
++    label->SetMultiLine(true);
++    label->SetMaximumWidth(300);
++    label->SetHorizontalAlignment(gfx::HorizontalAlignment::ALIGN_LEFT);
++    detail = error_view->AddChildViewAt(std::move(label), 1);
++  }
++  if (detail) {
++    detail->SetVisible(is_missing);
++    if (is_missing) {
++      views::AsViewClass<views::Label>(detail)->SetText(base::StrCat(
++          {u"Helm translates on this Mac. To translate ", language,
++           u", download it in System Settings > General > Language & Region "
++           u"> Translation Languages. The download comes from Apple."}));
++    }
++  }
++
++  if (auto* button = views::AsViewClass<views::MdTextButton>(try_again_button)) {
++    if (is_missing) {
++      button->SetText(u"Open System Settings");
++      button->SetCallback(
++          base::BindRepeating(&helm_translate::OpenLanguageSettings));
++    } else {
++      button->SetText(l10n_util::GetStringUTF16(IDS_TRANSLATE_BUBBLE_TRY_AGAIN));
++      button->SetCallback(base::BindRepeating(
++          [](TranslateBubbleModel* model) { model->Translate(); },
++          base::Unretained(model)));
++    }
++  }
++}
++#endif  // BUILDFLAG(IS_MAC)
++
+ }  // namespace
+ 
+ TranslateBubbleView::TranslateBubbleView(
+@@ -263,6 +344,14 @@
+ 
+   if (GetViewState() == TranslateBubbleModel::VIEW_STATE_ERROR) {
+     model_->ShowError(error_type_);
++#if BUILDFLAG(IS_MAC)
++    // Opened from the icon after a failed translation, |error_type_| is NONE,
++    // so go by the language the last translation was missing.
++    UpdateHelmMissingLanguageError(
++        error_view_,
++        error_view_ ? error_view_->GetViewByID(BUTTON_ID_TRY_AGAIN) : nullptr,
++        translate::TranslateErrors::UNSUPPORTED_LANGUAGE, model_.get());
++#endif
+   }
+ }
+ 
+@@ -1268,6 +1357,12 @@
+   SwitchView(TranslateBubbleModel::VIEW_STATE_ERROR);
+   error_type_ = error_type;
+   model_->ShowError(error_type);
++#if BUILDFLAG(IS_MAC)
++  UpdateHelmMissingLanguageError(
++      error_view_,
++      error_view_ ? error_view_->GetViewByID(BUTTON_ID_TRY_AGAIN) : nullptr,
++      error_type, model_.get());
++#endif
+ }
+ 
+ void TranslateBubbleView::UpdateAdvancedView() {

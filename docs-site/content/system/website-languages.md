@@ -7,14 +7,14 @@ path: helm://settings/languages
 menu: Settings > Languages > Preferred languages > Add languages
 default: English (United States), then English
 pref: intl.accept_languages | string | "en-US,en" | comma-separated language codes, most preferred first
-related: spell-check
+related: spell-check, translate-pages
 order: 40
 source: chrome/browser/resources/settings/languages_page/languages_page.html.ts:13
 source: chrome/browser/resources/settings/languages_page/add_languages_dialog.html.ts
 source: components/language/core/browser/language_prefs.cc:32
 source: components/components_locale_settings.grd:387
 source: chrome/browser/resources/settings/languages_page/translate_page.html.ts:13
-source: components/translate/core/common/translate_features.cc:43
+source: components/translate/core/common/translate_features.cc:44
 source: helm_locales.txt
 ---
 
@@ -36,5 +36,5 @@ Tell websites which languages you read. Sites that offer several languages pick 
 ## Good to know
 
 - Helm's own menus and settings are in English. Helm ships only US and UK English, so this list doesn't change Helm's language. Pages in any language still display.
-- This build has no page translation, so the translation settings don't appear on this page.
+- The **Translate** section on the same page sets which languages Helm offers to translate. Translation happens on this Mac: see [[translate-pages]].
 - Spell check is on the same page: see [[spell-check]].

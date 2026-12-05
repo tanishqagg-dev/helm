@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-04",
+ "generated": "2026-12-05",
  "note": "Prefs documented in Helm's docs. 'scope' is profile (Preferences file) or local (Local State). 'agents_can_set' means Settings can change it, so the Helm MCP server's prefs tool can too.",
  "prefs": [
   {
@@ -3011,6 +3011,66 @@
    "page": "pages/trackpad-and-mouse.html",
    "title": "Mouse buttons and trackpad swipes",
    "settings_path": "helm://settings/keyboard",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "translate.enabled",
+   "type": "boolean",
+   "default": "true",
+   "values": "true = show the translate icon on pages that aren't in your languages",
+   "scope": "profile",
+   "page": "pages/translate-pages.html",
+   "title": "Translate pages",
+   "settings_path": "helm://settings/languages",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "translate_allowlists",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "Always translate: source language code to target language code, e.g. {\"de\": \"en\"}",
+   "scope": "profile",
+   "page": "pages/translate-pages.html",
+   "title": "Translate pages",
+   "settings_path": "helm://settings/languages",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "translate_blocked_languages",
+   "type": "list",
+   "default": "[\"en\"]",
+   "values": "Never offer to translate these languages. Starts with the language Helm's menus use",
+   "scope": "profile",
+   "page": "pages/translate-pages.html",
+   "title": "Translate pages",
+   "settings_path": "helm://settings/languages",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "translate_site_blocklist_with_time",
+   "type": "dictionary",
+   "default": "{}",
+   "values": "Sites never offered translation, each with the time it was added",
+   "scope": "profile",
+   "page": "pages/translate-pages.html",
+   "title": "Translate pages",
+   "settings_path": "helm://settings/languages",
+   "status": "shipped",
+   "agents_can_set": true
+  },
+  {
+   "name": "translate_recent_target",
+   "type": "string",
+   "default": "\"\"",
+   "values": "The language you last translated into",
+   "scope": "profile",
+   "page": "pages/translate-pages.html",
+   "title": "Translate pages",
+   "settings_path": "helm://settings/languages",
    "status": "shipped",
    "agents_can_set": true
   },

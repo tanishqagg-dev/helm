@@ -1,0 +1,652 @@
+--- a/chrome/browser/ui/cocoa/BUILD.gn
++++ b/chrome/browser/ui/cocoa/BUILD.gn
+@@ -112,6 +112,8 @@
+     "renderer_context_menu/chrome_swizzle_services_menu_updater.mm",
+     "renderer_context_menu/helium_translate_popover.h",
+     "renderer_context_menu/helium_translate_popover.mm",
++    "renderer_context_menu/helm_selection_translation_mac.h",
++    "renderer_context_menu/helm_selection_translation_mac.mm",
+     "renderer_context_menu/native_translation_context_menu_mac.h",
+     "renderer_context_menu/native_translation_context_menu_mac.mm",
+     "renderer_context_menu/render_view_context_menu_mac.mm",
+--- /dev/null
++++ b/chrome/browser/ui/cocoa/renderer_context_menu/helm_selection_translation_mac.h
+@@ -0,0 +1,36 @@
++// Copyright 2026 The Helm Authors
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_COCOA_RENDERER_CONTEXT_MENU_HELM_SELECTION_TRANSLATION_MAC_H_
++#define CHROME_BROWSER_UI_COCOA_RENDERER_CONTEXT_MENU_HELM_SELECTION_TRANSLATION_MAC_H_
++
++#import <Cocoa/Cocoa.h>
++
++#include <string>
++
++namespace content {
++class WebContents;
++}  // namespace content
++
++// The content of the "Translate selection" popover. Translates |text| on this
++// Mac with helm_translate::Translate() and shows the result with a Copy
++// button, or says why it couldn't, e.g. that the language isn't downloaded.
++// Its preferredContentSize follows the content, and NSPopover follows that.
++// |onPageGone| runs when |webContents| navigates, is hidden or closes, so the
++// popover doesn't outlive the text it translated.
++@interface HelmSelectionTranslationController : NSViewController
++
++- (instancetype)initWithText:(const std::u16string&)text
++              targetLanguage:(const std::string&)targetLanguage
++                    uiLocale:(const std::string&)uiLocale
++                 webContents:(content::WebContents*)webContents
++                  onPageGone:(void (^)(void))onPageGone
++    NS_DESIGNATED_INITIALIZER;
++- (instancetype)initWithNibName:(NSNibName)nibNameOrNil
++                         bundle:(NSBundle*)nibBundleOrNil NS_UNAVAILABLE;
++- (instancetype)initWithCoder:(NSCoder*)coder NS_UNAVAILABLE;
++
++@end
++
++#endif  // CHROME_BROWSER_UI_COCOA_RENDERER_CONTEXT_MENU_HELM_SELECTION_TRANSLATION_MAC_H_
+--- /dev/null
++++ b/chrome/browser/ui/cocoa/renderer_context_menu/helm_selection_translation_mac.mm
+@@ -0,0 +1,339 @@
++// Copyright 2026 The Helm Authors
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#import "chrome/browser/ui/cocoa/renderer_context_menu/helm_selection_translation_mac.h"
++
++#include <algorithm>
++#include <cmath>
++#include <utility>
++#include <vector>
++
++#include <memory>
++
++#include "base/functional/bind.h"
++#include "base/strings/strcat.h"
++#include "base/strings/sys_string_conversions.h"
++#include "chrome/browser/translate/helm_apple_translation_mac.h"
++#include "content/public/browser/navigation_handle.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "ui/base/l10n/l10n_util.h"
++
++namespace {
++
++constexpr CGFloat kContentWidth = 320;
++constexpr CGFloat kMaxTextHeight = 280;
++constexpr CGFloat kInset = 14;
++// Long selections take a while (about three sentences a second), so cap them.
++constexpr size_t kMaxSelectionLength = 5000;
++
++NSTextField* SmallLabel(NSColor* color, NSFontWeight weight) {
++  NSTextField* label = [NSTextField labelWithString:@""];
++  label.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize
++                                 weight:weight];
++  label.textColor = color;
++  label.lineBreakMode = NSLineBreakByWordWrapping;
++  label.maximumNumberOfLines = 0;
++  label.preferredMaxLayoutWidth = kContentWidth;
++  return label;
++}
++
++// Runs |on_gone| once when the page navigates away, is hidden (another tab)
++// or closes.
++class PageGoneObserver : public content::WebContentsObserver {
++ public:
++  PageGoneObserver(content::WebContents* web_contents, void (^on_gone)(void))
++      : content::WebContentsObserver(web_contents), on_gone_(on_gone) {}
++
++  // content::WebContentsObserver:
++  void DidStartNavigation(content::NavigationHandle* handle) override {
++    if (handle->IsInPrimaryMainFrame() && !handle->IsSameDocument()) {
++      Gone();
++    }
++  }
++  void OnVisibilityChanged(content::Visibility visibility) override {
++    if (visibility == content::Visibility::HIDDEN) {
++      Gone();
++    }
++  }
++  void WebContentsDestroyed() override { Gone(); }
++
++ private:
++  void Gone() {
++    Observe(nullptr);
++    if (on_gone_) {
++      void (^on_gone)(void) = on_gone_;
++      on_gone_ = nil;
++      on_gone();
++    }
++  }
++
++  void (^on_gone_)(void);
++};
++
++}  // namespace
++
++@implementation HelmSelectionTranslationController {
++  std::u16string _text;
++  std::string _targetLanguage;
++  std::string _uiLocale;
++  NSString* _translation;
++
++  NSProgressIndicator* _spinner;
++  NSTextField* _header;
++  NSScrollView* _scrollView;
++  NSTextView* _textView;
++  NSLayoutConstraint* _textHeight;
++  NSTextField* _note;
++  NSButton* _button;
++  BOOL _opensSettings;
++  std::unique_ptr<PageGoneObserver> _pageGoneObserver;
++}
++
++- (instancetype)initWithText:(const std::u16string&)text
++              targetLanguage:(const std::string&)targetLanguage
++                    uiLocale:(const std::string&)uiLocale
++                 webContents:(content::WebContents*)webContents
++                  onPageGone:(void (^)(void))onPageGone {
++  if ((self = [super initWithNibName:nil bundle:nil])) {
++    _text = text.substr(0, kMaxSelectionLength);
++    _targetLanguage = targetLanguage;
++    _uiLocale = uiLocale;
++    if (webContents) {
++      _pageGoneObserver =
++          std::make_unique<PageGoneObserver>(webContents, onPageGone);
++    }
++  }
++  return self;
++}
++
++- (NSString*)languageName:(const std::string&)code {
++  return base::SysUTF16ToNSString(
++      l10n_util::GetDisplayNameForLocale(code, _uiLocale, true));
++}
++
++- (void)loadView {
++  NSView* root = [[NSView alloc] initWithFrame:NSZeroRect];
++
++  _spinner = [[NSProgressIndicator alloc] initWithFrame:NSZeroRect];
++  _spinner.style = NSProgressIndicatorStyleSpinning;
++  _spinner.controlSize = NSControlSizeSmall;
++  _spinner.displayedWhenStopped = NO;
++  _spinner.hidden = YES;
++
++  _header = SmallLabel(NSColor.secondaryLabelColor, NSFontWeightSemibold);
++  NSStackView* headerRow =
++      [NSStackView stackViewWithViews:@[ _spinner, _header ]];
++  headerRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
++  headerRow.spacing = 6;
++
++  _textView = [[NSTextView alloc]
++      initWithFrame:NSMakeRect(0, 0, kContentWidth, 20)];
++  _textView.editable = NO;
++  _textView.selectable = YES;
++  _textView.drawsBackground = NO;
++  _textView.textContainerInset = NSZeroSize;
++  _textView.textContainer.lineFragmentPadding = 0;
++  _textView.textContainer.widthTracksTextView = YES;
++  _textView.font = [NSFont systemFontOfSize:NSFont.systemFontSize];
++  _textView.textColor = NSColor.labelColor;
++  _textView.verticallyResizable = YES;
++  _textView.horizontallyResizable = NO;
++  _textView.autoresizingMask = NSViewWidthSizable;
++  _textView.accessibilityLabel = @"Translation";
++
++  _scrollView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
++  _scrollView.documentView = _textView;
++  _scrollView.drawsBackground = NO;
++  _scrollView.hasVerticalScroller = YES;
++  _scrollView.autohidesScrollers = YES;
++  _scrollView.borderType = NSNoBorder;
++  _scrollView.translatesAutoresizingMaskIntoConstraints = NO;
++  _textHeight = [_scrollView.heightAnchor constraintEqualToConstant:0];
++  [NSLayoutConstraint activateConstraints:@[
++    [_scrollView.widthAnchor constraintEqualToConstant:kContentWidth],
++    _textHeight,
++  ]];
++
++  _note = SmallLabel(NSColor.tertiaryLabelColor, NSFontWeightRegular);
++  _note.stringValue = @"Translated on this Mac";
++  _note.preferredMaxLayoutWidth = 0;
++  _note.maximumNumberOfLines = 1;
++  [_note setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
++                                  forOrientation:
++                                      NSLayoutConstraintOrientationHorizontal];
++
++  _button = [NSButton buttonWithTitle:@"Copy"
++                               target:self
++                               action:@selector(buttonPressed:)];
++  _button.controlSize = NSControlSizeSmall;
++  _button.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
++  _button.hidden = YES;
++
++  NSView* spacer = [[NSView alloc] initWithFrame:NSZeroRect];
++  [spacer setContentHuggingPriority:NSLayoutPriorityDefaultLow - 1
++                     forOrientation:NSLayoutConstraintOrientationHorizontal];
++  NSStackView* footer =
++      [NSStackView stackViewWithViews:@[ _note, spacer, _button ]];
++  footer.orientation = NSUserInterfaceLayoutOrientationHorizontal;
++  footer.spacing = 8;
++  [footer.widthAnchor constraintEqualToConstant:kContentWidth].active = YES;
++
++  NSStackView* stack =
++      [NSStackView stackViewWithViews:@[ headerRow, _scrollView, footer ]];
++  stack.orientation = NSUserInterfaceLayoutOrientationVertical;
++  stack.alignment = NSLayoutAttributeLeading;
++  stack.spacing = 10;
++  stack.edgeInsets = NSEdgeInsetsMake(12, kInset, 12, kInset);
++  stack.translatesAutoresizingMaskIntoConstraints = NO;
++  [root addSubview:stack];
++  [NSLayoutConstraint activateConstraints:@[
++    [stack.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
++    [stack.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
++    [stack.topAnchor constraintEqualToAnchor:root.topAnchor],
++    [stack.bottomAnchor constraintEqualToAnchor:root.bottomAnchor],
++    [root.widthAnchor constraintEqualToConstant:kContentWidth + 2 * kInset],
++  ]];
++  self.view = root;
++
++  [self showTranslating];
++  [self startTranslation];
++}
++
++- (void)startTranslation {
++  __weak HelmSelectionTranslationController* weakSelf = self;
++  std::vector<std::u16string> texts = {_text};
++  helm_translate::Translate(
++      "auto", _targetLanguage, std::move(texts),
++      base::BindOnce(^(helm_translate::Result result) {
++        [weakSelf didTranslate:result];
++      }));
++}
++
++- (void)showTranslating {
++  _spinner.hidden = NO;
++  [_spinner startAnimation:nil];
++  _header.stringValue = @"Translating…";
++  _note.hidden = YES;
++  _scrollView.hidden = YES;
++  _button.hidden = YES;
++  [self updateSize];
++}
++
++- (void)didTranslate:(const helm_translate::Result&)result {
++  [_spinner stopAnimation:nil];
++  _spinner.hidden = YES;
++  const std::string& source = result.source_language;
++  NSString* sourceName = source.empty() ? nil : [self languageName:source];
++  NSString* sourceOrThis = sourceName ? sourceName : @"This language";
++  NSString* targetName = [self languageName:_targetLanguage];
++
++  switch (result.error) {
++    case helm_translate::Error::kNone: {
++      if (!result.texts || result.texts->empty()) {
++        [self showMessage:@"Couldn't translate this"
++                     body:@"Something went wrong. Try again."
++             openSettings:NO];
++        return;
++      }
++      _translation = base::SysUTF16ToNSString(result.texts->front());
++      _header.stringValue =
++          source == _targetLanguage || !sourceName
++              ? [NSString stringWithFormat:@"Already in %@", targetName]
++              : [NSString
++                    stringWithFormat:@"%@ to %@", sourceName, targetName];
++      [self setBody:_translation];
++      _note.hidden = NO;
++      _button.title = @"Copy";
++      _button.hidden = NO;
++      _opensSettings = NO;
++      [self updateSize];
++      return;
++    }
++    case helm_translate::Error::kNotInstalled:
++      [self showMessage:[NSString stringWithFormat:@"%@ isn't downloaded",
++                                                   sourceOrThis]
++                   body:[NSString
++                            stringWithFormat:
++                                @"To translate %@ on this Mac, download it in "
++                                @"System Settings > General > Language & "
++                                @"Region > Translation Languages. The "
++                                @"download comes from Apple.",
++                                sourceName ? sourceName : @"it"]
++           openSettings:YES];
++      return;
++    case helm_translate::Error::kUnsupported:
++      [self showMessage:@"Can't translate this"
++                   body:sourceName
++                            ? [NSString stringWithFormat:
++                                            @"This Mac can't translate %@ to "
++                                            @"%@.",
++                                            sourceName, targetName]
++                            : @"This Mac can't translate this language."
++           openSettings:NO];
++      return;
++    case helm_translate::Error::kUnknownLanguage:
++      [self showMessage:@"Can't translate this"
++                   body:@"Helm couldn't tell which language this is."
++           openSettings:NO];
++      return;
++    case helm_translate::Error::kUnsupportedOs:
++      [self showMessage:@"Can't translate this"
++                   body:@"On-device translation needs macOS 26 or later."
++           openSettings:NO];
++      return;
++    case helm_translate::Error::kFailed:
++      [self showMessage:@"Couldn't translate this"
++                   body:@"Something went wrong. Try again."
++           openSettings:NO];
++      return;
++  }
++}
++
++- (void)showMessage:(NSString*)title
++               body:(NSString*)body
++       openSettings:(BOOL)openSettings {
++  [_spinner stopAnimation:nil];
++  _spinner.hidden = YES;
++  _header.stringValue = title;
++  [self setBody:body];
++  // Nothing was translated, so there's nothing to say where it happened.
++  _note.hidden = YES;
++  _opensSettings = openSettings;
++  _button.title = @"Open System Settings";
++  _button.hidden = !openSettings;
++  [self updateSize];
++}
++
++- (void)setBody:(NSString*)body {
++  _textView.string = body;
++  NSLayoutManager* layoutManager = _textView.layoutManager;
++  [layoutManager ensureLayoutForTextContainer:_textView.textContainer];
++  const CGFloat height =
++      std::ceil([layoutManager usedRectForTextContainer:_textView.textContainer]
++                    .size.height);
++  _textHeight.constant = std::min(height, kMaxTextHeight);
++  _scrollView.hidden = NO;
++}
++
++- (void)updateSize {
++  [self.view layoutSubtreeIfNeeded];
++  self.preferredContentSize = self.view.fittingSize;
++}
++
++- (void)buttonPressed:(id)sender {
++  if (_opensSettings) {
++    helm_translate::OpenLanguageSettings();
++    return;
++  }
++  if (!_translation) {
++    return;
++  }
++  NSPasteboard* pasteboard = NSPasteboard.generalPasteboard;
++  [pasteboard clearContents];
++  [pasteboard setString:_translation forType:NSPasteboardTypeString];
++  _button.title = @"Copied";
++}
++
++@end
+--- a/chrome/browser/ui/cocoa/renderer_context_menu/native_translation_context_menu_mac.h
++++ b/chrome/browser/ui/cocoa/renderer_context_menu/native_translation_context_menu_mac.h
+@@ -5,6 +5,8 @@
+ #ifndef CHROME_BROWSER_UI_COCOA_RENDERER_CONTEXT_MENU_NATIVE_TRANSLATION_CONTEXT_MENU_MAC_H_
+ #define CHROME_BROWSER_UI_COCOA_RENDERER_CONTEXT_MENU_NATIVE_TRANSLATION_CONTEXT_MENU_MAC_H_
+ 
++#include <string>
++
+ namespace content {
+ struct ContextMenuParams;
+ class RenderFrameHost;
+@@ -17,8 +19,12 @@
+ bool CanShow(content::RenderFrameHost* render_frame_host,
+              const content::ContextMenuParams& params);
+ 
++// Shows the selection's on-device translation into |target_language| in a
++// popover. |ui_locale| names the languages.
+ void Show(content::RenderFrameHost* render_frame_host,
+-          const content::ContextMenuParams& params);
++          const content::ContextMenuParams& params,
++          const std::string& target_language,
++          const std::string& ui_locale);
+ 
+ }  // namespace native_translation_context_menu
+ 
+--- a/chrome/browser/ui/cocoa/renderer_context_menu/native_translation_context_menu_mac.mm
++++ b/chrome/browser/ui/cocoa/renderer_context_menu/native_translation_context_menu_mac.mm
+@@ -5,15 +5,16 @@
+ #include "chrome/browser/ui/cocoa/renderer_context_menu/native_translation_context_menu_mac.h"
+ 
+ #import <Cocoa/Cocoa.h>
+-#include <objc/message.h>
+ 
+ #include "base/apple/foundation_util.h"
+-#include "base/strings/sys_string_conversions.h"
++#include "chrome/browser/translate/helm_apple_translation_mac.h"
+ #import "chrome/browser/ui/cocoa/renderer_context_menu/helium_translate_popover.h"
++#import "chrome/browser/ui/cocoa/renderer_context_menu/helm_selection_translation_mac.h"
+ #include "content/public/browser/context_menu_params.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_widget_host.h"
+ #include "content/public/browser/render_widget_host_view.h"
++#include "content/public/browser/web_contents.h"
+ #include "third_party/blink/public/common/context_menu_data/edit_flags.h"
+ #include "third_party/blink/public/mojom/forms/form_control_type.mojom.h"
+ #import "ui/base/cocoa/base_view.h"
+@@ -32,67 +33,6 @@
+   NSRectEdge preferred_edge;
+ };
+ 
+-SEL IsAvailableSelector() {
+-  // Avoid @selector() for private TranslationUI selectors so the code has no
+-  // compile-time dependency on private SDK declarations.
+-  static SEL selector = NSSelectorFromString(@"isAvailable");
+-  return selector;
+-}
+-
+-SEL SetTextSelector() {
+-  static SEL selector = NSSelectorFromString(@"setText:");
+-  return selector;
+-}
+-
+-SEL SetSourceViewSelector() {
+-  static SEL selector = NSSelectorFromString(@"setSourceView:");
+-  return selector;
+-}
+-
+-SEL SetIsSourceEditableSelector() {
+-  static SEL selector = NSSelectorFromString(@"setIsSourceEditable:");
+-  return selector;
+-}
+-
+-Class SystemTranslationViewControllerClass() {
+-  static Class controller_class = []() -> Class {
+-    // TranslationUI is private API. Load it at runtime and validate selectors
+-    // so missing or changed OS support only disables this menu item.
+-    NSBundle* bundle = [NSBundle
+-        bundleWithPath:@"/System/Library/PrivateFrameworks/TranslationUI.framework"];
+-    if (!bundle) {
+-      return Nil;
+-    }
+-    if (![bundle load]) {
+-      return Nil;
+-    }
+-    return NSClassFromString(@"LTUITranslationViewController");
+-  }();
+-  return controller_class;
+-}
+-
+-bool IsSystemTranslateControllerUsable(Class controller_class) {
+-  // Treat any private API shape change as unavailable before sending messages
+-  // that would otherwise crash on an unrecognized selector.
+-  return controller_class &&
+-         [controller_class respondsToSelector:IsAvailableSelector()] &&
+-         [controller_class instancesRespondToSelector:SetTextSelector()] &&
+-         [controller_class
+-             instancesRespondToSelector:SetSourceViewSelector()] &&
+-         [controller_class
+-             instancesRespondToSelector:SetIsSourceEditableSelector()];
+-}
+-
+-bool IsSystemTranslateAvailable() {
+-  Class controller_class = SystemTranslationViewControllerClass();
+-  if (!IsSystemTranslateControllerUsable(controller_class)) {
+-    return false;
+-  }
+-
+-  return reinterpret_cast<BOOL (*)(Class, SEL)>(objc_msgSend)(
+-      controller_class, IsAvailableSelector());
+-}
+-
+ NSRect PointAnchorRect(NSPoint point) {
+   return NSMakeRect(point.x - kSystemTranslateAnchorSize / 2,
+                     point.y - kSystemTranslateAnchorSize / 2,
+@@ -113,8 +53,8 @@
+ }
+ 
+ bool CanFitSystemTranslatePopover(CGFloat space, CGFloat content_length) {
+-  // A zero fitting size means the private view has not reported a useful size.
+-  // Treat that as fitting so the fallback is not chosen unnecessarily.
++  // A zero fitting size means the view has not reported a useful size. Treat
++  // that as fitting so the fallback is not chosen unnecessarily.
+   return content_length <= 0 || space >= content_length;
+ }
+ 
+@@ -187,8 +127,8 @@
+ 
+ BaseView* SourceViewForRenderFrameHost(
+     content::RenderFrameHost* render_frame_host) {
+-  // The TranslationUI controller needs the AppKit view that owns the selected
+-  // text. Resolve it from the local frame's RenderWidgetHost, not the tab view.
++  // The popover is anchored to the AppKit view that owns the selected text.
++  // Resolve it from the local frame's RenderWidgetHost, not the tab view.
+   if (!render_frame_host || !render_frame_host->GetRenderWidgetHost()) {
+     return nil;
+   }
+@@ -209,8 +149,12 @@
+ 
+ }  // namespace
+ 
++// Helm: selections are translated on this Mac with Apple's public Translation
++// framework (helm_apple_translation_mac.mm). Helium showed the private
++// TranslationUI popover instead, which may send text to Apple's servers unless
++// the user turned on On-Device Mode, so it isn't used.
+ bool IsAvailable() {
+-  return IsSystemTranslateAvailable();
++  return helm_translate::IsSupported();
+ }
+ 
+ bool CanShow(content::RenderFrameHost* render_frame_host,
+@@ -222,8 +166,10 @@
+ }
+ 
+ void Show(content::RenderFrameHost* render_frame_host,
+-          const content::ContextMenuParams& params) {
+-  if (!CanShowForParams(params) || !IsAvailable()) {
++          const content::ContextMenuParams& params,
++          const std::string& target_language,
++          const std::string& ui_locale) {
++  if (!CanShowForParams(params) || !IsAvailable() || target_language.empty()) {
+     return;
+   }
+ 
+@@ -232,33 +178,26 @@
+     return;
+   }
+ 
+-  NSViewController* controller =
+-      base::apple::ObjCCast<NSViewController>(
+-          [[SystemTranslationViewControllerClass() alloc] initWithNibName:nil
+-                                                                   bundle:nil]);
+-  if (!controller) {
+-    return;
+-  }
++  HelmSelectionTranslationController* controller =
++      [[HelmSelectionTranslationController alloc]
++            initWithText:params.selection_text
++          targetLanguage:target_language
++                uiLocale:ui_locale
++             webContents:content::WebContents::FromRenderFrameHost(
++                             render_frame_host)
++              onPageGone:^{
++                // Not from inside the WebContentsObserver call that noticed.
++                dispatch_async(dispatch_get_main_queue(), ^{
++                  [HeliumTranslatePopover closeActivePopovers];
++                });
++              }];
+ 
+-  NSAttributedString* selection_text = [[NSAttributedString alloc]
+-      initWithString:base::SysUTF16ToNSString(params.selection_text)];
+-  // LTUITranslationViewController is private API, so these setters are called
+-  // dynamically instead of through SDK declarations. objc_msgSend must be cast
+-  // to each selector's exact signature. Using an untyped call can use the wrong
+-  // calling convention on some architectures.
+-  reinterpret_cast<void (*)(id, SEL, NSAttributedString*)>(objc_msgSend)(
+-      controller, SetTextSelector(), selection_text);
+-  reinterpret_cast<void (*)(id, SEL, id)>(objc_msgSend)(
+-      controller, SetSourceViewSelector(), source_view);
+-  reinterpret_cast<void (*)(id, SEL, BOOL)>(objc_msgSend)(
+-      controller, SetIsSourceEditableSelector(), NO);
+-
+   NSPopover* popover = [[NSPopover alloc] init];
+   popover.behavior = NSPopoverBehaviorTransient;
+   popover.contentViewController = controller;
+ 
+-  // Compute the anchor after assigning the controller so the private view can
+-  // load and report a fitting size.
++  // Compute the anchor after assigning the controller so its view can load and
++  // report a fitting size.
+   SystemTranslatePopoverAnchor anchor = SystemTranslateAnchorForSelection(
+       params.selection_rect, source_view, controller.view.fittingSize);
+   if (NSIsEmptyRect(anchor.rect)) {
+--- a/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac.mm
++++ b/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac.mm
+@@ -11,10 +11,12 @@
+ #include "base/strings/sys_string_conversions.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "chrome/app/chrome_command_ids.h"
++#include "chrome/browser/browser_process.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/search/search.h"
+ #include "chrome/browser/spellchecker/spellcheck_factory.h"
+ #include "chrome/browser/spellchecker/spellcheck_service.h"
++#include "chrome/browser/translate/chrome_translate_client.h"
+ #include "chrome/browser/translate/translate_service.h"
+ #include "chrome/browser/ui/cocoa/renderer_context_menu/native_translation_context_menu_mac.h"
+ #include "chrome/grit/generated_resources.h"
+@@ -252,10 +254,9 @@
+         !menu_model_.GetIndexOfCommandId(
+             IDC_CONTENT_CONTEXT_PARTIAL_TRANSLATE) &&
+         CanShowSystemTranslate()) {
+-      menu_model_.InsertItemAt(
+-          index++, IDC_CONTENT_CONTEXT_SYSTEM_TRANSLATE,
+-          l10n_util::GetStringFUTF16(IDS_CONTENT_CONTEXT_SYSTEM_TRANSLATE,
+-                                     printable_selection_text));
++      // Helm: translated on this Mac (helm_apple_translation_mac.mm).
++      menu_model_.InsertItemAt(index++, IDC_CONTENT_CONTEXT_SYSTEM_TRANSLATE,
++                               u"Translate selection");
+     }
+ 
+     menu_model_.InsertSeparatorAt(index++, ui::NORMAL_SEPARATOR);
+@@ -294,7 +295,17 @@
+     return;
+   }
+ 
+-  native_translation_context_menu::Show(GetRenderFrameHost(), params_);
++  // Helm: into the language pages are translated into.
++  std::string source_language;
++  std::string target_language;
++  if (ChromeTranslateClient* client =
++          ChromeTranslateClient::FromWebContents(GetWebContents())) {
++    client->GetTranslateLanguages(GetWebContents(), &source_language,
++                                  &target_language);
++  }
++  native_translation_context_menu::Show(
++      GetRenderFrameHost(), params_, target_language,
++      g_browser_process->GetApplicationLocale());
+ }
+ 
+ bool RenderViewContextMenuMac::CanShowSystemTranslate() const {

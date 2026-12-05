@@ -1,0 +1,906 @@
+--- a/chrome/browser/translate/BUILD.gn
++++ b/chrome/browser/translate/BUILD.gn
+@@ -4,6 +4,10 @@
+ 
+ import("//pdf/features.gni")
+ 
++if (is_mac) {
++  import("//build/config/mac/mac_sdk.gni")
++}
++
+ source_set("translate") {
+   public = [
+     "chrome_translate_client.h",
+@@ -28,8 +32,42 @@
+     "//content/public/browser",
+     "//mojo/public/cpp/bindings",
+   ]
++
++  # Helm: on-device translation with Apple's Translation framework.
++  if (is_mac) {
++    public += [ "helm_apple_translation_mac.h" ]
++  }
+ }
+ 
++if (is_mac) {
++  # Helm: the Swift helper that calls Apple's Translation framework. Chromium's
++  # macOS toolchain can't compile Swift, so it's built as its own executable
++  # and bundled into the framework's Helpers by //chrome:chrome_framework_helpers.
++  action("helm_translate_helper") {
++    script = "build_helm_translate_helper.py"
++    sources = [ "helm_translate_helper.swift" ]
++    outputs = [ "$root_out_dir/helm_translate_helper" ]
++    _arch = current_cpu
++    if (current_cpu == "x64") {
++      _arch = "x86_64"
++    }
++    args = [
++      "--swiftc",
++      "${mac_bin_path}swiftc",
++      "--sdk",
++      rebase_path(mac_sdk_path, root_build_dir),
++      "--target",
++      "${_arch}-apple-macos${mac_deployment_target}",
++      "--module-cache",
++      rebase_path("$target_gen_dir/helm_translate_helper_module_cache",
++                  root_build_dir),
++      "--output",
++      rebase_path(outputs[0], root_build_dir),
++      rebase_path(sources[0], root_build_dir),
++    ]
++  }
++}
++
+ source_set("impl") {
+   sources = [
+     "chrome_translate_client.cc",
+@@ -96,6 +134,10 @@
+   if (enable_pdf) {
+     deps += [ "//components/pdf/browser" ]
+   }
++
++  if (is_mac) {
++    sources += [ "helm_apple_translation_mac.mm" ]
++  }
+ }
+ 
+ source_set("test_support") {
+--- /dev/null
++++ b/chrome/browser/translate/build_helm_translate_helper.py
+@@ -0,0 +1,51 @@
++#!/usr/bin/env python3
++# Copyright 2026 The Helm Authors
++# You can use, redistribute, and/or modify this source code under
++# the terms of the GPL-3.0 license that can be found in the LICENSE file.
++"""Builds Helm's on-device translation helper with Xcode's swiftc.
++
++Chromium's macOS toolchain has no Swift tool, so this one Swift file is built
++as a standalone executable instead of being linked into Helm.
++"""
++
++import argparse
++import os
++import subprocess
++import sys
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    parser.add_argument('--swiftc', required=True)
++    parser.add_argument('--sdk', required=True)
++    parser.add_argument('--target', required=True)
++    parser.add_argument('--module-cache', required=True)
++    parser.add_argument('--output', required=True)
++    parser.add_argument('source')
++    args = parser.parse_args()
++
++    os.makedirs(args.module_cache, exist_ok=True)
++    # swiftc only records the SDK's version in the binary (LC_BUILD_VERSION)
++    # when SDKROOT is set; given just -sdk it records the deployment target.
++    # Apple's Translation framework treats a binary linked against an old SDK
++    # as an old app and reports every language as not installed.
++    env = dict(os.environ, SDKROOT=os.path.abspath(args.sdk))
++    command = [
++        args.swiftc,
++        '-parse-as-library',
++        '-O',
++        '-sdk',
++        args.sdk,
++        '-target',
++        args.target,
++        '-module-cache-path',
++        args.module_cache,
++        '-o',
++        args.output,
++        args.source,
++    ]
++    return subprocess.call(command, env=env)
++
++
++if __name__ == '__main__':
++    sys.exit(main())
+--- /dev/null
++++ b/chrome/browser/translate/helm_translate_helper.swift
+@@ -0,0 +1,213 @@
++// Copyright 2026 The Helm Authors
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++// Helm's on-device translation helper. Helm starts it on demand and talks to
++// it over stdin and stdout, one JSON object per line. It translates with
++// Apple's Translation framework, which runs on this Mac, and only with
++// languages that are already downloaded. It never downloads anything itself,
++// opens no network connections and exits when its stdin closes.
++//
++// Request:  {"id": 1, "op": "translate", "source": "de" or "auto",
++//            "target": "en", "texts": ["...", ...]}
++// Reply:    {"id": 1, "ok": true, "source": "de", "texts": ["...", ...]}
++//      or   {"id": 1, "ok": false, "source": "ru", "error": "not_installed"}
++// Errors: not_installed, unsupported, unknown_language, unsupported_os, failed.
++// Language codes are Chromium's translate codes (iw, zh-CN, zh-TW, no).
++
++import Foundation
++import NaturalLanguage
++import Translation
++
++// Chromium's translate codes that differ from the codes Apple's frameworks use.
++let chromiumToApple: [String: String] = [
++  "iw": "he",
++  "jw": "jv",
++  "no": "nb",
++  "zh-CN": "zh-Hans",
++  "zh-TW": "zh-Hant",
++]
++
++func appleCode(_ chromium: String) -> String {
++  return chromiumToApple[chromium] ?? chromium
++}
++
++func chromiumCode(_ apple: String) -> String {
++  switch apple {
++    case "he": return "iw"
++    case "jv": return "jw"
++    case "nb", "nn": return "no"
++    case "zh-Hans", "zh": return "zh-CN"
++    case "zh-Hant": return "zh-TW"
++    default:
++      // "pt-BR" and the like become their base language, as in Chromium.
++      if let dash = apple.firstIndex(of: "-") {
++        return String(apple[..<dash])
++      }
++      return apple
++  }
++}
++
++// Text with no letters (numbers, punctuation) is kept as it is.
++func hasLetters(_ text: String) -> Bool {
++  return text.unicodeScalars.contains { CharacterSet.letters.contains($0) }
++}
++
++func detectLanguage(_ texts: [String]) -> String? {
++  var sample = ""
++  for text in texts {
++    sample += text
++    sample += "\n"
++    if sample.count > 2000 {
++      break
++    }
++  }
++  let recognizer = NLLanguageRecognizer()
++  recognizer.processString(sample)
++  guard let language = recognizer.dominantLanguage,
++        language != .undetermined else {
++    return nil
++  }
++  return language.rawValue
++}
++
++func write(_ object: [String: Any]) {
++  guard var data = try? JSONSerialization.data(withJSONObject: object) else {
++    return
++  }
++  data.append(0x0A)
++  do {
++    try FileHandle.standardOutput.write(contentsOf: data)
++  } catch {
++    // Helm went away. Nobody is left to read the reply.
++    exit(0)
++  }
++}
++
++@available(macOS 26.0, *)
++final class Translator {
++  private var sessions: [String: TranslationSession] = [:]
++  private let availability = LanguageAvailability()
++
++  // Returns nil if the pair can be translated now, or the error to report.
++  private func check(_ source: Locale.Language,
++                     _ target: Locale.Language) async -> String? {
++    switch await availability.status(from: source, to: target) {
++      case .installed: return nil
++      case .supported: return "not_installed"
++      case .unsupported: return "unsupported"
++      @unknown default: return "failed"
++    }
++  }
++
++  func translate(id: Int, source requested: String, target: String,
++                 texts: [String]) async {
++    var source = requested
++    if source == "auto" || source == "und" || source.isEmpty {
++      guard let detected = detectLanguage(texts) else {
++        write(["id": id, "ok": false, "source": "",
++               "error": "unknown_language"])
++        return
++      }
++      source = chromiumCode(detected)
++    }
++
++    let from = appleCode(source)
++    let to = appleCode(target)
++    if chromiumCode(from) == chromiumCode(to) {
++      write(["id": id, "ok": true, "source": source, "texts": texts])
++      return
++    }
++
++    let key = from + ">" + to
++    var session = sessions[key]
++    if session == nil {
++      let sourceLanguage = Locale.Language(identifier: from)
++      let targetLanguage = Locale.Language(identifier: to)
++      if let error = await check(sourceLanguage, targetLanguage) {
++        write(["id": id, "ok": false, "source": source, "error": error])
++        return
++      }
++      session = TranslationSession(installedSource: sourceLanguage,
++                                   target: targetLanguage)
++      sessions[key] = session
++    }
++
++    var results = texts
++    var requests: [TranslationSession.Request] = []
++    for (index, text) in texts.enumerated() where hasLetters(text) {
++      requests.append(.init(sourceText: text, clientIdentifier: String(index)))
++    }
++    if requests.isEmpty {
++      write(["id": id, "ok": true, "source": source, "texts": results])
++      return
++    }
++
++    do {
++      let responses = try await session!.translations(from: requests)
++      for response in responses {
++        if let identifier = response.clientIdentifier,
++           let index = Int(identifier), index < results.count {
++          results[index] = response.targetText
++        }
++      }
++      write(["id": id, "ok": true, "source": source, "texts": results])
++    } catch {
++      sessions[key] = nil
++      var code = "failed"
++      if TranslationError.notInstalled ~= error {
++        code = "not_installed"
++      } else if TranslationError.unsupportedSourceLanguage ~= error ||
++                  TranslationError.unsupportedTargetLanguage ~= error ||
++                  TranslationError.unsupportedLanguagePairing ~= error {
++        code = "unsupported"
++      } else if TranslationError.unableToIdentifyLanguage ~= error {
++        code = "unknown_language"
++      }
++      write(["id": id, "ok": false, "source": source, "error": code])
++    }
++  }
++}
++
++@main
++struct HelmTranslateHelper {
++  static func main() async {
++    // A closed pipe becomes a write error (handled in write()), not a signal.
++    signal(SIGPIPE, SIG_IGN)
++    var translator: AnyObject?
++    if #available(macOS 26.0, *) {
++      translator = Translator()
++    }
++
++    do {
++      for try await line in FileHandle.standardInput.bytes.lines {
++        guard let data = line.data(using: .utf8),
++              let request = try? JSONSerialization.jsonObject(with: data)
++                as? [String: Any],
++              let id = request["id"] as? Int else {
++          continue
++        }
++        let op = request["op"] as? String ?? ""
++        if op == "ping" {
++          write(["id": id, "ok": true])
++          continue
++        }
++        guard op == "translate",
++              let source = request["source"] as? String,
++              let target = request["target"] as? String,
++              let texts = request["texts"] as? [String] else {
++          write(["id": id, "ok": false, "source": "", "error": "failed"])
++          continue
++        }
++        if #available(macOS 26.0, *), let translator = translator as? Translator {
++          await translator.translate(id: id, source: source, target: target,
++                                     texts: texts)
++        } else {
++          write(["id": id, "ok": false, "source": source,
++                 "error": "unsupported_os"])
++        }
++      }
++    } catch {
++    }
++  }
++}
+--- /dev/null
++++ b/chrome/browser/translate/helm_apple_translation_mac.h
+@@ -0,0 +1,72 @@
++// Copyright 2026 The Helm Authors
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_TRANSLATE_HELM_APPLE_TRANSLATION_MAC_H_
++#define CHROME_BROWSER_TRANSLATE_HELM_APPLE_TRANSLATION_MAC_H_
++
++#include <optional>
++#include <string>
++#include <vector>
++
++#include "base/functional/callback.h"
++
++// Helm's on-device translation. Text is translated by Apple's Translation
++// framework on this Mac, through the helm_translate_helper executable in the
++// framework's Helpers. Only languages already downloaded in System Settings
++// are used; nothing is downloaded and no text leaves the Mac.
++namespace helm_translate {
++
++enum class Error {
++  kNone,
++  // The language is available from Apple but not downloaded on this Mac.
++  kNotInstalled,
++  // Apple's framework can't translate this pair.
++  kUnsupported,
++  kUnknownLanguage,
++  // macOS is older than 26.
++  kUnsupportedOs,
++  kFailed,
++};
++
++struct Result {
++  Result();
++  Result(Result&&);
++  Result& operator=(Result&&);
++  ~Result();
++
++  // One string for each requested text, or nullopt on failure.
++  std::optional<std::vector<std::u16string>> texts;
++  // The language translated from, as a Chromium translate code.
++  std::string source_language;
++  Error error = Error::kFailed;
++};
++
++using Callback = base::OnceCallback<void(Result)>;
++
++// Whether this Mac can translate on device (macOS 26 or later).
++bool IsSupported();
++
++// Translates |texts| from |source_language| ("auto" to detect it) into
++// |target_language|. Language codes are Chromium translate codes. Replies on
++// the calling sequence.
++void Translate(const std::string& source_language,
++               const std::string& target_language,
++               std::vector<std::u16string> texts,
++               Callback callback);
++
++// The last source language a page or selection couldn't be translated from
++// because it isn't downloaded on this Mac, or empty. Used for the error text.
++std::string LastMissingLanguage();
++
++// Opens System Settings > General > Language & Region, where translation
++// languages are downloaded from Apple.
++void OpenLanguageSettings();
++
++// Registers the on-device TranslationProvider. Call before profiles are
++// created, as the default of "Offer to translate pages" depends on it.
++void RegisterProvider();
++
++}  // namespace helm_translate
++
++#endif  // CHROME_BROWSER_TRANSLATE_HELM_APPLE_TRANSLATION_MAC_H_
+--- /dev/null
++++ b/chrome/browser/translate/helm_apple_translation_mac.mm
+@@ -0,0 +1,422 @@
++// Copyright 2026 The Helm Authors
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#include "chrome/browser/translate/helm_apple_translation_mac.h"
++
++#import <Cocoa/Cocoa.h>
++#include <poll.h>
++#include <unistd.h>
++
++#include <atomic>
++#include <memory>
++#include <utility>
++
++#include "base/apple/bundle_locations.h"
++#include "base/command_line.h"
++#include "base/files/scoped_file.h"
++#include "base/functional/bind.h"
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
++#include "base/logging.h"
++#include "base/mac/mac_util.h"
++#include "base/memory/weak_ptr.h"
++#include "base/no_destructor.h"
++#include "base/posix/eintr_wrapper.h"
++#include "base/process/kill.h"
++#include "base/process/launch.h"
++#include "base/process/process.h"
++#include "base/sequence_checker.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/thread_pool.h"
++#include "base/threading/scoped_blocking_call.h"
++#include "base/threading/sequence_bound.h"
++#include "base/time/time.h"
++#include "base/timer/timer.h"
++#include "base/values.h"
++#include "components/translate/core/browser/translation_provider.h"
++#include "components/translate/core/common/translate_errors.h"
++#include "url/gurl.h"
++
++namespace helm_translate {
++
++namespace {
++
++// Apple's framework translates two or three sentences a second, one sentence
++// at a time, and a batch shows up only when all of it is done. So keep page
++// batches small: the text near the viewport appears after a second or two,
++// and the page script asks for the next batch right away.
++constexpr size_t kMaxSegmentsPerBatch = 4;
++constexpr size_t kMaxCharactersPerBatch = 400;
++
++// Under the renderer's 60 second limit for one batch.
++constexpr base::TimeDelta kReplyTimeout = base::Seconds(50);
++
++// The helper exits this long after its last request.
++constexpr base::TimeDelta kIdleTimeout = base::Minutes(2);
++
++constexpr char kHelperName[] = "helm_translate_helper";
++
++Error ErrorFromString(const std::string& error) {
++  if (error == "not_installed") {
++    return Error::kNotInstalled;
++  }
++  if (error == "unsupported") {
++    return Error::kUnsupported;
++  }
++  if (error == "unknown_language") {
++    return Error::kUnknownLanguage;
++  }
++  if (error == "unsupported_os") {
++    return Error::kUnsupportedOs;
++  }
++  return Error::kFailed;
++}
++
++// Set when whoever asked for a translation no longer wants it.
++using CancelFlag = std::shared_ptr<std::atomic<bool>>;
++
++std::string& MissingLanguage() {
++  static base::NoDestructor<std::string> language;
++  return *language;
++}
++
++// Runs the helper and talks to it. Lives on a sequence that may block; one
++// request is handled at a time, as Apple's framework translates one sentence
++// at a time anyway.
++class HelperProcess {
++ public:
++  HelperProcess() = default;
++  HelperProcess(const HelperProcess&) = delete;
++  HelperProcess& operator=(const HelperProcess&) = delete;
++  ~HelperProcess() { Stop(); }
++
++  Result Translate(const std::string& source_language,
++                   const std::string& target_language,
++                   const std::vector<std::u16string>& texts,
++                   const CancelFlag& cancelled) {
++    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++    Result result;
++    result.source_language = source_language;
++    // The page went away while this waited its turn. Skip it, so the next
++    // page doesn't wait behind the old one's text.
++    if (cancelled && cancelled->load()) {
++      return result;
++    }
++
++    base::ScopedBlockingCall scoped_blocking_call(
++        FROM_HERE, base::BlockingType::WILL_BLOCK);
++    idle_timer_.Stop();
++    if (!EnsureStarted()) {
++      result.error = Error::kFailed;
++      return result;
++    }
++
++    const int id = next_id_++;
++    base::ListValue list;
++    for (const std::u16string& text : texts) {
++      list.Append(base::UTF16ToUTF8(text));
++    }
++    std::optional<std::string> request = base::WriteJson(
++        base::DictValue()
++            .Set("id", id)
++            .Set("op", "translate")
++            .Set("source", source_language.empty() ? "auto" : source_language)
++            .Set("target", target_language)
++            .Set("texts", std::move(list)));
++    if (!request || !WriteLine(*request)) {
++      Stop();
++      return result;
++    }
++
++    std::optional<base::DictValue> reply = ReadReply(id);
++    if (!reply) {
++      // Timed out or the helper died. Start a fresh one next time.
++      Stop();
++      return result;
++    }
++
++    if (const std::string* source = reply->FindString("source");
++        source && !source->empty()) {
++      result.source_language = *source;
++    }
++
++    if (!reply->FindBool("ok").value_or(false)) {
++      const std::string* error = reply->FindString("error");
++      result.error = ErrorFromString(error ? *error : std::string());
++    } else if (const base::ListValue* translated = reply->FindList("texts");
++               translated && translated->size() == texts.size()) {
++      std::vector<std::u16string> strings;
++      strings.reserve(translated->size());
++      for (const base::Value& value : *translated) {
++        strings.push_back(value.is_string() ? base::UTF8ToUTF16(value.GetString())
++                                            : std::u16string());
++      }
++      result.texts = std::move(strings);
++      result.error = Error::kNone;
++    }
++
++    idle_timer_.Start(FROM_HERE, kIdleTimeout,
++                      base::BindOnce(&HelperProcess::Stop,
++                                     base::Unretained(this)));
++    return result;
++  }
++
++ private:
++  bool EnsureStarted() {
++    if (process_.IsValid()) {
++      return true;
++    }
++
++    const base::FilePath path = base::apple::FrameworkBundlePath()
++                                    .Append("Helpers")
++                                    .Append(kHelperName);
++    int to_helper[2];
++    int from_helper[2];
++    if (pipe(to_helper) != 0) {
++      return false;
++    }
++    if (pipe(from_helper) != 0) {
++      close(to_helper[0]);
++      close(to_helper[1]);
++      return false;
++    }
++    base::ScopedFD child_stdin(to_helper[0]);
++    base::ScopedFD child_stdout(from_helper[1]);
++    to_helper_.reset(to_helper[1]);
++    from_helper_.reset(from_helper[0]);
++
++    base::LaunchOptions options;
++    options.fds_to_remap.emplace_back(child_stdin.get(), STDIN_FILENO);
++    options.fds_to_remap.emplace_back(child_stdout.get(), STDOUT_FILENO);
++    process_ = base::LaunchProcess(base::CommandLine(path), options);
++    if (!process_.IsValid()) {
++      LOG(ERROR) << "Couldn't start " << path;
++      to_helper_.reset();
++      from_helper_.reset();
++      return false;
++    }
++    buffer_.clear();
++    return true;
++  }
++
++  void Stop() {
++    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++    idle_timer_.Stop();
++    // The helper exits when its stdin closes.
++    to_helper_.reset();
++    from_helper_.reset();
++    buffer_.clear();
++    if (process_.IsValid()) {
++      // It exits on its own; this reaps it, and kills it if it hangs.
++      base::EnsureProcessTerminated(std::move(process_));
++      process_ = base::Process();
++    }
++  }
++
++  bool WriteLine(const std::string& line) {
++    const std::string data = line + "\n";
++    size_t written = 0;
++    while (written < data.size()) {
++      const ssize_t count = HANDLE_EINTR(write(
++          to_helper_.get(), data.data() + written, data.size() - written));
++      if (count <= 0) {
++        return false;
++      }
++      written += static_cast<size_t>(count);
++    }
++    return true;
++  }
++
++  // Reads lines until the reply to |id| arrives.
++  std::optional<base::DictValue> ReadReply(int id) {
++    const base::TimeTicks deadline = base::TimeTicks::Now() + kReplyTimeout;
++    while (true) {
++      const size_t newline = buffer_.find('\n');
++      if (newline != std::string::npos) {
++        const std::string line = buffer_.substr(0, newline);
++        buffer_.erase(0, newline + 1);
++        std::optional<base::DictValue> reply =
++            base::JSONReader::ReadDict(line, base::JSON_PARSE_RFC);
++        if (reply && reply->FindInt("id") == id) {
++          return reply;
++        }
++        continue;
++      }
++
++      const base::TimeDelta remaining = deadline - base::TimeTicks::Now();
++      if (!remaining.is_positive()) {
++        LOG(ERROR) << kHelperName << " didn't reply in time";
++        return std::nullopt;
++      }
++      struct pollfd poll_fd = {from_helper_.get(), POLLIN, 0};
++      const int ready = HANDLE_EINTR(
++          poll(&poll_fd, 1, static_cast<int>(remaining.InMilliseconds()) + 1));
++      if (ready < 0) {
++        return std::nullopt;
++      }
++      if (ready == 0) {
++        continue;
++      }
++      char chunk[16384];
++      const ssize_t count =
++          HANDLE_EINTR(read(from_helper_.get(), chunk, sizeof(chunk)));
++      if (count <= 0) {
++        return std::nullopt;
++      }
++      buffer_.append(chunk, static_cast<size_t>(count));
++    }
++  }
++
++  base::Process process_;
++  base::ScopedFD to_helper_;
++  base::ScopedFD from_helper_;
++  std::string buffer_;
++  int next_id_ = 1;
++  base::OneShotTimer idle_timer_;
++  SEQUENCE_CHECKER(sequence_checker_);
++};
++
++base::SequenceBound<HelperProcess>& Helper() {
++  static base::NoDestructor<base::SequenceBound<HelperProcess>> helper(
++      base::ThreadPool::CreateSequencedTaskRunner(
++          {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
++           base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN}));
++  return *helper;
++}
++
++void OnTranslated(Callback callback, Result result) {
++  if (result.error == Error::kNotInstalled) {
++    MissingLanguage() = result.source_language;
++  } else if (result.error == Error::kNone &&
++             result.source_language == MissingLanguage()) {
++    MissingLanguage().clear();
++  }
++  std::move(callback).Run(std::move(result));
++}
++
++translate::TranslateErrors ToTranslateError(Error error) {
++  switch (error) {
++    case Error::kNone:
++      return translate::TranslateErrors::NONE;
++    case Error::kNotInstalled:
++    case Error::kUnsupported:
++      return translate::TranslateErrors::UNSUPPORTED_LANGUAGE;
++    case Error::kUnknownLanguage:
++      return translate::TranslateErrors::UNKNOWN_LANGUAGE;
++    case Error::kUnsupportedOs:
++      return translate::TranslateErrors::INITIALIZATION_ERROR;
++    case Error::kFailed:
++      return translate::TranslateErrors::TRANSLATION_ERROR;
++  }
++  return translate::TranslateErrors::TRANSLATION_ERROR;
++}
++
++void TranslateUnlessCancelled(const std::string& source_language,
++                              const std::string& target_language,
++                              std::vector<std::u16string> texts,
++                              CancelFlag cancelled,
++                              Callback callback) {
++  if (!IsSupported()) {
++    Result result;
++    result.source_language = source_language;
++    result.error = Error::kUnsupportedOs;
++    std::move(callback).Run(std::move(result));
++    return;
++  }
++  Helper()
++      .AsyncCall(&HelperProcess::Translate)
++      .WithArgs(source_language, target_language, std::move(texts),
++                std::move(cancelled))
++      .Then(base::BindOnce(&OnTranslated, std::move(callback)));
++}
++
++class AppleTranslationSession : public translate::PlainTextTranslationSession {
++ public:
++  AppleTranslationSession() = default;
++  ~AppleTranslationSession() override { cancelled_->store(true); }
++
++ protected:
++  // translate::PlainTextTranslationSession:
++  void TranslateTexts(const std::string& source_lang,
++                      const std::string& target_lang,
++                      std::vector<std::u16string> texts,
++                      TextsCallback callback) override {
++    TranslateUnlessCancelled(
++        source_lang, target_lang, std::move(texts), cancelled_,
++        base::BindOnce(&AppleTranslationSession::OnTranslated,
++                       weak_factory_.GetWeakPtr(), std::move(callback)));
++  }
++
++ private:
++  void OnTranslated(TextsCallback callback, Result result) {
++    std::move(callback).Run(result.texts, result.source_language,
++                            ToTranslateError(result.error));
++  }
++
++  const CancelFlag cancelled_ = std::make_shared<std::atomic<bool>>(false);
++  base::WeakPtrFactory<AppleTranslationSession> weak_factory_{this};
++};
++
++class AppleTranslationProvider : public translate::TranslationProvider {
++ public:
++  AppleTranslationProvider() = default;
++  ~AppleTranslationProvider() override = default;
++
++  // translate::TranslationProvider:
++  bool IsAvailable() const override { return IsSupported(); }
++
++  bool IsOnDevice() const override { return true; }
++
++  translate::TranslationBatchLimits GetBatchLimits() const override {
++    return {.max_segments = kMaxSegmentsPerBatch,
++            .max_characters = kMaxCharactersPerBatch};
++  }
++
++  std::unique_ptr<translate::TranslationSession> StartSession(
++      const GURL& url) override {
++    return std::make_unique<AppleTranslationSession>();
++  }
++};
++
++}  // namespace
++
++Result::Result() = default;
++Result::Result(Result&&) = default;
++Result& Result::operator=(Result&&) = default;
++Result::~Result() = default;
++
++bool IsSupported() {
++  return base::mac::MacOSMajorVersion() >= 26;
++}
++
++void Translate(const std::string& source_language,
++               const std::string& target_language,
++               std::vector<std::u16string> texts,
++               Callback callback) {
++  TranslateUnlessCancelled(source_language, target_language, std::move(texts),
++                           nullptr, std::move(callback));
++}
++
++std::string LastMissingLanguage() {
++  return MissingLanguage();
++}
++
++void OpenLanguageSettings() {
++  NSURL* url = [NSURL
++      URLWithString:@"x-apple.systempreferences:com.apple.Localization-"
++                    @"Settings.extension"];
++  [NSWorkspace.sharedWorkspace openURL:url];
++}
++
++void RegisterProvider() {
++  static bool registered = false;
++  if (registered) {
++    return;
++  }
++  registered = true;
++  translate::RegisterTranslationProvider(
++      std::make_unique<AppleTranslationProvider>());
++}
++
++}  // namespace helm_translate
+--- a/chrome/browser/chrome_browser_main_mac.mm
++++ b/chrome/browser/chrome_browser_main_mac.mm
+@@ -30,6 +30,7 @@
+ #include "chrome/browser/first_run/first_run.h"
+ #include "chrome/browser/mac/install_from_dmg.h"
+ #include "chrome/browser/mac/metrics.h"
++#include "chrome/browser/translate/helm_apple_translation_mac.h"
+ #if BUILDFLAG(IS_MAC) && BUILDFLAG(ENABLE_SPARKLE)
+ #include "chrome/browser/mac/sparkle_glue.h"
+ #endif
+@@ -177,6 +178,10 @@
+   // This is called here so that the app shim socket is only created after
+   // taking the singleton lock.
+   g_browser_process->platform_part()->app_shim_listener()->Init();
++
++  // Helm: on-device translation. Registered before profiles are created, as
++  // the default of "Offer to translate pages" depends on it.
++  helm_translate::RegisterProvider();
+ }
+ 
+ void ChromeBrowserMainPartsMac::PostProfileInit(Profile* profile,
+--- a/components/translate/core/common/translate_features.cc
++++ b/components/translate/core/common/translate_features.cc
+@@ -40,6 +40,7 @@
+       kTranslateTrigger.name, base::FeatureList::OVERRIDE_ENABLE_FEATURE);
+ }
+ 
+-BASE_FEATURE(kHeliumTranslate, base::FEATURE_DISABLED_BY_DEFAULT);
++// Helm: on, with Apple's on-device provider (helm_apple_translation_mac.mm).
++BASE_FEATURE(kHeliumTranslate, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ }  // namespace translate
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -1077,12 +1077,16 @@
+       "$root_out_dir/app_mode_loader",
+       "$root_out_dir/chrome_crashpad_handler",
+       "$root_out_dir/web_app_shortcut_copier",
++
++      # Helm: on-device translation helper (Apple's Translation framework).
++      "$root_out_dir/helm_translate_helper",
+     ]
+ 
+     outputs = [ "{{bundle_contents_dir}}/Helpers/{{source_file_part}}" ]
+ 
+     public_deps = [
+       "//chrome/app_shim:app_mode_loader",
++      "//chrome/browser/translate:helm_translate_helper",
+       "//chrome/browser/web_applications/os_integration/mac:web_app_shortcut_copier",
+       "//components/crash/core/app:chrome_crashpad_handler",
+     ]
+--- a/chrome/installer/mac/signing/parts.py
++++ b/chrome/installer/mac/signing/parts.py
+@@ -169,6 +169,15 @@
+             sign_with_identifier=True,
+             verify_options=verify_options,
+         ),
++        # Helm: the on-device translation helper (Apple's Translation
++        # framework), started by the browser over pipes.
++        'helm-translate-helper': CodeSignedProduct(
++            '{.framework_dir}/Helpers/helm_translate_helper'.format(config),
++            '{}.helm_translate_helper'.format(uncustomized_bundle_id),
++            options=CodeSignOptions.FULL_HARDENED_RUNTIME_OPTIONS,
++            sign_with_identifier=True,
++            verify_options=verify_options,
++        ),
+     }
+ 
+     if config.enable_updater:
