@@ -1,0 +1,29 @@
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -2840,6 +2840,26 @@
+       }
+       multi_contents_view_->GetActiveContentsView()->SetWebContents(
+           new_contents);
++    }
++
++    // Helm: a tab that opened in front and lost the front in the same breath
++    // (a command chain's "open a page, then next tab", or two quick extension
++    // calls) was never really shown, so WebContentsImpl ignores the hidden
++    // update its detach sends and keeps the visibility it was created with.
++    // Its page then stays "visible" in the background for good: it keeps
++    // painting and is never frozen. Hide it here unless it's still on screen,
++    // here or as the front tab of another window it moved to.
++    const tabs::TabInterface* old_tab =
++        old_contents ? tabs::TabInterface::MaybeGetFromContents(old_contents)
++                     : nullptr;
++    if (old_contents && !old_contents->IsBeingDestroyed() &&
++        old_contents->GetVisibility() == content::Visibility::VISIBLE &&
++        !(old_tab && old_tab->IsActivated()) &&
++        multi_contents_view_->GetActiveContentsView()->web_contents() !=
++            old_contents &&
++        multi_contents_view_->GetInactiveContentsView()->web_contents() !=
++            old_contents) {
++      old_contents->WasHidden();
+     }
+ 
+     tabs::TabInterface* tab =
